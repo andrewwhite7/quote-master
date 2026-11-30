@@ -29,7 +29,7 @@ function approve(p: { optionId: string, addOnIds: string[], total: number, signe
 
 <style scoped>
 .exit {
-  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 32px;
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 44px;
   background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .7); font-size: 13px;
 }
 </style>

@@ -118,7 +118,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .input:focus { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(31, 111, 207, .14); }
 textarea.input { resize: vertical; min-height: 76px; line-height: 1.45; }
 .input.bare { border-color: transparent; background: transparent; padding-left: 6px; padding-right: 6px; }
-.input.bare:hover { background: var(--bg); }
+@media (hover: hover) { .input.bare:hover { background: var(--bg); } }
 .input.bare:focus { background: #fff; border-color: var(--blue); }
 select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%), linear-gradient(135deg, var(--ink-3) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -142,12 +142,12 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .chip.declined { background: var(--red-soft); color: var(--red); }
 
 .seg { display: flex; background: #e9ecf1; border-radius: 11px; padding: 3px; gap: 2px; }
-.seg button { flex: 1; min-height: 36px; border: 0; background: transparent; border-radius: 9px; font-weight: 600; font-size: 15px; color: var(--ink-2); }
+.seg button { flex: 1; min-height: 40px; border: 0; background: transparent; border-radius: 9px; font-weight: 600; font-size: 15px; color: var(--ink-2); }
 .seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(16, 24, 40, .12); }
 
 .pills { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
 .pills::-webkit-scrollbar { display: none; }
-.pills button { flex: 0 0 auto; min-height: 36px; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 0 14px; font-size: 14px; font-weight: 600; color: var(--ink-2); text-transform: capitalize; }
+.pills button { flex: 0 0 auto; min-height: 40px; min-width: 48px; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 0 14px; font-size: 14px; font-weight: 600; color: var(--ink-2); text-transform: capitalize; }
 .pills button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
 
 .muted { color: var(--ink-3); }
@@ -163,7 +163,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
   display: flex; align-items: flex-end; justify-content: center; animation: fade .15s ease;
 }
 .sheet {
-  width: 100%; max-width: 620px; max-height: 90vh; overflow: auto; overscroll-behavior: contain;
+  width: 100%; max-width: 620px; max-height: 90vh; max-height: 90dvh; overflow: auto; overscroll-behavior: contain;
   background: #fff; border-radius: 22px 22px 0 0;
   padding: 6px 18px calc(var(--safe-bottom) + 18px);
   animation: up .24s cubic-bezier(.2, .8, .2, 1);

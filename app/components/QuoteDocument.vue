@@ -70,6 +70,13 @@ function onSlideScroll() {
   const el = slides.value!
   slide.value = Math.round(el.scrollLeft / el.clientWidth)
 }
+// Rotating the iPad changes the slide width; keep the same option on screen.
+function onResize() {
+  if (view.value === 'walk' && slides.value) slides.value.scrollLeft = slides.value.clientWidth * slide.value
+  else centerCarousel()
+}
+onMounted(() => addEventListener('resize', onResize))
+onBeforeUnmount(() => removeEventListener('resize', onResize))
 function showAll() {
   view.value = 'all'
   window.scrollTo({ top: 0 })
@@ -171,18 +178,21 @@ function confirm() {
           <div class="eyebrow dark">{{ q.t }}<template v-if="q.c.name"> · {{ q.c.name }}</template></div>
           <div class="walk-count">Option {{ slide + 1 }} of {{ opts.length }}</div>
         </div>
-        <button class="btn ghost" @click="showAll">See all side by side</button>
+        <button class="btn ghost see-all" @click="showAll"><span class="long">See all side by side</span><span class="short">See all</span></button>
       </div>
 
       <div ref="slides" class="slides" @scroll.passive="onSlideScroll">
         <div v-for="o in opts" :key="o.id" class="slide">
           <article class="big" :class="{ rec: o.id === recommendedId }">
             <div v-if="o.id === recommendedId && o.badge" class="ribbon">★ {{ o.badge }}</div>
+            <div class="big-main">
             <div class="tier">{{ o.tier }}</div>
             <h2 class="big-name">{{ o.name }}</h2>
             <p v-if="o.tagline" class="big-tag">{{ o.tagline }}</p>
             <div class="big-price tabular"><sup>$</sup>{{ dollars(itemsTotal(o.items)) }}</div>
             <div v-if="o.warranty" class="warranty big-w"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
+            </div>
+            <div class="big-detail">
             <ul class="big-features">
               <li v-for="(f, k) in o.features.filter(Boolean)" :key="k">
                 <svg viewBox="0 0 20 20" width="24" height="24" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="currentColor" opacity=".15" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -199,6 +209,7 @@ function confirm() {
                   <td class="tabular">{{ money(it.qty * it.price) }}</td>
                 </tr>
               </table>
+            </div>
             </div>
             <button class="btn take" @click="chooseFromWalk(o.id)">Choose {{ o.name }}</button>
           </article>
@@ -237,7 +248,7 @@ function confirm() {
         <button v-if="!approved" class="btn ghost sm no-print" @click="walk">One at a time</button>
       </div>
 
-      <div ref="track" class="options" :class="{ single: q.o.length === 1 }" @scroll.passive="onScroll">
+      <div ref="track" class="options" :class="[`n${Math.min(q.o.length, 5)}`, { single: q.o.length === 1 }]" @scroll.passive="onScroll">
         <article
           v-for="o in opts" :key="o.id"
           class="opt" :class="{ sel: o.id === selectedId, dim: approved && o.id !== approved.optionId }"
@@ -354,10 +365,17 @@ function confirm() {
 }
 .hero.compact { padding-bottom: 16px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.brand { display: flex; align-items: center; gap: 12px; }
-.brand img { border-radius: 11px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
-.brand-name { font-weight: 700; font-size: 16px; }
-.brand-sub { font-size: 13px; opacity: .65; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand > div { min-width: 0; }
+.brand img { border-radius: 11px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); flex: 0 0 42px; }
+.brand-name { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-sub { font-size: 13px; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top > .row { flex: 0 0 auto; }
+@media (max-width: 420px) {
+  .hero { padding-left: 16px; padding-right: 16px; }
+  .brand-name { font-size: 15px; }
+  .meta > div:last-child { display: none; }
+}
 .meta { text-align: right; font-size: 13px; opacity: .8; }
 .qnum { font-weight: 700; font-size: 14px; }
 .headline { margin-top: 34px; }
@@ -372,6 +390,7 @@ function confirm() {
 /* ---------- Walkthrough ---------- */
 .walk { padding-bottom: calc(var(--safe-bottom) + 110px); }
 .walk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 20px 20px 4px; }
+.see-all .short { display: none; }
 .walk-count { font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin-top: 2px; }
 .slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .slides::-webkit-scrollbar { display: none; }
@@ -381,6 +400,32 @@ function confirm() {
   border: 1px solid var(--line); box-shadow: var(--shadow-lg); padding: 34px 30px 26px;
 }
 .big.rec { border-color: #f6d79b; box-shadow: 0 0 0 3px var(--gold-soft), var(--shadow-lg); }
+.big { display: grid; grid-template-areas: "main" "detail" "take"; }
+.big-main { grid-area: main; min-width: 0; }
+.big-detail { grid-area: detail; min-width: 0; }
+.take { grid-area: take; }
+/* iPad landscape / wide: price + CTA on the left, what's included on the right,
+   so a whole option fits on one screen without scrolling mid-presentation. */
+@media (min-width: 900px) {
+  .big {
+    max-width: 1040px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-rows: 1fr auto; grid-template-areas: "main detail" "take detail";
+    column-gap: 44px; padding: 40px 40px 34px;
+  }
+  .big-main { align-self: center; }
+  .big-detail { align-self: center; border-left: 1px solid var(--line-2); padding-left: 40px; }
+  .big-detail .big-features { border-top: 0; padding-top: 0; }
+  .take { align-self: end; }
+}
+/* Short landscape screens (iPad with Safari bars, phones on their side) */
+@media (min-width: 900px) and (max-height: 820px) {
+  .slide { padding-top: 14px; }
+  .big { padding: 28px 34px 26px; }
+  .big-price { font-size: 60px; margin: 16px 0 16px; }
+  .big-features { gap: 10px; }
+  .big-features li { font-size: 17px; }
+  .walk-head { padding-top: 12px; }
+}
 .big-name { font-size: clamp(32px, 5vw, 44px); font-weight: 800; letter-spacing: -.03em; margin-top: 6px; line-height: 1.05; }
 .big-tag { font-size: 19px; color: var(--ink-2); margin: 10px 0 0; line-height: 1.4; }
 .big-price { font-size: clamp(56px, 9vw, 76px); font-weight: 800; letter-spacing: -.04em; color: var(--navy); line-height: 1; margin: 24px 0 22px; }
@@ -396,9 +441,12 @@ function confirm() {
   border-top: 1px solid var(--line);
 }
 .nav { min-height: 52px; min-width: 120px; border-radius: 14px; font-size: 17px; }
-.steps { flex: 1; display: flex; justify-content: center; gap: 8px; }
-.steps button { width: 10px; height: 10px; padding: 0; border: 0; border-radius: 5px; background: #cfd6e0; transition: all .2s; }
-.steps button.on { width: 28px; background: var(--navy); }
+.steps { flex: 1; display: flex; justify-content: center; gap: 0; min-width: 0; }
+/* 44px tap area around a small visual dot */
+.steps button { width: 44px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.steps button::before { content: ""; width: 10px; height: 10px; border-radius: 5px; background: #cfd6e0; transition: all .2s; }
+.steps button.on::before { width: 28px; background: var(--navy); }
+@media (max-width: 400px) { .steps button { width: 32px; } }
 
 /* ---------- Overview ---------- */
 .body { padding: 26px 16px calc(var(--safe-bottom) + 130px); }
@@ -408,8 +456,26 @@ function confirm() {
 .step { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 800; margin: 4px 2px 6px; }
 .step span { width: 26px; height: 26px; border-radius: 50%; background: var(--navy); color: #fff; font-size: 13px; display: grid; place-items: center; }
 
-.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; align-items: stretch; padding: 22px 0 6px; }
+.options { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; align-items: stretch; padding: 22px 0 6px; }
 .options.single { grid-template-columns: minmax(0, 520px); justify-content: center; }
+/* Column count by number of options, so nothing ends up alone on a row */
+@media (min-width: 721px) {
+  .options.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 820px; margin: 0 auto; }
+  .options.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .options.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .options.n4, .options.n5 { row-gap: 30px; }
+}
+@media (min-width: 1100px) {
+  .options.n3 { gap: 18px; }
+  .options.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+}
+/* iPad portrait: three cards across are ~240px wide, so tighten them */
+@media (min-width: 721px) and (max-width: 1099px) {
+  .options.n3 .opt { padding: 24px 16px 16px; }
+  .options.n3 .opt h3 { font-size: 21px; }
+  .options.n3 .price { font-size: 38px; }
+  .options.n3 .features li { font-size: 14px; }
+}
 .dots { display: none; }
 @media (max-width: 720px) {
   .options:not(.single) {
@@ -421,9 +487,23 @@ function confirm() {
   .dots { display: flex; justify-content: center; gap: 6px; margin-top: 4px; }
   .dots span { width: 7px; height: 7px; border-radius: 4px; background: #cfd6e0; transition: all .2s; }
   .dots span.on { width: 20px; background: var(--navy); }
-  .walk-head .btn { display: none; }
-  .big { padding: 28px 22px 22px; }
-  .nav { min-width: 96px; }
+  .see-all .long { display: none; }
+  .see-all .short { display: inline; }
+  /* Phone walkthrough: tighter so most options fit without scrolling */
+  .hero.compact { padding-top: calc(var(--safe-top) + 10px); padding-bottom: 10px; }
+  .walk-head { padding: 12px 16px 0; }
+  .walk-count { font-size: 19px; }
+  .slide { padding: 20px 12px 6px; }
+  .big { padding: 24px 20px 18px; border-radius: 22px; }
+  .big-name { font-size: 30px; }
+  .big-tag { font-size: 16px; margin-top: 6px; }
+  .big-price { font-size: 52px; margin: 16px 0 14px; }
+  .big-w { font-size: 15px; margin: -4px 0 14px; }
+  .big-features { padding-top: 14px; gap: 10px; margin-bottom: 12px; }
+  .big-features li { font-size: 16px; }
+  .big-features svg { width: 21px; height: 21px; flex-basis: 21px; }
+  .take { min-height: 54px; font-size: 17px; }
+  .nav { min-width: 88px; min-height: 50px; padding: 0 14px; }
 }
 
 .opt {
