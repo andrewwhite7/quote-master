@@ -20,6 +20,8 @@ export interface QuoteOption {
   badge?: string
   /** Customer-facing bullet points. */
   features: string[]
+  /** e.g. "5-year spring warranty". Shown as a badge under the price. */
+  warranty?: string
   items: LineItem[]
 }
 
@@ -53,6 +55,8 @@ export interface CatalogItem {
   cost?: number
   /** e.g. "each", "pair", "ft". Shown after the quantity. */
   unit?: string
+  /** Copied onto an option when this item is added and the option has no warranty yet. */
+  warranty?: string
   /** If present, you pick one when adding the item; its price replaces the base price. */
   variants?: Variant[]
 }
@@ -114,6 +118,11 @@ export interface Settings {
   reviewCount: string
   validDays: number
   terms: string
+  /**
+   * Order options are shown to the customer.
+   * 'high-low' = top-down (Crisara: build bottom-up, present top-down).
+   */
+  presentOrder: 'high-low' | 'low-high' | 'as-built'
   nextNumber: number
   showMargins: boolean
 }
@@ -129,5 +138,5 @@ export interface SharedQuote {
   si: boolean
   o: Array<Omit<QuoteOption, 'items'> & { items: Array<Omit<LineItem, 'cost' | 'id'>> }>
   a: Array<Omit<AddOn, 'cost'>>
-  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount'>
+  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount' | 'presentOrder'>
 }

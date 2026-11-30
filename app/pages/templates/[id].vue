@@ -14,8 +14,13 @@ function addOption() {
   fresh.add(o.id)
   t.value!.options.push(o)
 }
+function onlyRecommend(id: string) {
+  for (const o of t.value!.options) if (o.id !== id) o.badge = ''
+}
 function dupOption(i: number) {
   const c = cloneOption(t.value!.options[i]!)
+  c.badge = ''
+  c.name = `${c.name} (copy)`
   fresh.add(c.id)
   t.value!.options.splice(i + 1, 0, c)
 }
@@ -54,7 +59,7 @@ function remove() {
       <div class="opts">
         <OptionEditor
           v-for="(o, i) in t.options" :key="o.id" :option="o" :index="i" :count="t.options.length" :start-open="fresh.has(o.id)"
-          @remove="t.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)"
+          @remove="t.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)" @highlight="onlyRecommend(o.id)"
         />
         <button class="add-opt" @click="addOption"><span>+</span>Add option</button>
       </div>

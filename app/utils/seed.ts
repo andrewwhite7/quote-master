@@ -21,6 +21,7 @@ export const seedSettings = (): Settings => ({
   rating: '5.0',
   reviewCount: '87',
   validDays: 30,
+  presentOrder: 'high-low',
   terms: 'Prices include parts, labor and cleanup. Payment is due when the work is complete. Warranty terms are as listed for each option.',
   nextNumber: 1001,
   showMargins: true,
@@ -53,9 +54,9 @@ export const seedCatalog = (): CatalogItem[] => [
   { id: 'opn-prog', category: 'Openers', name: 'Remote / Keypad Programming', price: 65, cost: 13 },
 
   // Springs
-  { id: 'spr-1', category: 'Springs', name: 'Package 1 - Repair', price: 650, cost: 99 },
-  { id: 'spr-2', category: 'Springs', name: 'Package 2 - Protect', price: 895, cost: 191 },
-  { id: 'spr-3', category: 'Springs', name: 'Package 3 - TrueSafe Lifetime', price: 1395, cost: 301 },
+  { id: 'spr-1', category: 'Springs', name: 'Package 1 - Repair', price: 650, cost: 99, warranty: '1-year parts & labor warranty' },
+  { id: 'spr-2', category: 'Springs', name: 'Package 2 - Protect', price: 895, cost: 191, warranty: '5-year spring warranty' },
+  { id: 'spr-3', category: 'Springs', name: 'Package 3 - TrueSafe Lifetime', price: 1395, cost: 301, warranty: 'Lifetime spring warranty' },
   {
     id: 'spr-heavy', category: 'Springs', name: 'Heavy Door Upcharge', price: 95, cost: 20,
     description: 'Heavier insulated, wood or oversize door that needs thicker wire springs.',
@@ -104,8 +105,8 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           'Both springs replaced together',
           'Full lubrication and door balance',
           'Complete safety test',
-          '1-year parts & labor warranty',
         ],
+        warranty: '1-year parts & labor warranty',
         items: [li(catalog, 'spr-1')],
       },
       {
@@ -117,8 +118,8 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           'New center bearing',
           'Full lubrication, balance and safety test',
           'Written safety report',
-          '5-year spring warranty',
         ],
+        warranty: '5-year spring warranty',
         items: [li(catalog, 'spr-2')],
       },
       {
@@ -130,9 +131,9 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           'New lift cables and cable drums',
           'Full set of 13-ball nylon rollers',
           '21-point tune-up, every hinge and bracket torqued',
-          'Lifetime spring warranty',
           '2 free annual tune-ups + 1 year of the Safety Club',
         ],
+        warranty: 'Lifetime spring warranty',
         items: [li(catalog, 'spr-3')],
       },
     ],

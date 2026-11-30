@@ -3,7 +3,9 @@ import type { CatalogItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
-const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1] }>()
+// 'highlight' lets the parent clear the ribbon on every other option: only one
+// option can be the recommendation.
+const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1], highlight: [] }>()
 const { state } = useStore()
 const o = props.option
 
@@ -15,6 +17,7 @@ const gm = computed(() => margin(o))
 function addItem(c: CatalogItem | null, variantId?: string) {
   picking.value = false
   o.items.push(c ? lineFromCatalog(c, variantId) : { id: uid(), name: '', qty: 1, price: 0 })
+  if (c?.warranty && !o.warranty) o.warranty = c.warranty
 }
 
 const featureEls = ref<HTMLInputElement[]>([])
@@ -29,6 +32,10 @@ function featureBackspace(i: number, e: KeyboardEvent) {
     o.features.splice(i, 1)
     nextTick(() => featureEls.value[Math.max(0, i - 1)]?.focus())
   }
+}
+function toggleRecommend(on: boolean) {
+  o.badge = on ? 'Most popular' : ''
+  if (on) emit('highlight')
 }
 function removeOption() {
   if (confirm(`Remove "${o.name || 'this option'}"?`)) emit('remove')
@@ -55,9 +62,10 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
         <label class="field"><span>Option name</span><input v-model="o.name" class="input" placeholder="e.g. Protect"></label>
       </div>
       <label class="field"><span>One-line pitch</span><input v-model="o.tagline" class="input" placeholder="Why someone picks this one"></label>
+      <label class="field"><span>Warranty · shown as a badge under the price</span><input v-model="o.warranty" class="input" placeholder="e.g. 5-year spring warranty"></label>
       <label class="toggle">
-        <input type="checkbox" :checked="!!o.badge" @change="o.badge = ($event.target as HTMLInputElement).checked ? 'Most popular' : ''">
-        Highlight as recommended
+        <input type="checkbox" :checked="!!o.badge" @change="toggleRecommend(($event.target as HTMLInputElement).checked)">
+        Recommend this option (only one per quote)
       </label>
       <label v-if="o.badge" class="field"><span>Ribbon text</span><input v-model="o.badge" class="input"></label>
 

@@ -60,6 +60,22 @@ function reset() {
         </div>
       </div>
 
+      <div class="section-title">Presenting</div>
+      <div class="card pad" style="display:grid;gap:10px">
+        <div class="field">
+          <span>Order the customer sees options in</span>
+          <div class="seg">
+            <button :class="{ on: s.presentOrder === 'high-low' }" @click="s.presentOrder = 'high-low'">Best first</button>
+            <button :class="{ on: s.presentOrder === 'low-high' }" @click="s.presentOrder = 'low-high'">Good first</button>
+            <button :class="{ on: s.presentOrder === 'as-built' }" @click="s.presentOrder = 'as-built'">As I arrange</button>
+          </div>
+        </div>
+        <p class="muted" style="font-size:13px;margin:0">
+          Best first is top-down presenting: start with the most complete option and work down, so every option after it feels like a step down rather than an upsell.
+          "Present" on your device walks through one option at a time in this order, then shows them all side by side to choose.
+        </p>
+      </div>
+
       <div class="section-title">While editing</div>
       <div class="card pad">
         <label class="toggle"><input v-model="s.showMargins" type="checkbox">Show my costs and gross margin</label>

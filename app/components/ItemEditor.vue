@@ -65,6 +65,10 @@ function remove() {
           <label class="field"><span>Unit (optional)</span><input v-model="d.unit" class="input" placeholder="each, pair, ft"></label>
         </div>
         <label class="field"><span>Description the customer sees (optional)</span><textarea v-model="d.description" class="input" rows="2" placeholder="What it is and why it matters" /></label>
+        <label class="field">
+          <span>Warranty (optional)</span>
+          <input v-model="d.warranty" class="input" placeholder="e.g. 5-year spring warranty, 1-year labor">
+        </label>
 
         <template v-if="!hasVariants">
           <div class="grid2 prices">

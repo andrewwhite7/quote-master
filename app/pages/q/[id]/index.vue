@@ -34,14 +34,21 @@ const range = computed(() => {
 
 function addOption(src?: QuoteOption) {
   addingOption.value = false
+  // An option pulled in from another template keeps its ribbon only if
+  // nothing on this quote is recommended yet.
   const o = src
-    ? cloneOption(src)
+    ? { ...cloneOption(src), badge: q.value!.options.some((x) => x.badge) ? '' : src.badge }
     : { id: uid(), tier: ['Good', 'Better', 'Best'][q.value!.options.length] ?? `Option ${q.value!.options.length + 1}`, name: '', tagline: '', badge: '', features: [], items: [] }
   fresh.add(o.id)
   q.value!.options.push(o)
 }
+function onlyRecommend(id: string) {
+  for (const o of q.value!.options) if (o.id !== id) o.badge = ''
+}
 function dupOption(i: number) {
   const c = cloneOption(q.value!.options[i]!)
+  c.badge = ''
+  c.name = `${c.name} (copy)`
   fresh.add(c.id)
   q.value!.options.splice(i + 1, 0, c)
 }
@@ -150,7 +157,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
       <div class="opts">
         <OptionEditor
           v-for="(o, i) in q.options" :key="o.id" :option="o" :index="i" :count="q.options.length" :start-open="fresh.has(o.id)"
-          @remove="q.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)"
+          @remove="q.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)" @highlight="onlyRecommend(o.id)"
         />
         <button class="add-opt" @click="addingOption = true"><span>+</span>Add option</button>
       </div>

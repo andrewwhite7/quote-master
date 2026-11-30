@@ -2,13 +2,15 @@
 // The customer-facing quote. Used on-device (hand the iPad over) and from a
 // shared link. It only ever receives SharedQuote, which has no costs in it.
 //
-// Layout choices, from pricing-page research:
-// - One recommended option, made visually dominant (navy card + ribbon) and
-//   pre-selected. On phones the carousel opens centred on it.
-// - Value first: tier, name and pitch above the price; itemised breakdown is
-//   one tap away rather than in the way.
-// - Optional extras in their own block after the main choice.
-// - Trust (rating, who prepared it) and one clear action in the sticky bar.
+// Two views of the same options:
+// - Walkthrough: one option per screen, top-down (most complete first), the way
+//   Crisara and Mello teach it: build bottom-up, present top-down, explain each
+//   one, then let the customer choose. Default when presenting on your device.
+// - Overview: every option side by side ("write the options down"), then
+//   extras, then approve. Default for shared links, and where the walkthrough ends.
+//
+// Visual rules: the dark card is always the customer's current choice, and
+// the ribbon marks the one option you recommend.
 import type { SharedQuote } from '~/utils/types'
 import { money, itemsTotal } from '~/utils/helpers'
 
@@ -24,9 +26,19 @@ const emit = defineEmits<{
 }>()
 
 const q = computed(() => props.quote)
-const recommended = q.value.o.find((o) => o.badge)
-const preselect = recommended ?? (q.value.o.length === 3 ? q.value.o[1] : q.value.o[0])
-const selectedId = ref<string | undefined>(props.approved?.optionId ?? preselect?.id)
+
+const opts = computed(() => {
+  const list = [...q.value.o]
+  const order = q.value.b.presentOrder ?? 'high-low'
+  if (order === 'high-low') list.sort((a, b) => itemsTotal(b.items) - itemsTotal(a.items))
+  if (order === 'low-high') list.sort((a, b) => itemsTotal(a.items) - itemsTotal(b.items))
+  return list
+})
+// Only one recommendation, even if more than one option has a ribbon saved.
+const recommendedId = computed(() => q.value.o.find((o) => o.badge)?.id)
+const preselect = recommendedId.value ?? opts.value[Math.floor((opts.value.length - 1) / 2)]?.id
+
+const selectedId = ref<string | undefined>(props.approved?.optionId ?? preselect)
 const addOnSel = reactive<Record<string, boolean>>(Object.fromEntries(q.value.a.map((a) => [a.id, a.selected])))
 const openItems = reactive<Record<string, boolean>>({})
 
@@ -44,17 +56,49 @@ const issued = computed(() => fmtDate(new Date(q.value.d)))
 const tel = computed(() => 'tel:' + q.value.b.phone.replace(/[^\d+]/g, ''))
 const dollars = (n: number) => money(n).replace('$', '')
 
-// --- phone carousel: open on the recommended card, track which card is in view ---
+// ---------------- view switching ----------------
+const view = ref<'walk' | 'all'>(props.mode === 'device' && !props.approved && q.value.o.length > 1 ? 'walk' : 'all')
+const slide = ref(0)
+const slides = ref<HTMLElement>()
+
+function goSlide(i: number) {
+  slide.value = Math.max(0, Math.min(opts.value.length - 1, i))
+  const el = slides.value
+  if (el) el.scrollTo({ left: el.clientWidth * slide.value, behavior: 'smooth' })
+}
+function onSlideScroll() {
+  const el = slides.value!
+  slide.value = Math.round(el.scrollLeft / el.clientWidth)
+}
+function showAll() {
+  view.value = 'all'
+  window.scrollTo({ top: 0 })
+  nextTick(centerCarousel)
+}
+function walk() {
+  view.value = 'walk'
+  slide.value = 0
+  window.scrollTo({ top: 0 })
+  nextTick(() => slides.value?.scrollTo({ left: 0 }))
+}
+/** "I'll take this one" from the walkthrough: select it and move on to extras + approve. */
+function chooseFromWalk(id: string) {
+  selectedId.value = id
+  showAll()
+}
+
+// ---------------- overview carousel (phones) ----------------
 const track = ref<HTMLElement>()
 const inView = ref(0)
-onMounted(() => {
+function centerCarousel() {
   const el = track.value
   if (!el || getComputedStyle(el).display !== 'flex') return
-  const i = q.value.o.findIndex((o) => o.id === selectedId.value)
+  const i = opts.value.findIndex((o) => o.id === selectedId.value)
   const card = el.children[i] as HTMLElement | undefined
   if (card) el.scrollLeft = card.offsetLeft - (el.clientWidth - card.clientWidth) / 2
   inView.value = Math.max(0, i)
-})
+}
+onMounted(() => { if (view.value === 'all') centerCarousel() })
 function onScroll() {
   const el = track.value!
   const mid = el.scrollLeft + el.clientWidth / 2
@@ -70,7 +114,7 @@ function choose(id: string) {
   if (!props.approved) selectedId.value = id
 }
 
-// --- approval ---
+// ---------------- approval ----------------
 const showSign = ref(false)
 const signedName = ref(q.value.c.name)
 const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty: boolean }>()
@@ -91,7 +135,7 @@ function confirm() {
 
 <template>
   <div class="doc">
-    <header class="hero">
+    <header class="hero" :class="{ compact: view === 'walk' }">
       <div class="wrap top">
         <div class="brand">
           <img src="/icon.svg" alt="" width="42" height="42">
@@ -109,7 +153,7 @@ function confirm() {
         </div>
       </div>
 
-      <div class="wrap headline">
+      <div v-if="view === 'all'" class="wrap headline">
         <div class="eyebrow">{{ q.c.name ? `Prepared for ${q.c.name}` : 'Your quote' }}</div>
         <h1>{{ q.t }}</h1>
         <div v-if="q.c.address" class="addr">{{ q.c.address }}</div>
@@ -120,7 +164,59 @@ function confirm() {
       </div>
     </header>
 
-    <main class="wrap body">
+    <!-- ================= WALKTHROUGH: one option at a time ================= -->
+    <section v-if="view === 'walk'" class="walk">
+      <div class="wrap walk-head">
+        <div>
+          <div class="eyebrow dark">{{ q.t }}<template v-if="q.c.name"> · {{ q.c.name }}</template></div>
+          <div class="walk-count">Option {{ slide + 1 }} of {{ opts.length }}</div>
+        </div>
+        <button class="btn ghost" @click="showAll">See all side by side</button>
+      </div>
+
+      <div ref="slides" class="slides" @scroll.passive="onSlideScroll">
+        <div v-for="o in opts" :key="o.id" class="slide">
+          <article class="big" :class="{ rec: o.id === recommendedId }">
+            <div v-if="o.id === recommendedId && o.badge" class="ribbon">★ {{ o.badge }}</div>
+            <div class="tier">{{ o.tier }}</div>
+            <h2 class="big-name">{{ o.name }}</h2>
+            <p v-if="o.tagline" class="big-tag">{{ o.tagline }}</p>
+            <div class="big-price tabular"><sup>$</sup>{{ dollars(itemsTotal(o.items)) }}</div>
+            <div v-if="o.warranty" class="warranty big-w"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
+            <ul class="big-features">
+              <li v-for="(f, k) in o.features.filter(Boolean)" :key="k">
+                <svg viewBox="0 0 20 20" width="24" height="24" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="currentColor" opacity=".15" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <span>{{ f }}</span>
+              </li>
+            </ul>
+            <div v-if="q.si && o.items.length > 1" class="items">
+              <button class="items-toggle" @click="openItems[o.id] = !openItems[o.id]">
+                {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
+              </button>
+              <table v-if="openItems[o.id]">
+                <tr v-for="(it, k) in o.items" :key="k">
+                  <td>{{ it.name }}<span v-if="it.qty !== 1" class="x"> × {{ it.qty }}</span></td>
+                  <td class="tabular">{{ money(it.qty * it.price) }}</td>
+                </tr>
+              </table>
+            </div>
+            <button class="btn take" @click="chooseFromWalk(o.id)">Choose {{ o.name }}</button>
+          </article>
+        </div>
+      </div>
+
+      <div class="wrap walk-nav no-print">
+        <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)">‹ Back</button>
+        <div class="steps">
+          <button v-for="(o, i) in opts" :key="o.id" :class="{ on: i === slide }" :aria-label="o.name" @click="goSlide(i)" />
+        </div>
+        <button v-if="slide < opts.length - 1" class="btn primary nav" @click="goSlide(slide + 1)">Next ›</button>
+        <button v-else class="btn primary nav" @click="showAll">Compare all</button>
+      </div>
+    </section>
+
+    <!-- ================= OVERVIEW: all options side by side ================= -->
+    <main v-else class="wrap body">
       <div v-if="approved" class="approved-banner">
         <div class="tick">✓</div>
         <div>
@@ -135,19 +231,24 @@ function confirm() {
         {{ q.note }}
       </div>
 
-      <h2 v-if="q.o.length > 1" class="step"><span>1</span>{{ approved ? 'Your choice' : 'Choose your option' }}</h2>
+      <div v-if="q.o.length > 1" class="row step-row">
+        <h2 class="step"><span>1</span>{{ approved ? 'Your choice' : 'Choose your option' }}</h2>
+        <span class="spacer" />
+        <button v-if="!approved" class="btn ghost sm no-print" @click="walk">One at a time</button>
+      </div>
 
       <div ref="track" class="options" :class="{ single: q.o.length === 1 }" @scroll.passive="onScroll">
         <article
-          v-for="o in q.o" :key="o.id"
-          class="opt" :class="{ sel: o.id === selectedId, rec: o.id === recommended?.id, dim: approved && o.id !== approved.optionId }"
+          v-for="o in opts" :key="o.id"
+          class="opt" :class="{ sel: o.id === selectedId, dim: approved && o.id !== approved.optionId }"
           @click="choose(o.id)"
         >
-          <div v-if="o.badge" class="ribbon">★ {{ o.badge }}</div>
+          <div v-if="o.id === recommendedId && o.badge" class="ribbon">★ {{ o.badge }}</div>
           <div class="tier">{{ o.tier }}</div>
           <h3>{{ o.name }}</h3>
           <p v-if="o.tagline" class="tagline">{{ o.tagline }}</p>
           <div class="price tabular"><sup>$</sup>{{ dollars(itemsTotal(o.items)) }}</div>
+          <div v-if="o.warranty" class="warranty"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
           <ul class="features">
             <li v-for="(f, i) in o.features.filter(Boolean)" :key="i">
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="currentColor" opacity=".15" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -166,12 +267,12 @@ function confirm() {
             </table>
           </div>
           <div class="pick">
-            <span class="radio" />{{ o.id === selectedId ? 'Selected' : 'Choose ' + o.name }}
+            <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose ' + o.name }}
           </div>
         </article>
       </div>
       <div v-if="q.o.length > 1" class="dots no-print">
-        <span v-for="(o, i) in q.o" :key="o.id" :class="{ on: i === inView }" />
+        <span v-for="(o, i) in opts" :key="o.id" :class="{ on: i === inView }" />
       </div>
 
       <section v-if="q.a.length" class="addons">
@@ -194,7 +295,7 @@ function confirm() {
       </section>
     </main>
 
-    <div v-if="!approved && selected" class="bar no-print">
+    <div v-if="view === 'all' && !approved && selected" class="bar no-print">
       <div class="wrap bar-inner">
         <div class="bar-text">
           <div class="bar-label ellipsis">{{ selected.name }}<template v-if="addOnTotal"> + extras</template></div>
@@ -210,7 +311,7 @@ function confirm() {
     <div v-if="showSign" class="sheet-backdrop" @click.self="showSign = false">
       <div class="sheet">
         <div class="grab" />
-        <div class="sheet-head"><h2>Approve your quote</h2><button class="btn ghost sm" @click="showSign = false">Cancel</button></div>
+        <div class="sheet-head"><h2>Your agreement</h2><button class="btn ghost sm" @click="showSign = false">Cancel</button></div>
         <div class="summary-box">
           <div class="row"><span>{{ selected?.tier }} · {{ selected?.name }}</span><span class="spacer" /><span class="tabular">{{ money(selected ? itemsTotal(selected.items) : 0) }}</span></div>
           <div v-for="a in q.a.filter(x => addOnSel[x.id])" :key="a.id" class="row"><span>{{ a.name }}</span><span class="spacer" /><span class="tabular">{{ money(a.price) }}</span></div>
@@ -251,6 +352,7 @@ function confirm() {
     linear-gradient(165deg, var(--navy) 0%, var(--navy-ink) 100%);
   padding: calc(var(--safe-top) + 16px) 20px 30px;
 }
+.hero.compact { padding-bottom: 16px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand img { border-radius: 11px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
@@ -260,19 +362,52 @@ function confirm() {
 .qnum { font-weight: 700; font-size: 14px; }
 .headline { margin-top: 34px; }
 .eyebrow { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; opacity: .65; }
+.eyebrow.dark { color: var(--ink-3); opacity: 1; }
 .hero h1 { font-size: clamp(30px, 5.2vw, 46px); font-weight: 800; margin-top: 6px; letter-spacing: -.028em; line-height: 1.08; }
 .addr { opacity: .7; margin-top: 6px; }
 .trust { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .14); font-size: 13px; font-weight: 600; }
 .stars { color: #fbbf24; letter-spacing: 1px; }
 
+/* ---------- Walkthrough ---------- */
+.walk { padding-bottom: calc(var(--safe-bottom) + 110px); }
+.walk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 20px 20px 4px; }
+.walk-count { font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin-top: 2px; }
+.slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.slides::-webkit-scrollbar { display: none; }
+.slide { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; padding: 26px 16px 8px; display: flex; justify-content: center; }
+.big {
+  position: relative; width: 100%; max-width: 720px; background: #fff; border-radius: 26px;
+  border: 1px solid var(--line); box-shadow: var(--shadow-lg); padding: 34px 30px 26px;
+}
+.big.rec { border-color: #f6d79b; box-shadow: 0 0 0 3px var(--gold-soft), var(--shadow-lg); }
+.big-name { font-size: clamp(32px, 5vw, 44px); font-weight: 800; letter-spacing: -.03em; margin-top: 6px; line-height: 1.05; }
+.big-tag { font-size: 19px; color: var(--ink-2); margin: 10px 0 0; line-height: 1.4; }
+.big-price { font-size: clamp(56px, 9vw, 76px); font-weight: 800; letter-spacing: -.04em; color: var(--navy); line-height: 1; margin: 24px 0 22px; }
+.big-price sup { font-size: .42em; vertical-align: top; position: relative; top: .2em; margin-right: 3px; }
+.big-features { list-style: none; padding: 20px 0 0; margin: 0 0 18px; display: grid; gap: 14px; border-top: 1px solid var(--line-2); }
+.big-features li { display: flex; gap: 12px; align-items: flex-start; font-size: 19px; line-height: 1.35; }
+.big-features svg { flex: 0 0 24px; color: var(--green); }
+.take { width: 100%; min-height: 58px; font-size: 18px; border-radius: 16px; margin-top: 6px; background: var(--navy); border-color: var(--navy); color: #fff; }
+.walk-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-width: none;
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px calc(var(--safe-bottom) + 12px);
+  background: rgba(255, 255, 255, .92); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
+  border-top: 1px solid var(--line);
+}
+.nav { min-height: 52px; min-width: 120px; border-radius: 14px; font-size: 17px; }
+.steps { flex: 1; display: flex; justify-content: center; gap: 8px; }
+.steps button { width: 10px; height: 10px; padding: 0; border: 0; border-radius: 5px; background: #cfd6e0; transition: all .2s; }
+.steps button.on { width: 28px; background: var(--navy); }
+
+/* ---------- Overview ---------- */
 .body { padding: 26px 16px calc(var(--safe-bottom) + 130px); }
 .note { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 22px; line-height: 1.55; color: var(--ink-2); white-space: pre-line; }
 .note-from { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin-bottom: 4px; white-space: normal; }
+.step-row { margin: 4px 0 6px; }
 .step { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 800; margin: 4px 2px 6px; }
 .step span { width: 26px; height: 26px; border-radius: 50%; background: var(--navy); color: #fff; font-size: 13px; display: grid; place-items: center; }
 
-/* Option cards */
 .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; align-items: stretch; padding: 22px 0 6px; }
 .options.single { grid-template-columns: minmax(0, 520px); justify-content: center; }
 .dots { display: none; }
@@ -286,20 +421,21 @@ function confirm() {
   .dots { display: flex; justify-content: center; gap: 6px; margin-top: 4px; }
   .dots span { width: 7px; height: 7px; border-radius: 4px; background: #cfd6e0; transition: all .2s; }
   .dots span.on { width: 20px; background: var(--navy); }
+  .walk-head .btn { display: none; }
+  .big { padding: 28px 22px 22px; }
+  .nav { min-width: 96px; }
 }
 
 .opt {
   position: relative; background: #fff; border-radius: 22px; padding: 26px 22px 20px;
   border: 1px solid var(--line); box-shadow: var(--shadow); cursor: pointer;
   display: flex; flex-direction: column;
-  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, opacity .2s;
+  transition: transform .2s ease, box-shadow .2s ease, background .2s ease, color .2s ease, opacity .2s;
 }
-.opt.sel { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue), var(--shadow-lg); }
 .opt.dim { opacity: .4; }
-/* Recommended: inverted, slightly larger on wide screens */
-.opt.rec { background: linear-gradient(170deg, #21456c 0%, var(--navy-ink) 100%); color: #fff; border-color: transparent; }
-.opt.rec.sel { box-shadow: 0 0 0 3px var(--gold), var(--shadow-lg); }
-@media (min-width: 721px) { .opt.rec { transform: scale(1.03); z-index: 1; } }
+/* The customer's current choice: inverted navy, lifted */
+.opt.sel { background: linear-gradient(170deg, #21456c 0%, var(--navy-ink) 100%); color: #fff; border-color: transparent; box-shadow: var(--shadow-lg); }
+@media (min-width: 721px) { .opt.sel { transform: translateY(-6px); } }
 
 .ribbon {
   position: absolute; top: -13px; left: 50%; transform: translateX(-50%);
@@ -308,27 +444,34 @@ function confirm() {
   padding: 6px 14px; border-radius: 999px; box-shadow: 0 6px 16px rgba(245, 158, 11, .4); white-space: nowrap;
 }
 .tier { font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--blue); }
-.rec .tier { color: #8ec2ff; }
+.sel .tier { color: #8ec2ff; }
 .opt h3 { font-size: 24px; font-weight: 800; margin-top: 4px; letter-spacing: -.02em; }
 .tagline { color: var(--ink-2); margin: 6px 0 0; font-size: 15px; line-height: 1.4; }
-.rec .tagline { color: rgba(255, 255, 255, .75); }
+.sel .tagline { color: rgba(255, 255, 255, .75); }
 .price { font-size: 46px; font-weight: 800; letter-spacing: -.035em; margin: 18px 0 14px; color: var(--navy); line-height: 1; }
 .price sup { font-size: 22px; vertical-align: top; position: relative; top: 4px; margin-right: 2px; font-weight: 700; }
-.rec .price { color: #fff; }
+.sel .price { color: #fff; }
+.warranty {
+  display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
+  margin: -4px 0 14px; padding: 6px 12px 6px 9px; border-radius: 10px;
+  background: var(--green-soft); color: #0a7a53; font-size: 14px; font-weight: 700;
+}
+.sel .warranty { background: rgba(94, 234, 212, .14); color: #5eead4; }
+.big-w { font-size: 17px; padding: 8px 14px 8px 11px; margin: -6px 0 20px; }
 .features { list-style: none; padding: 16px 0 0; margin: 0 0 14px; display: grid; gap: 10px; flex: 1; border-top: 1px solid var(--line-2); align-content: start; }
-.rec .features { border-top-color: rgba(255, 255, 255, .12); }
+.sel .features { border-top-color: rgba(255, 255, 255, .12); }
 .features li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.38; }
 .features svg { flex: 0 0 20px; color: var(--green); }
-.rec .features svg { color: #5eead4; }
+.sel .features svg { color: #5eead4; }
 
 .items { margin-bottom: 12px; }
 .items-toggle { background: none; border: 0; padding: 8px 0; min-height: 40px; color: var(--blue); font-weight: 600; font-size: 14px; }
-.rec .items-toggle { color: #8ec2ff; }
+.sel .items-toggle { color: #8ec2ff; }
 .items-toggle span { display: inline-block; transition: transform .2s; }
 .items-toggle .flip { transform: rotate(180deg); }
 .items table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .items td { padding: 6px 0; color: var(--ink-2); vertical-align: top; border-top: 1px solid var(--line-2); }
-.rec .items td { color: rgba(255, 255, 255, .8); border-top-color: rgba(255, 255, 255, .1); }
+.sel .items td { color: rgba(255, 255, 255, .8); border-top-color: rgba(255, 255, 255, .1); }
 .items td:last-child { text-align: right; padding-left: 10px; white-space: nowrap; }
 .x { opacity: .6; }
 
@@ -336,11 +479,9 @@ function confirm() {
   display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; border-radius: 14px;
   background: var(--bg); font-weight: 700; color: var(--ink-2); transition: background .15s, color .15s;
 }
-.rec .pick { background: rgba(255, 255, 255, .1); color: #fff; }
 .radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; opacity: .6; transition: all .15s; }
-.opt.sel .pick { background: var(--blue); color: #fff; }
-.opt.rec.sel .pick { background: var(--gold); color: #3d2600; }
-.opt.sel .radio { opacity: 1; background: #fff; border-color: #fff; box-shadow: inset 0 0 0 4px currentColor; }
+.opt.sel .pick { background: var(--gold); color: #3d2600; }
+.opt.sel .radio { opacity: 1; background: #fff; border-color: #fff; box-shadow: inset 0 0 0 5px #3d2600; }
 
 /* Extras */
 .addons { margin-top: 34px; }
