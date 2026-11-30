@@ -2,6 +2,8 @@
 // Hand-the-iPad-over view. Approval and signature save straight onto the quote.
 import { toShared } from '~/utils/share'
 
+definePageMeta({ layout: false })
+
 const route = useRoute()
 const { state } = useStore()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))

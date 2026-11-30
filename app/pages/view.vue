@@ -5,6 +5,8 @@ import type { SharedQuote } from '~/utils/types'
 import { decodeQuote } from '~/utils/share'
 import { money } from '~/utils/helpers'
 
+definePageMeta({ layout: false })
+
 const quote = ref<SharedQuote | null>(null)
 const error = ref(false)
 const approved = ref<{ optionId: string, signedName: string, at: string, total: number } | null>(null)

@@ -1,13 +1,23 @@
 <script setup lang="ts">
-import { cloneOption, money, uid } from '~/utils/helpers'
+import { cloneOption, catalogPrice, uid } from '~/utils/helpers'
+
+definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
 const { state } = useStore()
 const t = computed(() => state.templates.find((x) => x.id === route.params.id))
+const fresh = reactive(new Set<string>())
 
 function addOption() {
-  t.value!.options.push({ id: uid(), tier: `Option ${t.value!.options.length + 1}`, name: '', tagline: '', badge: '', features: [], items: [] })
+  const o = { id: uid(), tier: ['Good', 'Better', 'Best'][t.value!.options.length] ?? `Option ${t.value!.options.length + 1}`, name: '', tagline: '', badge: '', features: [], items: [] }
+  fresh.add(o.id)
+  t.value!.options.push(o)
+}
+function dupOption(i: number) {
+  const c = cloneOption(t.value!.options[i]!)
+  fresh.add(c.id)
+  t.value!.options.splice(i + 1, 0, c)
 }
 function moveOption(i: number, dir: -1 | 1) {
   const o = t.value!.options
@@ -21,53 +31,53 @@ function toggleAddOn(id: string) {
   else a.push(id)
 }
 function remove() {
-  if (!confirm(`Delete the "${t.value!.name}" template?`)) return
+  if (!confirm(`Delete the "${t.value!.name}" template? Quotes already written from it are kept.`)) return
   state.templates.splice(state.templates.indexOf(t.value!), 1)
-  router.replace('/templates')
+  router.replace('/pricebook?tab=templates')
 }
 </script>
 
 <template>
   <div v-if="t">
     <header class="topbar">
-      <NuxtLink to="/templates" class="btn ghost sm" style="padding-left:0">‹ Templates</NuxtLink>
-      <h1 style="text-align:center">{{ t.name }}</h1>
-      <button class="btn ghost sm danger" @click="remove">Delete</button>
+      <div class="side"><NuxtLink to="/pricebook?tab=templates" class="btn ghost sm" style="padding-left:4px">‹ Templates</NuxtLink></div>
+      <h1>{{ t.name || 'Template' }}</h1>
+      <div class="side end"><button class="btn ghost sm danger" @click="remove">Delete</button></div>
     </header>
-    <div class="page">
-      <div class="card grid2" style="padding:14px">
-        <label class="field"><span>Template name (also the quote title)</span><input v-model="t.name" class="input"></label>
-        <label class="field"><span>Category</span><input v-model="t.category" class="input"></label>
+    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+      <div class="card pad grid2" style="margin-top:4px">
+        <label class="field"><span>Template name (becomes the quote title)</span><input v-model="t.name" class="input"></label>
+        <label class="field"><span>Category</span><input v-model="t.category" class="input" placeholder="Springs, Openers, Doors…"></label>
       </div>
 
-      <div class="section-title">Options</div>
+      <div class="section-title">Options <span class="count">{{ t.options.length }}</span></div>
       <div class="opts">
         <OptionEditor
-          v-for="(o, i) in t.options" :key="o.id" :option="o" :index="i" :count="t.options.length"
-          @remove="t.options.splice(i, 1)" @duplicate="t.options.splice(i + 1, 0, cloneOption(o))" @move="moveOption(i, $event)"
+          v-for="(o, i) in t.options" :key="o.id" :option="o" :index="i" :count="t.options.length" :start-open="fresh.has(o.id)"
+          @remove="t.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)"
         />
         <button class="add-opt" @click="addOption"><span>+</span>Add option</button>
       </div>
 
       <div class="section-title">Extras offered with this template</div>
-      <div class="card" style="padding:6px 14px">
-        <label v-for="c in state.catalog" :key="c.id" class="row extra">
-          <input type="checkbox" :checked="t.addOnIds.includes(c.id)" style="width:20px;height:20px" @change="toggleAddOn(c.id)">
-          <span style="flex:1">{{ c.name }}</span>
-          <span class="tabular muted">{{ money(c.price) }}</span>
+      <div class="list">
+        <label v-for="c in state.catalog" :key="c.id" class="list-row" style="cursor:pointer">
+          <input type="checkbox" :checked="t.addOnIds.includes(c.id)" style="width:22px;height:22px;accent-color:var(--blue)" @change="toggleAddOn(c.id)">
+          <span class="grow"><span>{{ c.name }}</span><div class="sub">{{ c.category }}</div></span>
+          <span class="tabular muted">{{ catalogPrice(c) }}</span>
         </label>
       </div>
     </div>
   </div>
+  <div v-else class="page empty"><h2>Template not found</h2><NuxtLink to="/pricebook?tab=templates" class="btn" style="margin-top:12px">Back</NuxtLink></div>
 </template>
 
 <style scoped>
-.opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
-@media (max-width: 400px) { .opts { grid-template-columns: 1fr; } }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .add-opt {
-  min-height: 140px; border: 2px dashed var(--line); border-radius: var(--radius); background: transparent;
-  color: var(--blue); font-weight: 700; font-size: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 64px; border: 2px dashed #cfd6e0; border-radius: var(--radius); background: transparent;
+  color: var(--blue); font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 8px;
 }
-.add-opt span { font-size: 32px; line-height: 1; }
-.extra { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.add-opt span { font-size: 24px; line-height: 1; }
 </style>

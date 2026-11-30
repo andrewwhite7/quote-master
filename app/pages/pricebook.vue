@@ -1,60 +1,118 @@
 <script setup lang="ts">
-import { uid } from '~/utils/helpers'
+import type { CatalogItem } from '~/utils/types'
+import { money, optionTotal, catalogPrice, uid } from '~/utils/helpers'
 
 const { state } = useStore()
+const route = useRoute()
+const router = useRouter()
+
+const tab = computed({
+  get: () => (route.query.tab === 'templates' ? 'templates' : 'items'),
+  set: (v) => router.replace({ query: v === 'templates' ? { tab: 'templates' } : {} }),
+})
+
+// --- items ---
 const search = ref('')
+const cat = ref('All')
+const editing = ref<CatalogItem | null>(null)
+const creating = ref(false)
+const cats = computed(() => ['All', ...new Set(state.catalog.map((c) => c.category))])
 const groups = computed(() => {
   const s = search.value.trim().toLowerCase()
-  const m = new Map<string, typeof state.catalog>()
+  const m = new Map<string, CatalogItem[]>()
   for (const c of state.catalog) {
+    if (cat.value !== 'All' && c.category !== cat.value) continue
     if (s && !c.name.toLowerCase().includes(s)) continue
     if (!m.has(c.category)) m.set(c.category, [])
     m.get(c.category)!.push(c)
   }
-  return [...m]
+  return [...m].sort((a, b) => a[0].localeCompare(b[0]))
 })
-function add() {
-  state.catalog.unshift({ id: uid(), category: 'Other', name: '', price: 0 })
-  search.value = ''
+const gm = (c: CatalogItem) => (c.price > 0 && c.cost ? Math.round(((c.price - c.cost) / c.price) * 100) : null)
+
+// --- templates ---
+function newTemplate() {
+  const t = { id: uid(), name: 'New template', category: 'Custom', options: [], addOnIds: [] }
+  state.templates.push(t)
+  router.push(`/templates/${t.id}`)
 }
-function remove(id: string) {
-  const i = state.catalog.findIndex((c) => c.id === id)
-  if (i >= 0) state.catalog.splice(i, 1)
-}
-const num = (v: string) => Number(v) || 0
 </script>
 
 <template>
   <div>
-    <header class="topbar">
-      <NuxtLink to="/templates" class="btn ghost sm" style="padding-left:0">‹ Templates</NuxtLink>
-      <h1 style="text-align:center">Pricebook</h1>
-      <button class="btn primary sm" @click="add">+ Item</button>
-    </header>
-    <div class="page">
-      <p class="muted" style="margin:4px 4px 12px">Items you can drop into any option or offer as an extra. Editing a price here doesn't change templates or quotes that already use it.</p>
-      <input v-model="search" class="input" placeholder="Search">
-      <template v-for="[cat, items] in groups" :key="cat">
-        <div class="section-title">{{ cat }}</div>
-        <div class="card" style="padding:4px 12px">
-          <div v-for="c in items" :key="c.id" class="pb">
-            <input v-model="c.name" class="input bare" style="flex:1;min-width:160px" placeholder="Name">
-            <input v-model="c.category" class="input bare cat" placeholder="Category">
-            <label class="money-in"><span>$</span><input :value="c.price" class="input tabular" inputmode="decimal" @input="c.price = num(($event.target as HTMLInputElement).value)"></label>
-            <label class="money-in cost"><span>c</span><input :value="c.cost ?? ''" class="input tabular" inputmode="decimal" placeholder="cost" @input="c.cost = num(($event.target as HTMLInputElement).value)"></label>
-            <button class="btn ghost sm icon danger" @click="remove(c.id)">✕</button>
+    <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
+      <div class="row">
+        <h1 class="large-title" style="flex:1">Pricebook</h1>
+        <button v-if="tab === 'items'" class="btn primary" style="border-radius:22px" @click="creating = true">+ Item</button>
+        <button v-else class="btn primary" style="border-radius:22px" @click="newTemplate">+ Template</button>
+      </div>
+
+      <div class="seg" style="margin-bottom:14px">
+        <button :class="{ on: tab === 'items' }" @click="tab = 'items'">Items · {{ state.catalog.length }}</button>
+        <button :class="{ on: tab === 'templates' }" @click="tab = 'templates'">Templates · {{ state.templates.length }}</button>
+      </div>
+
+      <template v-if="tab === 'items'">
+        <input v-model="search" class="input" type="search" placeholder="Search items">
+        <div class="pills" style="margin:12px 0 4px">
+          <button v-for="c in cats" :key="c" :class="{ on: c === cat }" @click="cat = c">{{ c }}</button>
+        </div>
+
+        <div v-if="!state.catalog.length" class="card empty" style="margin-top:14px">
+          <h2>Your pricebook is empty</h2>
+          <p class="muted">Add the parts, labor and packages you sell. Give an item options (sizes, grades) when the price depends on them.</p>
+          <button class="btn primary" @click="creating = true">Add first item</button>
+        </div>
+
+        <template v-for="[name, items] in groups" :key="name">
+          <div class="section-title">{{ name }} <span class="count">{{ items.length }}</span></div>
+          <div class="list">
+            <button v-for="c in items" :key="c.id" class="list-row" @click="editing = c">
+              <span class="grow">
+                <strong>{{ c.name }}</strong>
+                <div class="sub">
+                  <template v-if="c.variants?.length">{{ c.variants.length }} options · {{ c.variants.map(v => v.name).join(', ') }}</template>
+                  <template v-else-if="c.description">{{ c.description }}</template>
+                  <template v-else>{{ c.unit || 'No description' }}</template>
+                </div>
+              </span>
+              <span style="text-align:right">
+                <div class="tabular" style="font-weight:700;white-space:nowrap">{{ catalogPrice(c) }}</div>
+                <div v-if="state.settings.showMargins && !c.variants?.length && gm(c) !== null" class="gm">{{ gm(c) }}% GM</div>
+              </span>
+              <span class="chev">›</span>
+            </button>
           </div>
+        </template>
+      </template>
+
+      <template v-else>
+        <p class="muted" style="margin:0 4px 14px;font-size:15px">
+          A template is a set of options that loads into a new quote in one tap. Build one here from your pricebook, or open any quote and use <strong>More → Save as template</strong>.
+        </p>
+        <div class="list">
+          <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row">
+            <span class="tpl-ico">{{ t.options.length }}</span>
+            <span class="grow">
+              <strong>{{ t.name }}</strong>
+              <div class="sub">{{ t.options.map(o => o.name || o.tier).join(' · ') || 'No options yet' }}</div>
+            </span>
+            <span class="tabular muted" style="font-size:14px;white-space:nowrap">
+              {{ t.options.length ? `from ${money(Math.min(...t.options.map(optionTotal)))}` : '' }}
+            </span>
+            <span class="chev">›</span>
+          </NuxtLink>
         </div>
       </template>
     </div>
+
+    <ItemEditor v-if="creating" :default-category="cat !== 'All' ? cat : ''" @close="creating = false" />
+    <ItemEditor v-if="editing" :item="editing" @close="editing = null" />
   </div>
 </template>
 
 <style scoped>
-.pb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.cat { width: 110px; color: var(--ink-3); font-size: 14px; }
-.money-in { position: relative; width: 96px; }
-.money-in span { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--ink-3); font-size: 14px; }
-.money-in .input { padding-left: 20px; text-align: right; }
-.money-in.cost .input { background: #fafbfc; color: var(--ink-3); }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.gm { font-size: 11px; font-weight: 700; color: var(--green); margin-top: 2px; }
+.tpl-ico { flex: 0 0 40px; height: 40px; border-radius: 12px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; }
 </style>

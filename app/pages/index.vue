@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { QuoteStatus } from '~/utils/types'
+import type { Quote, QuoteStatus } from '~/utils/types'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
 
 const { state, newQuote } = useStore()
@@ -16,13 +16,25 @@ const quotes = computed(() => {
     && (!s || [q.customer.name, q.customer.address, q.title, String(q.number)].some((x) => x.toLowerCase().includes(s))))
 })
 
-function range(q: typeof state.quotes[number]) {
+const stats = computed(() => {
+  const month = new Date().toISOString().slice(0, 7)
+  const sent = state.quotes.filter((q) => q.status === 'sent')
+  const won = state.quotes.filter((q) => q.status === 'approved' && q.approval?.at.startsWith(month))
+  return {
+    openCount: sent.length,
+    wonCount: won.length,
+    wonTotal: won.reduce((s, q) => s + (q.approval?.total ?? 0), 0),
+  }
+})
+
+function range(q: Quote) {
   if (q.approval) return money(q.approval.total)
   const t = q.options.map(optionTotal)
   if (!t.length) return '-'
   const lo = Math.min(...t), hi = Math.max(...t)
-  return lo === hi ? money(lo) : `${money(lo)} - ${money(hi)}`
+  return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
 }
+const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
 
 function start(templateId?: string) {
   const q = newQuote(templateId)
@@ -32,73 +44,92 @@ function start(templateId?: string) {
 
 <template>
   <div>
-    <header class="topbar">
-      <h1>Quotes</h1>
-      <NuxtLink to="/templates" class="btn ghost sm">Templates</NuxtLink>
-      <NuxtLink to="/settings" class="btn ghost sm">Settings</NuxtLink>
-    </header>
-
-    <div class="page">
-      <div class="row" style="gap:8px">
-        <input v-model="search" class="input" placeholder="Search name, address, #">
+    <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
+      <div class="row">
+        <h1 class="large-title" style="flex:1">Quotes</h1>
+        <button class="btn primary new" @click="choosing = true">+ New quote</button>
       </div>
-      <div class="filters">
+
+      <div v-if="state.quotes.length" class="stats">
+        <button class="stat" @click="filter = 'sent'">
+          <span class="stat-n">{{ stats.openCount }}</span>
+          <span class="stat-l">Waiting on customer</span>
+        </button>
+        <button class="stat" @click="filter = 'approved'">
+          <span class="stat-n green tabular">{{ money(stats.wonTotal) }}</span>
+          <span class="stat-l">Approved this month ({{ stats.wonCount }})</span>
+        </button>
+      </div>
+
+      <input v-model="search" class="input" type="search" placeholder="Search name, address or quote #">
+      <div class="pills" style="margin:12px 0 14px">
         <button v-for="f in ['all', 'draft', 'sent', 'approved', 'declined'] as const" :key="f" :class="{ on: filter === f }" @click="filter = f">{{ f }}</button>
       </div>
 
-      <div v-if="!state.quotes.length" class="empty card">
-        <h2>No quotes yet</h2>
-        <p class="muted">Tap a template below to start one. It takes about ten seconds.</p>
+      <div v-if="!state.quotes.length" class="card empty">
+        <div class="hero-ico">＋</div>
+        <h2>Write your first quote</h2>
+        <p class="muted" style="margin:0 0 18px">Pick a template and your good / better / best options load in one tap.</p>
+        <button class="btn primary" @click="choosing = true">New quote</button>
       </div>
+      <div v-else-if="!quotes.length" class="muted" style="text-align:center;padding:30px">No quotes match.</div>
 
-      <NuxtLink v-for="q in quotes" :key="q.id" :to="`/q/${q.id}`" class="card qrow">
-        <div style="min-width:0;flex:1">
-          <div class="row" style="gap:8px">
-            <strong class="ellipsis">{{ q.customer.name || 'No name' }}</strong>
-            <span class="chip" :class="q.status">{{ q.status }}</span>
-          </div>
-          <div class="muted ellipsis" style="font-size:14px;margin-top:2px">#{{ q.number }} · {{ q.title }} · {{ quoteDate(q) }}</div>
-        </div>
-        <div class="tabular" style="font-weight:700;white-space:nowrap">{{ range(q) }}</div>
-      </NuxtLink>
+      <div v-else class="list">
+        <NuxtLink v-for="q in quotes" :key="q.id" :to="`/q/${q.id}`" class="list-row">
+          <span class="avatar" :class="q.status">{{ initials(q.customer.name) }}</span>
+          <span class="grow">
+            <span class="row" style="gap:8px">
+              <strong class="ellipsis">{{ q.customer.name || 'No name yet' }}</strong>
+            </span>
+            <div class="sub">#{{ q.number }} · {{ q.title }} · {{ quoteDate(q) }}</div>
+          </span>
+          <span style="text-align:right">
+            <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
+            <span class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
+          </span>
+        </NuxtLink>
+      </div>
     </div>
 
-    <!-- New quote launcher -->
-    <div class="fab-wrap no-print">
-      <div v-if="choosing" class="launcher card">
-        <button v-for="t in state.templates" :key="t.id" class="launch" @click="start(t.id)">
-          <strong>{{ t.name }}</strong>
-          <span class="muted">{{ t.options.length }} options</span>
-        </button>
-        <button class="launch" @click="start()">
-          <strong>Blank quote</strong>
-          <span class="muted">Start from scratch</span>
-        </button>
+    <div v-if="choosing" class="sheet-backdrop" @click.self="choosing = false">
+      <div class="sheet">
+        <div class="grab" />
+        <div class="sheet-head"><h2>New quote</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
+        <div class="tpls">
+          <button v-for="t in state.templates" :key="t.id" class="tpl" @click="start(t.id)">
+            <span class="tpl-cat">{{ t.category }}</span>
+            <strong>{{ t.name }}</strong>
+            <span class="muted">{{ t.options.length }} option{{ t.options.length === 1 ? '' : 's' }}<template v-if="t.options.length"> · from {{ money(Math.min(...t.options.map(optionTotal))) }}</template></span>
+          </button>
+          <button class="tpl blank" @click="start()">
+            <span class="tpl-cat">Blank</span>
+            <strong>Start from scratch</strong>
+            <span class="muted">Build options from your pricebook</span>
+          </button>
+        </div>
+        <NuxtLink to="/pricebook?tab=templates" class="btn ghost block" style="margin-top:8px">Manage templates</NuxtLink>
       </div>
-      <button class="fab" :class="{ open: choosing }" @click="choosing = !choosing">
-        <span>+</span> {{ choosing ? 'Close' : 'New quote' }}
-      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.filters { display: flex; gap: 6px; margin: 10px 0 14px; overflow-x: auto; scrollbar-width: none; }
-.filters button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; text-transform: capitalize; }
-.filters button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
-.qrow { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 8px; }
-.qrow:active { transform: scale(.99); }
-.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.empty { padding: 32px 20px; text-align: center; }
-.fab-wrap { position: fixed; right: 16px; bottom: calc(var(--safe-bottom) + 16px); z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-.fab {
-  height: 56px; padding: 0 22px; border-radius: 28px; border: 0; background: var(--navy); color: #fff;
-  font-weight: 700; font-size: 17px; box-shadow: 0 8px 24px rgba(27, 58, 92, .4); display: flex; align-items: center; gap: 8px;
-}
-.fab span { font-size: 26px; line-height: 1; transition: transform .2s; }
-.fab.open span { transform: rotate(45deg); }
-.launcher { width: min(320px, calc(100vw - 32px)); padding: 6px; animation: up .18s ease; }
-.launch { display: grid; width: 100%; text-align: left; gap: 2px; background: none; border: 0; padding: 14px; border-radius: 12px; font-size: 16px; }
-.launch:active { background: var(--bg); }
-.launch .muted { font-size: 13px; }
+.new { border-radius: 22px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.stat { display: grid; gap: 2px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.stat-n { font-size: 24px; font-weight: 800; letter-spacing: -.02em; color: var(--navy); }
+.stat-n.green { color: var(--green); }
+.stat-l { font-size: 13px; color: var(--ink-3); font-weight: 600; }
+.avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--navy-soft); color: var(--navy); }
+.avatar.approved { background: var(--green-soft); color: var(--green); }
+.avatar.sent { background: var(--blue-soft); color: var(--blue); }
+.avatar.declined { background: var(--red-soft); color: var(--red); }
+.hero-ico { width: 56px; height: 56px; border-radius: 16px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-size: 28px; margin: 0 auto 14px; }
+.tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.tpl { display: grid; gap: 4px; text-align: left; padding: 16px; border-radius: 16px; border: 1px solid var(--line); background: #fff; min-height: 110px; align-content: start; }
+.tpl:active { border-color: var(--blue); background: var(--blue-soft); }
+.tpl strong { font-size: 17px; }
+.tpl .muted { font-size: 13px; }
+.tpl-cat { font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); }
+.tpl.blank { border-style: dashed; background: var(--bg); }
 </style>

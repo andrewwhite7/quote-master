@@ -33,14 +33,28 @@ export interface Template {
   addOnIds: string[]
 }
 
+/** A choice within a pricebook item, e.g. a spring wire size or a door size. */
+export interface Variant {
+  id: string
+  name: string
+  price: number
+  cost?: number
+}
+
 /** A pricebook entry used for quick-adding line items and optional add-ons. */
 export interface CatalogItem {
   id: string
   category: string
   name: string
+  /** Customer-facing description, carried onto the line item. */
   description?: string
+  /** Price/cost when the item has no variants. */
   price: number
   cost?: number
+  /** e.g. "each", "pair", "ft". Shown after the quantity. */
+  unit?: string
+  /** If present, you pick one when adding the item; its price replaces the base price. */
+  variants?: Variant[]
 }
 
 export interface AddOn {
@@ -93,6 +107,11 @@ export interface Settings {
   email: string
   website: string
   license: string
+  /** Shown on the quote as "Prepared by ...". */
+  preparedBy: string
+  /** Google rating and review count, shown near the approve button. Blank hides it. */
+  rating: string
+  reviewCount: string
   validDays: number
   terms: string
   nextNumber: number
@@ -110,5 +129,5 @@ export interface SharedQuote {
   si: boolean
   o: Array<Omit<QuoteOption, 'items'> & { items: Array<Omit<LineItem, 'cost' | 'id'>> }>
   a: Array<Omit<AddOn, 'cost'>>
-  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms'>
+  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount'>
 }

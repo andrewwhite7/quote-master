@@ -8,7 +8,7 @@
 // matches the build sheet's margin table.
 
 import type { CatalogItem, Settings, Template } from './types'
-import { uid } from './helpers'
+import { uid, lineFromCatalog } from './helpers'
 
 export const seedSettings = (): Settings => ({
   businessName: 'TrueSafe Garage Door Repair',
@@ -16,6 +16,10 @@ export const seedSettings = (): Settings => ({
   email: 'andrewjwhitework@gmail.com',
   website: 'truesafegaragedoors.com',
   license: '',
+  preparedBy: 'Andrew White',
+  // From truesafe-garage-doors/config/business.ts. Keep in sync with Google.
+  rating: '5.0',
+  reviewCount: '87',
   validDays: 30,
   terms: 'Prices include parts, labor and cleanup. Payment is due when the work is complete. Warranty terms are as listed for each option.',
   nextNumber: 1001,
@@ -24,9 +28,14 @@ export const seedSettings = (): Settings => ({
 
 export const seedCatalog = (): CatalogItem[] => [
   // Doors
-  { id: 'door-ni', category: 'Doors', name: 'Garage Door 16x7 - Non-Insulated Steel', price: 2110, cost: 703.62 },
-  { id: 'door-vb', category: 'Doors', name: 'Garage Door 16x7 - Vinyl-Back Insulated', price: 2975, cost: 1353.12 },
-  { id: 'door-sb', category: 'Doors', name: 'Garage Door 16x7 - Steel-Back Insulated', price: 3185, cost: 1515.5 },
+  {
+    id: 'door-16x7', category: 'Doors', name: 'Garage Door 16x7', price: 2110, cost: 703.62,
+    variants: [
+      { id: 'ni', name: 'Non-Insulated Steel', price: 2110, cost: 703.62 },
+      { id: 'vb', name: 'Vinyl-Back Insulated', price: 2975, cost: 1353.12 },
+      { id: 'sb', name: 'Steel-Back Insulated', price: 3185, cost: 1515.5 },
+    ],
+  },
   { id: 'door-lab', category: 'Doors', name: 'Door Install Labor - 16x7 Double', price: 700, cost: 270 },
   { id: 'door-haul', category: 'Doors', name: 'Haul Away - Double Door', price: 300, cost: 0 },
   { id: 'door-8x7', category: 'Doors', name: 'Door Install 8x7', price: 660, cost: 180 },
@@ -47,9 +56,15 @@ export const seedCatalog = (): CatalogItem[] => [
   { id: 'spr-1', category: 'Springs', name: 'Package 1 - Repair', price: 650, cost: 99 },
   { id: 'spr-2', category: 'Springs', name: 'Package 2 - Protect', price: 895, cost: 191 },
   { id: 'spr-3', category: 'Springs', name: 'Package 3 - TrueSafe Lifetime', price: 1395, cost: 301 },
-  { id: 'spr-t3', category: 'Springs', name: 'Heavy Door Upcharge - T3 (.234-.243)', price: 95, cost: 20 },
-  { id: 'spr-t4', category: 'Springs', name: 'Heavy Door Upcharge - T4 (.250-.262)', price: 175, cost: 48 },
-  { id: 'spr-t5', category: 'Springs', name: 'Heavy Door Upcharge - T5 (Oversize)', price: 265, cost: 114 },
+  {
+    id: 'spr-heavy', category: 'Springs', name: 'Heavy Door Upcharge', price: 95, cost: 20,
+    description: 'Heavier insulated, wood or oversize door that needs thicker wire springs.',
+    variants: [
+      { id: 't3', name: 'T3 (.234-.243)', price: 95, cost: 20 },
+      { id: 't4', name: 'T4 (.250-.262)', price: 175, cost: 48 },
+      { id: 't5', name: 'T5 (Oversize)', price: 265, cost: 114 },
+    ],
+  },
 
   // Repairs
   { id: 'ot-1', category: 'Repairs', name: 'Door Off Track - Level 1', price: 225, cost: 45 },
@@ -69,11 +84,8 @@ export const seedCatalog = (): CatalogItem[] => [
   { id: 'after-hours', category: 'Service', name: 'After-Hours Service', price: 125, cost: 0 },
 ]
 
-/** Builds a line item from a catalog entry (used by the seed and the picker). */
-const li = (catalog: CatalogItem[], id: string) => {
-  const c = catalog.find((x) => x.id === id)!
-  return { id: uid(), name: c.name, description: c.description, qty: 1, price: c.price, cost: c.cost }
-}
+const li = (catalog: CatalogItem[], id: string, variantId?: string) =>
+  lineFromCatalog(catalog.find((x) => x.id === id)!, variantId)
 
 const install = 'Professional install, programming and haul-away of your old opener'
 
@@ -167,19 +179,19 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
         id: uid(), tier: 'Good', name: 'Non-Insulated Steel', badge: '',
         tagline: 'A clean new look at the best price.',
         features: ['New 16x7 non-insulated steel door', 'Professional installation', 'Old door removed and hauled away'],
-        items: [li(catalog, 'door-ni'), li(catalog, 'door-lab'), li(catalog, 'door-haul')],
+        items: [li(catalog, 'door-16x7', 'ni'), li(catalog, 'door-lab'), li(catalog, 'door-haul')],
       },
       {
         id: uid(), tier: 'Better', name: 'Vinyl-Back Insulated', badge: 'Most popular',
         tagline: 'Quieter, stronger and keeps the garage cooler.',
         features: ['New 16x7 insulated door, vinyl back', 'Better temperature control and less noise', 'Professional installation', 'Old door removed and hauled away'],
-        items: [li(catalog, 'door-vb'), li(catalog, 'door-lab'), li(catalog, 'door-haul')],
+        items: [li(catalog, 'door-16x7', 'vb'), li(catalog, 'door-lab'), li(catalog, 'door-haul')],
       },
       {
         id: uid(), tier: 'Best', name: 'Steel-Back Insulated', badge: '',
         tagline: 'Steel on both sides. The strongest, most dent-resistant door.',
         features: ['New 16x7 insulated door, steel back', 'Best temperature control and strength', 'Professional installation', 'Old door removed and hauled away'],
-        items: [li(catalog, 'door-sb'), li(catalog, 'door-lab'), li(catalog, 'door-haul')],
+        items: [li(catalog, 'door-16x7', 'sb'), li(catalog, 'door-lab'), li(catalog, 'door-haul')],
       },
     ],
   },

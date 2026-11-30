@@ -41,6 +41,7 @@ export function toShared(q: Quote, b: Settings): SharedQuote {
     b: {
       businessName: b.businessName, phone: b.phone, email: b.email, website: b.website,
       license: b.license, validDays: b.validDays, terms: b.terms,
+      preparedBy: b.preparedBy, rating: b.rating, reviewCount: b.reviewCount,
     },
   }
 }

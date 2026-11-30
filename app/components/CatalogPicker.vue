@@ -1,53 +1,78 @@
 <script setup lang="ts">
 import type { CatalogItem } from '~/utils/types'
-import { money } from '~/utils/helpers'
+import { money, catalogPrice } from '~/utils/helpers'
 
 const props = defineProps<{ title?: string }>()
-const emit = defineEmits<{ pick: [item: CatalogItem | null], close: [] }>()
+const emit = defineEmits<{ pick: [item: CatalogItem | null, variantId?: string], close: [] }>()
 const { state } = useStore()
 
 const search = ref('')
 const cat = ref('All')
+const open = ref<string | null>(null)
 const cats = computed(() => ['All', ...new Set(state.catalog.map((c) => c.category))])
 const list = computed(() => {
   const s = search.value.trim().toLowerCase()
   return state.catalog.filter((c) =>
-    (cat.value === 'All' || c.category === cat.value) && (!s || c.name.toLowerCase().includes(s)))
+    (cat.value === 'All' || c.category === cat.value)
+    && (!s || c.name.toLowerCase().includes(s) || c.variants?.some((v) => v.name.toLowerCase().includes(s))))
 })
+
+function tap(c: CatalogItem) {
+  if (c.variants?.length) open.value = open.value === c.id ? null : c.id
+  else emit('pick', c)
+}
 </script>
 
 <template>
   <div class="sheet-backdrop" @click.self="emit('close')">
     <div class="sheet">
       <div class="grab" />
-      <div class="row" style="margin-bottom:10px">
-        <h2 style="font-size:19px">{{ props.title ?? 'Add item' }}</h2>
-        <span class="spacer" />
-        <button class="btn ghost sm" @click="emit('pick', null)">Custom item</button>
+      <div class="sheet-head">
+        <h2>{{ props.title ?? 'Add from pricebook' }}</h2>
+        <button class="btn ghost sm" @click="emit('close')">Cancel</button>
       </div>
-      <input v-model="search" class="input" placeholder="Search pricebook" autofocus>
-      <div class="cats">
-        <button v-for="c in cats" :key="c" class="cat" :class="{ on: c === cat }" @click="cat = c">{{ c }}</button>
+      <input v-model="search" class="input" type="search" placeholder="Search pricebook">
+      <div class="pills" style="margin:12px 0">
+        <button v-for="c in cats" :key="c" :class="{ on: c === cat }" @click="cat = c">{{ c }}</button>
       </div>
-      <button v-for="c in list" :key="c.id" class="pick-row" @click="emit('pick', c)">
-        <span>
-          <strong>{{ c.name }}</strong>
-          <span class="muted" style="display:block;font-size:13px">{{ c.category }}</span>
-        </span>
-        <span class="tabular" style="font-weight:700">{{ money(c.price) }}</span>
-      </button>
-      <p v-if="!list.length" class="muted" style="text-align:center;padding:24px 0">Nothing matches. Use "Custom item".</p>
+
+      <div class="list">
+        <button class="list-row custom" @click="emit('pick', null)">
+          <span class="plus">+</span>
+          <span class="grow"><strong>Custom item</strong><div class="sub">Type your own name and price</div></span>
+        </button>
+        <template v-for="c in list" :key="c.id">
+          <button class="list-row" @click="tap(c)">
+            <span class="grow">
+              <strong>{{ c.name }}</strong>
+              <div class="sub">{{ c.category }}<template v-if="c.variants?.length"> · {{ c.variants.length }} options</template></div>
+            </span>
+            <span class="tabular price">{{ catalogPrice(c) }}</span>
+            <span v-if="c.variants?.length" class="chev" :class="{ flip: open === c.id }">⌄</span>
+          </button>
+          <div v-if="open === c.id" class="variants">
+            <button v-for="v in c.variants" :key="v.id" class="variant" @click="emit('pick', c, v.id)">
+              <span>{{ v.name }}</span>
+              <span class="tabular">{{ money(v.price) }}</span>
+            </button>
+          </div>
+        </template>
+      </div>
+      <p v-if="!list.length" class="muted" style="text-align:center;padding:20px 0">Nothing matches "{{ search }}".</p>
     </div>
   </div>
 </template>
 
 <style scoped>
-.cats { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0; scrollbar-width: none; }
-.cat { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; white-space: nowrap; }
-.cat.on { background: var(--navy); border-color: var(--navy); color: #fff; }
-.pick-row {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left;
-  background: none; border: 0; border-bottom: 1px solid var(--line); padding: 12px 4px; font-size: 15px;
+.price { font-weight: 700; font-size: 15px; }
+.plus { width: 32px; height: 32px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); display: grid; place-items: center; font-size: 22px; font-weight: 600; }
+.custom strong { color: var(--blue); }
+.chev { transition: transform .2s; }
+.chev.flip { transform: rotate(180deg); }
+.variants { background: var(--bg); padding: 6px 12px 10px 28px; display: grid; gap: 6px; border-bottom: 1px solid var(--line-2); }
+.variant {
+  display: flex; justify-content: space-between; align-items: center; min-height: 46px; padding: 0 14px;
+  background: #fff; border: 1px solid var(--line); border-radius: 11px; font-size: 15px; font-weight: 600;
 }
-.pick-row:active { background: var(--bg); }
+.variant:active { border-color: var(--blue); background: var(--blue-soft); }
 </style>

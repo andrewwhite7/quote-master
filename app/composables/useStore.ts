@@ -1,6 +1,6 @@
 import { reactive, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Quote, Settings, Template } from '~/utils/types'
-import { uid, cloneOption } from '~/utils/helpers'
+import { uid, cloneOption, lineFromCatalog } from '~/utils/helpers'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 
 // All data lives on this device in localStorage, one key per collection.
@@ -56,9 +56,10 @@ function init(): State {
   return s
 }
 
-const addOnFromCatalog = (c: CatalogItem): AddOn => ({
-  id: uid(), name: c.name, description: c.description, price: c.price, cost: c.cost, selected: false,
-})
+const addOnFromCatalog = (c: CatalogItem, variantId?: string): AddOn => {
+  const { name, description, price, cost } = lineFromCatalog(c, variantId)
+  return { id: uid(), name, description, price, cost, selected: false }
+}
 
 export function useStore() {
   if (!state) state = init()
@@ -104,6 +105,24 @@ export function useStore() {
     return q
   }
 
+  /**
+   * Turn a quote's options into a reusable template. Extras are matched back
+   * to pricebook items by name, since templates store pricebook ids.
+   */
+  function saveAsTemplate(q: Quote, name: string): Template {
+    const t: Template = {
+      id: uid(),
+      name,
+      category: 'Custom',
+      options: q.options.map(cloneOption),
+      addOnIds: q.addOns
+        .map((a) => s.catalog.find((c) => c.name === a.name)?.id)
+        .filter((x): x is string => !!x),
+    }
+    s.templates.push(t)
+    return t
+  }
+
   function exportAll() {
     return JSON.stringify({ app: 'quote-master', v: 1, exportedAt: new Date().toISOString(), ...toRaw(s) }, null, 2)
   }
@@ -123,5 +142,5 @@ export function useStore() {
     s.templates = seedTemplates(s.catalog)
   }
 
-  return { state: s, newQuote, duplicateQuote, exportAll, importAll, resetTemplates, addOnFromCatalog }
+  return { state: s, newQuote, duplicateQuote, saveAsTemplate, exportAll, importAll, resetTemplates, addOnFromCatalog }
 }
