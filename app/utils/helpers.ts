@@ -14,7 +14,33 @@ export function lineFromCatalog(c: CatalogItem, variantId?: string): LineItem {
     qty: 1,
     price: v ? v.price : c.price,
     cost: v ? v.cost : c.cost,
+    catalogId: c.id,
+    variantId: v?.id,
   }
+}
+
+/**
+ * Does this line item come from that pricebook item? Uses the stored id, or
+ * the name for line items created before ids were stored.
+ */
+export function linksTo(li: LineItem, c: CatalogItem) {
+  if (li.catalogId) return li.catalogId === c.id
+  return li.name === c.name || li.name.startsWith(`${c.name} - `)
+}
+
+/** Copy a pricebook item's current name, price, cost and description onto a line item. */
+export function refreshLine(li: LineItem, c: CatalogItem) {
+  const v = c.variants?.find((x) => x.id === li.variantId)
+    ?? c.variants?.find((x) => li.name === `${c.name} - ${x.name}`)
+  if (c.variants?.length && !v) return // its variant was deleted: leave it alone
+  Object.assign(li, {
+    name: v ? `${c.name} - ${v.name}` : c.name,
+    price: v ? v.price : c.price,
+    cost: v ? v.cost : c.cost,
+    description: c.description,
+    catalogId: c.id,
+    variantId: v?.id,
+  })
 }
 
 /** Price shown for a pricebook entry: a range when it has variants. */

@@ -1,6 +1,6 @@
 import { reactive, watch, toRaw } from 'vue'
-import type { AddOn, CatalogItem, Quote, Settings, Template } from '~/utils/types'
-import { uid, cloneOption, lineFromCatalog } from '~/utils/helpers'
+import type { AddOn, CatalogItem, Quote, QuoteOption, Settings, Template } from '~/utils/types'
+import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine } from '~/utils/helpers'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 
 // All data lives on this device in localStorage, one key per collection.
@@ -49,6 +49,16 @@ function init(): State {
     }, { deep: true, immediate: true })
     // Flush pending writes if the app is backgrounded or closed mid-edit.
     addEventListener('pagehide', save)
+  }
+
+  // One-time cleanup for data made before options had a warranty field:
+  // move a "...warranty" bullet into the field. Only templates and drafts;
+  // sent or approved quotes stay exactly as the customer saw them.
+  const editable = [...s.templates.flatMap((t) => t.options), ...s.quotes.filter((q) => q.status === 'draft').flatMap((q) => q.options)]
+  for (const o of editable) {
+    if (o.warranty !== undefined) continue
+    const i = o.features.findIndex((f) => /\bwarrant/i.test(f))
+    o.warranty = i >= 0 ? o.features.splice(i, 1)[0] : ''
   }
 
   // Ask the browser not to evict our data under storage pressure.
@@ -123,6 +133,34 @@ export function useStore() {
     return t
   }
 
+  /** Options in templates and draft quotes that use this pricebook item. */
+  function usesOf(c: CatalogItem) {
+    const hit = (o: QuoteOption) => o.items.some((li) => linksTo(li, c))
+    return {
+      templates: s.templates.filter((t) => t.options.some(hit)),
+      drafts: s.quotes.filter((q) => q.status === 'draft' && q.options.some(hit)),
+    }
+  }
+
+  /**
+   * Push a pricebook item's current details into every template and draft
+   * quote using it. With dryRun, changes nothing and just counts the options
+   * that are out of date.
+   */
+  function syncCatalogItem(c: CatalogItem, dryRun = false) {
+    const { templates, drafts } = usesOf(c)
+    let changed = 0
+    for (const o of [...templates, ...drafts].flatMap((x) => x.options)) {
+      const before = JSON.stringify([o.items, o.warranty])
+      const target = dryRun ? structuredClone(toRaw(o)) : o
+      let used = false
+      for (const li of target.items) if (linksTo(li, c)) { refreshLine(li, c); used = true }
+      if (used && c.warranty) target.warranty = c.warranty
+      if (JSON.stringify([target.items, target.warranty]) !== before) changed++
+    }
+    return { changed, templates: templates.length, drafts: drafts.length }
+  }
+
   function exportAll() {
     return JSON.stringify({ app: 'quote-master', v: 1, exportedAt: new Date().toISOString(), ...toRaw(s) }, null, 2)
   }
@@ -142,5 +180,5 @@ export function useStore() {
     s.templates = seedTemplates(s.catalog)
   }
 
-  return { state: s, newQuote, duplicateQuote, saveAsTemplate, exportAll, importAll, resetTemplates, addOnFromCatalog }
+  return { state: s, newQuote, duplicateQuote, saveAsTemplate, usesOf, syncCatalogItem, exportAll, importAll, resetTemplates, addOnFromCatalog }
 }

@@ -5,7 +5,7 @@ import { uid } from '~/utils/helpers'
 
 const props = defineProps<{ item?: CatalogItem, defaultCategory?: string }>()
 const emit = defineEmits<{ close: [] }>()
-const { state } = useStore()
+const { state, syncCatalogItem } = useStore()
 
 const isNew = !props.item
 const d = reactive<CatalogItem>(props.item
@@ -34,6 +34,13 @@ function save() {
   const i = state.catalog.findIndex((c) => c.id === d.id)
   if (i >= 0) state.catalog.splice(i, 1, clean)
   else state.catalog.push(clean)
+
+  // Templates and draft quotes hold their own copy of each item. Offer to update them.
+  const r = syncCatalogItem(clean, true)
+  if (r.changed) {
+    const where = [r.templates && `${r.templates} template${r.templates > 1 ? 's' : ''}`, r.drafts && `${r.drafts} draft quote${r.drafts > 1 ? 's' : ''}`].filter(Boolean).join(' and ')
+    if (confirm(`"${clean.name}" is used in ${where}. Update them with these changes?\n\nSent and approved quotes are never changed.`)) syncCatalogItem(clean)
+  }
   emit('close')
 }
 function remove() {

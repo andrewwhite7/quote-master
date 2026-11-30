@@ -50,6 +50,7 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
       <span class="grow">
         <span class="tier">{{ o.tier || 'Option' }}<span v-if="o.badge" class="ribbon">★ {{ o.badge }}</span></span>
         <strong class="ellipsis" style="display:block">{{ o.name || 'Untitled option' }}</strong>
+        <span v-if="o.warranty" class="w ellipsis">🛡 {{ o.warranty }}</span>
       </span>
       <span v-if="state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
       <strong class="tabular total">{{ money(total) }}</strong>
@@ -120,6 +121,7 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 .tier { font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); display: flex; gap: 8px; align-items: center; }
 .ribbon { color: var(--gold-ink); background: var(--gold-soft); padding: 1px 7px; border-radius: 999px; letter-spacing: .04em; }
 .total { font-size: 18px; color: var(--navy); }
+.w { display: block; font-size: 13px; font-weight: 600; color: #0a7a53; margin-top: 2px; }
 .gm { font-size: 12px; font-weight: 700; color: var(--green); background: var(--green-soft); padding: 3px 8px; border-radius: 999px; }
 .gm.low { color: var(--gold-ink); background: var(--gold-soft); }
 .chev { color: var(--ink-3); font-size: 20px; transition: transform .2s; }

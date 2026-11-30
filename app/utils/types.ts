@@ -7,6 +7,9 @@ export interface LineItem {
   price: number
   /** Unit cost. Internal only: never shown or shared with the customer. */
   cost?: number
+  /** Pricebook item this came from, so pricebook edits can be pushed to it. */
+  catalogId?: string
+  variantId?: string
 }
 
 export interface QuoteOption {
