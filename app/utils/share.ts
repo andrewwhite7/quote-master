@@ -1,0 +1,56 @@
+import type { Quote, Settings, SharedQuote } from './types'
+
+// A shared quote travels entirely inside the link, after the '#'. The part
+// after '#' is never sent to any server, so the quote doesn't need a database
+// and isn't logged anywhere. Costs and customer phone/email are stripped first.
+//
+// Because the content is in the link, a customer could edit it. That doesn't
+// matter for approvals: the approval text includes the quote number, and your
+// copy on this device is the record you check it against.
+
+const toB64Url = (bytes: Uint8Array) => {
+  let s = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+const fromB64Url = (str: string) => {
+  const b = atob(str.replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from(b, (c) => c.charCodeAt(0))
+}
+
+async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream) {
+  const out = new Blob([bytes as BlobPart]).stream().pipeThrough(stream)
+  return new Uint8Array(await new Response(out).arrayBuffer())
+}
+
+export function toShared(q: Quote, b: Settings): SharedQuote {
+  return {
+    v: 1,
+    n: q.number,
+    d: q.createdAt,
+    c: { name: q.customer.name, address: q.customer.address },
+    t: q.title,
+    note: q.note,
+    si: q.showItems,
+    o: q.options.map(({ items, ...o }) => ({
+      ...o,
+      items: items.map(({ name, description, qty, price }) => ({ name, description, qty, price })),
+    })),
+    a: q.addOns.map(({ cost: _c, ...a }) => a),
+    b: {
+      businessName: b.businessName, phone: b.phone, email: b.email, website: b.website,
+      license: b.license, validDays: b.validDays, terms: b.terms,
+    },
+  }
+}
+
+export async function encodeQuote(q: Quote, b: Settings) {
+  const json = new TextEncoder().encode(JSON.stringify(toShared(q, b)))
+  return toB64Url(await pipe(json, new CompressionStream('deflate-raw')))
+}
+
+export async function decodeQuote(hash: string): Promise<SharedQuote> {
+  const bytes = await pipe(fromB64Url(hash), new DecompressionStream('deflate-raw'))
+  return JSON.parse(new TextDecoder().decode(bytes))
+}

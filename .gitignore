@@ -1,0 +1,13 @@
+.output
+.data
+.nuxt
+.nitro
+.cache
+node_modules
+logs
+*.log
+.DS_Store
+.vercel
+.env
+.env.*
+!.env.example

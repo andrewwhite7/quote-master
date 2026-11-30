@@ -1,0 +1,53 @@
+// Offline + instant launch.
+// - App pages: try the network for the app shell, but fall back to the cached
+//   copy after 1.5s or when offline. Network-first (not cache-first) because a
+//   stale shell from an old deploy points at page chunks that no longer exist.
+//   The SPA router handles the actual route.
+// - /_nuxt/* files are content-hashed, so cache-first is always correct.
+// Bump VERSION only if the caching strategy itself changes.
+const VERSION = 'v1'
+const CACHE = `qm-${VERSION}`
+const SHELL = '/'
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll([SHELL, '/manifest.webmanifest', '/icon.svg'])))
+  self.skipWaiting()
+})
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k)
+    await self.clients.claim()
+  })())
+})
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request
+  const url = new URL(req.url)
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return
+
+  if (req.mode === 'navigate') {
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE)
+      const fresh = fetch(SHELL, { cache: 'no-store' })
+        .then((r) => { if (r.ok) cache.put(SHELL, r.clone()); return r.ok ? r : null })
+        .catch(() => null)
+      const timeout = new Promise((res) => setTimeout(() => res(null), 1500))
+      const first = await Promise.race([fresh, timeout])
+      if (first) return first
+      const cached = await cache.match(SHELL)
+      if (cached) { e.waitUntil(fresh); return cached }
+      return (await fresh) || new Response('Offline', { status: 503 })
+    })())
+    return
+  }
+
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE)
+    const hit = await cache.match(req)
+    if (hit) return hit
+    const r = await fetch(req)
+    if (r.ok && (url.pathname.startsWith('/_nuxt/') || /\.(svg|png|webmanifest)$/.test(url.pathname))) cache.put(req, r.clone())
+    return r
+  })())
+})

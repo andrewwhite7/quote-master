@@ -1,0 +1,114 @@
+export interface LineItem {
+  id: string
+  name: string
+  description?: string
+  qty: number
+  /** Unit price charged to the customer. Negative = discount. */
+  price: number
+  /** Unit cost. Internal only: never shown or shared with the customer. */
+  cost?: number
+}
+
+export interface QuoteOption {
+  id: string
+  /** Short tier label shown above the name, e.g. "Good", "Better", "Best". */
+  tier: string
+  name: string
+  /** One-line pitch shown under the name. */
+  tagline?: string
+  /** Ribbon such as "Most popular". Empty = no ribbon. */
+  badge?: string
+  /** Customer-facing bullet points. */
+  features: string[]
+  items: LineItem[]
+}
+
+/** A template is a ready-made set of options, e.g. the three spring packages. */
+export interface Template {
+  id: string
+  name: string
+  category: string
+  options: QuoteOption[]
+  /** Catalog ids offered as optional extras when this template starts a quote. */
+  addOnIds: string[]
+}
+
+/** A pricebook entry used for quick-adding line items and optional add-ons. */
+export interface CatalogItem {
+  id: string
+  category: string
+  name: string
+  description?: string
+  price: number
+  cost?: number
+}
+
+export interface AddOn {
+  id: string
+  name: string
+  description?: string
+  price: number
+  cost?: number
+  /** Customer ticked it (or you pre-ticked it). */
+  selected: boolean
+}
+
+export type QuoteStatus = 'draft' | 'sent' | 'approved' | 'declined'
+
+export interface Customer {
+  name: string
+  phone: string
+  email: string
+  address: string
+}
+
+export interface Approval {
+  optionId: string
+  addOnIds: string[]
+  total: number
+  signedName: string
+  signature?: string // PNG data URL
+  at: string
+}
+
+export interface Quote {
+  id: string
+  number: number
+  status: QuoteStatus
+  createdAt: string
+  updatedAt: string
+  customer: Customer
+  title: string
+  note: string
+  options: QuoteOption[]
+  addOns: AddOn[]
+  /** Show each option's line-item breakdown to the customer. */
+  showItems: boolean
+  approval?: Approval
+}
+
+export interface Settings {
+  businessName: string
+  phone: string
+  email: string
+  website: string
+  license: string
+  validDays: number
+  terms: string
+  nextNumber: number
+  showMargins: boolean
+}
+
+/** What a shared link carries. Costs and internal fields are stripped. */
+export interface SharedQuote {
+  v: 1
+  n: number
+  d: string
+  c: Pick<Customer, 'name' | 'address'>
+  t: string
+  note: string
+  si: boolean
+  o: Array<Omit<QuoteOption, 'items'> & { items: Array<Omit<LineItem, 'cost' | 'id'>> }>
+  a: Array<Omit<AddOn, 'cost'>>
+  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms'>
+}
