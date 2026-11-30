@@ -3,6 +3,16 @@ const { state, exportAll, importAll, resetTemplates } = useStore()
 const s = state.settings
 const msg = ref('')
 
+const { $checkForUpdate } = useNuxtApp()
+const buildId = useRuntimeConfig().app.buildId.slice(0, 8)
+const updateMsg = ref('')
+async function checkUpdate() {
+  updateMsg.value = 'Checking…'
+  const ready = await ($checkForUpdate as (force?: boolean) => Promise<boolean>)(true)
+  if (ready) location.reload()
+  else updateMsg.value = navigator.onLine ? 'You have the latest version.' : 'Offline. Try again with signal.'
+}
+
 function download() {
   const blob = new Blob([exportAll()], { type: 'application/json' })
   const a = document.createElement('a')
@@ -80,6 +90,15 @@ function reset() {
       <div class="card pad">
         <label class="toggle"><input v-model="s.showMargins" type="checkbox">Show my costs and gross margin</label>
         <p class="muted" style="font-size:13px;margin:4px 0 0">Costs are never shown to customers or included in shared links.</p>
+      </div>
+
+      <div class="section-title">App version</div>
+      <div class="card pad row" style="flex-wrap:wrap">
+        <div style="flex:1;min-width:180px">
+          <div class="tabular" style="font-weight:700">Build {{ buildId }}</div>
+          <div class="muted" style="font-size:13px">{{ updateMsg || 'Updates also show as a banner at the top when you open the app.' }}</div>
+        </div>
+        <button class="btn" @click="checkUpdate">Check for updates</button>
       </div>
 
       <div class="section-title">Backup</div>

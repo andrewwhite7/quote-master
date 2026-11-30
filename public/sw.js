@@ -24,7 +24,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request
   const url = new URL(req.url)
-  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return
+  // /_nuxt/builds/ holds the "which version is deployed" file: never cache it.
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/_nuxt/builds/')) return
 
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
