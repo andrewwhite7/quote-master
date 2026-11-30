@@ -47,6 +47,31 @@ export interface SyncStatus {
 /** Settings that belong to this device/person, not the company. */
 const DEVICE_ONLY: (keyof Settings)[] = ['showMargins', 'nextNumber']
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * Make `target` equal to `source` while keeping every object and array that
+ * still exists the same instance (array items are matched by `id`).
+ */
+export function reconcile(target: Record<string, unknown>, source: Record<string, unknown>) {
+  for (const k of Object.keys(target)) if (!(k in source)) delete target[k]
+  for (const [k, v] of Object.entries(source)) {
+    const cur = target[k]
+    if (isObj(cur) && isObj(v)) reconcile(cur, v)
+    else if (Array.isArray(cur) && Array.isArray(v)) reconcileArray(cur, v)
+    else if (cur !== v) target[k] = v
+  }
+}
+function reconcileArray(target: unknown[], source: unknown[]) {
+  const byId = new Map(target.filter((x) => isObj(x) && typeof x.id === 'string').map((x) => [(x as { id: string }).id, x as Record<string, unknown>]))
+  const next = source.map((v, i) => {
+    const match = isObj(v) && typeof v.id === 'string' ? byId.get(v.id) : isObj(v) && isObj(target[i]) && !('id' in v) ? target[i] as Record<string, unknown> : undefined
+    if (match && isObj(v)) { reconcile(match, v); return match }
+    return v
+  })
+  if (next.length !== target.length || next.some((x, i) => x !== target[i])) target.splice(0, target.length, ...next)
+}
+
 const fp = (s: string) => {
   // FNV-1a, 32-bit: short fingerprint so we don't store every record twice.
   let h = 0x811c9dc5
@@ -186,9 +211,13 @@ export class Sync {
         continue
       }
       const data = { ...row.data, id: row.id } as Item
-      if (i >= 0) list.splice(i, 1, data)
-      else list.push(data)
-      synced[row.id] = this.fpOf(data)
+      if (local) {
+        // Update the existing object in place rather than swapping it: screens
+        // that are open (e.g. the option editor) hold references into it, and
+        // a swap would leave them editing a detached copy.
+        if (this.fpOf(local) !== this.fpOf(data)) reconcile(local, data)
+      } else list.push(data)
+      synced[row.id] = this.fpOf(local ?? data)
     }
     // First sync: lay pricebook/templates out in the order they were saved.
     if (first && table !== 'quotes') {

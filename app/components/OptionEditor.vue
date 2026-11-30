@@ -7,38 +7,40 @@ const props = defineProps<{ option: QuoteOption, index: number, count: number, s
 // option can be the recommendation.
 const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1], highlight: [] }>()
 const { state } = useStore()
-const o = props.option
+// Always the live option object. If the quote is refreshed from the server,
+// the parent passes the new object and edits keep going to the right place.
+const o = toRef(props, 'option')
 
 const open = ref(!!props.startOpen)
 const picking = ref(false)
-const total = computed(() => optionTotal(o))
-const gm = computed(() => margin(o))
+const total = computed(() => optionTotal(o.value))
+const gm = computed(() => margin(o.value))
 
 function addItem(c: CatalogItem | null, variantId?: string) {
   picking.value = false
-  o.items.push(c ? lineFromCatalog(c, variantId) : { id: uid(), name: '', qty: 1, price: 0 })
-  if (c?.warranty && !o.warranty) o.warranty = c.warranty
+  o.value.items.push(c ? lineFromCatalog(c, variantId) : { id: uid(), name: '', qty: 1, price: 0 })
+  if (c?.warranty && !o.value.warranty) o.value.warranty = c.warranty
 }
 
 const featureEls = ref<HTMLInputElement[]>([])
-async function addFeature(after = o.features.length - 1) {
-  o.features.splice(after + 1, 0, '')
+async function addFeature(after = o.value.features.length - 1) {
+  o.value.features.splice(after + 1, 0, '')
   await nextTick()
   featureEls.value[after + 1]?.focus()
 }
 function featureBackspace(i: number, e: KeyboardEvent) {
-  if (o.features[i] === '') {
+  if (o.value.features[i] === '') {
     e.preventDefault()
-    o.features.splice(i, 1)
+    o.value.features.splice(i, 1)
     nextTick(() => featureEls.value[Math.max(0, i - 1)]?.focus())
   }
 }
 function toggleRecommend(on: boolean) {
-  o.badge = on ? 'Most popular' : ''
+  o.value.badge = on ? 'Most popular' : ''
   if (on) emit('highlight')
 }
 function removeOption() {
-  if (confirm(`Remove "${o.name || 'this option'}"?`)) emit('remove')
+  if (confirm(`Remove "${o.value.name || 'this option'}"?`)) emit('remove')
 }
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 </script>
