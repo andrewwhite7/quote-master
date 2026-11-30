@@ -210,6 +210,8 @@ export class Sync {
         if (table === 'quotes' && row.number != null) (local as Quote).number = row.number
         continue
       }
+      // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
+      if (!local && !first && synced[row.id] && !forced) continue
       const data = { ...row.data, id: row.id } as Item
       if (local) {
         // Update the existing object in place rather than swapping it: screens

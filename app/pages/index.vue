@@ -2,8 +2,17 @@
 import type { Quote, QuoteStatus } from '~/utils/types'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
 
-const { state, newQuote } = useStore()
+const { state, newQuote, deleteQuote } = useStore()
 const router = useRouter()
+const { show } = useToast()
+const editing = ref(false)
+
+/** Delete right away with Undo, instead of an "are you sure?" box. */
+function remove(q: Quote) {
+  const undo = deleteQuote(q.id)
+  show(`Quote #${q.number} deleted`, { label: 'Undo', run: undo })
+  if (!state.quotes.length) editing.value = false
+}
 
 const search = ref('')
 const filter = ref<QuoteStatus | 'all'>('all')
@@ -74,21 +83,31 @@ function start(templateId?: string) {
       </div>
       <div v-else-if="!quotes.length" class="muted" style="text-align:center;padding:30px">No quotes match.</div>
 
-      <div v-else class="list">
-        <NuxtLink v-for="q in quotes" :key="q.id" :to="`/q/${q.id}`" class="list-row">
-          <span class="avatar" :class="q.status">{{ initials(q.customer.name) }}</span>
-          <span class="grow">
-            <span class="row" style="gap:8px">
-              <strong class="ellipsis">{{ q.customer.name || 'No name yet' }}</strong>
-            </span>
-            <div class="sub">#{{ q.number }} · {{ q.title }} · {{ quoteDate(q) }}</div>
-          </span>
-          <span style="text-align:right">
-            <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
-            <span class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
-          </span>
-        </NuxtLink>
-      </div>
+      <template v-else>
+        <div class="row list-head">
+          <span class="muted" style="font-size:13px">{{ editing ? 'Tap − to delete' : 'Swipe left on a quote to delete' }}</span>
+          <span class="spacer" />
+          <button class="btn ghost sm" @click="editing = !editing">{{ editing ? 'Done' : 'Edit' }}</button>
+        </div>
+        <div class="list">
+          <div v-for="q in quotes" :key="q.id" class="qline" :class="{ editing }">
+            <button v-if="editing" class="minus" :aria-label="`Delete quote ${q.number}`" @click="remove(q)">−</button>
+            <SwipeRow :to="`/q/${q.id}`" style="flex:1;min-width:0" @action="remove(q)">
+              <span class="avatar" :class="q.status">{{ initials(q.customer.name) }}</span>
+              <span class="grow">
+                <strong class="ellipsis" style="display:block">{{ q.customer.name || 'No name yet' }}</strong>
+                <div class="sub">#{{ q.number }} · {{ q.title }} · {{ quoteDate(q) }}</div>
+              </span>
+              <span style="text-align:right">
+                <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
+                <span class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
+              </span>
+            </SwipeRow>
+          </div>
+        </div>
+      </template>
+
+      <NuxtLink to="/deleted" class="btn ghost block" style="margin-top:14px">Recently deleted</NuxtLink>
     </div>
 
     <div v-if="choosing" class="sheet-backdrop" @click.self="choosing = false">
@@ -120,6 +139,11 @@ function start(templateId?: string) {
 .stat-n { font-size: 24px; font-weight: 800; letter-spacing: -.02em; color: var(--navy); }
 .stat-n.green { color: var(--green); }
 .stat-l { font-size: 13px; color: var(--ink-3); font-weight: 600; }
+.list-head { margin: -4px 2px 6px; }
+.qline { display: flex; align-items: stretch; background: #fff; border-bottom: 1px solid var(--line-2); }
+.qline:last-child { border-bottom: 0; }
+.minus { flex: 0 0 52px; border: 0; background: #fff; display: grid; place-items: center; padding: 0; font-size: 0; }
+.minus::before { content: "−"; width: 26px; height: 26px; border-radius: 50%; background: var(--red); color: #fff; font-size: 22px; font-weight: 700; line-height: 25px; text-align: center; }
 .avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--navy-soft); color: var(--navy); }
 .avatar.approved { background: var(--green-soft); color: var(--green); }
 .avatar.sent { background: var(--blue-soft); color: var(--blue); }

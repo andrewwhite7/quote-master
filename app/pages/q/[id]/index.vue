@@ -8,7 +8,8 @@ definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, duplicateQuote, saveAsTemplate, addOnFromCatalog } = useStore()
+const { state, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog } = useStore()
+const appToast = useToast()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 
 watch(() => q.value && JSON.stringify([q.value.customer, q.value.options, q.value.addOns, q.value.title, q.value.note]), (n, o) => {
@@ -97,11 +98,14 @@ function saveTemplate() {
   saveAsTemplate(q.value!, name)
   say('Saved to templates')
 }
+// No "are you sure?" box: delete, go back to the list, and offer Undo there.
+// (It can also be restored later from Recently deleted.)
 function remove() {
+  const n = q.value!.number
+  const undo = deleteQuote(q.value!.id)
   more.value = false
-  if (!confirm(`Delete quote #${q.value!.number}? This can't be undone.`)) return
-  state.quotes.splice(state.quotes.indexOf(q.value!), 1)
   router.replace('/')
+  appToast.show(`Quote #${n} deleted`, { label: 'Undo', run: undo })
 }
 function dup() {
   more.value = false

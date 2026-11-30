@@ -152,6 +152,19 @@ export function useStore() {
     return q
   }
 
+  /**
+   * Remove a quote from the app. In the database it's only marked deleted, so
+   * it can be restored from Recently deleted. Returns an undo function.
+   */
+  function deleteQuote(id: string) {
+    const i = s.quotes.findIndex((q) => q.id === id)
+    if (i < 0) return () => {}
+    const [removed] = s.quotes.splice(i, 1)
+    return () => {
+      if (!s.quotes.some((q) => q.id === id)) s.quotes.splice(Math.min(i, s.quotes.length), 0, removed!)
+    }
+  }
+
   function duplicateQuote(id: string) {
     const src = s.quotes.find((q) => q.id === id)
     if (!src) return
@@ -247,7 +260,7 @@ export function useStore() {
   return {
     state: s,
     sync: syncer,
-    newQuote, duplicateQuote, saveAsTemplate, usesOf, syncCatalogItem,
+    newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }
 }

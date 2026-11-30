@@ -3,4 +3,5 @@
     <NuxtPage />
   </NuxtLayout>
   <UpdateBanner />
+  <AppToast />
 </template>
