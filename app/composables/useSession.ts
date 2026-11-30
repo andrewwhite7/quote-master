@@ -1,0 +1,91 @@
+import { reactive } from 'vue'
+
+// Who is signed in and which company they work for.
+//
+// Cached in localStorage so the app opens offline (in a garage with no
+// signal) with the last known membership. The Supabase session itself is
+// kept by the Supabase client in cookies.
+
+export type Role = 'owner' | 'admin' | 'tech'
+
+export interface Membership {
+  userId: string
+  email: string
+  orgId: string
+  orgName: string
+  role: Role
+  displayName: string
+}
+
+const CACHE = 'qm.membership'
+
+const session = reactive<{ ready: boolean, member: Membership | null, error: string }>({
+  ready: false,
+  member: null,
+  error: '',
+})
+
+export function useSession() {
+  const supabase = useSupabaseClient()
+
+  /** Load (or refresh) the signed-in user's membership. */
+  async function load(): Promise<Membership | null> {
+    const { data: { session: s } } = await supabase.auth.getSession()
+    if (!s) {
+      session.member = null
+      return null
+    }
+    const cached = readCache()
+    try {
+      const { data, error } = await supabase
+        .from('members')
+        .select('org_id, role, email, display_name, active, organizations(name)')
+        .eq('user_id', s.user.id)
+        .eq('active', true)
+        .order('created_at')
+        .limit(1)
+      if (error) throw error
+      const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string } } | undefined
+      if (!row) {
+        session.member = null
+        session.error = 'This account is not on a team. Ask your admin to invite you.'
+        localStorage.removeItem(CACHE)
+        return null
+      }
+      session.member = {
+        userId: s.user.id,
+        email: row.email || s.user.email || '',
+        orgId: row.org_id,
+        orgName: row.organizations?.name ?? '',
+        role: row.role,
+        displayName: row.display_name,
+      }
+      localStorage.setItem(CACHE, JSON.stringify(session.member))
+    } catch {
+      // Offline or a network blip: fall back to the last known membership.
+      session.member = cached?.userId === s.user.id ? cached : null
+    }
+    return session.member
+  }
+
+  async function signOut() {
+    await supabase.auth.signOut()
+    localStorage.removeItem(CACHE)
+    session.member = null
+  }
+
+  const can = {
+    /** Pricebook, templates and company settings. */
+    get manage() { return session.member?.role === 'owner' || session.member?.role === 'admin' },
+  }
+
+  return { session, load, signOut, can }
+}
+
+function readCache(): Membership | null {
+  try {
+    return JSON.parse(localStorage.getItem(CACHE) || 'null')
+  } catch {
+    return null
+  }
+}

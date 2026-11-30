@@ -1,0 +1,155 @@
+<script setup lang="ts">
+// Sign in with a 6-digit email code (works inside the iPhone home-screen app)
+// or Google. Accounts are invite-only: shouldCreateUser is false, and public
+// sign-ups are off in Supabase.
+import { initStore } from '~/composables/useStore'
+
+definePageMeta({ layout: false })
+
+const supabase = useSupabaseClient()
+const { load, session, signOut } = useSession()
+const route = useRoute()
+const router = useRouter()
+
+const email = ref(String(route.query.email ?? localStorage.getItem('qm.lastEmail') ?? ''))
+const code = ref('')
+const step = ref<'email' | 'code'>('email')
+const busy = ref(false)
+const error = ref(String(route.query.error ?? ''))
+const codeInput = ref<HTMLInputElement>()
+const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone
+
+const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
+
+async function sendCode() {
+  if (!validEmail.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  const addr = email.value.trim().toLowerCase()
+  const { error: e } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: false } })
+  busy.value = false
+  if (e) {
+    error.value = /signups not allowed|not found|otp_disabled/i.test(e.message)
+      ? `${addr} isn't on a team yet. Ask your admin to add you, then try again.`
+      : /rate limit|seconds/i.test(e.message) ? 'Too many tries. Wait a minute and try again.' : e.message
+    return
+  }
+  localStorage.setItem('qm.lastEmail', addr)
+  step.value = 'code'
+  code.value = ''
+  nextTick(() => codeInput.value?.focus())
+}
+
+// Supabase decides the code length (this project sends 8 digits); accept 6–10.
+const digits = computed(() => code.value.replace(/\D/g, ''))
+const codeOk = computed(() => digits.value.length >= 6 && digits.value.length <= 10)
+
+async function verify() {
+  const token = digits.value
+  if (!codeOk.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  const { error: e } = await supabase.auth.verifyOtp({ email: email.value.trim().toLowerCase(), token, type: 'email' })
+  if (e) {
+    busy.value = false
+    error.value = /expired|invalid/i.test(e.message) ? 'That code is wrong or expired. Check the newest email, or send a new code.' : e.message
+    return
+  }
+  await finish()
+}
+
+async function finish() {
+  const m = await load()
+  busy.value = false
+  if (!m) {
+    error.value = session.error || 'This account is not on a team.'
+    await signOut()
+    step.value = 'email'
+    return
+  }
+  initStore(m)
+  const next = String(route.query.next ?? '/')
+  router.replace(next.startsWith('/') && !next.startsWith('//') ? next : '/')
+}
+
+async function google() {
+  busy.value = true
+  error.value = ''
+  const next = String(route.query.next ?? '/')
+  const { error: e } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: `${location.origin}/confirm?next=${encodeURIComponent(next)}` },
+  })
+  if (e) { busy.value = false; error.value = e.message }
+}
+
+// Paste or iPhone autofill ("From Mail") drops the whole code in at once:
+// submit straight away. Typed codes submit with the button.
+watch(code, (v, old) => {
+  const added = v.replace(/\D/g, '').length - (old ?? '').replace(/\D/g, '').length
+  if (added >= 6 && codeOk.value) verify()
+})
+</script>
+
+<template>
+  <div class="login">
+    <div class="box">
+      <img src="/icon.svg" alt="" width="64" height="64" class="logo">
+      <h1>Quote Master</h1>
+      <p class="muted sub">TrueSafe Garage Door Repair</p>
+
+      <form v-if="step === 'email'" @submit.prevent="sendCode">
+        <label class="field">
+          <span>Work email</span>
+          <input v-model="email" class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@email.com" autofocus>
+        </label>
+        <button class="btn primary block big" :disabled="!validEmail || busy">{{ busy ? 'Sending…' : 'Email me a sign-in code' }}</button>
+      </form>
+
+      <form v-else @submit.prevent="verify">
+        <p class="sent">We emailed a sign-in code to <strong>{{ email }}</strong>. It can take a minute; check spam if it doesn't show up.</p>
+        <label class="field">
+          <span>Code</span>
+          <input ref="codeInput" v-model="code" class="input code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••••••">
+        </label>
+        <button class="btn primary block big" :disabled="!codeOk || busy">{{ busy ? 'Checking…' : 'Sign in' }}</button>
+        <div class="row" style="justify-content:space-between;margin-top:6px">
+          <button type="button" class="btn ghost sm" @click="step = 'email'">Use another email</button>
+          <button type="button" class="btn ghost sm" :disabled="busy" @click="sendCode">Send a new code</button>
+        </div>
+      </form>
+
+      <p v-if="error" class="err">{{ error }}</p>
+
+      <div v-if="step === 'email'" class="or"><span>or</span></div>
+      <button v-if="step === 'email'" class="btn block big google" :disabled="busy" @click="google">
+        <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
+        Continue with Google
+      </button>
+      <p v-if="step === 'email' && standalone" class="muted hint">In the home-screen app, the email code is the most reliable way in.</p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.login {
+  min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+  padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 24px);
+  background:
+    repeating-linear-gradient(180deg, transparent 0 46px, rgba(255, 255, 255, .035) 46px 48px),
+    linear-gradient(165deg, var(--navy) 0%, var(--navy-ink) 100%);
+}
+.box { width: 100%; max-width: 400px; background: #fff; border-radius: 24px; padding: 32px 24px 24px; box-shadow: var(--shadow-lg); }
+.logo { display: block; margin: 0 auto 14px; border-radius: 16px; }
+h1 { text-align: center; font-size: 26px; font-weight: 800; }
+.sub { text-align: center; margin: 4px 0 24px; }
+form { display: grid; gap: 14px; }
+.big { min-height: 52px; font-size: 17px; border-radius: 14px; }
+.code { font-size: 26px; letter-spacing: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.sent { margin: 0; color: var(--ink-2); line-height: 1.45; }
+.err { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--red-soft); color: var(--red); font-weight: 600; font-size: 14px; line-height: 1.4; }
+.or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--ink-3); font-size: 13px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.google { gap: 10px; }
+.hint { font-size: 13px; text-align: center; margin: 10px 0 0; }
+</style>

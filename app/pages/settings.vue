@@ -1,8 +1,64 @@
 <script setup lang="ts">
-const { state, exportAll, importAll, resetTemplates } = useStore()
+import { closeStore } from '~/composables/useStore'
+
+const { state, sync, exportAll, importAll, resetTemplates } = useStore()
+const { session, can, signOut } = useSession()
+const supabase = useSupabaseClient()
+const router = useRouter()
+const me = session.member!
 const s = state.settings
 const msg = ref('')
 
+// ---------- your profile (name/phone/bio shown to customers later) ----------
+const profile = reactive({ display_name: me.displayName, phone: '', bio: '' })
+const profileMsg = ref('')
+onMounted(async () => {
+  const { data } = await supabase.from('members').select('display_name, phone, bio')
+    .eq('org_id', me.orgId).eq('user_id', me.userId).maybeSingle()
+  if (data) Object.assign(profile, data)
+})
+async function saveProfile() {
+  profileMsg.value = 'Saving…'
+  const { error } = await supabase.from('members').update({ ...profile } as never).eq('org_id', me.orgId).eq('user_id', me.userId)
+  profileMsg.value = error ? (navigator.onLine ? error.message : "You're offline. Try again with signal.") : 'Saved.'
+  if (!error) me.displayName = profile.display_name
+}
+
+// ---------- sync ----------
+const syncLabel = computed(() => {
+  const st = sync.status
+  if (st.state === 'syncing') return 'Syncing…'
+  if (st.state === 'offline') return st.pending ? `Offline · ${st.pending} change${st.pending > 1 ? 's' : ''} will upload when you have signal` : 'Offline · everything is saved on this device'
+  if (st.state === 'error') return `Sync problem: ${st.error}`
+  if (st.pending) return `${st.pending} change${st.pending > 1 ? 's' : ''} uploading…`
+  return st.lastSynced ? `All synced · ${new Date(st.lastSynced).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Not synced yet'
+})
+
+// Next quote number lives on the company record (shared by every device).
+const nextNumber = ref(s.nextNumber)
+watch(() => s.nextNumber, (n) => { nextNumber.value = n })
+async function saveNextNumber() {
+  const n = Math.floor(Number(nextNumber.value))
+  if (!n || n < 1) return
+  try {
+    await sync.setNextNumber(n)
+    s.nextNumber = n
+    msg.value = `Next new quote will be #${n} (or the next free number).`
+  } catch (e) {
+    msg.value = (e as Error).message
+  }
+}
+
+// ---------- sign out ----------
+async function doSignOut() {
+  await sync.run()
+  if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+  closeStore(true)
+  await signOut()
+  router.replace('/login')
+}
+
+// ---------- updates ----------
 const { $checkForUpdate } = useNuxtApp()
 const buildId = useRuntimeConfig().app.buildId.slice(0, 8)
 const updateMsg = ref('')
@@ -13,6 +69,7 @@ async function checkUpdate() {
   else updateMsg.value = navigator.onLine ? 'You have the latest version.' : 'Offline. Try again with signal.'
 }
 
+// ---------- backup ----------
 function download() {
   const blob = new Blob([exportAll()], { type: 'application/json' })
   const a = document.createElement('a')
@@ -24,20 +81,21 @@ function download() {
 async function upload(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
   if (!f) return
-  if (!confirm('Replace everything on this device with the backup?')) return
+  if (!confirm('Add everything from this backup? Matching quotes and items are replaced with the backup copy; nothing is removed.')) return
   try {
     importAll(await f.text())
-    msg.value = 'Backup restored.'
+    msg.value = 'Backup restored. It will sync to your team.'
   } catch (err) {
     msg.value = (err as Error).message
   }
 }
 function reset() {
-  if (confirm('Reset templates and pricebook to the built-in TrueSafe defaults? Your quotes are kept, but any items or templates you created are removed.')) {
+  if (confirm('Reset templates and pricebook to the built-in TrueSafe defaults for the whole team? Your quotes are kept, but any items or templates you created are removed.')) {
     resetTemplates()
     msg.value = 'Templates and pricebook reset.'
   }
 }
+const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 </script>
 
 <template>
@@ -45,48 +103,85 @@ function reset() {
     <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
       <h1 class="large-title">Settings</h1>
 
-      <div class="section-title">Business · shown on every quote</div>
-      <div class="card pad grid2">
-        <label class="field"><span>Business name</span><input v-model="s.businessName" class="input"></label>
-        <label class="field"><span>Prepared by</span><input v-model="s.preparedBy" class="input" placeholder="Your name"></label>
-        <label class="field"><span>Phone · approvals are texted here</span><input v-model="s.phone" class="input" type="tel"></label>
-        <label class="field"><span>Email</span><input v-model="s.email" class="input" type="email"></label>
-        <label class="field"><span>Website</span><input v-model="s.website" class="input"></label>
-        <label class="field"><span>License # (optional)</span><input v-model="s.license" class="input"></label>
-      </div>
-
-      <div class="section-title">Trust · leave blank to hide</div>
-      <div class="card pad grid2">
-        <label class="field"><span>Google rating</span><input v-model="s.rating" class="input" inputmode="decimal" placeholder="5.0"></label>
-        <label class="field"><span>Number of reviews</span><input v-model="s.reviewCount" class="input" inputmode="numeric" placeholder="87"></label>
-      </div>
-
-      <div class="section-title">Quote fine print</div>
-      <div class="card pad" style="display:grid;gap:12px">
-        <label class="field"><span>Terms</span><textarea v-model="s.terms" class="input" rows="3" /></label>
-        <div class="grid2">
-          <label class="field"><span>Quotes valid for (days)</span><input v-model.number="s.validDays" class="input" inputmode="numeric"></label>
-          <label class="field"><span>Next quote number</span><input v-model.number="s.nextNumber" class="input" inputmode="numeric"></label>
+      <div class="section-title">Account</div>
+      <div class="list">
+        <div class="list-row">
+          <span class="avatar">{{ (profile.display_name || me.email).slice(0, 1).toUpperCase() }}</span>
+          <span class="grow">
+            <strong>{{ profile.display_name || me.email }}</strong>
+            <div class="sub">{{ me.email }} · {{ roleName[me.role] }} · {{ me.orgName }}</div>
+          </span>
+        </div>
+        <NuxtLink to="/team" class="list-row">
+          <span class="grow"><strong>Team</strong><div class="sub">{{ can.manage ? 'Add techs, change roles, remove access' : 'See who is on the team' }}</div></span>
+          <span class="chev">›</span>
+        </NuxtLink>
+        <div class="list-row">
+          <span class="dot" :class="sync.status.state" />
+          <span class="grow"><strong>Sync</strong><div class="sub" style="white-space:normal">{{ syncLabel }}</div></span>
+          <button class="btn sm" :disabled="sync.status.state === 'syncing'" @click="sync.run()">Sync now</button>
         </div>
       </div>
 
-      <div class="section-title">Presenting</div>
-      <div class="card pad" style="display:grid;gap:10px">
-        <div class="field">
-          <span>Order the customer sees options in</span>
-          <div class="seg">
-            <button :class="{ on: s.presentOrder === 'high-low' }" @click="s.presentOrder = 'high-low'">Best first</button>
-            <button :class="{ on: s.presentOrder === 'low-high' }" @click="s.presentOrder = 'low-high'">Good first</button>
-            <button :class="{ on: s.presentOrder === 'as-built' }" @click="s.presentOrder = 'as-built'">As I arrange</button>
+      <div class="section-title">Your profile · customers will see this</div>
+      <div class="card pad" style="display:grid;gap:12px">
+        <div class="grid2">
+          <label class="field"><span>Your name</span><input v-model="profile.display_name" class="input" autocapitalize="words" placeholder="Andrew White"></label>
+          <label class="field"><span>Mobile</span><input v-model="profile.phone" class="input" type="tel" inputmode="tel"></label>
+        </div>
+        <label class="field"><span>Short bio</span><textarea v-model="profile.bio" class="input" rows="2" placeholder="Owner, 10 years fixing garage doors in Garland…" /></label>
+        <div class="row"><button class="btn" @click="saveProfile">Save profile</button><span class="muted" style="font-size:14px">{{ profileMsg }}</span></div>
+      </div>
+
+      <p v-if="!can.manage" class="muted" style="margin:22px 4px 0;font-size:14px">Business settings below are managed by your owner or admin.</p>
+
+      <fieldset :disabled="!can.manage" class="plain">
+        <div class="section-title">Business · shown on every quote</div>
+        <div class="card pad grid2">
+          <label class="field"><span>Business name</span><input v-model="s.businessName" class="input"></label>
+          <label class="field"><span>Prepared by</span><input v-model="s.preparedBy" class="input" placeholder="Your name"></label>
+          <label class="field"><span>Phone · approvals are texted here</span><input v-model="s.phone" class="input" type="tel"></label>
+          <label class="field"><span>Email</span><input v-model="s.email" class="input" type="email"></label>
+          <label class="field"><span>Website</span><input v-model="s.website" class="input"></label>
+          <label class="field"><span>License # (optional)</span><input v-model="s.license" class="input"></label>
+        </div>
+
+        <div class="section-title">Trust · leave blank to hide</div>
+        <div class="card pad grid2">
+          <label class="field"><span>Google rating</span><input v-model="s.rating" class="input" inputmode="decimal" placeholder="5.0"></label>
+          <label class="field"><span>Number of reviews</span><input v-model="s.reviewCount" class="input" inputmode="numeric" placeholder="87"></label>
+        </div>
+
+        <div class="section-title">Quote fine print</div>
+        <div class="card pad" style="display:grid;gap:12px">
+          <label class="field"><span>Terms</span><textarea v-model="s.terms" class="input" rows="3" /></label>
+          <div class="grid2">
+            <label class="field"><span>Quotes valid for (days)</span><input v-model.number="s.validDays" class="input" inputmode="numeric"></label>
+            <label class="field">
+              <span>Next quote number</span>
+              <div class="row"><input v-model.number="nextNumber" class="input" inputmode="numeric"><button class="btn" :disabled="nextNumber === s.nextNumber" @click="saveNextNumber">Set</button></div>
+            </label>
           </div>
         </div>
-        <p class="muted" style="font-size:13px;margin:0">
-          Best first is top-down presenting: start with the most complete option and work down, so every option after it feels like a step down rather than an upsell.
-          "Present" on your device walks through one option at a time in this order, then shows them all side by side to choose.
-        </p>
-      </div>
 
-      <div class="section-title">While editing</div>
+        <div class="section-title">Presenting</div>
+        <div class="card pad" style="display:grid;gap:10px">
+          <div class="field">
+            <span>Order the customer sees options in</span>
+            <div class="seg">
+              <button :class="{ on: s.presentOrder === 'high-low' }" @click="s.presentOrder = 'high-low'">Best first</button>
+              <button :class="{ on: s.presentOrder === 'low-high' }" @click="s.presentOrder = 'low-high'">Good first</button>
+              <button :class="{ on: s.presentOrder === 'as-built' }" @click="s.presentOrder = 'as-built'">As I arrange</button>
+            </div>
+          </div>
+          <p class="muted" style="font-size:13px;margin:0">
+            Best first is top-down presenting: start with the most complete option and work down, so every option after it feels like a step down rather than an upsell.
+            "Present" on your device walks through one option at a time in this order, then shows them all side by side to choose.
+          </p>
+        </div>
+      </fieldset>
+
+      <div class="section-title">On this device</div>
       <div class="card pad">
         <label class="toggle"><input v-model="s.showMargins" type="checkbox">Show my costs and gross margin</label>
         <p class="muted" style="font-size:13px;margin:4px 0 0">Costs are never shown to customers or included in shared links.</p>
@@ -104,16 +199,29 @@ function reset() {
       <div class="section-title">Backup</div>
       <div class="card pad">
         <p class="muted" style="margin:0 0 14px;font-size:14px">
-          Quotes, pricebook and templates are stored on this device only. Download a backup now and then. Restore it on another device to move your data.
+          Everything is saved to your team's account automatically. A backup file is an extra copy you keep yourself.
         </p>
         <div class="row" style="flex-wrap:wrap">
           <button class="btn" @click="download">Download backup</button>
           <label class="btn">Restore backup<input type="file" accept="application/json,.json" hidden @change="upload"></label>
           <span class="spacer" />
-          <button class="btn danger" @click="reset">Reset pricebook</button>
+          <button v-if="can.manage" class="btn danger" @click="reset">Reset pricebook</button>
         </div>
         <p v-if="msg" style="margin:12px 0 0;font-weight:600">{{ msg }}</p>
       </div>
+
+      <button class="btn danger block" style="margin-top:28px" @click="doSignOut">Sign out</button>
     </div>
   </div>
 </template>
+
+<style scoped>
+.avatar { flex: 0 0 40px; height: 40px; border-radius: 50%; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 700; }
+.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
+.plain:disabled { opacity: .7; }
+.dot { flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--green); }
+.dot.syncing { background: var(--blue); animation: pulse 1s infinite; }
+.dot.offline { background: var(--ink-3); }
+.dot.error { background: var(--red); }
+@keyframes pulse { 50% { opacity: .3; } }
+</style>

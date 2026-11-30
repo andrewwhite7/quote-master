@@ -3,6 +3,7 @@ import type { CatalogItem } from '~/utils/types'
 import { money, optionTotal, catalogPrice, uid } from '~/utils/helpers'
 
 const { state } = useStore()
+const { can } = useSession()
 const route = useRoute()
 const router = useRouter()
 
@@ -43,8 +44,10 @@ function newTemplate() {
     <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
       <div class="row">
         <h1 class="large-title" style="flex:1">Pricebook</h1>
-        <button v-if="tab === 'items'" class="btn primary" style="border-radius:22px" @click="creating = true">+ Item</button>
-        <button v-else class="btn primary" style="border-radius:22px" @click="newTemplate">+ Template</button>
+        <template v-if="can.manage">
+          <button v-if="tab === 'items'" class="btn primary" style="border-radius:22px" @click="creating = true">+ Item</button>
+          <button v-else class="btn primary" style="border-radius:22px" @click="newTemplate">+ Template</button>
+        </template>
       </div>
 
       <div class="seg" style="margin-bottom:14px">
@@ -61,7 +64,7 @@ function newTemplate() {
         <div v-if="!state.catalog.length" class="card empty" style="margin-top:14px">
           <h2>Your pricebook is empty</h2>
           <p class="muted">Add the parts, labor and packages you sell. Give an item options (sizes, grades) when the price depends on them.</p>
-          <button class="btn primary" @click="creating = true">Add first item</button>
+          <button v-if="can.manage" class="btn primary" @click="creating = true">Add first item</button>
         </div>
 
         <template v-for="[name, items] in groups" :key="name">

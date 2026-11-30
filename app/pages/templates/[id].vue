@@ -6,6 +6,7 @@ definePageMeta({ layout: false })
 const route = useRoute()
 const router = useRouter()
 const { state } = useStore()
+const { can } = useSession()
 const t = computed(() => state.templates.find((x) => x.id === route.params.id))
 const fresh = reactive(new Set<string>())
 
@@ -47,9 +48,11 @@ function remove() {
     <header class="topbar">
       <div class="side"><NuxtLink to="/pricebook?tab=templates" class="btn ghost sm" style="padding-left:4px">‹ Templates</NuxtLink></div>
       <h1>{{ t.name || 'Template' }}</h1>
-      <div class="side end"><button class="btn ghost sm danger" @click="remove">Delete</button></div>
+      <div class="side end"><button v-if="can.manage" class="btn ghost sm danger" @click="remove">Delete</button></div>
     </header>
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+      <p v-if="!can.manage" class="muted" style="margin:4px 4px 10px;font-size:14px">Only owners and admins can change templates. Use this one from New quote.</p>
+      <fieldset :disabled="!can.manage" style="border:0;margin:0;padding:0;min-width:0">
       <div class="card pad grid2" style="margin-top:4px">
         <label class="field"><span>Template name (becomes the quote title)</span><input v-model="t.name" class="input"></label>
         <label class="field"><span>Category</span><input v-model="t.category" class="input" placeholder="Springs, Openers, Doors…"></label>
@@ -72,6 +75,7 @@ function remove() {
           <span class="tabular muted">{{ catalogPrice(c) }}</span>
         </label>
       </div>
+      </fieldset>
     </div>
   </div>
   <div v-else class="page empty"><h2>Template not found</h2><NuxtLink to="/pricebook?tab=templates" class="btn" style="margin-top:12px">Back</NuxtLink></div>

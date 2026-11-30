@@ -29,6 +29,18 @@ export default defineNuxtConfig({
 
   css: ['~/assets/main.css'],
 
+  modules: ['@nuxtjs/supabase'],
+
+  // Keys come from the Vercel ↔ Supabase integration (SUPABASE_URL,
+  // SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY). The secret key is server-only.
+  supabase: {
+    // We do our own redirects (app/middleware/auth.global.ts) so the app keeps
+    // working offline with a saved session.
+    redirect: false,
+    types: false,
+    cookieOptions: { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: true },
+  },
+
   nitro: {
     prerender: { routes: ['/'] },
     compressPublicAssets: false,

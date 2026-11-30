@@ -1,0 +1,23 @@
+// Before the first screen renders: find out who's signed in and which
+// company they're on, and open that company's local data. Customer links
+// (/view) skip all of this; they never need an account.
+import { initStore, closeStore } from '~/composables/useStore'
+
+export default defineNuxtPlugin({
+  name: 'session',
+  dependsOn: ['supabase'],
+  async setup() {
+    const { load, session } = useSession()
+    const supabase = useSupabaseClient()
+
+    if (!location.pathname.startsWith('/view')) {
+      const m = await load()
+      if (m) initStore(m)
+    }
+    session.ready = true
+
+    supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') closeStore()
+    })
+  },
+})

@@ -1,0 +1,302 @@
+// Offline-first sync between this device and the company's database.
+//
+// The app always reads and writes its local copy (instant, works with no
+// signal). This engine uploads local changes and pulls changes made on other
+// devices, in the background.
+//
+// How changes are detected: for every record we remember a fingerprint of the
+// version last confirmed by the server. A record whose fingerprint differs is
+// "dirty" and gets uploaded; a remembered id that's gone locally was deleted
+// here and is marked deleted in the database (never hard-deleted).
+//
+// Conflicts (same record edited on two devices before either synced): the
+// device that uploads last wins. Fine for a small team, and records are small.
+//
+// First sync of a device: records that exist in the database replace the
+// local copy; records only on this device (e.g. quotes made before sign-in)
+// are uploaded.
+
+import { reactive, toRaw } from 'vue'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { CatalogItem, Quote, Settings, Template } from './types'
+
+type Table = 'quotes' | 'catalog_items' | 'templates'
+type Item = { id: string }
+
+export interface SyncState {
+  quotes: Quote[]
+  catalog: CatalogItem[]
+  templates: Template[]
+  settings: Settings
+}
+
+interface Meta {
+  first: boolean
+  lastPull: Partial<Record<Table, string>>
+  synced: Record<Table, Record<string, string>>
+  settings: string
+}
+
+export interface SyncStatus {
+  state: 'idle' | 'syncing' | 'offline' | 'error'
+  lastSynced: string | null
+  pending: number
+  error: string
+}
+
+/** Settings that belong to this device/person, not the company. */
+const DEVICE_ONLY: (keyof Settings)[] = ['showMargins', 'nextNumber']
+
+const fp = (s: string) => {
+  // FNV-1a, 32-bit: short fingerprint so we don't store every record twice.
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) }
+  return (h >>> 0).toString(36) + s.length.toString(36)
+}
+
+export class Sync {
+  status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
+  private meta: Meta
+  private running: Promise<void> | null = null
+  private again = false
+  private timer: ReturnType<typeof setTimeout> | undefined
+
+  constructor(
+    private db: SupabaseClient,
+    private orgId: string,
+    private canManage: boolean,
+    private s: SyncState,
+    private metaKey: string,
+    /** Called once when the database turned out to be empty for this company. */
+    private seed: () => void,
+  ) {
+    this.meta = this.readMeta()
+    this.status.lastSynced = localStorage.getItem(metaKey + '.at')
+  }
+
+  // ------------------------------------------------------------ public API
+
+  /** Upload soon (debounced). Call after any local change. */
+  changed() {
+    this.status.pending = this.countDirty()
+    if (!this.status.pending) return
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.run(), 1200)
+  }
+
+  /** Pull + push now. Safe to call repeatedly; runs one at a time. */
+  run(): Promise<void> {
+    if (this.running) { this.again = true; return this.running }
+    this.running = (async () => {
+      try {
+        do {
+          this.again = false
+          if (!navigator.onLine) { this.status.state = 'offline'; return }
+          this.status.state = 'syncing'
+          await this.pull()
+          await this.push()
+          this.status.state = 'idle'
+          this.status.error = ''
+          this.status.lastSynced = new Date().toISOString()
+          localStorage.setItem(this.metaKey + '.at', this.status.lastSynced)
+        } while (this.again)
+      } catch (e) {
+        const msg = (e as Error)?.message ?? String(e)
+        const offline = !navigator.onLine || /fetch|network|load failed/i.test(msg)
+        this.status.state = offline ? 'offline' : 'error'
+        this.status.error = offline ? '' : msg
+      } finally {
+        this.status.pending = this.countDirty()
+        this.running = null
+      }
+    })()
+    return this.running
+  }
+
+  /** Owner/admin: set the company's next quote number. */
+  async setNextNumber(n: number) {
+    const { error } = await this.db.from('organizations').update({ next_quote_number: n }).eq('id', this.orgId)
+    if (error) throw error
+  }
+
+  // ------------------------------------------------------------ pull
+
+  private async pull() {
+    const first = this.meta.first
+
+    // Company settings + quote counter
+    const { data: org, error: orgErr } = await this.db.from('organizations')
+      .select('settings, next_quote_number').eq('id', this.orgId).single()
+    if (orgErr) throw orgErr
+    this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
+    const remote = (org.settings ?? {}) as Partial<Settings>
+    const hasRemote = Object.keys(remote).length > 0
+    const localDirty = fp(JSON.stringify(this.companySettings())) !== this.meta.settings
+    if (hasRemote && (first || !localDirty)) {
+      Object.assign(this.s.settings, remote)
+      this.meta.settings = fp(JSON.stringify(this.companySettings()))
+    }
+
+    let emptyPricebook = true
+    for (const table of ['catalog_items', 'templates', 'quotes'] as Table[]) {
+      const since = first ? null : this.meta.lastPull[table]
+      let q = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000)
+      // 5s overlap: a transaction that committed late can't slip past us.
+      if (since) q = q.gte('updated_at', new Date(Date.parse(since) - 5000).toISOString())
+      const { data: rows, error } = await q
+      if (error) throw error
+      if (table !== 'quotes' && rows.some((r) => !r.deleted)) emptyPricebook = false
+      this.merge(table, rows, first)
+      const last = rows.at(-1)?.updated_at
+      if (last) this.meta.lastPull[table] = last
+    }
+
+    if (first) {
+      // Brand-new company with nothing in it: owner/admin starts from the
+      // built-in pricebook (or what was on this device before sign-in).
+      if (emptyPricebook && this.canManage && !this.s.catalog.length && !this.s.templates.length) this.seed()
+      // A tech never uploads pricebook/templates, so anything local that the
+      // database doesn't have is stale: drop it.
+      if (!this.canManage) {
+        this.s.catalog = this.s.catalog.filter((c) => this.meta.synced.catalog_items[c.id])
+        this.s.templates = this.s.templates.filter((t) => this.meta.synced.templates[t.id])
+      }
+      this.meta.first = false
+    }
+    this.saveMeta()
+  }
+
+  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number }>, first: boolean) {
+    const list = this.list(table) as Item[]
+    const synced = this.meta.synced[table]
+    // Techs can't upload pricebook/templates, so the server copy always wins there.
+    const forced = table !== 'quotes' && !this.canManage
+    for (const row of rows) {
+      const i = list.findIndex((x) => x.id === row.id)
+      const local = i >= 0 ? list[i] : undefined
+      const dirty = !!local && !first && this.isDirty(table, local)
+      if (row.deleted) {
+        if (local && (!dirty || forced)) list.splice(i, 1)
+        delete synced[row.id]
+        continue
+      }
+      if (dirty && !forced) {
+        // Keep local edits (they upload next), but always take the server's quote number.
+        if (table === 'quotes' && row.number != null) (local as Quote).number = row.number
+        continue
+      }
+      const data = { ...row.data, id: row.id } as Item
+      if (i >= 0) list.splice(i, 1, data)
+      else list.push(data)
+      synced[row.id] = this.fpOf(data)
+    }
+    // First sync: lay pricebook/templates out in the order they were saved.
+    if (first && table !== 'quotes') {
+      const pos = new Map(rows.map((r) => [r.id, r.position ?? 0]))
+      const known = list.filter((x) => pos.has(x.id)).sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
+      list.splice(0, list.length, ...known, ...list.filter((x) => !pos.has(x.id)))
+    }
+    if (table === 'quotes') this.s.quotes.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+
+  // ------------------------------------------------------------ push
+
+  private async push() {
+    for (const table of ['catalog_items', 'templates', 'quotes'] as Table[]) {
+      if (table !== 'quotes' && !this.canManage) continue
+      const list = this.list(table) as Item[]
+      const synced = this.meta.synced[table]
+      const dirty = list.filter((x) => this.isDirty(table, x))
+      const ids = new Set(list.map((x) => x.id))
+      const removed = Object.keys(synced).filter((id) => !ids.has(id))
+
+      if (dirty.length) {
+        // Snapshot exactly what we send, so edits made during the upload aren't
+        // mistaken for uploaded.
+        const rows = dirty.map((x) => ({
+          org_id: this.orgId,
+          id: x.id,
+          data: JSON.parse(JSON.stringify(x)) as Item,
+          deleted: false,
+          ...(table === 'quotes' ? { number: (x as Quote).number ?? null } : { position: list.indexOf(x) }),
+        }))
+        const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' })
+          .select(table === 'quotes' ? 'id, number' : 'id')
+        if (error) throw error
+        for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number }>) {
+          const local = list.find((x) => x.id === r.id)
+          const sent = rows.find((row) => row.id === r.id)!.data
+          if (!local) continue
+          const unchangedSinceSend = this.fpOf(local) === this.fpOf(sent)
+          // The server may have given the quote a different number.
+          if (table === 'quotes' && r.number != null) {
+            (local as Quote).number = r.number;
+            (sent as Quote).number = r.number
+          }
+          if (unchangedSinceSend) synced[r.id] = this.fpOf(local)
+        }
+      }
+
+      if (removed.length) {
+        const { error } = await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed)
+        if (error) throw error
+        for (const id of removed) delete synced[id]
+      }
+    }
+
+    if (this.canManage) {
+      const company = this.companySettings()
+      const f = fp(JSON.stringify(company))
+      if (f !== this.meta.settings) {
+        const { error } = await this.db.from('organizations').update({ settings: company }).eq('id', this.orgId)
+        if (error) throw error
+        this.meta.settings = f
+      }
+    }
+    this.saveMeta()
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  private list(table: Table) {
+    return table === 'quotes' ? this.s.quotes : table === 'catalog_items' ? this.s.catalog : this.s.templates
+  }
+
+  private fpOf(x: Item) {
+    return fp(JSON.stringify(x))
+  }
+
+  private isDirty(table: Table, x: Item) {
+    return this.meta.synced[table][x.id] !== this.fpOf(x)
+  }
+
+  private countDirty() {
+    let n = 0
+    for (const table of ['quotes', 'catalog_items', 'templates'] as Table[]) {
+      if (table !== 'quotes' && !this.canManage) continue
+      const list = this.list(table) as Item[]
+      n += list.filter((x) => this.isDirty(table, x)).length
+      const ids = new Set(list.map((x) => x.id))
+      n += Object.keys(this.meta.synced[table]).filter((id) => !ids.has(id)).length
+    }
+    return n
+  }
+
+  private companySettings() {
+    const c: Partial<Settings> = { ...toRaw(this.s.settings) }
+    for (const k of DEVICE_ONLY) delete c[k]
+    return c
+  }
+
+  private readMeta(): Meta {
+    try {
+      const m = JSON.parse(localStorage.getItem(this.metaKey) || 'null')
+      if (m?.synced) return m
+    } catch { /* fall through */ }
+    return { first: true, lastPull: {}, synced: { quotes: {}, catalog_items: {}, templates: {} }, settings: '' }
+  }
+
+  private saveMeta() {
+    localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
+  }
+}

@@ -6,6 +6,7 @@ import { uid } from '~/utils/helpers'
 const props = defineProps<{ item?: CatalogItem, defaultCategory?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { state, syncCatalogItem } = useStore()
+const { can } = useSession()
 
 const isNew = !props.item
 const d = reactive<CatalogItem>(props.item
@@ -58,7 +59,8 @@ function remove() {
       <div class="sheet-head">
         <button class="btn ghost sm" style="padding-left:0" @click="emit('close')">Cancel</button>
         <h2 style="text-align:center">{{ isNew ? 'New item' : 'Edit item' }}</h2>
-        <button class="btn primary sm" :disabled="!valid" @click="save">Save</button>
+        <button v-if="can.manage" class="btn primary sm" :disabled="!valid" @click="save">Save</button>
+        <span v-else style="width:60px" />
       </div>
 
       <div style="display:grid;gap:14px">
@@ -103,7 +105,8 @@ function remove() {
           <button class="btn soft block" @click="addVariant">+ Add {{ hasVariants ? 'another' : 'an' }} option</button>
         </div>
 
-        <button v-if="!isNew" class="btn danger block" style="margin-top:8px" @click="remove">Delete item</button>
+        <button v-if="!isNew && can.manage" class="btn danger block" style="margin-top:8px" @click="remove">Delete item</button>
+        <p v-if="!can.manage" class="muted" style="font-size:13px;text-align:center;margin:6px 0 0">Only owners and admins can change the pricebook.</p>
       </div>
     </div>
   </div>

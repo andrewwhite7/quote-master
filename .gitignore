@@ -11,3 +11,7 @@ logs
 .env
 .env.*
 !.env.example
+.env*
+
+# Supabase CLI local state
+supabase/.temp

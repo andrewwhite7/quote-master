@@ -2,16 +2,12 @@ import { reactive, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Quote, QuoteOption, Settings, Template } from '~/utils/types'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine } from '~/utils/helpers'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
+import { Sync } from '~/utils/sync'
+import type { Membership } from './useSession'
 
-// All data lives on this device in localStorage, one key per collection.
-// Writes are debounced so typing in a field doesn't serialise on every keystroke.
-
-const KEYS = {
-  quotes: 'qm.quotes',
-  templates: 'qm.templates',
-  catalog: 'qm.catalog',
-  settings: 'qm.settings',
-} as const
+// The app reads and writes a local copy of the company's data (localStorage,
+// one key per collection, per company), so everything is instant and works
+// offline. utils/sync.ts keeps it in step with the database.
 
 interface State {
   quotes: Quote[]
@@ -20,7 +16,16 @@ interface State {
   settings: Settings
 }
 
+const COLLECTIONS = ['quotes', 'templates', 'catalog', 'settings'] as const
+/** Keys used before sign-in existed. Adopted by the first company signed into on this device. */
+const LEGACY = { quotes: 'qm.quotes', templates: 'qm.templates', catalog: 'qm.catalog', settings: 'qm.settings' }
+
 let state: State | null = null
+let sync: Sync | null = null
+let currentOrg = ''
+const stops: Array<() => void> = []
+
+const keyFor = (org: string, k: string) => `qm.${org}.${k}`
 
 function read<T>(key: string): T | null {
   try {
@@ -31,39 +36,87 @@ function read<T>(key: string): T | null {
   }
 }
 
-function init(): State {
-  const catalog = read<CatalogItem[]>(KEYS.catalog) ?? seedCatalog()
-  const s = reactive<State>({
-    quotes: read<Quote[]>(KEYS.quotes) ?? [],
-    templates: read<Template[]>(KEYS.templates) ?? seedTemplates(catalog),
-    catalog,
-    settings: { ...seedSettings(), ...(read<Settings>(KEYS.settings) ?? {}) },
-  })
+/** Set up (or switch to) the local store and sync for a company. Called after sign-in. */
+export function initStore(m: Membership) {
+  if (state && currentOrg === m.orgId) return
+  closeStore()
+  currentOrg = m.orgId
+  const k = (c: string) => keyFor(m.orgId, c)
 
-  for (const k of Object.keys(KEYS) as (keyof State)[]) {
-    let t: ReturnType<typeof setTimeout> | undefined
-    const save = () => localStorage.setItem(KEYS[k], JSON.stringify(toRaw(s[k])))
-    watch(() => s[k], () => {
-      clearTimeout(t)
-      t = setTimeout(save, 250)
-    }, { deep: true, immediate: true })
-    // Flush pending writes if the app is backgrounded or closed mid-edit.
-    addEventListener('pagehide', save)
+  // Data made on this device before sign-in moves into the first company.
+  if (!localStorage.getItem(k('quotes')) && localStorage.getItem(LEGACY.quotes) !== null) {
+    for (const c of COLLECTIONS) {
+      const v = localStorage.getItem(LEGACY[c])
+      if (v !== null) localStorage.setItem(k(c), v)
+      localStorage.removeItem(LEGACY[c])
+    }
   }
 
-  // One-time cleanup for data made before options had a warranty field:
-  // move a "...warranty" bullet into the field. Only templates and drafts;
-  // sent or approved quotes stay exactly as the customer saw them.
+  const s = reactive<State>({
+    quotes: read<Quote[]>(k('quotes')) ?? [],
+    templates: read<Template[]>(k('templates')) ?? [],
+    catalog: read<CatalogItem[]>(k('catalog')) ?? [],
+    settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
+  })
+  state = s
+
+  migrateWarranties(s)
+
+  const canManage = m.role === 'owner' || m.role === 'admin'
+  sync = new Sync(useSupabaseClient(), m.orgId, canManage, s, k('sync'), () => {
+    s.catalog = seedCatalog()
+    s.templates = seedTemplates(s.catalog)
+  })
+
+  for (const c of COLLECTIONS) {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const save = () => localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
+    stops.push(watch(() => s[c], () => {
+      clearTimeout(t)
+      t = setTimeout(save, 250)
+      sync?.changed()
+    }, { deep: true, immediate: true }))
+    // Flush pending writes if the app is backgrounded or closed mid-edit.
+    addEventListener('pagehide', save)
+    stops.push(() => removeEventListener('pagehide', save))
+  }
+
+  // Pull other devices' changes: now, when the app comes back on screen, when
+  // signal returns, and every minute while open.
+  const kick = () => { if (document.visibilityState === 'visible') sync?.run() }
+  document.addEventListener('visibilitychange', kick)
+  addEventListener('online', kick)
+  const every = setInterval(kick, 60_000)
+  stops.push(() => {
+    document.removeEventListener('visibilitychange', kick)
+    removeEventListener('online', kick)
+    clearInterval(every)
+  })
+  sync.run()
+
+  // Ask the browser not to evict our data under storage pressure.
+  navigator.storage?.persist?.()
+}
+
+/** Stop syncing (sign-out). With wipe, removes this company's data from the device. */
+export function closeStore(wipe = false) {
+  stops.splice(0).forEach((f) => f())
+  if (wipe && currentOrg) {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(`qm.${currentOrg}.`)) localStorage.removeItem(key)
+  }
+  state = null
+  sync = null
+  currentOrg = ''
+}
+
+/** One-time cleanup for data made before options had a warranty field. */
+function migrateWarranties(s: State) {
   const editable = [...s.templates.flatMap((t) => t.options), ...s.quotes.filter((q) => q.status === 'draft').flatMap((q) => q.options)]
   for (const o of editable) {
     if (o.warranty !== undefined) continue
     const i = o.features.findIndex((f) => /\bwarrant/i.test(f))
     o.warranty = i >= 0 ? o.features.splice(i, 1)[0] : ''
   }
-
-  // Ask the browser not to evict our data under storage pressure.
-  navigator.storage?.persist?.()
-  return s
 }
 
 const addOnFromCatalog = (c: CatalogItem, variantId?: string): AddOn => {
@@ -72,14 +125,16 @@ const addOnFromCatalog = (c: CatalogItem, variantId?: string): AddOn => {
 }
 
 export function useStore() {
-  if (!state) state = init()
+  if (!state || !sync) throw new Error('useStore() called before sign-in')
   const s = state
+  const syncer = sync
 
   function newQuote(templateId?: string): Quote {
     const tpl = s.templates.find((t) => t.id === templateId)
     const now = new Date().toISOString()
     const q: Quote = {
       id: uid(),
+      // A proposal; the server keeps it if free, otherwise assigns the next one.
       number: s.settings.nextNumber++,
       status: 'draft',
       createdAt: now,
@@ -165,14 +220,23 @@ export function useStore() {
     return JSON.stringify({ app: 'quote-master', v: 1, exportedAt: new Date().toISOString(), ...toRaw(s) }, null, 2)
   }
 
+  /** Restore a backup. Adds/replaces by id; never removes what's already there. */
   function importAll(json: string) {
     const d = JSON.parse(json)
     if (d.app !== 'quote-master') throw new Error('Not a Quote Master backup file')
-    s.quotes = d.quotes ?? []
-    s.templates = d.templates ?? []
-    s.catalog = d.catalog ?? []
+    const mergeIn = <T extends { id: string }>(list: T[], incoming: T[] = []) => {
+      for (const x of incoming) {
+        const i = list.findIndex((y) => y.id === x.id)
+        if (i >= 0) list.splice(i, 1, x)
+        else list.push(x)
+      }
+    }
+    mergeIn(s.quotes, d.quotes)
+    mergeIn(s.templates, d.templates)
+    mergeIn(s.catalog, d.catalog)
     // Assign in place: pages hold a reference to the settings object.
-    Object.assign(s.settings, seedSettings(), d.settings)
+    const { nextNumber: _n, ...rest } = d.settings ?? {}
+    Object.assign(s.settings, rest)
   }
 
   function resetTemplates() {
@@ -180,5 +244,10 @@ export function useStore() {
     s.templates = seedTemplates(s.catalog)
   }
 
-  return { state: s, newQuote, duplicateQuote, saveAsTemplate, usesOf, syncCatalogItem, exportAll, importAll, resetTemplates, addOnFromCatalog }
+  return {
+    state: s,
+    sync: syncer,
+    newQuote, duplicateQuote, saveAsTemplate, usesOf, syncCatalogItem,
+    exportAll, importAll, resetTemplates, addOnFromCatalog,
+  }
 }
