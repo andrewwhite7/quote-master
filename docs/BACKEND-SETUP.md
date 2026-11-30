@@ -4,6 +4,19 @@ One-time setup of accounts and settings for Quote Master's database, login and
 email. Code, database tables and security rules are handled in this repo; this
 list is only the parts that need someone signed in to the accounts.
 
+## If you are an assistant or agent doing this setup
+
+- **Scope:** steps 1–5 below, in the Vercel, Supabase, Resend, Google Cloud and DNS dashboards. Nothing else.
+- **Do not change app code**, add packages, create database tables, or push commits. The tables and security rules are created from code in this repo afterwards; creating them by hand would conflict.
+- **Do not put any key, secret or password in the repo, a commit, an issue, or chat.** Keys go only into the dashboard fields named below, or connect automatically.
+- **Skip step 6.** It has to run on Andrew's Mac, where development happens.
+- **Pricing decisions** (Vercel Pro, Supabase Pro) need Andrew's OK before you upgrade.
+- **When finished, report back** (none of this is secret):
+  - which steps are done, and any that failed and why
+  - the production address of the app
+  - the Supabase project ref (the `xxxx` in `https://xxxx.supabase.co`) and its region
+  - whether Resend shows the domain as Verified
+
 **Never paste keys or passwords into chat, email or this repo.** Everything below
 either connects automatically or goes straight into a dashboard field.
 
