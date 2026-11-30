@@ -211,7 +211,7 @@ function confirm() {
               </table>
             </div>
             </div>
-            <button class="btn take" @click="chooseFromWalk(o.id)">Choose {{ o.name }}</button>
+            <button class="btn take" @click="chooseFromWalk(o.id)">Choose this option</button>
           </article>
         </div>
       </div>
@@ -278,7 +278,7 @@ function confirm() {
             </table>
           </div>
           <div class="pick">
-            <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose ' + o.name }}
+            <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose this' }}
           </div>
         </article>
       </div>
@@ -400,7 +400,12 @@ function confirm() {
   border: 1px solid var(--line); box-shadow: var(--shadow-lg); padding: 34px 30px 26px;
 }
 .big.rec { border-color: #f6d79b; box-shadow: 0 0 0 3px var(--gold-soft), var(--shadow-lg); }
-.big { display: grid; grid-template-areas: "main" "detail" "take"; }
+/* min-width: 0 + minmax(0, 1fr): never let a long option name or bullet
+   widen the card past the screen. */
+.big { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "detail" "take"; min-width: 0; }
+.slide { min-width: 0; }
+.big-name, .big-tag, .big-features li, .opt h3, .tagline, .features li { overflow-wrap: anywhere; }
+.take { white-space: normal; line-height: 1.25; padding: 10px 18px; text-align: center; }
 .big-main { grid-area: main; min-width: 0; }
 .big-detail { grid-area: detail; min-width: 0; }
 .take { grid-area: take; }
@@ -507,6 +512,7 @@ function confirm() {
 }
 
 .opt {
+  min-width: 0;
   position: relative; background: #fff; border-radius: 22px; padding: 26px 22px 20px;
   border: 1px solid var(--line); box-shadow: var(--shadow); cursor: pointer;
   display: flex; flex-direction: column;
