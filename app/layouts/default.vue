@@ -3,6 +3,8 @@ const route = useRoute()
 const tabs = [
   { to: '/', label: 'Quotes', match: (p: string) => p === '/' || p.startsWith('/q/'),
     icon: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5M9 13h7M9 17h5' },
+  { to: '/customers', label: 'Customers', match: (p: string) => p.startsWith('/customers'),
+    icon: 'M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm10 8v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.15a3.5 3.5 0 0 1 0 6.7' },
   { to: '/pricebook', label: 'Pricebook', match: (p: string) => p.startsWith('/pricebook') || p.startsWith('/templates'),
     icon: 'M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2V5Zm0 16a2 2 0 0 1 2-2h12v2H6M8 7h6M8 11h4' },
   { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') || p.startsWith('/team'),

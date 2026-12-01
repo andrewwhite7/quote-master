@@ -1,5 +1,6 @@
 import { reactive, watch, toRaw } from 'vue'
-import type { AddOn, CatalogItem, Quote, QuoteOption, Settings, Template } from '~/utils/types'
+import type { AddOn, CatalogItem, Customer, Quote, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
+import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine } from '~/utils/helpers'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { Sync } from '~/utils/sync'
@@ -11,14 +12,15 @@ import type { Membership } from './useSession'
 
 interface State {
   quotes: Quote[]
+  customers: SavedCustomer[]
   templates: Template[]
   catalog: CatalogItem[]
   settings: Settings
 }
 
-const COLLECTIONS = ['quotes', 'templates', 'catalog', 'settings'] as const
+const COLLECTIONS = ['quotes', 'customers', 'templates', 'catalog', 'settings'] as const
 /** Keys used before sign-in existed. Adopted by the first company signed into on this device. */
-const LEGACY = { quotes: 'qm.quotes', templates: 'qm.templates', catalog: 'qm.catalog', settings: 'qm.settings' }
+const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', settings: 'qm.settings' }
 
 let state: State | null = null
 let sync: Sync | null = null
@@ -54,6 +56,7 @@ export function initStore(m: Membership) {
 
   const s = reactive<State>({
     quotes: read<Quote[]>(k('quotes')) ?? [],
+    customers: read<SavedCustomer[]>(k('customers')) ?? [],
     templates: read<Template[]>(k('templates')) ?? [],
     catalog: read<CatalogItem[]>(k('catalog')) ?? [],
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
@@ -92,7 +95,11 @@ export function initStore(m: Membership) {
     removeEventListener('online', kick)
     clearInterval(every)
   })
-  sync.run()
+  // Quotes written before Customers existed (or on a device that hasn't seen
+  // the customer yet) get linked to a saved customer. Runs after every sync.
+  const link = () => linkUnsavedCustomers(s)
+  stops.push(watch(() => sync?.status.lastSynced, link))
+  sync.run().then(link)
 
   // Ask the browser not to evict our data under storage pressure.
   navigator.storage?.persist?.()
@@ -107,6 +114,49 @@ export function closeStore(wipe = false) {
   state = null
   sync = null
   currentOrg = ''
+}
+
+/**
+ * Save the customer on a quote: link it to a matching saved customer, or
+ * create one. Keeps the saved customer's details up to date with the quote.
+ * The new customer's id is derived from the quote id, so two devices doing
+ * this for the same quote before syncing end up with one customer, not two.
+ */
+function saveCustomerOf(s: State, q: Quote, update = true): SavedCustomer | undefined {
+  if (!hasCustomerDetails(q.customer)) return
+  const details = pickDetails(q.customer)
+  let c = q.customerId ? s.customers.find((x) => x.id === q.customerId) : undefined
+  // Matched automatically just now (same phone/email…): only fill blanks, never
+  // overwrite what's saved with a different spelling typed on this quote.
+  let onlyFillBlanks = false
+  if (!c) {
+    onlyFillBlanks = true
+    c = findCustomer(s.customers, details)
+    if (!c) {
+      c = { id: `c_${q.id}`, ...details, notes: '', createdAt: q.createdAt || new Date().toISOString() }
+      if (!s.customers.some((x) => x.id === c!.id)) s.customers.unshift(c)
+      else c = s.customers.find((x) => x.id === c!.id)!
+    }
+    q.customerId = c.id
+  }
+  if (!update) return c
+  // Fill in / update the saved record from what was typed on the quote.
+  for (const f of ['name', 'phone', 'email', 'address'] as const) {
+    if (details[f] && c[f] !== details[f] && (!onlyFillBlanks || !c[f])) c[f] = details[f]
+  }
+  return c
+}
+
+/**
+ * Link quotes that have customer details but no saved customer. Only links or
+ * creates; never overwrites a saved customer's details with an old quote's.
+ * Quotes already pointing at a customer are left alone (that customer may
+ * simply not have synced to this device yet).
+ */
+function linkUnsavedCustomers(s: State) {
+  for (const q of s.quotes) {
+    if (!q.customerId && hasCustomerDetails(q.customer)) saveCustomerOf(s, q, false)
+  }
 }
 
 /** One-time cleanup for data made before options had a warranty field. */
@@ -129,8 +179,9 @@ export function useStore() {
   const s = state
   const syncer = sync
 
-  function newQuote(templateId?: string): Quote {
+  function newQuote(templateId?: string, customerId?: string): Quote {
     const tpl = s.templates.find((t) => t.id === templateId)
+    const cust = customerId ? s.customers.find((c) => c.id === customerId) : undefined
     const now = new Date().toISOString()
     const q: Quote = {
       id: uid(),
@@ -139,7 +190,8 @@ export function useStore() {
       status: 'draft',
       createdAt: now,
       updatedAt: now,
-      customer: { name: '', phone: '', email: '', address: '' },
+      customer: cust ? pickDetails(cust) : { name: '', phone: '', email: '', address: '' },
+      customerId: cust?.id,
       title: tpl?.name ?? 'Garage Door Service',
       note: '',
       options: tpl ? tpl.options.map(cloneOption) : [],
@@ -150,6 +202,34 @@ export function useStore() {
     }
     s.quotes.unshift(q)
     return q
+  }
+
+  // ---------------------------------------------------------- customers
+  function newCustomer(details: Partial<Customer> = {}): SavedCustomer {
+    const c: SavedCustomer = { id: uid(), name: '', phone: '', email: '', address: '', notes: '', createdAt: new Date().toISOString(), ...details }
+    s.customers.unshift(c)
+    return c
+  }
+  /** Put a saved customer on a quote (copies their details onto it). */
+  function useCustomerOnQuote(q: Quote, c: SavedCustomer) {
+    q.customerId = c.id
+    Object.assign(q.customer, pickDetails(c))
+  }
+  /** Quote typed a new customer? Save or link them. */
+  function saveQuoteCustomer(q: Quote) {
+    return saveCustomerOf(s, q)
+  }
+  /** Soft delete; their quotes keep the details. Returns undo. */
+  function deleteCustomer(id: string) {
+    const i = s.customers.findIndex((c) => c.id === id)
+    if (i < 0) return () => {}
+    const [removed] = s.customers.splice(i, 1)
+    const linked = s.quotes.filter((q) => q.customerId === id)
+    for (const q of linked) q.customerId = undefined
+    return () => {
+      if (!s.customers.some((c) => c.id === id)) s.customers.splice(Math.min(i, s.customers.length), 0, removed!)
+      for (const q of linked) q.customerId = id
+    }
   }
 
   /**
@@ -261,6 +341,7 @@ export function useStore() {
     state: s,
     sync: syncer,
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
+    newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }
 }

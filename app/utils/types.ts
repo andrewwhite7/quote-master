@@ -76,11 +76,19 @@ export interface AddOn {
 
 export type QuoteStatus = 'draft' | 'sent' | 'approved' | 'declined'
 
+/** Customer details as written on a quote (a snapshot at quote time). */
 export interface Customer {
   name: string
   phone: string
   email: string
   address: string
+}
+
+/** A saved customer record (Customers tab). */
+export interface SavedCustomer extends Customer {
+  id: string
+  notes: string
+  createdAt: string
 }
 
 export interface Approval {
@@ -99,6 +107,8 @@ export interface Quote {
   createdAt: string
   updatedAt: string
   customer: Customer
+  /** Saved customer this quote belongs to, if any. */
+  customerId?: string
   title: string
   note: string
   options: QuoteOption[]

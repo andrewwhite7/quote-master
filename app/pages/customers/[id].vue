@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { money, optionTotal, quoteDate } from '~/utils/helpers'
+import { quotesForCustomer, digits } from '~/utils/customers'
+import type { Quote } from '~/utils/types'
+
+definePageMeta({ layout: false })
+
+const route = useRoute()
+const router = useRouter()
+const { state, newQuote, deleteCustomer } = useStore()
+const { show } = useToast()
+const c = computed(() => state.customers.find((x) => x.id === route.params.id))
+const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
+const choosing = ref(false)
+
+// Edits here also update draft quotes for this customer, so the next send
+// uses the right phone/email. Sent and approved quotes keep what was on them.
+watch(() => c.value && [c.value.name, c.value.phone, c.value.email, c.value.address].join('\u0000'), () => {
+  if (!c.value) return
+  for (const q of quotes.value) {
+    if (q.status !== 'draft') continue
+    for (const f of ['name', 'phone', 'email', 'address'] as const) if (q.customer[f] !== c.value[f]) q.customer[f] = c.value[f]
+  }
+})
+
+// Tapped "+ Customer" and left without typing anything: don't keep a blank record.
+onBeforeRouteLeave(() => {
+  const x = c.value
+  if (x && ![x.name, x.phone, x.email, x.address, x.notes].some((v) => v.trim()) && !quotes.value.length) deleteCustomer(x.id)
+})
+
+const tel = computed(() => c.value && digits(c.value.phone))
+const mapUrl = computed(() => c.value?.address ? `https://maps.apple.com/?q=${encodeURIComponent(c.value.address)}` : '')
+
+function startQuote(templateId?: string) {
+  const q = newQuote(templateId, c.value!.id)
+  router.push(`/q/${q.id}`)
+}
+function remove() {
+  const name = c.value!.name || 'Customer'
+  const undo = deleteCustomer(c.value!.id)
+  router.replace('/customers')
+  show(`${name} deleted; their quotes are kept`, { label: 'Undo', run: undo })
+}
+const range = (q: Quote) => {
+  if (q.approval) return money(q.approval.total)
+  const t = q.options.map(optionTotal)
+  if (!t.length) return '-'
+  const lo = Math.min(...t), hi = Math.max(...t)
+  return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
+}
+const won = computed(() => quotes.value.filter((q) => q.status === 'approved').reduce((s, q) => s + (q.approval?.total ?? 0), 0))
+</script>
+
+<template>
+  <div v-if="c">
+    <header class="topbar">
+      <div class="side"><NuxtLink to="/customers" class="btn ghost sm" style="padding-left:4px">‹ Customers</NuxtLink></div>
+      <h1>{{ c.name || 'New customer' }}</h1>
+      <div class="side end" />
+    </header>
+
+    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+      <div v-if="c.phone || c.email || c.address" class="actions">
+        <a v-if="tel" :href="`tel:${tel}`" class="act"><span>📞</span>Call</a>
+        <a v-if="tel" :href="`sms:${tel}`" class="act"><span>💬</span>Text</a>
+        <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><span>✉️</span>Email</a>
+        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><span>📍</span>Map</a>
+      </div>
+
+      <div class="section-title">Details</div>
+      <div class="card pad grid2">
+        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" placeholder="Jane Smith" :autofocus="!c.name"></label>
+        <label class="field"><span>Mobile</span><input v-model="c.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
+        <label class="field"><span>Email</span><input v-model="c.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
+        <label class="field"><span>Address</span><input v-model="c.address" class="input" placeholder="123 Main St, Garland"></label>
+        <label class="field" style="grid-column:1/-1"><span>Notes (only your team sees these)</span><textarea v-model="c.notes" class="input" rows="3" placeholder="Gate code, dog in the yard, door size, springs installed…" /></label>
+      </div>
+
+      <div class="section-title">
+        Quotes <span class="count">{{ quotes.length }}</span>
+        <span class="spacer" />
+        <span v-if="won" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(won) }} approved</span>
+      </div>
+      <div class="list">
+        <NuxtLink v-for="q in quotes" :key="q.id" :to="`/q/${q.id}`" class="list-row">
+          <span class="grow">
+            <strong>#{{ q.number }} · {{ q.title }}</strong>
+            <div class="sub">{{ quoteDate(q) }}</div>
+          </span>
+          <span style="text-align:right">
+            <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
+            <span class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
+          </span>
+        </NuxtLink>
+        <button class="list-row" style="color:var(--blue);font-weight:700" :disabled="!c.name.trim()" @click="choosing = true">+ New quote for {{ c.name || 'this customer' }}</button>
+      </div>
+
+      <button class="btn danger block" style="margin-top:28px" @click="remove">Delete customer</button>
+    </div>
+
+    <div v-if="choosing" class="sheet-backdrop" @click.self="choosing = false">
+      <div class="sheet">
+        <div class="grab" />
+        <div class="sheet-head"><h2>New quote for {{ c.name }}</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
+        <div class="list">
+          <button v-for="t in state.templates" :key="t.id" class="list-row" @click="startQuote(t.id)">
+            <span class="grow"><strong>{{ t.name }}</strong><div class="sub">{{ t.options.length }} options</div></span><span class="chev">›</span>
+          </button>
+          <button class="list-row" @click="startQuote()"><span class="grow"><strong>Blank quote</strong></span><span class="chev">›</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div v-else class="page empty"><h2>Customer not found</h2><NuxtLink to="/customers" class="btn" style="margin-top:12px">Back to customers</NuxtLink></div>
+</template>
+
+<style scoped>
+.actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
+.act { display: grid; justify-items: center; gap: 4px; padding: 12px 6px; min-height: 64px; background: #fff; border: 1px solid var(--line); border-radius: 14px; font-size: 13px; font-weight: 700; color: var(--blue); }
+.act span { font-size: 20px; }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.list-row:disabled { opacity: .45; }
+</style>

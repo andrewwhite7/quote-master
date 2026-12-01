@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { CatalogItem, QuoteOption, QuoteStatus } from '~/utils/types'
+import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/utils/types'
+import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { cloneOption, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote } from '~/utils/share'
 
@@ -8,7 +9,7 @@ definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog } = useStore()
+const { state, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer } = useStore()
 const appToast = useToast()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 
@@ -112,6 +113,37 @@ function dup() {
   const n = duplicateQuote(q.value!.id)
   if (n) router.push(`/q/${n.id}`)
 }
+// ---------------------------------------------------------- customer
+const pickingCustomer = ref(false)
+const nameFocused = ref(false)
+const linkedCustomer = computed(() => q.value?.customerId ? state.customers.find((c) => c.id === q.value!.customerId) : undefined)
+// While typing a name for a quote with no saved customer yet, offer matches
+// so the same person isn't saved twice.
+const suggestions = computed(() => {
+  if (!q.value || !nameFocused.value || q.value.customerId) return []
+  return searchCustomers(state.customers, q.value.customer.name, 4)
+})
+function blurName() { setTimeout(() => (nameFocused.value = false), 150) }
+function chooseCustomer(c: SavedCustomer) {
+  useCustomerOnQuote(q.value!, c)
+  pickingCustomer.value = false
+  nameFocused.value = false
+}
+function newCustomerForQuote() {
+  // Start fresh: clear the details and unlink, so a new customer gets saved.
+  q.value!.customerId = undefined
+  Object.assign(q.value!.customer, { name: '', phone: '', email: '', address: '' })
+  pickingCustomer.value = false
+}
+// Auto-save: a short pause after typing customer details links them to a
+// matching saved customer or creates a new one, and keeps it up to date.
+let custT: ReturnType<typeof setTimeout> | undefined
+watch(() => q.value && JSON.stringify(q.value.customer), () => {
+  clearTimeout(custT)
+  custT = setTimeout(() => { if (q.value) saveQuoteCustomer(q.value) }, 1200)
+})
+onBeforeRouteLeave(() => { clearTimeout(custT); if (q.value) saveQuoteCustomer(q.value) })
+
 const statuses: QuoteStatus[] = ['draft', 'sent', 'approved', 'declined']
 const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.value?.approval?.optionId))
 </script>
@@ -142,13 +174,29 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         <img v-if="q.approval.signature" :src="q.approval.signature" alt="Signature">
       </div>
 
-      <div class="section-title">Customer</div>
+      <div class="section-title">
+        Customer
+        <span class="spacer" />
+        <NuxtLink v-if="linkedCustomer" :to="`/customers/${linkedCustomer.id}`" class="saved-chip">✓ Saved customer</NuxtLink>
+        <button class="btn ghost sm" style="text-transform:none;letter-spacing:0" @click="pickingCustomer = true">{{ q.customerId ? 'Change' : 'Choose saved' }}</button>
+      </div>
       <div class="card pad grid2">
-        <label class="field"><span>Name</span><input v-model="q.customer.name" class="input" autocomplete="off" autocapitalize="words" placeholder="Jane Smith"></label>
+        <label class="field name-field">
+          <span>Name</span>
+          <input v-model="q.customer.name" class="input" autocomplete="off" autocapitalize="words" placeholder="Jane Smith" @focus="nameFocused = true" @blur="blurName">
+          <div v-if="suggestions.length" class="suggest">
+            <div class="suggest-h">Saved customers</div>
+            <button v-for="c in suggestions" :key="c.id" type="button" class="suggest-row" @mousedown.prevent @click="chooseCustomer(c)">
+              <strong>{{ c.name }}</strong>
+              <span class="muted">{{ [c.address, c.phone].filter(Boolean).join(' · ') }}</span>
+            </button>
+          </div>
+        </label>
         <label class="field"><span>Mobile</span><input v-model="q.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="q.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><input v-model="q.customer.address" class="input" placeholder="123 Main St, Garland"></label>
       </div>
+      <p v-if="!q.customerId && hasCustomerDetails(q.customer)" class="muted autosave">Saving as a new customer…</p>
 
       <div class="section-title">Job</div>
       <div class="card pad" style="display:grid;gap:12px">
@@ -248,6 +296,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
       </div>
     </div>
 
+    <CustomerPicker v-if="pickingCustomer" @pick="chooseCustomer" @new="newCustomerForQuote" @close="pickingCustomer = false" />
     <CatalogPicker v-if="addingExtra" title="Add optional extra" @pick="addExtra" @close="addingExtra = false" />
     <div v-if="toast" class="toast" style="bottom:calc(var(--safe-bottom) + 100px)">{{ toast }}</div>
   </div>
@@ -256,6 +305,14 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
 
 <style scoped>
 .status-row { margin-top: 4px; }
+.saved-chip { font-size: 12px; font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: 999px; padding: 4px 10px; text-transform: none; letter-spacing: 0; }
+.name-field { position: relative; }
+.suggest { position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 15; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); overflow: hidden; }
+.suggest-h { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); padding: 8px 12px 4px; }
+.suggest-row { display: grid; width: 100%; text-align: left; gap: 1px; padding: 10px 12px; min-height: 48px; background: none; border: 0; border-top: 1px solid var(--line-2); font-size: 15px; }
+.suggest-row:active { background: var(--blue-soft); }
+.suggest-row .muted { font-size: 13px; }
+.autosave { font-size: 13px; margin: 6px 4px 0; }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
 .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .add-opt {

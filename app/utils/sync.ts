@@ -18,13 +18,16 @@
 
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { CatalogItem, Quote, Settings, Template } from './types'
+import type { CatalogItem, Quote, SavedCustomer, Settings, Template } from './types'
 
-type Table = 'quotes' | 'catalog_items' | 'templates'
+type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers'
+/** Only owners/admins upload these; everyone uploads quotes and customers. */
+const managerOnly = (t: Table) => t === 'catalog_items' || t === 'templates'
 type Item = { id: string }
 
 export interface SyncState {
   quotes: Quote[]
+  customers: SavedCustomer[]
   catalog: CatalogItem[]
   templates: Template[]
   settings: Settings
@@ -163,14 +166,14 @@ export class Sync {
     }
 
     let emptyPricebook = true
-    for (const table of ['catalog_items', 'templates', 'quotes'] as Table[]) {
+    for (const table of ['catalog_items', 'templates', 'customers', 'quotes'] as Table[]) {
       const since = first ? null : this.meta.lastPull[table]
       let q = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000)
       // 5s overlap: a transaction that committed late can't slip past us.
       if (since) q = q.gte('updated_at', new Date(Date.parse(since) - 5000).toISOString())
       const { data: rows, error } = await q
       if (error) throw error
-      if (table !== 'quotes' && rows.some((r) => !r.deleted)) emptyPricebook = false
+      if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
       this.merge(table, rows, first)
       const last = rows.at(-1)?.updated_at
       if (last) this.meta.lastPull[table] = last
@@ -195,7 +198,7 @@ export class Sync {
     const list = this.list(table) as Item[]
     const synced = this.meta.synced[table]
     // Techs can't upload pricebook/templates, so the server copy always wins there.
-    const forced = table !== 'quotes' && !this.canManage
+    const forced = managerOnly(table) && !this.canManage
     for (const row of rows) {
       const i = list.findIndex((x) => x.id === row.id)
       const local = i >= 0 ? list[i] : undefined
@@ -222,7 +225,7 @@ export class Sync {
       synced[row.id] = this.fpOf(local ?? data)
     }
     // First sync: lay pricebook/templates out in the order they were saved.
-    if (first && table !== 'quotes') {
+    if (first && managerOnly(table)) {
       const pos = new Map(rows.map((r) => [r.id, r.position ?? 0]))
       const known = list.filter((x) => pos.has(x.id)).sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
       list.splice(0, list.length, ...known, ...list.filter((x) => !pos.has(x.id)))
@@ -233,8 +236,8 @@ export class Sync {
   // ------------------------------------------------------------ push
 
   private async push() {
-    for (const table of ['catalog_items', 'templates', 'quotes'] as Table[]) {
-      if (table !== 'quotes' && !this.canManage) continue
+    for (const table of ['catalog_items', 'templates', 'customers', 'quotes'] as Table[]) {
+      if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
       const dirty = list.filter((x) => this.isDirty(table, x))
@@ -249,7 +252,7 @@ export class Sync {
           id: x.id,
           data: JSON.parse(JSON.stringify(x)) as Item,
           deleted: false,
-          ...(table === 'quotes' ? { number: (x as Quote).number ?? null } : { position: list.indexOf(x) }),
+          ...(table === 'quotes' ? { number: (x as Quote).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
         const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' })
           .select(table === 'quotes' ? 'id, number' : 'id')
@@ -290,6 +293,7 @@ export class Sync {
   // ------------------------------------------------------------ helpers
 
   private list(table: Table) {
+    if (table === 'customers') return this.s.customers
     return table === 'quotes' ? this.s.quotes : table === 'catalog_items' ? this.s.catalog : this.s.templates
   }
 
@@ -303,8 +307,8 @@ export class Sync {
 
   private countDirty() {
     let n = 0
-    for (const table of ['quotes', 'catalog_items', 'templates'] as Table[]) {
-      if (table !== 'quotes' && !this.canManage) continue
+    for (const table of ['quotes', 'customers', 'catalog_items', 'templates'] as Table[]) {
+      if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       n += list.filter((x) => this.isDirty(table, x)).length
       const ids = new Set(list.map((x) => x.id))
@@ -322,9 +326,13 @@ export class Sync {
   private readMeta(): Meta {
     try {
       const m = JSON.parse(localStorage.getItem(this.metaKey) || 'null')
-      if (m?.synced) return m
+      if (m?.synced) {
+        // Devices that synced before customers existed: start customers fresh.
+        if (!m.synced.customers) { m.synced.customers = {}; delete m.lastPull.customers }
+        return m
+      }
     } catch { /* fall through */ }
-    return { first: true, lastPull: {}, synced: { quotes: {}, catalog_items: {}, templates: {} }, settings: '' }
+    return { first: true, lastPull: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {} }, settings: '' }
   }
 
   private saveMeta() {
