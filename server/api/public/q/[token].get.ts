@@ -1,0 +1,42 @@
+// What a customer's link shows. Public (no account), so it returns only the
+// sent snapshot (no costs) and the approval, and records the view.
+//
+// Views by signed-in team members, repeat opens from the same device within
+// 30 minutes, and ?preview=1 aren't counted.
+export default defineEventHandler(async (event) => {
+  const token = getRouterParam(event, 'token') ?? ''
+  if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
+  setHeader(event, 'Cache-Control', 'no-store')
+  setHeader(event, 'X-Robots-Tag', 'noindex')
+
+  const db = adminClient()
+  const { data: link } = await db.from('quote_links').select('*').eq('token', token).maybeSingle()
+  if (!link || link.revoked) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
+  const { data: quote } = await db.from('quotes').select('data, deleted').eq('org_id', link.org_id).eq('id', link.quote_id).maybeSingle()
+  if (!quote || quote.deleted) throw createError({ statusCode: 410, statusMessage: 'This quote is no longer available' })
+
+  const approval = (quote.data as { approval?: { optionId: string, addOnIds: string[], total: number, signedName: string, at: string } }).approval
+  const { ip, userAgent } = clientInfo(event)
+
+  const preview = getQuery(event).preview === '1' || await isTeamMember(event, link.org_id)
+  if (!preview) {
+    const since = new Date(Date.now() - 30 * 60_000).toISOString()
+    const { count } = await db.from('quote_events').select('id', { count: 'exact', head: true })
+      .eq('token', token).eq('type', 'viewed').eq('ip', ip).eq('user_agent', userAgent).gte('at', since)
+    if (!count) {
+      const now = new Date().toISOString()
+      await db.from('quote_events').insert({ org_id: link.org_id, quote_id: link.quote_id, token, type: 'viewed', ip, user_agent: userAgent })
+      await db.from('quote_links').update({
+        view_count: link.view_count + 1, last_viewed_at: now, first_viewed_at: link.first_viewed_at ?? now,
+      }).eq('token', token)
+      const { data: q } = await db.from('quotes').select('view_count').eq('org_id', link.org_id).eq('id', link.quote_id).single()
+      await db.from('quotes').update({ view_count: (q?.view_count ?? 0) + 1, last_viewed_at: now }).eq('org_id', link.org_id).eq('id', link.quote_id)
+    }
+  }
+
+  return {
+    quote: link.snapshot,
+    hash: link.snapshot_hash,
+    approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
+  }
+})

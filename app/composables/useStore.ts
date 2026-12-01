@@ -1,5 +1,5 @@
 import { reactive, watch, toRaw } from 'vue'
-import type { AddOn, CatalogItem, Customer, Quote, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
+import type { AddOn, CatalogItem, Customer, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine } from '~/utils/helpers'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
@@ -12,15 +12,16 @@ import type { Membership } from './useSession'
 
 interface State {
   quotes: Quote[]
+  activity: Record<string, QuoteActivity>
   customers: SavedCustomer[]
   templates: Template[]
   catalog: CatalogItem[]
   settings: Settings
 }
 
-const COLLECTIONS = ['quotes', 'customers', 'templates', 'catalog', 'settings'] as const
+const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'settings'] as const
 /** Keys used before sign-in existed. Adopted by the first company signed into on this device. */
-const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', settings: 'qm.settings' }
+const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', settings: 'qm.settings' }
 
 let state: State | null = null
 let sync: Sync | null = null
@@ -60,6 +61,7 @@ export function initStore(m: Membership) {
   const s = reactive<State>({
     quotes: read<Quote[]>(k('quotes')) ?? [],
     customers: read<SavedCustomer[]>(k('customers')) ?? [],
+    activity: read<Record<string, QuoteActivity>>(k('activity')) ?? {},
     templates: read<Template[]>(k('templates')) ?? [],
     catalog: read<CatalogItem[]>(k('catalog')) ?? [],
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },

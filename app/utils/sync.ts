@@ -18,7 +18,7 @@
 
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { CatalogItem, Quote, SavedCustomer, Settings, Template } from './types'
+import type { CatalogItem, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
 
 type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers'
 /** Only owners/admins upload these; everyone uploads quotes and customers. */
@@ -27,6 +27,8 @@ type Item = { id: string }
 
 export interface SyncState {
   quotes: Quote[]
+  /** Views per quote id. Comes from the server only; never uploaded. */
+  activity: Record<string, QuoteActivity>
   customers: SavedCustomer[]
   catalog: CatalogItem[]
   templates: Template[]
@@ -274,7 +276,16 @@ export class Sync {
     this.saveMeta()
   }
 
-  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number }>, first: boolean) {
+  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null }>, first: boolean) {
+    if (table === 'quotes') {
+      for (const r of rows) {
+        if (r.deleted) { delete this.s.activity[r.id]; continue }
+        const cur = this.s.activity[r.id]
+        if (r.view_count && (cur?.views !== r.view_count || cur?.lastViewed !== r.last_viewed_at)) {
+          this.s.activity[r.id] = { views: r.view_count, lastViewed: r.last_viewed_at ?? null }
+        }
+      }
+    }
     const list = this.list(table) as Item[]
     const synced = this.meta.synced[table]
     // Techs can't upload pricebook/templates, so the server copy always wins there.

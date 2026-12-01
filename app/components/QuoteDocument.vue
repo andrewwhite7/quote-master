@@ -13,17 +13,28 @@
 // the ribbon marks the one option you recommend.
 import type { SharedQuote } from '~/utils/types'
 import { money, itemsTotal } from '~/utils/helpers'
+import { CONSENT_TEXT } from '~/utils/esign'
+
+export interface ApprovePayload {
+  optionId: string
+  addOnIds: string[]
+  total: number
+  signedName: string
+  signature: string
+  consent: string
+}
 
 const props = defineProps<{
   quote: SharedQuote
-  /** 'device': sign on screen. 'link': approval is texted back to the business. */
+  /** 'device': handed over on your iPad/phone. 'link': the customer's own phone. */
   mode: 'device' | 'link'
   approved?: { optionId: string, signedName: string, at: string, total: number } | null
+  /** Link mode: the parent is sending the approval (shows a spinner / error). */
+  busy?: boolean
+  error?: string
 }>()
 
-const emit = defineEmits<{
-  approve: [payload: { optionId: string, addOnIds: string[], total: number, signedName: string, signature?: string }]
-}>()
+const emit = defineEmits<{ approve: [payload: ApprovePayload] }>()
 
 const q = computed(() => props.quote)
 
@@ -125,17 +136,21 @@ function choose(id: string) {
 const showSign = ref(false)
 const signedName = ref(q.value.c.name)
 const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty: boolean }>()
-const canConfirm = computed(() => signedName.value.trim().length > 1 && (props.mode === 'link' || (pad.value && !pad.value.empty)))
+const consented = ref(false)
+const canConfirm = computed(() => signedName.value.trim().length > 1 && consented.value && !!pad.value && !pad.value.empty && !props.busy)
+// Link mode: the sheet stays open until the server confirms (or shows why not).
+watch(() => props.approved, (a) => { if (a) showSign.value = false })
 
 function confirm() {
-  if (!selected.value) return
-  showSign.value = false
+  if (!selected.value || !canConfirm.value) return
+  if (props.mode === 'device') showSign.value = false
   emit('approve', {
     optionId: selected.value.id,
     addOnIds: q.value.a.filter((a) => addOnSel[a.id]).map((a) => a.id),
     total: total.value,
     signedName: signedName.value.trim(),
-    signature: props.mode === 'device' ? pad.value?.toDataURL() : undefined,
+    signature: pad.value!.toDataURL()!,
+    consent: CONSENT_TEXT,
   })
 }
 </script>
@@ -332,18 +347,19 @@ function confirm() {
           <span>Your name</span>
           <input v-model="signedName" class="input" autocomplete="name" placeholder="Full name">
         </label>
-        <template v-if="mode === 'device'">
-          <div class="row" style="margin-bottom:6px">
-            <span style="font-size:13px;font-weight:600;color:var(--ink-2)">Sign here</span>
-            <span class="spacer" />
-            <button class="btn ghost sm" @click="pad?.clear()">Clear</button>
-          </div>
-          <SignaturePad ref="pad" />
-        </template>
-        <p v-else class="muted" style="font-size:14px;margin:0">This opens a text to {{ q.b.phone }} with your approval. Just hit send.</p>
-        <p class="muted" style="font-size:13px;margin:12px 0 0">By approving, you authorize {{ q.b.businessName }} to complete the work above.</p>
+        <div class="row" style="margin-bottom:6px">
+          <span style="font-size:13px;font-weight:600;color:var(--ink-2)">Sign here</span>
+          <span class="spacer" />
+          <button class="btn ghost sm" @click="pad?.clear()">Clear</button>
+        </div>
+        <SignaturePad ref="pad" />
+        <label class="consent">
+          <input v-model="consented" type="checkbox">
+          <span>{{ CONSENT_TEXT }} By approving, I authorize {{ q.b.businessName }} to complete the work above for {{ money(total) }}.</span>
+        </label>
+        <p v-if="error" class="sign-err">{{ error }}</p>
         <button class="btn green block" style="min-height:54px;margin-top:14px;font-size:17px" :disabled="!canConfirm" @click="confirm">
-          {{ mode === 'device' ? 'Approve & sign' : 'Send approval' }}
+          {{ busy ? 'Saving…' : 'Approve & sign' }}
         </button>
       </div>
     </div>
@@ -606,6 +622,9 @@ function confirm() {
 .bar-call { min-height: 54px; width: 54px; padding: 0; border-radius: 14px; color: var(--navy); }
 @media (max-width: 380px) { .bar-total { font-size: 20px; } .bar-cta { padding: 0 16px; } }
 
+.consent { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; font-size: 13px; line-height: 1.45; color: var(--ink-2); cursor: pointer; }
+.consent input { flex: 0 0 22px; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--green); }
+.sign-err { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--red-soft); color: var(--red); font-weight: 600; font-size: 14px; }
 .summary-box { background: var(--bg); border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; font-size: 15px; }
 .summary-box .tot { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; font-weight: 800; font-size: 17px; }
 

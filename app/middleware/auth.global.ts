@@ -1,6 +1,6 @@
 // Everything except customer links and the sign-in screens needs a signed-in
 // team member. Uses the cached membership, so it works offline.
-const PUBLIC = ['/view', '/login', '/confirm']
+const PUBLIC = ['/view', '/s', '/login', '/confirm']
 
 export default defineNuxtRouteMiddleware((to) => {
   const { session } = useSession()

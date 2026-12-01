@@ -3,14 +3,16 @@ import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/uti
 import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
 import { cloneOption, money, optionTotal, uid } from '~/utils/helpers'
-import { encodeQuote } from '~/utils/share'
+import { encodeQuote, toShared } from '~/utils/share'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer } = useStore()
+const { state, sync, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer } = useStore()
+const { session } = useSession()
+const api = useApi()
 const appToast = useToast()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 
@@ -65,24 +67,63 @@ function addExtra(c: CatalogItem | null, variantId?: string) {
   q.value!.addOns.push(c ? addOnFromCatalog(c, variantId) : { id: uid(), name: '', price: 0, selected: false })
 }
 
-const link = async () => `${location.origin}/view#${await encodeQuote(q.value!, state.settings)}`
+// ---------------------------------------------------------- sending
+// Opening "Send" makes the customer's link first (short URL, saved on the
+// server, tracks views, takes the signature). iPhone only lets a page open
+// Messages/Share right after a tap, so the buttons below use the ready link
+// instantly instead of waiting on the network after you tap.
+const linkUrl = ref('')
+const linkState = ref<'idle' | 'making' | 'ready' | 'offline' | 'error'>('idle')
+const linkErr = ref('')
+
+async function prepareLink() {
+  linkUrl.value = ''
+  linkErr.value = ''
+  linkState.value = 'making'
+  const make = () => api<{ url: string }>('/api/links', 'POST', {
+    orgId: session.member!.orgId, quoteId: q.value!.id, snapshot: toShared(q.value!, state.settings),
+  })
+  try {
+    await sync.run() // the quote must be saved before it can be sent
+    let r: { url: string }
+    try { r = await make() } catch (e) {
+      if (!/saving/i.test((e as Error).message)) throw e
+      await sync.run()
+      r = await make()
+    }
+    linkUrl.value = r.url
+    linkState.value = 'ready'
+  } catch (e) {
+    if (!navigator.onLine) {
+      // No signal: an all-in-one link still works (no view tracking or online signing).
+      linkUrl.value = `${location.origin}/view#${await encodeQuote(q.value!, state.settings)}`
+      linkState.value = 'offline'
+    } else {
+      linkErr.value = (e as Error).message
+      linkState.value = 'error'
+    }
+  }
+}
+watch(sending, (open) => { if (open) prepareLink() })
+
 const firstName = () => q.value!.customer.name.trim().split(/\s+/)[0]
 const markSent = () => { if (q.value!.status === 'draft') q.value!.status = 'sent' }
+const greeting = () => `Hi${firstName() ? ' ' + firstName() : ''}`
 
-async function textCustomer() {
-  const body = `Hi${firstName() ? ' ' + firstName() : ''}, here's your quote from ${state.settings.businessName}: ${await link()}`
+function textCustomer() {
+  const body = `${greeting()}, here's your quote from ${state.settings.businessName}: ${linkUrl.value}`
   markSent()
   sending.value = false
   location.href = `sms:${q.value!.customer.phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(body)}`
 }
-async function emailCustomer() {
-  const body = `Hi${firstName() ? ' ' + firstName() : ''},\n\nHere's your quote from ${state.settings.businessName}. Tap the link to see your options and approve:\n\n${await link()}\n\nThanks,\n${state.settings.preparedBy || state.settings.businessName}\n${state.settings.phone}`
+function emailCustomer() {
+  const body = `${greeting()},\n\nHere's your quote from ${state.settings.businessName}. Tap the link to see your options and approve:\n\n${linkUrl.value}\n\nThanks,\n${state.settings.preparedBy || state.settings.businessName}\n${state.settings.phone}`
   markSent()
   sending.value = false
   location.href = `mailto:${q.value!.customer.email}?subject=${encodeURIComponent(`Your quote #${q.value!.number} from ${state.settings.businessName}`)}&body=${encodeURIComponent(body)}`
 }
 async function shareLink() {
-  const url = await link()
+  const url = linkUrl.value
   markSent()
   sending.value = false
   if (navigator.share) {
@@ -91,6 +132,16 @@ async function shareLink() {
     await navigator.clipboard.writeText(url)
     say('Link copied')
   }
+}
+
+const activity = computed(() => q.value ? state.activity[q.value.id] : undefined)
+const ago = (iso: string) => {
+  const d = new Date(iso), now = new Date()
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  if (d.toDateString() === now.toDateString()) return `today ${time}`
+  const y = new Date(now); y.setDate(now.getDate() - 1)
+  if (d.toDateString() === y.toDateString()) return `yesterday ${time}`
+  return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${time}`
 }
 
 function saveTemplate() {
@@ -182,9 +233,14 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
           <strong>{{ approvedOption?.name ?? 'Option removed' }} · {{ money(q.approval.total) }}</strong>
           <div class="muted" style="font-size:14px">
             {{ q.approval.signedName }} · {{ new Date(q.approval.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}
+            · {{ q.approval.via === 'link' ? 'signed from their link' : 'signed in person' }}
           </div>
         </div>
         <img v-if="q.approval.signature" :src="q.approval.signature" alt="Signature">
+      </div>
+      <div v-else-if="activity?.views" class="viewed">
+        <span class="eye">👁</span>
+        <span>Viewed <strong>{{ activity.views }}×</strong><template v-if="activity.lastViewed"> · last {{ ago(activity.lastViewed) }}</template></span>
       </div>
 
       <div class="section-title">
@@ -276,18 +332,24 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
       <div class="sheet">
         <div class="grab" />
         <div class="sheet-head"><h2>Send quote</h2><button class="btn ghost sm" @click="sending = false">Cancel</button></div>
-        <div class="list">
-          <button class="list-row" :disabled="!q.customer.phone" @click="textCustomer">
+        <div class="link-state" :class="linkState">
+          <template v-if="linkState === 'making'">Getting the link ready…</template>
+          <template v-else-if="linkState === 'ready'">✓ Link ready. You'll see when they open it, and they can approve and sign from it.</template>
+          <template v-else-if="linkState === 'offline'">No signal: this link works, but you won't see when it's opened and they'll approve by text. Send again with signal for a tracked link.</template>
+          <template v-else-if="linkState === 'error'">{{ linkErr }} <button class="btn sm" style="margin-left:6px" @click="prepareLink">Try again</button></template>
+        </div>
+        <div class="list" :class="{ waiting: !linkUrl }">
+          <button class="list-row" :disabled="!q.customer.phone || !linkUrl" @click="textCustomer">
             <span class="ico">💬</span>
             <span class="grow"><strong>Text message</strong><div class="sub">{{ q.customer.phone || 'Add a mobile number first' }}</div></span>
             <span class="chev">›</span>
           </button>
-          <button class="list-row" :disabled="!q.customer.email" @click="emailCustomer">
+          <button class="list-row" :disabled="!q.customer.email || !linkUrl" @click="emailCustomer">
             <span class="ico">✉️</span>
             <span class="grow"><strong>Email</strong><div class="sub">{{ q.customer.email || 'Add an email first' }}</div></span>
             <span class="chev">›</span>
           </button>
-          <button class="list-row" @click="shareLink">
+          <button class="list-row" :disabled="!linkUrl" @click="shareLink">
             <span class="ico">🔗</span>
             <span class="grow"><strong>Share or copy link</strong><div class="sub">WhatsApp, Messenger, anything</div></span>
             <span class="chev">›</span>
@@ -318,6 +380,13 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
 
 <style scoped>
 .status-row { margin-top: 4px; }
+.viewed { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--radius); background: var(--blue-soft); color: var(--blue); font-size: 15px; }
+.eye { font-size: 18px; }
+.link-state { font-size: 14px; line-height: 1.45; margin: 0 2px 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg); color: var(--ink-2); }
+.link-state.ready { background: var(--green-soft); color: #0a7a53; }
+.link-state.offline { background: var(--gold-soft); color: var(--gold-ink); }
+.link-state.error { background: var(--red-soft); color: var(--red); }
+.waiting { opacity: .6; }
 .saved-chip { font-size: 12px; font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: 999px; padding: 4px 10px; text-transform: none; letter-spacing: 0; }
 .name-field { position: relative; }
 .suggest { position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 15; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); overflow: hidden; }

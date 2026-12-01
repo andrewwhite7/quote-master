@@ -98,6 +98,19 @@ export interface Approval {
   signedName: string
   signature?: string // PNG data URL
   at: string
+  /** 'device' = signed on your iPad/phone; 'link' = signed from the customer's link. */
+  via?: 'device' | 'link'
+  /** E-signature record: consent wording agreed to, and SHA-256 of the version signed. */
+  consent?: string
+  hash?: string
+  userAgent?: string
+  ip?: string
+}
+
+/** Customer activity on a quote, from the server (not part of the quote itself). */
+export interface QuoteActivity {
+  views: number
+  lastViewed: string | null
 }
 
 export interface Quote {

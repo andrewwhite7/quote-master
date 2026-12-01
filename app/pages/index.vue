@@ -100,7 +100,8 @@ function start(templateId?: string) {
               </span>
               <span style="text-align:right">
                 <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
-                <span class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
+                <span v-if="q.status === 'sent' && state.activity[q.id]?.views" class="chip sent" style="margin-top:4px">👁 Viewed {{ state.activity[q.id]!.views }}×</span>
+                <span v-else class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
               </span>
             </SwipeRow>
           </div>

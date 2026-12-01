@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Hand-the-iPad-over view. Approval and signature save straight onto the quote.
 import { toShared } from '~/utils/share'
+import { hashOf } from '~/utils/esign'
+import type { ApprovePayload } from '~/components/QuoteDocument.vue'
 
 definePageMeta({ layout: false })
 
@@ -9,10 +11,12 @@ const { state } = useStore()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 const shared = computed(() => q.value && toShared(q.value, state.settings))
 
-function approve(p: { optionId: string, addOnIds: string[], total: number, signedName: string, signature?: string }) {
+// Works offline: the signed record is kept on the quote and uploads with it.
+async function approve(p: ApprovePayload) {
   const quote = q.value!
+  const hash = await hashOf(shared.value)
   quote.addOns.forEach((a) => (a.selected = p.addOnIds.includes(a.id)))
-  quote.approval = { ...p, at: new Date().toISOString() }
+  quote.approval = { ...p, at: new Date().toISOString(), via: 'device', hash, userAgent: navigator.userAgent.slice(0, 400) }
   quote.status = 'approved'
 }
 </script>
