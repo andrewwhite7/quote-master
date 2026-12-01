@@ -4,6 +4,7 @@
 // sign-ups are off in Supabase.
 import { initStore } from '~/composables/useStore'
 
+
 definePageMeta({ layout: false })
 
 const supabase = useSupabaseClient()

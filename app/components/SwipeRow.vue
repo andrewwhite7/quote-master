@@ -21,7 +21,12 @@ function move(e: PointerEvent) {
   if (!axis) {
     if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
     axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
-    if (axis === 'x') { dragging.value = true; el.value?.setPointerCapture(e.pointerId) }
+    if (axis === 'x') {
+      dragging.value = true
+      // Keep getting this finger's moves even if it slides off the row.
+      // Some pointers can't be captured; the swipe still works without it.
+      try { el.value?.setPointerCapture(e.pointerId) } catch { /* fine */ }
+    }
   }
   if (axis !== 'x') return
   moved = true

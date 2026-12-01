@@ -38,7 +38,21 @@ interface Meta {
   lastPull: Partial<Record<Table, string>>
   synced: Record<Table, Record<string, string>>
   settings: string
+  /**
+   * Deleted on this device, not yet confirmed deleted by the server. While an
+   * id is here, nothing from the server can bring it back.
+   */
+  tomb?: Partial<Record<Table, string[]>>
 }
+
+const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates']
+
+/**
+ * Every database call gives up after 20s. Bad signal can leave a request
+ * hanging forever, and a hung request would block every sync after it (they
+ * run one at a time) until the app is restarted.
+ */
+const limit = () => AbortSignal.timeout(20_000)
 
 export interface SyncStatus {
   state: 'idle' | 'syncing' | 'offline' | 'error'
@@ -97,15 +111,56 @@ export class Sync {
     private metaKey: string,
     /** Called once when the database turned out to be empty for this company. */
     private seed: () => void,
+    /** Write the app's data to storage right now (it's normally debounced). */
+    private flush: () => void = () => {},
   ) {
     this.meta = this.readMeta()
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
+    this.checkIntegrity()
+    for (const table of ALL) this.remember(table)
+  }
+
+  /**
+   * If the app was closed at the wrong moment, the saved data can be missing
+   * records the sync log says it has. Never treat that as "deleted here"
+   * (that would delete them on the server): forget them and download that
+   * table again instead.
+   */
+  private checkIntegrity() {
+    for (const table of ALL) {
+      const have = new Set((this.list(table) as Item[]).map((x) => x.id))
+      const tomb = this.tombs(table)
+      const lost = Object.keys(this.meta.synced[table]).filter((id) => !have.has(id) && !tomb.includes(id))
+      if (!lost.length) continue
+      for (const id of lost) delete this.meta.synced[table][id]
+      delete this.meta.lastPull[table]
+    }
   }
 
   // ------------------------------------------------------------ public API
 
+  /** Ids each list had the last time we looked, to notice deletions. */
+  private known = new Map<Table, Set<string>>()
+  private remember(table: Table) {
+    this.known.set(table, new Set((this.list(table) as Item[]).map((x) => x.id)))
+  }
+  private tombs(table: Table) {
+    return ((this.meta.tomb ??= {})[table] ??= [])
+  }
+
   /** Upload soon (debounced). Call after any local change. */
   changed() {
+    // Anything that vanished from a list since last time was deleted here.
+    for (const table of ALL) {
+      const now = new Set((this.list(table) as Item[]).map((x) => x.id))
+      const before = this.known.get(table)
+      const t = this.tombs(table)
+      if (before) for (const id of before) if (!now.has(id) && !t.includes(id)) t.push(id)
+      // Undo: it's back, so it's not deleted any more.
+      for (let i = t.length - 1; i >= 0; i--) if (now.has(t[i]!)) t.splice(i, 1)
+      this.known.set(table, now)
+    }
+    this.saveMeta()
     this.status.pending = this.countDirty()
     if (!this.status.pending) return
     clearTimeout(this.timer)
@@ -115,7 +170,17 @@ export class Sync {
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
   run(): Promise<void> {
     if (this.running) { this.again = true; return this.running }
-    this.running = (async () => {
+    // The body must not start until `running` is set. When offline it would
+    // finish instantly, its cleanup would run first, and `running` would then
+    // be left pointing at a finished run forever, silently skipping every
+    // sync until the app restarted. (Found by the offline test.)
+    const p: Promise<void> = Promise.resolve().then(() => this.runLoop())
+    this.running = p
+    return p
+  }
+
+  private async runLoop(): Promise<void> {
+    {
       try {
         do {
           this.again = false
@@ -136,9 +201,23 @@ export class Sync {
       } finally {
         this.status.pending = this.countDirty()
         this.running = null
+        this.scheduleRetry()
       }
-    })()
-    return this.running
+    }
+  }
+
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private retryDelay = 3000
+  /**
+   * Changes still waiting after a failed or offline attempt: try again soon
+   * (3s, 6s, 12s … up to 1 min) instead of waiting for the next "online"
+   * event, which phones don't always send when signal comes back.
+   */
+  private scheduleRetry() {
+    clearTimeout(this.retryTimer)
+    if (this.status.state === 'idle' || !this.status.pending) { this.retryDelay = 3000; return }
+    this.retryTimer = setTimeout(() => this.run(), this.retryDelay)
+    this.retryDelay = Math.min(this.retryDelay * 2, 60_000)
   }
 
   /** Owner/admin: set the company's next quote number. */
@@ -154,7 +233,7 @@ export class Sync {
 
     // Company settings + quote counter
     const { data: org, error: orgErr } = await this.db.from('organizations')
-      .select('settings, next_quote_number').eq('id', this.orgId).single()
+      .select('settings, next_quote_number').eq('id', this.orgId).abortSignal(limit()).single()
     if (orgErr) throw orgErr
     this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
     const remote = (org.settings ?? {}) as Partial<Settings>
@@ -168,7 +247,7 @@ export class Sync {
     let emptyPricebook = true
     for (const table of ['catalog_items', 'templates', 'customers', 'quotes'] as Table[]) {
       const since = first ? null : this.meta.lastPull[table]
-      let q = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000)
+      let q = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(limit())
       // 5s overlap: a transaction that committed late can't slip past us.
       if (since) q = q.gte('updated_at', new Date(Date.parse(since) - 5000).toISOString())
       const { data: rows, error } = await q
@@ -186,6 +265,7 @@ export class Sync {
       // A tech never uploads pricebook/templates, so anything local that the
       // database doesn't have is stale: drop it.
       if (!this.canManage) {
+        queueMicrotask(() => { this.remember('catalog_items'); this.remember('templates') })
         this.s.catalog = this.s.catalog.filter((c) => this.meta.synced.catalog_items[c.id])
         this.s.templates = this.s.templates.filter((t) => this.meta.synced.templates[t.id])
       }
@@ -214,7 +294,7 @@ export class Sync {
         continue
       }
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
-      if (!local && !first && synced[row.id] && !forced) continue
+      if (!local && !forced && (this.tombs(table).includes(row.id) || (!first && synced[row.id]))) continue
       const data = { ...row.data, id: row.id } as Item
       if (local) {
         // Update the existing object in place rather than swapping it: screens
@@ -231,6 +311,8 @@ export class Sync {
       list.splice(0, list.length, ...known, ...list.filter((x) => !pos.has(x.id)))
     }
     if (table === 'quotes') this.s.quotes.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    // What the server added/removed isn't a local deletion.
+    this.remember(table)
   }
 
   // ------------------------------------------------------------ push
@@ -242,7 +324,10 @@ export class Sync {
       const synced = this.meta.synced[table]
       const dirty = list.filter((x) => this.isDirty(table, x))
       const ids = new Set(list.map((x) => x.id))
-      const removed = Object.keys(synced).filter((id) => !ids.has(id))
+      const removed = [...new Set([
+        ...this.tombs(table).filter((id) => !ids.has(id)),
+        ...Object.keys(synced).filter((id) => !ids.has(id)),
+      ])]
 
       if (dirty.length) {
         // Snapshot exactly what we send, so edits made during the upload aren't
@@ -254,13 +339,20 @@ export class Sync {
           deleted: false,
           ...(table === 'quotes' ? { number: (x as Quote).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
-        const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' })
+        const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
           .select(table === 'quotes' ? 'id, number' : 'id')
         if (error) throw error
         for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number }>) {
           const local = list.find((x) => x.id === r.id)
           const sent = rows.find((row) => row.id === r.id)!.data
-          if (!local) continue
+          if (!local) {
+            // Deleted on this device while it was uploading. Remember that the
+            // server has it, so the deletion is sent next (and a pull in the
+            // meantime doesn't bring it back).
+            synced[r.id] = this.fpOf(sent)
+            this.again = true
+            continue
+          }
           const unchangedSinceSend = this.fpOf(local) === this.fpOf(sent)
           // The server may have given the quote a different number.
           if (table === 'quotes' && r.number != null) {
@@ -272,9 +364,16 @@ export class Sync {
       }
 
       if (removed.length) {
-        const { error } = await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed)
+        const { error } = await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())
         if (error) throw error
-        for (const id of removed) delete synced[id]
+        const t = this.tombs(table)
+        for (const id of removed) {
+          // Only forget it if it wasn't brought back (Undo) during the request.
+          if (ids.has(id)) continue
+          delete synced[id]
+          const i = t.indexOf(id)
+          if (i >= 0) t.splice(i, 1)
+        }
       }
     }
 
@@ -282,7 +381,7 @@ export class Sync {
       const company = this.companySettings()
       const f = fp(JSON.stringify(company))
       if (f !== this.meta.settings) {
-        const { error } = await this.db.from('organizations').update({ settings: company }).eq('id', this.orgId)
+        const { error } = await this.db.from('organizations').update({ settings: company }).eq('id', this.orgId).abortSignal(limit())
         if (error) throw error
         this.meta.settings = f
       }
@@ -336,6 +435,9 @@ export class Sync {
   }
 
   private saveMeta() {
+    // Data first, then the log that describes it, so they can never disagree
+    // in the dangerous direction if the app is closed in between.
+    this.flush()
     localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
   }
 }

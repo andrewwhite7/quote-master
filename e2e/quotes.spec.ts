@@ -1,0 +1,100 @@
+import { test, expect, newQuote, dbQuote, pull, swipeLeft } from './fixtures'
+
+test.describe('editing', () => {
+  test('a new quote is saved with a server-confirmed number', async ({ page, team }) => {
+    const id = await newQuote(page)
+    await page.getByPlaceholder('Jane Smith').fill('Number Check')
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Number Check')
+    const row = await dbQuote(team.orgId, id)
+    expect(row.number).toBeGreaterThanOrEqual(1001)
+    await expect(page.getByRole('heading', { name: `Quote #${row.number}` })).toBeVisible()
+  })
+
+  // Regression: edits typed after a background sync were going to a detached
+  // copy, so Present showed the old name and the edit never saved.
+  test('renaming an option after a sync shows in Present and saves', async ({ page, team }) => {
+    const id = await newQuote(page)
+    await page.locator('.opt-ed .summary').first().click()
+    const name = page.getByPlaceholder('e.g. Protect')
+    await name.fill('First Rename')
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.options.map((o: { name: string }) => o.name)).toContain('First Rename')
+    await pull(page)
+    await page.waitForTimeout(1500) // let the pull finish; this is the moment the bug hit
+    await name.fill('Second Rename')
+    await page.getByRole('link', { name: 'Present' }).click()
+    await page.getByRole('button', { name: /See all/ }).click()
+    await expect(page.locator('.opt h3', { hasText: 'Second Rename' })).toBeVisible()
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.options.map((o: { name: string }) => o.name)).toContain('Second Rename')
+  })
+})
+
+test.describe('deleting', () => {
+  // A quote that has reached the database (deleting one that never synced
+  // just removes it from the device; there's nothing to mark deleted).
+  async function quoteNamed(page: import('@playwright/test').Page, orgId: string, name: string) {
+    const id = await newQuote(page)
+    await page.getByPlaceholder('Jane Smith').fill(name)
+    await expect.poll(async () => (await dbQuote(orgId, id))?.customer_name).toBe(name)
+    await page.goto('/')
+    return id
+  }
+  const row = (page: import('@playwright/test').Page, name: string) => page.locator('.qline', { hasText: name })
+
+  test('swipe all the way deletes; a sync right after does not bring it back', async ({ page, team }) => {
+    const id = await quoteNamed(page, team.orgId, 'Swipe Full')
+    await swipeLeft(page, row(page, 'Swipe Full').locator('.swipe'), 0.8)
+    await expect(row(page, 'Swipe Full')).toHaveCount(0)
+    await expect(page.locator('.app-toast')).toContainText('deleted')
+    await expect(page).toHaveURL('/') // the swipe didn't open the quote
+    await pull(page) // the race that used to resurrect deleted quotes
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Quotes' })).toBeVisible()
+    await expect(row(page, 'Swipe Full')).toHaveCount(0)
+  })
+
+  test('short swipe shows Delete; Undo brings it back', async ({ page, team }) => {
+    const id = await quoteNamed(page, team.orgId, 'Swipe Short')
+    await swipeLeft(page, row(page, 'Swipe Short').locator('.swipe'), 0.25)
+    await expect(row(page, 'Swipe Short')).toHaveCount(1)
+    await row(page, 'Swipe Short').locator('.action').click()
+    await expect(row(page, 'Swipe Short')).toHaveCount(0)
+    await page.locator('.app-toast').getByRole('button', { name: 'Undo' }).click()
+    await expect(row(page, 'Swipe Short')).toHaveCount(1)
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(false)
+  })
+
+  test('Edit mode delete', async ({ page, team }) => {
+    const id = await quoteNamed(page, team.orgId, 'Edit Mode')
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await row(page, 'Edit Mode').getByRole('button', { name: /Delete quote/ }).click()
+    await expect(row(page, 'Edit Mode')).toHaveCount(0)
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
+  })
+
+  test('delete from inside a quote keeps its status and goes back to the list', async ({ page, team }) => {
+    const id = await newQuote(page)
+    await page.getByPlaceholder('Jane Smith').fill('From Editor')
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('From Editor')
+    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: /Delete quote/ }).click()
+    await expect(page).toHaveURL('/')
+    await expect(row(page, 'From Editor')).toHaveCount(0)
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
+    expect((await dbQuote(team.orgId, id))?.status).toBe('draft')
+  })
+
+  test('Recently deleted lists it and Restore brings it back', async ({ page, team }) => {
+    const id = await quoteNamed(page, team.orgId, 'Restore Me')
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await row(page, 'Restore Me').getByRole('button', { name: /Delete quote/ }).click()
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
+    await page.getByRole('link', { name: 'Recently deleted' }).click()
+    const item = page.locator('.list-row', { hasText: 'Restore Me' })
+    await item.getByRole('button', { name: 'Restore' }).click()
+    await expect(item).toHaveCount(0)
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(false)
+    await page.goto('/')
+    await expect(row(page, 'Restore Me')).toHaveCount(1)
+  })
+})

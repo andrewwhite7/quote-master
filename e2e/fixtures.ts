@@ -1,0 +1,153 @@
+// Shared setup for every end-to-end test.
+//
+// - Each Playwright worker gets its OWN throwaway company with an owner
+//   account, signed in once and reused (storageState). Tests in different
+//   workers can't see each other's data, so everything runs in parallel.
+// - The company and its accounts are deleted when the worker finishes.
+// - Sign-in emails are never sent: the "send code" request is answered by the
+//   test, and the real code comes from Supabase's admin API.
+import { test as base, expect, type Browser, type Page } from '@playwright/test'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { mkdirSync } from 'node:fs'
+
+export const admin: SupabaseClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
+  auth: { persistSession: false, autoRefreshToken: false },
+})
+
+export interface Team {
+  orgId: string
+  owner: { id: string, email: string }
+  statePath: string
+  /** Extra accounts made during tests, deleted with the company. */
+  users: string[]
+}
+
+/** Answer the "email me a code" call without sending an email. */
+export async function stubCodeEmail(page: Page) {
+  await page.route('**/auth/v1/otp*', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
+    body: '{}',
+  }))
+}
+
+/** Sign in through the real login screen with a real one-time code. */
+export async function signIn(page: Page, email: string) {
+  await stubCodeEmail(page)
+  await page.goto('/login')
+  await page.getByPlaceholder('you@email.com').fill(email)
+  await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
+  const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
+  if (error) throw error
+  // Pasting/autofilling the whole code submits it on its own (like iPhone's
+  // "From Mail" code suggestion), so there's no button to tap.
+  await page.locator('input[autocomplete="one-time-code"]').fill(data.properties.email_otp)
+  await expect(page).toHaveURL('/')
+}
+
+export async function createUser(team: Team, role: 'owner' | 'admin' | 'tech', label: string) {
+  const email = `e2e-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`
+  const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true })
+  if (error) throw error
+  team.users.push(data.user.id)
+  if (team.orgId) {
+    const { error: e } = await admin.from('members').insert({ org_id: team.orgId, user_id: data.user.id, role, email })
+    if (e) throw e
+  }
+  return { id: data.user.id, email }
+}
+
+/** A second "device" signed in as the same person (fresh browser, own storage). */
+export async function newDevice(browser: Browser, statePath: string, use: Record<string, unknown>) {
+  const ctx = await browser.newContext({ ...use, storageState: statePath })
+  return ctx.newPage()
+}
+
+export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam: Team }>({
+  /** test.use({ signedIn: false }) to start on a fresh, signed-out device. */
+  signedIn: [true, { option: true }],
+
+  workerTeam: [async ({ browser }, use, info) => {
+    const { data: org, error } = await admin.from('organizations')
+      .insert({ name: `E2E worker ${info.workerIndex} ${Date.now()}` }).select().single()
+    if (error) throw error
+    const team: Team = { orgId: org.id, owner: { id: '', email: '' }, statePath: '', users: [] }
+    team.owner = await createUser(team, 'owner', `owner-w${info.workerIndex}`)
+
+    // Sign in once for the whole worker; tests start already signed in.
+    mkdirSync('e2e/.auth', { recursive: true })
+    team.statePath = `e2e/.auth/worker-${info.workerIndex}-${info.project.name}.json`
+    const { defaultBrowserType: _b, ...contextOptions } = info.project.use as Record<string, unknown>
+    const ctx = await browser.newContext(contextOptions)
+    const page = await ctx.newPage()
+    await signIn(page, team.owner.email)
+    // First sign-in seeds the pricebook; wait until it's uploaded.
+    await expect.poll(async () => (await admin.from('templates').select('id').eq('org_id', team.orgId)).data?.length, { timeout: 20_000 }).toBe(3)
+    // Wait for the app to record that sync finished (Settings shows "All synced").
+    await page.goto('/settings')
+    await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
+    // Saved like a phone going to the background, so the snapshot is complete.
+    await page.evaluate(() => dispatchEvent(new Event('pagehide')))
+    await ctx.storageState({ path: team.statePath })
+    await ctx.close()
+
+    await use(team)
+
+    await admin.from('organizations').delete().eq('id', team.orgId) // cascades to all its data
+    for (const id of team.users) await admin.auth.admin.deleteUser(id)
+  }, { scope: 'worker', timeout: 60_000 }],
+
+  team: async ({ workerTeam }, use) => use(workerTeam),
+  storageState: async ({ workerTeam, signedIn }, use) => use(signedIn ? workerTeam.statePath : { cookies: [], origins: [] }),
+})
+
+export { expect }
+
+// ------------------------------------------------------------------ helpers
+
+/** Start a quote from the first template. Returns its id. */
+export async function newQuote(page: Page) {
+  await page.goto('/')
+  await page.getByRole('button', { name: '+ New quote' }).click()
+  await page.locator('.tpl', { hasText: 'Spring Replacement' }).click()
+  await expect(page).toHaveURL(/\/q\/.+/)
+  return page.url().split('/q/')[1]!
+}
+
+/** A quote row as the database has it. */
+export async function dbQuote(orgId: string, id: string) {
+  const { data } = await admin.from('quotes').select('*').eq('org_id', orgId).eq('id', id).maybeSingle()
+  return data
+}
+
+/**
+ * Swipe a row left with a finger (touch-type pointer events, like an iPad).
+ * fraction = how far across the row, 0–1.
+ */
+export async function swipeLeft(page: Page, row: import('@playwright/test').Locator, fraction: number) {
+  const box = (await row.boundingBox())!
+  const y = box.y + box.height / 2
+  const startX = box.x + box.width - 20
+  const ev = (type: string, x: number) => row.dispatchEvent(type, { pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: x, clientY: y, bubbles: true, button: 0 })
+  await ev('pointerdown', startX)
+  for (let i = 1; i <= 8; i++) await ev('pointermove', startX - (box.width * fraction * i) / 8)
+  await ev('pointerup', startX - box.width * fraction)
+}
+
+/** Add a customer on the server (like a teammate did) and wait until this device has it. */
+export async function serverCustomer(page: Page, orgId: string, c: { name: string, phone?: string, email?: string, address?: string }) {
+  const id = `t-${c.name}`
+  await admin.from('customers').insert({ org_id: orgId, id, data: { id, phone: '', email: '', address: '', notes: '', createdAt: new Date().toISOString(), ...c } })
+  await page.goto('/customers')
+  await expect(async () => {
+    await pull(page)
+    await expect(page.locator('.cline', { hasText: c.name })).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
+  return id
+}
+
+/** Bring this page's data up to date with the server (what returning to the app does). */
+export async function pull(page: Page) {
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+}

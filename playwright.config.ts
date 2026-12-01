@@ -1,0 +1,57 @@
+import { existsSync } from 'node:fs'
+import { execSync } from 'node:child_process'
+import { defineConfig, devices } from '@playwright/test'
+
+// Test keys: .env.test (a separate test database) when it exists, otherwise
+// .env. Every test worker creates its own throwaway company and deletes it
+// afterwards, so tests never touch real quotes either way.
+const envFile = existsSync('.env.test') ? '.env.test' : '.env'
+process.loadEnvFile(envFile)
+
+const PORT = 3456
+
+function webkitSupported() {
+  if (process.env.PW_BROWSER) return process.env.PW_BROWSER === 'webkit'
+  if (process.platform !== 'darwin') return true
+  const macMajor = Number(execSync('sw_vers -productVersion').toString().split('.')[0])
+  return macMajor >= 15
+}
+
+export default defineConfig({
+  testDir: 'e2e',
+  // Files and the tests inside them run in parallel; each worker has its own company.
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : 4,
+  // No retries locally: a test that only passes on retry is a bug to fix, not hide.
+  retries: process.env.CI ? 1 : 0,
+  forbidOnly: !!process.env.CI,
+  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list'], ['html', { open: 'never' }]],
+  timeout: 45_000,
+  expect: { timeout: 8_000 },
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  // WebKit is Safari's engine: what every iPhone and iPad runs. Playwright's
+  // current WebKit needs macOS 15+ (or Linux, as in CI). On older Macs the same
+  // iPad/iPhone emulation runs in Chromium instead, and CI covers WebKit.
+  projects: webkitSupported()
+    ? [
+        { name: 'iPad', use: { ...devices['iPad Pro 11'] } },
+        { name: 'iPhone', use: { ...devices['iPhone 15'] } },
+      ]
+    : [
+        { name: 'iPad', use: { ...devices['iPad Pro 11'], browserName: 'chromium', defaultBrowserType: 'chromium' } },
+        { name: 'iPhone', use: { ...devices['iPhone 15'], browserName: 'chromium', defaultBrowserType: 'chromium' } },
+      ],
+  webServer: {
+    // The production build, the same thing Vercel runs. Node 24 to match Vercel.
+    command: `npx -y node@24 --env-file=${envFile} .output/server/index.mjs`,
+    url: `http://localhost:${PORT}/login`,
+    env: { PORT: String(PORT) },
+    // Always a fresh server: a leftover one can be serving an older build.
+    reuseExistingServer: false,
+    timeout: 60_000,
+  },
+})

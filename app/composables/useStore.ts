@@ -24,6 +24,9 @@ const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quote
 
 let state: State | null = null
 let sync: Sync | null = null
+/** Quote open in the editor right now: its customer is saved when you leave it. */
+let openQuoteId = ''
+export function setOpenQuote(id: string) { openQuoteId = id }
 let currentOrg = ''
 const stops: Array<() => void> = []
 
@@ -66,10 +69,11 @@ export function initStore(m: Membership) {
   migrateWarranties(s)
 
   const canManage = m.role === 'owner' || m.role === 'admin'
+  const saveAll = () => { for (const c of COLLECTIONS) localStorage.setItem(k(c), JSON.stringify(toRaw(s[c]))) }
   sync = new Sync(useSupabaseClient(), m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  })
+  }, saveAll)
 
   for (const c of COLLECTIONS) {
     let t: ReturnType<typeof setTimeout> | undefined
@@ -79,10 +83,12 @@ export function initStore(m: Membership) {
       t = setTimeout(save, 250)
       sync?.changed()
     }, { deep: true, immediate: true }))
-    // Flush pending writes if the app is backgrounded or closed mid-edit.
-    addEventListener('pagehide', save)
-    stops.push(() => removeEventListener('pagehide', save))
   }
+  // Flush pending writes if the app is backgrounded or closed mid-edit.
+  const onHide = () => { if (document.visibilityState === 'hidden') saveAll() }
+  addEventListener('pagehide', saveAll)
+  document.addEventListener('visibilitychange', onHide)
+  stops.push(() => { removeEventListener('pagehide', saveAll); document.removeEventListener('visibilitychange', onHide) })
 
   // Pull other devices' changes: now, when the app comes back on screen, when
   // signal returns, and every minute while open.
@@ -126,11 +132,7 @@ function saveCustomerOf(s: State, q: Quote, update = true): SavedCustomer | unde
   if (!hasCustomerDetails(q.customer)) return
   const details = pickDetails(q.customer)
   let c = q.customerId ? s.customers.find((x) => x.id === q.customerId) : undefined
-  // Matched automatically just now (same phone/email…): only fill blanks, never
-  // overwrite what's saved with a different spelling typed on this quote.
-  let onlyFillBlanks = false
   if (!c) {
-    onlyFillBlanks = true
     c = findCustomer(s.customers, details)
     if (!c) {
       c = { id: `c_${q.id}`, ...details, notes: '', createdAt: q.createdAt || new Date().toISOString() }
@@ -140,9 +142,13 @@ function saveCustomerOf(s: State, q: Quote, update = true): SavedCustomer | unde
     q.customerId = c.id
   }
   if (!update) return c
-  // Fill in / update the saved record from what was typed on the quote.
+  // A customer this quote created ("c_<quote id>") follows the quote as it's
+  // typed ("Jo" → "John Smith"). Anyone else (picked from the list, or matched
+  // by phone/email) only gets blanks filled: a quote never rewrites a saved
+  // customer's name or number. Edit those on the customer's page.
+  const ownedByThisQuote = c.id === `c_${q.id}`
   for (const f of ['name', 'phone', 'email', 'address'] as const) {
-    if (details[f] && c[f] !== details[f] && (!onlyFillBlanks || !c[f])) c[f] = details[f]
+    if (details[f] && c[f] !== details[f] && (ownedByThisQuote || !c[f])) c[f] = details[f]
   }
   return c
 }
@@ -155,6 +161,9 @@ function saveCustomerOf(s: State, q: Quote, update = true): SavedCustomer | unde
  */
 function linkUnsavedCustomers(s: State) {
   for (const q of s.quotes) {
+    // The quote being typed right now is handled when you leave it, so a
+    // half-typed name never becomes a customer of its own.
+    if (q.id === openQuoteId) continue
     if (!q.customerId && hasCustomerDetails(q.customer)) saveCustomerOf(s, q, false)
   }
 }

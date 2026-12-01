@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/utils/types'
 import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
+import { setOpenQuote } from '~/composables/useStore'
 import { cloneOption, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote } from '~/utils/share'
 
@@ -135,14 +136,26 @@ function newCustomerForQuote() {
   Object.assign(q.value!.customer, { name: '', phone: '', email: '', address: '' })
   pickingCustomer.value = false
 }
-// Auto-save: a short pause after typing customer details links them to a
-// matching saved customer or creates a new one, and keeps it up to date.
+// Auto-save the customer when you leave the quote (back, Present, Send…), once
+// everything's typed: saving mid-typing would make "Jo" a customer, or a
+// duplicate before you reach the phone number that matches someone saved.
+// A quote already linked to a customer keeps it updated as you type.
+onMounted(() => setOpenQuote(String(route.params.id)))
 let custT: ReturnType<typeof setTimeout> | undefined
 watch(() => q.value && JSON.stringify(q.value.customer), () => {
   clearTimeout(custT)
-  custT = setTimeout(() => { if (q.value) saveQuoteCustomer(q.value) }, 1200)
+  if (q.value?.customerId) custT = setTimeout(() => { if (q.value) saveQuoteCustomer(q.value) }, 1200)
 })
-onBeforeRouteLeave(() => { clearTimeout(custT); if (q.value) saveQuoteCustomer(q.value) })
+function saveCustomerNow() {
+  clearTimeout(custT)
+  if (q.value) saveQuoteCustomer(q.value)
+}
+onBeforeRouteLeave(() => { setOpenQuote(''); saveCustomerNow() })
+onBeforeUnmount(() => setOpenQuote(''))
+// App sent to the background mid-quote: save then too.
+const onHide = () => { if (document.visibilityState === 'hidden') saveCustomerNow() }
+onMounted(() => document.addEventListener('visibilitychange', onHide))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onHide))
 
 const statuses: QuoteStatus[] = ['draft', 'sent', 'approved', 'declined']
 const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.value?.approval?.optionId))
@@ -196,7 +209,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         <label class="field"><span>Email</span><input v-model="q.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><input v-model="q.customer.address" class="input" placeholder="123 Main St, Garland"></label>
       </div>
-      <p v-if="!q.customerId && hasCustomerDetails(q.customer)" class="muted autosave">Saving as a new customer…</p>
+      <p v-if="!q.customerId && hasCustomerDetails(q.customer)" class="muted autosave">New customer · saves to Customers when you leave this quote</p>
 
       <div class="section-title">Job</div>
       <div class="card pad" style="display:grid;gap:12px">
