@@ -31,6 +31,17 @@ export default defineEventHandler(async (event) => {
       }).eq('token', token)
       const { data: q } = await db.from('quotes').select('view_count').eq('org_id', link.org_id).eq('id', link.quote_id).single()
       await db.from('quotes').update({ view_count: (q?.view_count ?? 0) + 1, last_viewed_at: now }).eq('org_id', link.org_id).eq('id', link.quote_id)
+      // First time the customer opens it: let the team know (once per link).
+      if (!link.view_count && !approval) {
+        const d = quote.data as { number?: number, customer?: { name?: string } }
+        const { data: num } = await db.from('quotes').select('number').eq('org_id', link.org_id).eq('id', link.quote_id).single()
+        const who = d.customer?.name || 'Your customer'
+        await notifyTeam(link.org_id, link.quote_id,
+          `Viewed: ${who} opened quote #${num?.number ?? ''}`,
+          `<p style="margin:0"><strong>${esc(who)}</strong> just opened quote #${esc(num?.number ?? '')}. Good time for a follow-up call.</p>`,
+          `${who} just opened quote #${num?.number ?? ''}.`,
+          link.created_by)
+      }
     }
   }
 

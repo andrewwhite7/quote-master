@@ -8,6 +8,7 @@ definePageMeta({ layout: false })
 
 const route = useRoute()
 const { state } = useStore()
+const agreement = useAgreement()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 const shared = computed(() => q.value && toShared(q.value, state.settings))
 
@@ -18,6 +19,8 @@ async function approve(p: ApprovePayload) {
   quote.addOns.forEach((a) => (a.selected = p.addOnIds.includes(a.id)))
   quote.approval = { ...p, at: new Date().toISOString(), via: 'device', hash, userAgent: navigator.userAgent.slice(0, 400) }
   quote.status = 'approved'
+  // Background: upload, then email the signed copy. Offline is fine; the editor retries.
+  void agreement.deliver(quote.id)
 }
 </script>
 

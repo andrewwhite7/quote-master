@@ -94,6 +94,9 @@ export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam:
 
     await use(team)
 
+    // Signed PDFs live in storage, which the database cascade doesn't reach.
+    const { data: pdfs } = await admin.storage.from('agreements').list(team.orgId, { limit: 1000 })
+    if (pdfs?.length) await admin.storage.from('agreements').remove(pdfs.map((f) => `${team.orgId}/${f.name}`))
     await admin.from('organizations').delete().eq('id', team.orgId) // cascades to all its data
     for (const id of team.users) await admin.auth.admin.deleteUser(id)
   }, { scope: 'worker', timeout: 60_000 }],
@@ -150,4 +153,43 @@ export async function serverCustomer(page: Page, orgId: string, c: { name: strin
 /** Bring this page's data up to date with the server (what returning to the app does). */
 export async function pull(page: Page) {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+}
+
+// ------------------------------------------------------------------ customer links
+
+/** Open Send and capture the link the Share button would send. */
+export async function sendLink(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { (window as unknown as { __shared: ShareData }).__shared = d }, configurable: true })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: /Share or copy link/ }).click()
+  const handle = await page.waitForFunction(() => (window as unknown as { __shared?: ShareData }).__shared?.url)
+  return await handle.jsonValue() as string
+}
+
+export async function customerPhone(browser: Browser, use: Record<string, unknown>) {
+  // A stranger's phone: no account, no saved data.
+  return (await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })).newPage()
+}
+
+export async function signAndApprove(page: Page) {
+  // Links open on the side-by-side view; the in-person walkthrough needs a tap first.
+  const approveBtn = page.getByRole('button', { name: /^Approve \$/ })
+  await expect(approveBtn.or(page.getByRole('button', { name: /See all/ })).first()).toBeVisible()
+  if (!(await approveBtn.isVisible())) await page.getByRole('button', { name: /See all/ }).click()
+  await approveBtn.click()
+  const approve = page.getByRole('button', { name: 'Approve & sign' })
+  await expect(approve).toBeDisabled() // no signature, no consent yet
+  const pad = page.locator('canvas.sig')
+  const b = (await pad.boundingBox())!
+  await page.mouse.move(b.x + 20, b.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(b.x + 180, b.y + 100, { steps: 8 })
+  await page.mouse.up()
+  await expect(approve).toBeDisabled() // still needs consent
+  await page.locator('.consent input').check()
+  await approve.click()
 }

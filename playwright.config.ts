@@ -49,7 +49,8 @@ export default defineConfig({
     // The production build, the same thing Vercel runs. Node 24 to match Vercel.
     command: `npx -y node@24 --env-file=${envFile} .output/server/index.mjs`,
     url: `http://localhost:${PORT}/login`,
-    env: { PORT: String(PORT) },
+    // Emails are written to e2e/.outbox as files. Tests never send real email.
+    env: { PORT: String(PORT), EMAIL_OUTBOX_DIR: `${process.cwd()}/e2e/.outbox` },
     // Always a fresh server: a leftover one can be serving an older build.
     reuseExistingServer: false,
     timeout: 60_000,

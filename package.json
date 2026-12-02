@@ -6,6 +6,7 @@
     "node": "24.x"
   },
   "scripts": {
+    "db:push": "npx --yes supabase@2.122.1 db push --db-url \"$POSTGRES_URL_NON_POOLING\" --yes",
     "build": "nuxt build",
     "dev": "nuxt dev",
     "generate": "nuxt generate",
@@ -16,6 +17,7 @@
   "dependencies": {
     "@nuxtjs/supabase": "^2.1.0",
     "nuxt": "^4.7.1",
+    "pdf-lib": "^1.17.1",
     "vue": "^3.5.0",
     "vue-router": "^4.5.0"
   },

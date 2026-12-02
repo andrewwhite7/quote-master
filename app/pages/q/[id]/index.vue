@@ -116,7 +116,27 @@ function textCustomer() {
   sending.value = false
   location.href = `sms:${q.value!.customer.phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(body)}`
 }
-function emailCustomer() {
+// Sent by the server from quotes@truesafegaragedoors.com (replies come to the
+// business email). No signal: falls back to the phone's mail app.
+const emailing = ref(false)
+async function emailCustomer() {
+  if (linkState.value === 'offline') return mailCustomer()
+  emailing.value = true
+  try {
+    await api('/api/quotes/email', 'POST', {
+      orgId: session.member!.orgId, quoteId: q.value!.id, snapshot: toShared(q.value!, state.settings), to: q.value!.customer.email.trim(),
+    })
+    markSent()
+    sending.value = false
+    say(`Emailed to ${q.value!.customer.email.trim()}`)
+  } catch (e) {
+    linkErr.value = (e as Error).message
+    linkState.value = 'error'
+  } finally {
+    emailing.value = false
+  }
+}
+function mailCustomer() {
   const body = `${greeting()},\n\nHere's your quote from ${state.settings.businessName}. Tap the link to see your options and approve:\n\n${linkUrl.value}\n\nThanks,\n${state.settings.preparedBy || state.settings.businessName}\n${state.settings.phone}`
   markSent()
   sending.value = false
@@ -208,6 +228,35 @@ const onHide = () => { if (document.visibilityState === 'hidden') saveCustomerNo
 onMounted(() => document.addEventListener('visibilitychange', onHide))
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', onHide))
 
+// ---------------------------------------------------------- signed copy
+const agreement = useAgreement()
+const pdfBusy = ref(false)
+// Signed in person while offline: send the signed copy now that we're back.
+onMounted(() => { if (q.value?.approval?.via === 'device') void agreement.deliver(q.value.id) })
+async function openPdf() {
+  // Open the tab inside the tap (iPhone blocks pop-ups opened after a wait).
+  const win = window.open('', '_blank')
+  pdfBusy.value = true
+  try {
+    await sync.run()
+    const url = await agreement.open(q.value!.id)
+    if (win) win.location.href = url
+    else location.href = url
+  } catch (e) {
+    win?.close()
+    say((e as Error).message)
+  } finally { pdfBusy.value = false }
+}
+async function resendPdf() {
+  more.value = false
+  pdfBusy.value = true
+  try {
+    await sync.run()
+    const to = await agreement.resend(q.value!.id)
+    say(to.length ? `Signed copy sent to ${to.join(', ')}` : 'No email on file to send to')
+  } catch (e) { say((e as Error).message) } finally { pdfBusy.value = false }
+}
+
 const statuses: QuoteStatus[] = ['draft', 'sent', 'approved', 'declined']
 const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.value?.approval?.optionId))
 </script>
@@ -242,6 +291,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         <span class="eye">👁</span>
         <span>Viewed <strong>{{ activity.views }}×</strong><template v-if="activity.lastViewed"> · last {{ ago(activity.lastViewed) }}</template></span>
       </div>
+      <button v-if="q.approval" class="btn soft block" style="margin-top:8px" :disabled="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : '📄 Signed copy (PDF)' }}</button>
 
       <div class="section-title">
         Customer
@@ -344,9 +394,9 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
             <span class="grow"><strong>Text message</strong><div class="sub">{{ q.customer.phone || 'Add a mobile number first' }}</div></span>
             <span class="chev">›</span>
           </button>
-          <button class="list-row" :disabled="!q.customer.email || !linkUrl" @click="emailCustomer">
+          <button class="list-row" :disabled="!q.customer.email || !linkUrl || emailing" @click="emailCustomer">
             <span class="ico">✉️</span>
-            <span class="grow"><strong>Email</strong><div class="sub">{{ q.customer.email || 'Add an email first' }}</div></span>
+            <span class="grow"><strong>{{ emailing ? 'Sending…' : 'Email' }}</strong><div class="sub">{{ q.customer.email || 'Add an email first' }}</div></span>
             <span class="chev">›</span>
           </button>
           <button class="list-row" :disabled="!linkUrl" @click="shareLink">
@@ -364,6 +414,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         <div class="grab" />
         <div class="sheet-head"><h2>Quote #{{ q.number }}</h2><button class="btn ghost sm" @click="more = false">Done</button></div>
         <div class="list">
+          <button v-if="q.approval" class="list-row" :disabled="pdfBusy" @click="resendPdf"><span class="grow"><strong>Email signed copy again</strong><div class="sub">To the customer and the business email</div></span></button>
           <button class="list-row" @click="saveTemplate"><span class="grow"><strong>Save as template</strong><div class="sub">Reuse these options on future quotes</div></span></button>
           <button class="list-row" @click="dup"><span class="grow"><strong>Duplicate quote</strong><div class="sub">Same options, new customer</div></span></button>
           <button class="list-row" @click="remove"><span class="grow"><strong style="color:var(--red)">Delete quote</strong></span></button>

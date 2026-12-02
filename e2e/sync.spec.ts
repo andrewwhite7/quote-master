@@ -1,4 +1,4 @@
-import { test, expect, newQuote, dbQuote, pull, newDevice } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, pull, newDevice } from './fixtures'
 
 test('a quote made on one device shows on another, and edits go both ways', async ({ page, browser, team }, info) => {
   const id = await newQuote(page)
@@ -66,4 +66,33 @@ test('quote numbers never collide across devices', async ({ page, browser, team 
   // Each device ends up showing the number the server gave it.
   await expect(page.getByRole('heading', { name: `Quote #${na}` })).toBeVisible({ timeout: 10_000 })
   await expect(other.getByRole('heading', { name: `Quote #${nb}` })).toBeVisible({ timeout: 10_000 })
+})
+
+// Found Dec 1: a device last opened before warranties had their own field
+// marked every template option without one as "edited" on startup, then
+// uploaded its old templates over newer ones from the server.
+test('an out-of-date device doesn’t overwrite newer templates when it opens', async ({ page, team }) => {
+  const tpl = async () => (await admin.from('templates').select('data').eq('org_id', team.orgId).eq('id', 'tpl-openers').single()).data!.data
+  const save = async (data: unknown) => { const r = await admin.from('templates').update({ data }).eq('org_id', team.orgId).eq('id', 'tpl-openers'); expect(r.error).toBeNull() }
+
+  // 1. The server copy has no warranty field (as it was before warranties existed), and this device has it.
+  const old = await tpl()
+  await save({ ...old, options: old.options.map(({ warranty: _w, ...o }: { warranty?: string }) => o) })
+  await page.goto('/pricebook?tab=templates')
+  await expect(async () => {
+    await pull(page)
+    const local = await page.evaluate((org) => JSON.parse(localStorage.getItem(`qm.${org}.templates`) || '[]'), team.orgId)
+    expect(local.find((t: { id: string }) => t.id === 'tpl-openers').options.every((o: object) => !('warranty' in o))).toBe(true)
+  }).toPass({ timeout: 15_000 })
+
+  // 2. Someone changes the template on another device.
+  const cur = await tpl()
+  await save({ ...cur, name: 'Openers (updated elsewhere)' })
+
+  // 3. This device opens the app again. It should take the new version, not push its own.
+  await page.reload()
+  await expect(page.getByText('Openers (updated elsewhere)')).toBeVisible({ timeout: 15_000 })
+  await page.waitForTimeout(2500)
+  expect((await tpl()).name).toBe('Openers (updated elsewhere)')
+  await save(old) // put the template back for the other tests on this team
 })

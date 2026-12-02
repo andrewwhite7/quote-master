@@ -44,19 +44,23 @@ export const seedCatalog = (): CatalogItem[] => [
   { id: 'rollers', category: 'Doors', name: 'Roller Set Installed', description: 'Full set of quiet nylon rollers installed.', price: 149 },
 
   // Openers
-  { id: 'opn-cham', category: 'Openers', name: 'Opener - Chamberlain', price: 750, cost: 216.5 },
-  { id: 'opn-belt', category: 'Openers', name: 'Opener - LiftMaster Belt Drive', price: 1000, cost: 340.99 },
-  { id: 'opn-hd', category: 'Openers', name: 'Opener - LiftMaster Heavy Duty (Battery + WiFi)', price: 1599, cost: 575.89 },
-  { id: 'opn-wall', category: 'Openers', name: 'Opener - Wall Mount Jackshaft (Battery + WiFi)', price: 2045, cost: 743.79 },
+  // Opener prices are the Housecall Pro installed price minus $250 install labor.
+  { id: 'opn-b2310', category: 'Openers', name: 'Opener - Chamberlain B2310', price: 1000 },
+  { id: 'opn-2420l', category: 'Openers', name: 'Opener - LiftMaster 2420L', price: 999 },
+  { id: 'opn-6580l', category: 'Openers', name: 'Opener - LiftMaster 6580L', price: 1449 },
+  { id: 'opn-6690l', category: 'Openers', name: 'Opener - LiftMaster 6690L', price: 1749 },
+  { id: 'opn-98022', category: 'Openers', name: 'Opener - LiftMaster 98022 Wall Mount', price: 1949 },
   { id: 'opn-lab', category: 'Openers', name: 'Opener Install Labor', description: 'Mounting, rail, header bracket, sensors, force and limit calibration, programming and haul-away of the old unit.', price: 250, cost: 68 },
   { id: 'opn-minor', category: 'Openers', name: 'Opener Repair - Minor', description: 'Safety sensor, wall console, remote or keypad service.', price: 85, cost: 18 },
   { id: 'opn-major', category: 'Openers', name: 'Opener Repair - Major', description: 'Logic board, gear, belt, chain, trolley or capacitor, with full recalibration.', price: 130, cost: 27 },
   { id: 'opn-prog', category: 'Openers', name: 'Remote / Keypad Programming', price: 65, cost: 13 },
 
   // Springs
-  { id: 'spr-1', category: 'Springs', name: 'Package 1 - Repair', price: 650, cost: 99, warranty: '1-year parts & labor warranty' },
-  { id: 'spr-2', category: 'Springs', name: 'Package 2 - Protect', price: 895, cost: 191, warranty: '5-year spring warranty' },
-  { id: 'spr-3', category: 'Springs', name: 'Package 3 - TrueSafe Lifetime', price: 1395, cost: 301, warranty: 'Lifetime spring warranty' },
+  // Housecall Pro prices (Nov 30, 2026). Pair is the package; Single for one spring.
+  // No costs: spring and new-opener costs are not confirmed yet. Enter them in Pricebook.
+  { id: 'spr-1', category: 'Springs', name: 'Standard Springs', price: 799, warranty: '2-year parts & labor warranty', variants: [{ id: 'pair', name: 'Pair', price: 799 }, { id: 'single', name: 'Single', price: 699 }] },
+  { id: 'spr-2', category: 'Springs', name: 'High-Cycle Springs', price: 1149, warranty: '5-year spring warranty', variants: [{ id: 'pair', name: 'Pair', price: 1149 }, { id: 'single', name: 'Single', price: 999 }] },
+  { id: 'spr-3', category: 'Springs', name: 'Lifetime DuraMaster Springs', price: 1399, warranty: 'Lifetime spring warranty', variants: [{ id: 'pair', name: 'Pair', price: 1399 }, { id: 'single', name: 'Single', price: 1249 }] },
   {
     id: 'spr-heavy', category: 'Springs', name: 'Heavy Door Upcharge', price: 95, cost: 20,
     description: 'Heavier insulated, wood or oversize door that needs thicker wire springs.',
@@ -98,7 +102,7 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
     addOnIds: ['club-yr'],
     options: [
       {
-        id: uid(), tier: 'Good', name: 'Repair', badge: '',
+        id: uid(), tier: 'Good', name: 'Standard', badge: '',
         tagline: 'Get the door working again. Expected life 5-7 years.',
         features: [
           'Matched pair of 10,000-cycle torsion springs',
@@ -106,11 +110,11 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           'Full lubrication and door balance',
           'Complete safety test',
         ],
-        warranty: '1-year parts & labor warranty',
-        items: [li(catalog, 'spr-1')],
+        warranty: '2-year parts & labor warranty',
+        items: [li(catalog, 'spr-1', 'pair')],
       },
       {
-        id: uid(), tier: 'Better', name: 'Protect', badge: 'Most popular',
+        id: uid(), tier: 'Better', name: 'High-Cycle', badge: 'Most popular',
         tagline: 'Double the life of builder-grade springs: 12-16 years.',
         features: [
           'Matched pair of 25,000-cycle high-cycle springs',
@@ -120,10 +124,10 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           'Written safety report',
         ],
         warranty: '5-year spring warranty',
-        items: [li(catalog, 'spr-2')],
+        items: [li(catalog, 'spr-2', 'pair')],
       },
       {
-        id: uid(), tier: 'Best', name: 'TrueSafe Lifetime', badge: '',
+        id: uid(), tier: 'Best', name: 'Lifetime DuraMaster', badge: '',
         tagline: 'The last springs this door will need. 25+ year part.',
         features: [
           'Matched pair of 50,000-cycle springs',
@@ -134,7 +138,7 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           '2 free annual tune-ups + 1 year of the Safety Club',
         ],
         warranty: 'Lifetime spring warranty',
-        items: [li(catalog, 'spr-3')],
+        items: [li(catalog, 'spr-3', 'pair')],
       },
     ],
   },
@@ -144,30 +148,18 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
     category: 'Openers',
     addOnIds: ['tune-add'],
     options: [
-      {
-        id: uid(), tier: 'Good', name: 'Chamberlain', badge: '',
-        tagline: 'Reliable, everyday opener.',
-        features: ['Chamberlain opener', 'Safety sensors installed and aligned', 'Force and limit calibration', install],
-        items: [li(catalog, 'opn-cham'), li(catalog, 'opn-lab')],
-      },
-      {
-        id: uid(), tier: 'Better', name: 'LiftMaster Belt Drive', badge: 'Most popular',
-        tagline: 'Ultra-quiet. Right choice with living space above the garage.',
-        features: ['LiftMaster belt-drive opener', 'Ultra-quiet belt drive', 'Safety sensors installed and aligned', install],
-        items: [li(catalog, 'opn-belt'), li(catalog, 'opn-lab')],
-      },
-      {
-        id: uid(), tier: 'Premium', name: 'LiftMaster Heavy Duty', badge: '',
-        tagline: 'Opens in a power outage and from your phone.',
-        features: ['LiftMaster heavy-duty opener', 'Battery backup: your car is never trapped', 'WiFi: open, close and monitor from your phone', install],
-        items: [li(catalog, 'opn-hd'), li(catalog, 'opn-lab')],
-      },
-      {
-        id: uid(), tier: 'Best', name: 'Wall Mount Jackshaft', badge: '',
-        tagline: 'No rail across your ceiling. The quietest opener made.',
-        features: ['Wall-mount jackshaft opener', 'Frees up all your overhead storage', 'Battery backup and WiFi', install],
-        items: [li(catalog, 'opn-wall'), li(catalog, 'opn-lab')],
-      },
+      // Housecall Pro installed prices (opener + $250 install labor).
+      ...([
+        ['Good', 'LiftMaster 2420L', 'opn-2420l', 'LiftMaster 2420L opener'],
+        ['Good', 'Chamberlain B2310', 'opn-b2310', 'Chamberlain B2310 opener'],
+        ['Better', 'LiftMaster 6580L', 'opn-6580l', 'LiftMaster 6580L opener'],
+        ['Premium', 'LiftMaster 6690L', 'opn-6690l', 'LiftMaster 6690L opener'],
+        ['Best', 'LiftMaster 98022 Wall Mount', 'opn-98022', 'LiftMaster 98022 wall-mount opener'],
+      ] as const).map(([tier, name, id, first]) => ({
+        id: uid(), tier, name, badge: '', tagline: '', warranty: '',
+        features: [first, ...(id === 'opn-98022' ? ['Mounts on the wall: no rail across your ceiling'] : []), 'Safety sensors installed and aligned', 'Force and limit calibration', install],
+        items: [li(catalog, id), li(catalog, 'opn-lab')],
+      })),
     ],
   },
   {

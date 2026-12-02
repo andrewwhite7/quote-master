@@ -175,8 +175,11 @@ function migrateWarranties(s: State) {
   const editable = [...s.templates.flatMap((t) => t.options), ...s.quotes.filter((q) => q.status === 'draft').flatMap((q) => q.options)]
   for (const o of editable) {
     if (o.warranty !== undefined) continue
+    // Only touch options that really have a warranty line to move. Setting
+    // warranty = '' on the rest marked them as edited here, so an out-of-date
+    // device re-uploaded its old copy over newer templates from the server.
     const i = o.features.findIndex((f) => /\bwarrant/i.test(f))
-    o.warranty = i >= 0 ? o.features.splice(i, 1)[0] : ''
+    if (i >= 0) o.warranty = o.features.splice(i, 1)[0]
   }
 }
 

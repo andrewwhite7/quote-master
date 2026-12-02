@@ -1,0 +1,217 @@
+// The signed agreement: a PDF of what the customer chose and signed, plus the
+// e-signature record (consent, time, IP, device, fingerprint of the version).
+// Stored privately (bucket "agreements") and emailed to the customer and you.
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+
+interface Item { name: string, qty: number, price: number }
+interface Option { id: string, tier?: string, name: string, warranty?: string, features?: string[], items: Item[] }
+interface AddOn { id: string, name: string, price: number }
+interface Approval {
+  optionId: string, addOnIds?: string[], total: number, signedName: string, signature?: string, at: string,
+  via?: 'device' | 'link', consent?: string, hash?: string, ip?: string, userAgent?: string
+}
+export interface QuoteData {
+  number?: number, title?: string, note?: string, createdAt?: string
+  customer?: { name?: string, phone?: string, email?: string, address?: string }
+  options?: Option[], addOns?: AddOn[], approval?: Approval
+}
+
+const NAVY = rgb(0.106, 0.227, 0.361)
+const INK = rgb(0.06, 0.09, 0.16)
+const GREY = rgb(0.45, 0.5, 0.58)
+const LINE = rgb(0.88, 0.9, 0.93)
+
+/** The PDF's built-in fonts only cover Western characters; swap the rest. */
+const safe = (s: unknown) => String(s ?? '')
+  .replace(/[✓✔]/g, '-').replace(/[★☆]/g, '*').replace(/[\u2028\u2029]/g, ' ')
+  .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026\u20AC\u2122]/g, '')
+
+const money = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(n)
+const when = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'long', timeStyle: 'short' }) + ' (Central)'
+
+export async function buildAgreementPdf(o: {
+  business: string, settings: OrgSettings, quote: QuoteData, linkViews?: string[], sentAt?: string
+}) {
+  const a = o.quote.approval
+  if (!a) throw createError({ statusCode: 409, statusMessage: 'This quote hasn’t been approved yet' })
+  const opt = (o.quote.options ?? []).find((x) => x.id === a.optionId)
+  const extras = (o.quote.addOns ?? []).filter((x) => (a.addOnIds ?? []).includes(x.id))
+
+  const pdf = await PDFDocument.create()
+  pdf.setTitle(`Signed agreement - Quote #${o.quote.number ?? ''}`)
+  pdf.setAuthor(o.business)
+  pdf.setCreationDate(new Date(a.at))
+  const font = await pdf.embedFont(StandardFonts.Helvetica)
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold)
+
+  const W = 612, H = 792, M = 54
+  let page: PDFPage = pdf.addPage([W, H])
+  let y = H - M
+
+  const need = (h: number) => { if (y - h < M) { page = pdf.addPage([W, H]); y = H - M } }
+  const wrap = (text: string, f: PDFFont, size: number, width: number) => {
+    const out: string[] = []
+    for (const para of safe(text).split('\n')) {
+      let line = ''
+      for (const word of para.split(/\s+/)) {
+        const next = line ? `${line} ${word}` : word
+        if (f.widthOfTextAtSize(next, size) > width && line) { out.push(line); line = word } else line = next
+      }
+      out.push(line)
+    }
+    return out
+  }
+  const text = (s: string, opts: { size?: number, f?: PDFFont, color?: ReturnType<typeof rgb>, x?: number, width?: number, gap?: number } = {}) => {
+    const size = opts.size ?? 10.5, f = opts.f ?? font, x = opts.x ?? M, width = opts.width ?? W - M - x
+    for (const l of wrap(s, f, size, width)) {
+      need(size + 4)
+      page.drawText(l, { x, y: y - size, size, font: f, color: opts.color ?? INK })
+      y -= size + (opts.gap ?? 4)
+    }
+  }
+  const right = (s: string, size: number, f: PDFFont, yy: number) => page.drawText(safe(s), { x: W - M - f.widthOfTextAtSize(safe(s), size), y: yy, size, font: f, color: INK })
+  const rule = () => { need(12); page.drawLine({ start: { x: M, y: y - 4 }, end: { x: W - M, y: y - 4 }, thickness: 0.75, color: LINE }); y -= 14 }
+  const heading = (s: string) => { y -= 6; text(s.toUpperCase(), { size: 9, f: bold, color: GREY, gap: 6 }) }
+
+  // ---- Header band
+  page.drawRectangle({ x: 0, y: H - 92, width: W, height: 92, color: NAVY })
+  page.drawText(safe(o.business), { x: M, y: H - 48, size: 18, font: bold, color: rgb(1, 1, 1) })
+  const sub = [o.settings.website, o.settings.phone, o.settings.license ? `Lic. ${o.settings.license}` : ''].filter(Boolean).join('  |  ')
+  page.drawText(safe(sub), { x: M, y: H - 68, size: 10, font, color: rgb(0.85, 0.9, 0.97) })
+  y = H - 92 - 28
+
+  text(`Signed agreement - Quote #${o.quote.number ?? ''}`, { size: 17, f: bold, gap: 6 })
+  text(`${o.quote.title ?? ''}  ·  Approved ${when(a.at)}`, { color: GREY })
+  rule()
+
+  heading('Customer')
+  const c = o.quote.customer ?? {}
+  text(c.name || a.signedName, { f: bold })
+  for (const l of [c.address, c.phone, c.email]) if (l) text(l, { color: GREY })
+
+  heading('Work approved')
+  if (opt) {
+    text(`${opt.tier ? opt.tier + ' - ' : ''}${opt.name}`, { size: 13, f: bold, gap: 6 })
+    if (opt.warranty) text(`Warranty: ${opt.warranty}`)
+    for (const f of (opt.features ?? []).filter(Boolean)) text(`•  ${f}`, { x: M + 6 })
+    y -= 4
+    for (const it of opt.items) {
+      need(16)
+      const label = `${it.name}${it.qty !== 1 ? `  x ${it.qty}` : ''}`
+      page.drawText(safe(label).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
+      right(money(it.qty * it.price), 10.5, font, y - 10.5)
+      y -= 16
+    }
+  } else {
+    text('(The option chosen was later removed from the quote. Total below is what was approved.)', { color: GREY })
+  }
+  for (const x of extras) {
+    need(16)
+    page.drawText(safe(`Extra: ${x.name}`).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
+    right(money(x.price), 10.5, font, y - 10.5)
+    y -= 16
+  }
+  rule()
+  need(20)
+  page.drawText('Total approved', { x: M, y: y - 13, size: 13, font: bold, color: INK })
+  right(money(a.total), 13, bold, y - 13)
+  y -= 24
+
+  if (o.settings.terms) { heading('Terms'); text(o.settings.terms, { color: GREY }) }
+
+  heading('Authorization')
+  text(`By signing, the customer authorized ${o.business} to complete the work above for ${money(a.total)}.`)
+  if (a.consent) text(`Agreed: "${a.consent}"`)
+
+  // ---- Signature
+  heading('Signature')
+  if (a.signature?.startsWith('data:image/png;base64,')) {
+    try {
+      const img = await pdf.embedPng(Buffer.from(a.signature.split(',')[1]!, 'base64'))
+      const scale = Math.min(220 / img.width, 80 / img.height, 1)
+      need(img.height * scale + 10)
+      page.drawImage(img, { x: M, y: y - img.height * scale, width: img.width * scale, height: img.height * scale })
+      y -= img.height * scale + 6
+    } catch { text('(signature image could not be read)', { color: GREY }) }
+  }
+  page.drawLine({ start: { x: M, y: y - 2 }, end: { x: M + 240, y: y - 2 }, thickness: 0.75, color: INK })
+  y -= 8
+  text(`${a.signedName}  ·  ${when(a.at)}`, { f: bold })
+
+  // ---- Audit record
+  heading('Signature record')
+  const rows: Array<[string, string]> = [
+    ['Signed', a.via === 'link' ? 'On the customer\'s own device, from their quote link' : 'In person, on the technician\'s device'],
+    ['Time (UTC)', new Date(a.at).toISOString()],
+    ...(a.ip ? [['IP address', a.ip] as [string, string]] : []),
+    ...(a.userAgent ? [['Device', a.userAgent] as [string, string]] : []),
+    ...(o.sentAt ? [['Quote sent', when(o.sentAt)] as [string, string]] : []),
+    ...((o.linkViews ?? []).length ? [['Viewed', (o.linkViews ?? []).slice(0, 6).map(when).join('; ')] as [string, string]] : []),
+    ...(a.hash ? [['Fingerprint', `SHA-256 ${a.hash}`] as [string, string]] : []),
+  ]
+  for (const [k, v] of rows) {
+    const lines = wrap(v, font, 8.5, W - M - (M + 80))
+    need(lines.length * 12)
+    page.drawText(k, { x: M, y: y - 8.5, size: 8.5, font: bold, color: GREY })
+    for (const l of lines) { page.drawText(l, { x: M + 80, y: y - 8.5, size: 8.5, font, color: GREY }); y -= 12 }
+  }
+  y -= 6
+  text('The fingerprint identifies the exact version of the quote that was shown and signed. Any change to the quote produces a different fingerprint.', { size: 8, color: GREY })
+
+  return await pdf.save()
+}
+
+/**
+ * Build the PDF, store it, and (once) email it to the customer and the
+ * business. Safe to call repeatedly: re-emails only with resend=true.
+ */
+export async function deliverAgreement(orgId: string, quoteId: string, opts: { resend?: boolean } = {}) {
+  const db = adminClient()
+  const { data: q } = await db.from('quotes').select('number, data').eq('org_id', orgId).eq('id', quoteId).maybeSingle()
+  if (!q) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
+  const quote = { ...(q.data as QuoteData), number: q.number as number }
+  if (!quote.approval) throw createError({ statusCode: 409, statusMessage: 'This quote hasn’t been approved yet' })
+  const org = await getOrg(orgId)
+
+  const { data: evs } = await db.from('quote_events').select('type, at, detail').eq('org_id', orgId).eq('quote_id', quoteId).order('at')
+  const sentAt = evs?.find((e) => e.type === 'sent' || e.type === 'emailed')?.at
+  const views = (evs ?? []).filter((e) => e.type === 'viewed').map((e) => e.at as string)
+
+  const pdf = await buildAgreementPdf({ business: org.business, settings: org.settings, quote, linkViews: views, sentAt })
+  const path = `${orgId}/${quoteId}.pdf`
+  const up = await db.storage.from('agreements').upload(path, pdf, { contentType: 'application/pdf', upsert: true })
+  if (up.error) throw createError({ statusCode: 500, statusMessage: `Couldn’t save the agreement: ${up.error.message}` })
+
+  const already = (evs ?? []).some((e) => e.type === 'agreement' && (e.detail as { emailed?: string[] })?.emailed?.length)
+  const emailed: string[] = []
+  if (!already || opts.resend) {
+    const filename = `${safe(org.business).replace(/[^A-Za-z0-9]+/g, '-')}-Quote-${quote.number}-signed.pdf`
+    const custEmail = quote.customer?.email
+    const first = (quote.customer?.name || quote.approval.signedName).trim().split(/\s+/)[0]
+    if (isEmail(custEmail)) {
+      await sendEmail({
+        to: custEmail, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
+        subject: `Your signed agreement - Quote #${quote.number}`,
+        text: `Hi ${first}, thanks for choosing ${org.business}. Your signed agreement for quote #${quote.number} (${usd(quote.approval.total)}) is attached. Questions? Call ${org.settings.phone ?? ''}.`,
+        html: emailLayout({ business: org.business, phone: org.settings.phone, website: org.settings.website, body:
+          `<p style="margin:0 0 12px">Hi ${esc(first)},</p><p style="margin:0 0 12px">Thanks for choosing ${esc(org.business)}. Your signed agreement for quote #${esc(quote.number)} is attached for your records.</p>
+           <p style="margin:0 0 12px;font-size:20px;font-weight:800;color:#1b3a5c">${esc(usd(quote.approval.total))}</p>
+           <p style="margin:0;color:#475467">Questions? Call ${esc(org.settings.phone ?? '')}.</p>` }),
+        attachments: [{ filename, content: pdf }],
+      })
+      emailed.push(custEmail)
+    }
+    if (isEmail(org.settings.email) && org.settings.email.toLowerCase() !== custEmail?.toLowerCase()) {
+      await sendEmail({
+        to: org.settings.email, fromName: org.business,
+        subject: `Signed: quote #${quote.number} - ${quote.customer?.name || quote.approval.signedName} - ${usd(quote.approval.total)}`,
+        text: `Signed agreement for quote #${quote.number} attached.`,
+        html: emailLayout({ business: org.business, body: `<p style="margin:0">Signed agreement for quote #${esc(quote.number)} (${esc(quote.customer?.name || quote.approval.signedName)}, ${esc(usd(quote.approval.total))}) is attached.</p>` }),
+        attachments: [{ filename, content: pdf }],
+      })
+      emailed.push(org.settings.email)
+    }
+  }
+  await db.from('quote_events').insert({ org_id: orgId, quote_id: quoteId, type: 'agreement', detail: { path, emailed, bytes: pdf.length } })
+  return { path, emailed, alreadySent: already && !opts.resend }
+}

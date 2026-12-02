@@ -59,5 +59,20 @@ export default defineEventHandler(async (event) => {
   const { error } = await db.from('quotes').update({ data: next }).eq('org_id', link.org_id).eq('id', link.quote_id)
   if (error) throw createError({ statusCode: 500, statusMessage: 'Could not save your approval. Please try again.' })
 
+  // Awaited (not fire-and-forget): Vercel can stop the function once it responds.
+  // Failures are logged, never shown to the customer; the approval is already saved.
+  const who = (data as { customer?: { name?: string } }).customer?.name || signedName
+  const { data: num } = await db.from('quotes').select('number').eq('org_id', link.org_id).eq('id', link.quote_id).single()
+  await Promise.all([
+    deliverAgreement(link.org_id, link.quote_id).catch((e) => console.error('[agreement] failed:', (e as Error).message)),
+    notifyTeam(link.org_id, link.quote_id,
+      `Approved: ${who} - quote #${num?.number ?? ''} - ${usd(total)}`,
+      `<p style="margin:0 0 12px"><strong>${esc(who)}</strong> approved and signed quote #${esc(num?.number ?? '')}.</p>
+       <p style="margin:0 0 6px">${esc(option.name)}${addOnIds.length ? ` + ${addOnIds.length} extra${addOnIds.length > 1 ? 's' : ''}` : ''}</p>
+       <p style="margin:0;font-size:20px;font-weight:800;color:#0f9d6b">${esc(usd(total))}</p>`,
+      `${who} approved quote #${num?.number ?? ''} (${option.name}) for ${usd(total)}.`,
+      link.created_by),
+  ])
+
   return { approved: { optionId: option.id, addOnIds, total, signedName, at } }
 })
