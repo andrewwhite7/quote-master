@@ -3,7 +3,7 @@ import type { AddOn, CatalogItem, Customer, Invoice, Job, LineItem, PaymentMetho
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle } from '~/utils/helpers'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
-import { Sync } from '~/utils/sync'
+import { Sync, takeApproval, takePayment } from '~/utils/sync'
 import type { Membership } from './useSession'
 
 // The app reads and writes a local copy of the company's data (localStorage,
@@ -90,6 +90,32 @@ export function initStore(m: Membership) {
       sync?.changed()
     }, { deep: true, immediate: true }))
   }
+  // Another tab of the app on this device saved (e.g. Present opened in a
+  // second tab and signed there). Each tab keeps its own copy and saves the
+  // whole list, so without this the other tab's next save would write over a
+  // signature or payment that hadn't uploaded yet. Take them in, then upload.
+  const onStorage = (e: StorageEvent) => {
+    if (!e.newValue || (e.key !== k('quotes') && e.key !== k('invoices'))) return
+    let theirs: Array<{ id: string }>
+    try { theirs = JSON.parse(e.newValue) } catch { return }
+    let took = false
+    for (const x of theirs) {
+      if (e.key === k('quotes')) {
+        const mine = s.quotes.find((q) => q.id === x.id)
+        const before = !!mine?.approval
+        if (mine) takeApproval(mine, x as Quote)
+        took ||= !!mine?.approval && !before
+      } else {
+        const mine = s.invoices.find((i) => i.id === x.id)
+        const before = !!mine?.payment
+        if (mine) takePayment(mine, x as Invoice)
+        took ||= !!mine?.payment && !before
+      }
+    }
+    if (took) { settleJobs(s); sync?.run() }
+  }
+  addEventListener('storage', onStorage)
+  stops.push(() => removeEventListener('storage', onStorage))
   // Flush pending writes if the app is backgrounded or closed mid-edit.
   const onHide = () => { if (document.visibilityState === 'hidden') saveAll() }
   addEventListener('pagehide', saveAll)
@@ -352,22 +378,39 @@ export function useStore() {
       description: '', items: [], scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
     }
   }
-  /** The job an approved quote turns into: its customer, address, chosen option and extras. */
-  function jobFromQuote(q: Quote): Job {
-    const a = q.approval
-    if (!a) throw new Error('Only approved quotes can become jobs')
-    const opt = q.options.find((o) => o.id === a.optionId)
+  /**
+   * Which option of a quote a job is for: the signed one, the only one, or
+   * (approved by phone/in person without signing) the one you pick.
+   * undefined = you need to pick.
+   */
+  function quoteOptionFor(q: Quote): string | undefined {
+    if (q.approval) return q.approval.optionId
+    if (q.options.length === 1) return q.options[0]!.id
+    return undefined
+  }
+  /** Line items and description a job gets from a quote's option (plus the extras they chose). */
+  function fromQuoteOption(q: Quote, optionId: string) {
+    const opt = q.options.find((o) => o.id === optionId)
+    const extras = q.approval ? q.addOns.filter((x) => q.approval!.addOnIds.includes(x.id)) : q.addOns.filter((x) => x.selected)
     const items: LineItem[] = [
       ...(opt?.items ?? []).map((i) => ({ ...structuredClone(toRaw(i)), id: uid() })),
-      ...q.addOns.filter((x) => a.addOnIds.includes(x.id)).map((x) => ({ id: uid(), name: x.name, description: x.description, qty: 1, price: x.price, cost: x.cost })),
+      ...extras.map((x) => ({ id: uid(), name: x.name, description: x.description, qty: 1, price: x.price, cost: x.cost })),
     ]
+    const description = [q.title, opt && [opt.tier, opt.name].filter(Boolean).join(' · ')].filter(Boolean).join(': ')
+    return { items, description }
+  }
+  /** The job an approved quote turns into: its customer, address, chosen option and extras. */
+  function jobFromQuote(q: Quote, optionId = quoteOptionFor(q)): Job {
+    if (!optionId) throw new Error('Pick which option they chose')
     return {
       ...blankJob(),
       customer: pickDetails(q.customer), customerId: q.customerId, serviceAddress: q.customer.address,
-      description: [q.title, opt && [opt.tier, opt.name].filter(Boolean).join(' · ')].filter(Boolean).join(': '),
-      items, quoteId: q.id,
+      ...fromQuoteOption(q, optionId), quoteId: q.id,
     }
   }
+  /** Quotes a job can be made from: approved first, then sent. */
+  const jobableQuotes = () => s.quotes.filter((q) => q.approval || q.status === 'approved' || q.status === 'sent')
+    .sort((a, b) => Number(!!b.approval || b.status === 'approved') - Number(!!a.approval || a.status === 'approved') || b.createdAt.localeCompare(a.createdAt))
   const jobForQuote = (quoteId: string) => s.jobs.find((j) => j.quoteId === quoteId && j.status !== 'cancelled')
   /** Add a job made in the form. Saves (or links) its customer too. */
   function addJob(j: Job) {
@@ -395,6 +438,34 @@ export function useStore() {
     j.status = 'invoiced'
     j.updatedAt = now
     return s.invoices[0]!
+  }
+  /**
+   * Remove a job (and its invoice, if it has one). Marked deleted in the
+   * database, never erased. Returns undo.
+   */
+  function deleteJob(id: string) {
+    const ji = s.jobs.findIndex((j) => j.id === id)
+    if (ji < 0) return () => {}
+    const [job] = s.jobs.splice(ji, 1)
+    const ii = job!.invoiceId ? s.invoices.findIndex((i) => i.id === job!.invoiceId) : -1
+    const [inv] = ii >= 0 ? s.invoices.splice(ii, 1) : []
+    return () => {
+      if (!s.jobs.some((j) => j.id === id)) s.jobs.splice(Math.min(ji, s.jobs.length), 0, job!)
+      if (inv && !s.invoices.some((i) => i.id === inv.id)) s.invoices.splice(Math.min(ii, s.invoices.length), 0, inv)
+    }
+  }
+  /** Remove an invoice made by mistake. Its job goes back to Completed. Returns undo. */
+  function deleteInvoice(id: string) {
+    const ii = s.invoices.findIndex((i) => i.id === id)
+    if (ii < 0) return () => {}
+    const [inv] = s.invoices.splice(ii, 1)
+    const job = s.jobs.find((j) => j.id === inv!.jobId)
+    const before = job && { status: job.status, invoiceId: job.invoiceId }
+    if (job) { job.invoiceId = undefined; job.status = 'completed'; job.updatedAt = new Date().toISOString() }
+    return () => {
+      if (!s.invoices.some((i) => i.id === id)) s.invoices.splice(Math.min(ii, s.invoices.length), 0, inv!)
+      if (job && before) Object.assign(job, before)
+    }
   }
   /** Full payment only (v1). Marks the invoice and its job Paid. */
   function recordPayment(inv: Invoice, method: PaymentMethod, amount: number, by: string) {
@@ -440,7 +511,7 @@ export function useStore() {
     sync: syncer,
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
-    blankJob, jobFromQuote, jobForQuote, addJob, invoiceJob, recordPayment,
+    blankJob, jobFromQuote, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, deleteJob, deleteInvoice,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }
 }

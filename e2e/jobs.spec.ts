@@ -2,7 +2,7 @@
 // Emails are written to e2e/.outbox (nothing is really sent).
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove } from './fixtures'
+import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove, signIn } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string }
 const OUTBOX = 'e2e/.outbox'
@@ -24,6 +24,17 @@ const money = (s: string) => Number(s.replace(/[^\d.-]/g, ''))
 async function paidThisMonth(page: Page) {
   await page.goto('/')
   return money(await page.getByTestId('paid-this-month').innerText())
+}
+/** What "Paid this month" should show: every paid, non-deleted invoice of the team paid this month. */
+async function dbPaidThisMonth(orgId: string) {
+  const { data } = await admin.from('invoices').select('data, deleted').eq('org_id', orgId).eq('deleted', false)
+  const now = new Date()
+  return Math.round((data ?? []).reduce((t, r) => {
+    const p = r.data.payment
+    if (r.data.status !== 'paid' || !p) return t
+    const d = new Date(p.at)
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() ? t + p.amount : t
+  }, 0) * 100) / 100
 }
 const dbRow = async (table: 'jobs' | 'invoices', orgId: string, id: string) =>
   (await admin.from(table).select('*').eq('org_id', orgId).eq('id', id).maybeSingle()).data
@@ -214,4 +225,110 @@ test('a device with an old copy can’t erase a recorded payment', async ({ page
   await admin.from('invoices').update({ data: { ...unpaid, status: 'unpaid' } }).eq('org_id', team.orgId).eq('id', invId)
   const after = (await dbRow('invoices', team.orgId, invId))!
   expect(after.data).toMatchObject({ status: 'paid', payment: { method: 'check', amount: 120 } })
+})
+
+// ---------------------------------------------------------------- QA round (Dec 2)
+
+test('quote marked Approved by hand (no signature) still makes a job with its items and total', async ({ page, team }) => {
+  const qid = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Phone Yes')
+  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('link', { name: /Create job/ }).click()
+  // Several options and no signature: asks which one, then fills the job in.
+  await page.getByRole('button', { name: /High-Cycle/ }).click()
+  await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Phone Yes')
+  expect(money(await page.locator('.job-total').innerText())).toBe(1149)
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  const jobId = page.url().split('/jobs/')[1]!
+  await expect(page.getByTestId('job-total')).toHaveText('$1,149')
+  await expect(page.getByRole('link', { name: /Quote #/ })).toBeVisible() // linked
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.quoteId).toBe(qid)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page.getByTestId('invoice-total')).toHaveText('$1,149')
+})
+
+test('new job form can pick a quote, which fills in customer, items and total', async ({ page }) => {
+  const qid = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Picker Person')
+  await page.getByPlaceholder('123 Main St, Garland').fill('9 Elm St')
+  await page.getByRole('link', { name: 'Present' }).click()
+  await signAndApprove(page, 'Lifetime DuraMaster')
+  await expect(page.getByText('Approved by Picker Person')).toBeVisible()
+  await page.goto('/jobs/new')
+  await page.getByRole('button', { name: /Choose a quote/ }).click()
+  await page.locator('.sheet').getByRole('button', { name: /Picker Person/ }).click()
+  await expect(page.getByTestId('linked-quote')).toContainText('Picker Person')
+  await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Picker Person')
+  await expect(page.getByPlaceholder('123 Main St, Garland')).toHaveValue('9 Elm St')
+  expect(money(await page.locator('.job-total').innerText())).toBe(1399)
+  void qid
+})
+
+test('Present opened in a second tab: the editor tab shows the approval and doesn’t overwrite it', async ({ page, context, team }) => {
+  test.skip(context.browser()?.browserType().name() === 'webkit', 'WebKit test contexts can’t open a second tab')
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Two Tab')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Two Tab')
+  const tab2 = await context.newPage()
+  await tab2.goto(`/q/${id}/present`)
+  await signAndApprove(tab2)
+  await expect(tab2.getByText('Approved by Two Tab')).toBeVisible()
+  await tab2.close()
+  // The editor tab, still open, picks it up without a reload.
+  await expect(page.getByText('signed in person')).toBeVisible({ timeout: 8000 })
+  await expect(page.getByRole('link', { name: /Create job/ })).toBeVisible()
+  await page.getByPlaceholder('jane@email.com').fill('two@example.com') // keep editing in the old tab
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.email).toBe('two@example.com')
+  const row = (await dbQuote(team.orgId, id))!
+  expect(row.status).toBe('approved')
+  expect(row.data.approval?.signedName).toBe('Two Tab')
+})
+
+test('owner can delete a job and its invoice; totals drop', async ({ page, team }) => {
+  const name = `Delete Me ${rand()}`
+  const jobId = await directJob(page, name, 77)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invId = page.url().split('/invoices/')[1]!
+  await pay(page, 'Venmo')
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invId))?.data.status).toBe('paid')
+  const withIt = await dbPaidThisMonth(team.orgId)
+  await expect.poll(() => paidThisMonth(page), { timeout: 15_000 }).toBe(withIt)
+  await page.goto(`/jobs/${jobId}`)
+  page.once('dialog', (d) => d.accept()) // "invoice is paid, delete anyway?"
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: /Delete job/ }).click()
+  await expect(page).toHaveURL('/jobs')
+  await expect(page.getByText(name)).toHaveCount(0)
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.deleted).toBe(true)
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invId))?.deleted).toBe(true)
+  expect(await dbPaidThisMonth(team.orgId)).toBe(Math.round((withIt - 77) * 100) / 100)
+  await expect.poll(() => paidThisMonth(page), { timeout: 15_000 }).toBe(withIt - 77)
+})
+
+test('owner can delete an invoice made by mistake; the job goes back to Completed', async ({ page, team }) => {
+  const jobId = await directJob(page, `Oops ${rand()}`, 0)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invId = page.url().split('/invoices/')[1]!
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invId))?.number).toBeTruthy() // uploaded
+  await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await expect(page).toHaveURL(`/jobs/${jobId}`)
+  await expect(page.getByTestId('job-status')).toHaveText('Completed')
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invId))?.deleted).toBe(true)
+})
+
+test('techs don’t see delete for jobs or invoices', async ({ page, browser, team }, info) => {
+  const jobId = await directJob(page, `Tech View ${rand()}`, 40)
+  const tech = await createUser(team, 'tech', `tech2-w${info.workerIndex}`)
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
+  const tp = await ctx.newPage()
+  await signIn(tp, tech.email)
+  await tp.goto(`/jobs/${jobId}`)
+  await expect(async () => { await tp.reload(); await expect(tp.getByTestId('job-status')).toBeVisible({ timeout: 2000 }) }).toPass({ timeout: 20_000 })
+  await tp.getByRole('button', { name: 'More' }).click()
+  await expect(tp.getByRole('button', { name: /Delete job/ })).toHaveCount(0)
+  await ctx.close()
 })

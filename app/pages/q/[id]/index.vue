@@ -303,6 +303,11 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
           <button v-for="s in statuses" :key="s" :class="{ on: q.status === s }" style="text-transform:capitalize" @click="q.status = s">{{ s }}</button>
         </div>
       </div>
+      <!-- Signed, or marked Approved by hand (said yes on the phone): either way it can become a job. -->
+      <template v-if="q.approval || q.status === 'approved'">
+        <NuxtLink v-if="job" :to="`/jobs/${job.id}`" class="btn primary block job-btn">View job · {{ JOB_STATUS_LABEL[job.status] }}</NuxtLink>
+        <NuxtLink v-else :to="`/jobs/new?quote=${q.id}`" class="btn primary block job-btn">🛠 Create job</NuxtLink>
+      </template>
 
       <div v-if="q.approval" class="card approved">
         <div class="tick">✓</div>
@@ -319,10 +324,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         <span class="eye">👁</span>
         <span>Viewed <strong>{{ activity.views }}×</strong><template v-if="activity.lastViewed"> · last {{ ago(activity.lastViewed) }}</template></span>
       </div>
-      <template v-if="q.approval">
-        <NuxtLink v-if="job" :to="`/jobs/${job.id}`" class="btn primary block job-btn">View job · {{ JOB_STATUS_LABEL[job.status] }}</NuxtLink>
-        <NuxtLink v-else :to="`/jobs/new?quote=${q.id}`" class="btn primary block job-btn">🛠 Create job</NuxtLink>
-      </template>
+
       <button v-if="q.approval" class="btn soft block" style="margin-top:8px" :disabled="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : '📄 Signed copy (PDF)' }}</button>
 
       <div class="section-title">
@@ -446,6 +448,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         <div class="grab" />
         <div class="sheet-head"><h2>Quote #{{ q.number }}</h2><button class="btn ghost sm" @click="more = false">Done</button></div>
         <div class="list">
+          <NuxtLink v-if="!job" :to="`/jobs/new?quote=${q.id}`" class="list-row"><span class="grow"><strong>Create job</strong><div class="sub">Customer, address, items and total come from this quote</div></span></NuxtLink>
           <button v-if="q.approval" class="list-row" :disabled="pdfBusy" @click="resendPdf"><span class="grow"><strong>Email signed copy again</strong><div class="sub">To the customer and the business email</div></span></button>
           <button class="list-row" @click="saveTemplate"><span class="grow"><strong>Save as template</strong><div class="sub">Reuse these options on future quotes</div></span></button>
           <button class="list-row" @click="dup"><span class="grow"><strong>Duplicate quote</strong><div class="sub">Same options, new customer</div></span></button>

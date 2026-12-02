@@ -98,14 +98,14 @@ function reconcileArray(target: unknown[], source: unknown[]) {
 }
 
 /** Copy a server-side approval onto a local quote that doesn't have one. */
-function takeApproval(local: Quote, server: Quote) {
+export function takeApproval(local: Quote, server: Quote) {
   if (!server?.approval || local.approval) return
   local.approval = server.approval
   local.status = server.status
 }
 
 /** Copy a server-side payment onto a local invoice that doesn't have one. */
-function takePayment(local: Invoice, server: Invoice) {
+export function takePayment(local: Invoice, server: Invoice) {
   if (!server?.payment || local.payment) return
   local.payment = server.payment
   local.status = 'paid'

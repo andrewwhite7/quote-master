@@ -8,7 +8,8 @@ import { digits } from '~/utils/customers'
 definePageMeta({ layout: false })
 const route = useRoute()
 const router = useRouter()
-const { state, invoiceJob } = useStore()
+const { state, invoiceJob, deleteJob } = useStore()
+const { can } = useSession()
 const { sendConfirmation } = useJobs()
 const toast = useToast()
 
@@ -56,6 +57,15 @@ function pick(s: JobStatus) {
 const more = ref(false)
 const sending = ref(false)
 const canConfirm = computed(() => !!job.value?.scheduledDate && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(job.value.customer.email.trim()) && job.value.status !== 'cancelled')
+function remove() {
+  more.value = false
+  const j = job.value!
+  const paid = invoice.value?.status === 'paid'
+  if (paid && !confirm(`This job's invoice is paid (${money(invoice.value!.total)}). Deleting removes that payment from your totals. Delete anyway?`)) return
+  const undo = deleteJob(j.id)
+  router.replace('/jobs')
+  toast.show(`Job deleted${invoice.value ? ' with its invoice' : ''}`, { label: 'Undo', run: undo })
+}
 async function confirmAgain() {
   more.value = false
   sending.value = true
@@ -149,7 +159,8 @@ async function confirmAgain() {
           <button class="list-row" :disabled="!canConfirm || sending" @click="confirmAgain">
             <span class="grow"><strong>{{ job.confirmation ? 'Send confirmation again' : 'Send confirmation email' }}</strong><div class="sub">{{ canConfirm ? job.customer.email : 'Needs a date and the customer’s email' }}</div></span>
           </button>
-          <button v-if="!job.invoiceId && job.status !== 'cancelled'" class="list-row" @click="more = false; setStatus('cancelled')"><span class="grow"><strong style="color:var(--red)">Cancel job</strong></span></button>
+          <button v-if="!job.invoiceId && job.status !== 'cancelled'" class="list-row" @click="more = false; setStatus('cancelled')"><span class="grow"><strong style="color:var(--red)">Cancel job</strong><div class="sub">Keeps it in the list as Cancelled</div></span></button>
+          <button v-if="can.manage" class="list-row" @click="remove"><span class="grow"><strong style="color:var(--red)">Delete job</strong><div class="sub">For mistakes and test jobs{{ job.invoiceId ? '. Its invoice is deleted too' : '' }}. Owners and admins only.</div></span></button>
         </div>
       </div>
     </div>

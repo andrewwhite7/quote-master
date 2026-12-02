@@ -9,7 +9,8 @@ import { memberLabel } from '~/composables/useTeam'
 definePageMeta({ layout: false })
 const route = useRoute()
 const router = useRouter()
-const { state, recordPayment } = useStore()
+const { state, recordPayment, deleteInvoice } = useStore()
+const { can } = useSession()
 const { session } = useSession()
 const { members } = useTeam()
 const toast = useToast()
@@ -31,6 +32,14 @@ const method = ref<PaymentMethod | ''>('')
 const amount = ref<number | string>(inv.value?.total ?? 0)
 const error = ref('')
 watch(paying, (open) => { if (open) { error.value = ''; amount.value = inv.value?.total ?? 0 } })
+function remove() {
+  const i = inv.value!
+  if (i.status === 'paid' && !confirm(`This invoice is paid (${money(i.total)}). Deleting removes it from your totals. Delete anyway?`)) return
+  const jobId = i.jobId
+  const undo = deleteInvoice(i.id)
+  router.replace(state.jobs.some((j) => j.id === jobId) ? `/jobs/${jobId}` : '/jobs')
+  toast.show(`Invoice ${invoiceLabel(i.number)} deleted`, { label: 'Undo', run: undo })
+}
 function pay() {
   const i = inv.value
   if (!i) return
@@ -82,6 +91,8 @@ function pay() {
         </div>
         <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular">{{ money(inv.total) }}</strong></div>
       </div>
+      <button v-if="can.manage" class="btn danger block" style="margin-top:28px" @click="remove">Delete invoice</button>
+      <p v-if="can.manage" class="muted" style="font-size:13px;margin:6px 4px 0;text-align:center">For mistakes and tests. The job goes back to Completed.</p>
     </div>
 
     <div v-if="paying" class="sheet-backdrop" @click.self="paying = false">
