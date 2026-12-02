@@ -15,6 +15,14 @@ onMounted(async () => {
   const oauthError = route.query.error_description || route.query.error
   if (oauthError) return fail(String(oauthError))
 
+  // One-time sign-in token made on the server (QA sign-in only). Removed
+  // from the address bar first, so it isn't left in history.
+  const tokenHash = String(route.query.token_hash ?? '')
+  if (tokenHash && route.query.type === 'magiclink') {
+    history.replaceState(null, '', '/confirm')
+    const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' })
+    if (error) return fail(error.message)
+  }
   const code = String(route.query.code ?? '')
   if (code) {
     const { data: existing } = await supabase.auth.getSession()

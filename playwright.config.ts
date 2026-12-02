@@ -11,6 +11,7 @@ process.loadEnvFile(envFile)
 const PORT = 3456
 const STRIPE_PORT = 3457
 const STRIPE_WEBHOOK_SECRET = 'whsec_e2e_local_only'
+export const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
 
 function webkitSupported() {
   if (process.env.PW_BROWSER) return process.env.PW_BROWSER === 'webkit'
@@ -61,6 +62,10 @@ export default defineConfig({
         STRIPE_SECRET_KEY: 'sk_test_e2e_local_only',
         STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
         STRIPE_API_BASE: `http://localhost:${STRIPE_PORT}`,
+        // QA sign-in route on, with a passphrase that only exists here.
+        QA_LOGIN_ENABLED: 'true',
+        QA_LOGIN_SECRET: QA_SECRET,
+        QA_LOGIN_EMAIL: 'truesafegaragedoors+qa@gmail.com',
       },
       // Always a fresh server: a leftover one can be serving an older build.
       reuseExistingServer: false,
