@@ -1,7 +1,7 @@
 import { reactive, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
-import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine } from '~/utils/helpers'
+import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle } from '~/utils/helpers'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { Sync } from '~/utils/sync'
 import type { Membership } from './useSession'
@@ -197,6 +197,7 @@ export function useStore() {
     const tpl = s.templates.find((t) => t.id === templateId)
     const cust = customerId ? s.customers.find((c) => c.id === customerId) : undefined
     const now = new Date().toISOString()
+    const autoTitle = tpl?.name ?? 'Garage Door Service'
     const q: Quote = {
       id: uid(),
       // A proposal; the server keeps it if free, otherwise assigns the next one.
@@ -206,7 +207,8 @@ export function useStore() {
       updatedAt: now,
       customer: cust ? pickDetails(cust) : { name: '', phone: '', email: '', address: '' },
       customerId: cust?.id,
-      title: tpl?.name ?? 'Garage Door Service',
+      title: cust?.name.trim() ? customerQuoteTitle(cust.name) : autoTitle,
+      autoTitle,
       note: '',
       options: tpl ? tpl.options.map(cloneOption) : [],
       addOns: tpl

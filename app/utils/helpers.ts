@@ -79,3 +79,9 @@ export const cloneOption = (o: QuoteOption): QuoteOption => ({
 
 export const quoteDate = (q: Pick<Quote, 'createdAt'>) =>
   new Date(q.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+
+/** Default quote title once the customer's name is known: "Jane Smith's quote". */
+export const customerQuoteTitle = (name: string) => {
+  const clean = name.trim().replace(/\s+/g, ' ')
+  return clean ? `${clean}’s quote` : ''
+}

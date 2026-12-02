@@ -2,7 +2,7 @@
 import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/utils/types'
 import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
-import { cloneOption, money, optionTotal, uid } from '~/utils/helpers'
+import { cloneOption, customerQuoteTitle, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote, toShared } from '~/utils/share'
 
 // Detail screen: own bottom action bar instead of the tab bar.
@@ -19,6 +19,14 @@ const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 watch(() => q.value && JSON.stringify([q.value.customer, q.value.options, q.value.addOns, q.value.title, q.value.note]), (n, o) => {
   if (q.value && o) q.value.updatedAt = new Date().toISOString()
 })
+// "Jane Smith's quote" while the title is still automatic. Typing your own
+// title turns this off for that quote.
+watch(() => q.value?.customer.name, (name) => {
+  if (!q.value?.autoTitle) return
+  const t = name?.trim() ? customerQuoteTitle(name) : q.value.autoTitle
+  if (q.value.title !== t) q.value.title = t
+})
+function titleEdited() { if (q.value) q.value.autoTitle = undefined }
 
 // Options added in this session start expanded; template options start collapsed.
 const fresh = reactive(new Set<string>())
@@ -221,6 +229,21 @@ function saveCustomerNow() {
   clearTimeout(custT)
   if (q.value) saveQuoteCustomer(q.value)
 }
+// Everything already saves as you type. The button saves the customer now
+// (instead of on leaving) and uploads right away, so you can see it's done.
+const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
+let savedT: ReturnType<typeof setTimeout> | undefined
+async function saveNow() {
+  if (!q.value || saveState.value === 'saving') return
+  saveState.value = 'saving'
+  saveCustomerNow()
+  await sync.run()
+  saveState.value = 'saved'
+  say(sync.status.state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.')
+  clearTimeout(savedT)
+  savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
+}
+onBeforeUnmount(() => clearTimeout(savedT))
 onBeforeRouteLeave(() => { setOpenQuote(''); saveCustomerNow() })
 onBeforeUnmount(() => setOpenQuote(''))
 // App sent to the background mid-quote: save then too.
@@ -266,7 +289,10 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
     <header class="topbar">
       <div class="side"><NuxtLink to="/" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
       <h1>Quote #{{ q.number }}</h1>
-      <div class="side end"><button class="btn ghost sm" @click="more = true">More</button></div>
+      <div class="side end">
+        <button class="btn primary sm" :disabled="saveState === 'saving'" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : 'Save' }}</button>
+        <button class="btn ghost sm" @click="more = true">More</button>
+      </div>
     </header>
 
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 120px)">
@@ -313,13 +339,13 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         </label>
         <label class="field"><span>Mobile</span><input v-model="q.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="q.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
-        <label class="field"><span>Address</span><input v-model="q.customer.address" class="input" placeholder="123 Main St, Garland"></label>
+        <label class="field"><span>Address</span><AddressInput v-model="q.customer.address" /></label>
       </div>
       <p v-if="!q.customerId && hasCustomerDetails(q.customer)" class="muted autosave">New customer · saves to Customers when you leave this quote</p>
 
       <div class="section-title">Job</div>
       <div class="card pad" style="display:grid;gap:12px">
-        <label class="field"><span>Quote title</span><input v-model="q.title" class="input"></label>
+        <label class="field"><span>Quote title</span><input v-model="q.title" class="input" @input="titleEdited"></label>
         <label class="field"><span>Note to customer</span><textarea v-model="q.note" class="input" rows="2" placeholder="What I found today and what I recommend…" /></label>
         <label class="toggle"><input v-model="q.showItems" type="checkbox">Let the customer see the price breakdown</label>
       </div>

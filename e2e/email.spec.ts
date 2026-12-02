@@ -43,7 +43,7 @@ test('Email sends the quote from the server with a button to the customer’s li
   const [mail, ...more] = mailTo(cust)
   expect(more).toHaveLength(0)
   expect(mail!.subject).toMatch(/Your quote from/)
-  expect(mail!.text).toMatch(/Hi Email,/)
+  expect(mail!.text).toMatch(/Hi Email Person,/)
   const url = mail!.text.match(/https?:\/\/\S+\/s\/[A-Za-z0-9_-]+/)?.[0]
   expect(url).toBeTruthy()
   expect(mail!.html).toContain(url!)

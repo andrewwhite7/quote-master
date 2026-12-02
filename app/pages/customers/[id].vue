@@ -7,7 +7,7 @@ definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, newQuote, deleteCustomer } = useStore()
+const { state, sync, newQuote, deleteCustomer } = useStore()
 const { show } = useToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
@@ -49,6 +49,18 @@ const range = (q: Quote) => {
   const lo = Math.min(...t), hi = Math.max(...t)
   return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
 }
+const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
+let savedT: ReturnType<typeof setTimeout> | undefined
+async function saveNow() {
+  if (saveState.value === 'saving') return
+  saveState.value = 'saving'
+  await sync.run()
+  saveState.value = 'saved'
+  show(sync.status.state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.')
+  clearTimeout(savedT)
+  savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
+}
+onBeforeUnmount(() => clearTimeout(savedT))
 const won = computed(() => quotes.value.filter((q) => q.status === 'approved').reduce((s, q) => s + (q.approval?.total ?? 0), 0))
 </script>
 
@@ -57,7 +69,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
     <header class="topbar">
       <div class="side"><NuxtLink to="/customers" class="btn ghost sm" style="padding-left:4px">‹ Customers</NuxtLink></div>
       <h1>{{ c.name || 'New customer' }}</h1>
-      <div class="side end" />
+      <div class="side end"><button class="btn primary sm" :disabled="saveState === 'saving'" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : 'Save' }}</button></div>
     </header>
 
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
@@ -73,7 +85,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
         <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" placeholder="Jane Smith" :autofocus="!c.name"></label>
         <label class="field"><span>Mobile</span><input v-model="c.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="c.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
-        <label class="field"><span>Address</span><input v-model="c.address" class="input" placeholder="123 Main St, Garland"></label>
+        <label class="field"><span>Address</span><AddressInput v-model="c.address" /></label>
         <label class="field" style="grid-column:1/-1"><span>Notes (only your team sees these)</span><textarea v-model="c.notes" class="input" rows="3" placeholder="Gate code, dog in the yard, door size, springs installed…" /></label>
       </div>
 

@@ -1,0 +1,121 @@
+<script setup lang="ts">
+// Address field with Google suggestions. If the server has no Google Maps
+// key (or a request fails), it's still an ordinary address field.
+const model = defineModel<string>({ required: true })
+const props = withDefaults(defineProps<{ placeholder?: string, disabled?: boolean }>(), { placeholder: '123 Main St, Garland', disabled: false })
+
+interface Suggestion { placeId: string, text: string }
+const { session } = useSession()
+const api = useApi()
+const uid = useId()
+const listId = `addr-${uid}`
+const open = ref(false)
+const suggestions = ref<Suggestion[]>([])
+const active = ref(-1)
+const unavailable = ref(false)
+let timer: ReturnType<typeof setTimeout> | undefined
+let seq = 0
+let sessionToken = ''
+let blurT: ReturnType<typeof setTimeout> | undefined
+
+function newSession() {
+  sessionToken = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)
+}
+function close() { open.value = false; active.value = -1 }
+
+function onInput(value: string) {
+  model.value = value
+  active.value = -1
+  clearTimeout(timer)
+  if (unavailable.value || props.disabled || value.trim().length < 3 || !session.member) { close(); return }
+  if (!sessionToken) newSession()
+  const my = ++seq
+  timer = setTimeout(async () => {
+    try {
+      const r = await api<{ available: boolean, suggestions: Suggestion[] }>(
+        `/api/address/suggestions?orgId=${encodeURIComponent(session.member!.orgId)}&q=${encodeURIComponent(value)}&sessionToken=${encodeURIComponent(sessionToken)}`, 'GET')
+      if (my !== seq) return // a newer keystroke already asked
+      if (!r.available) { unavailable.value = true; close(); return }
+      suggestions.value = r.suggestions
+      open.value = r.suggestions.length > 0
+    } catch {
+      // Suggestions are a convenience; a failed lookup must never block typing.
+      if (my === seq) close()
+    }
+  }, 250)
+}
+
+async function choose(s: Suggestion) {
+  model.value = s.text
+  close()
+  suggestions.value = []
+  const token = sessionToken
+  sessionToken = '' // the next address starts a new billing session
+  if (!session.member) return
+  try {
+    const r = await api<{ available: boolean, address: string }>(
+      `/api/address/details?orgId=${encodeURIComponent(session.member.orgId)}&placeId=${encodeURIComponent(s.placeId)}&sessionToken=${encodeURIComponent(token)}`, 'GET')
+    if (r.address) model.value = r.address
+  } catch { /* keep the suggestion text */ }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') return close()
+  if (!open.value || !suggestions.value.length) return
+  if (e.key === 'ArrowDown') { e.preventDefault(); active.value = (active.value + 1) % suggestions.value.length }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); active.value = (active.value - 1 + suggestions.value.length) % suggestions.value.length }
+  else if (e.key === 'Enter' && active.value >= 0) { e.preventDefault(); choose(suggestions.value[active.value]!) }
+}
+function onBlur() {
+  clearTimeout(blurT)
+  blurT = setTimeout(close, 150)
+}
+onBeforeUnmount(() => { clearTimeout(timer); clearTimeout(blurT) })
+</script>
+
+<template>
+  <div class="addr-input">
+    <input
+      class="input"
+      :value="model"
+      :placeholder="placeholder"
+      :disabled="disabled"
+      type="text"
+      autocomplete="street-address"
+      autocapitalize="words"
+      role="combobox"
+      aria-autocomplete="list"
+      :aria-expanded="open"
+      :aria-controls="listId"
+      :aria-activedescendant="active >= 0 ? `${listId}-${active}` : undefined"
+      @input="onInput(($event.target as HTMLInputElement).value)"
+      @keydown="onKeydown"
+      @focus="open = suggestions.length > 0"
+      @blur="onBlur"
+    >
+    <div v-if="open" :id="listId" class="addr-list" role="listbox" aria-label="Address suggestions">
+      <button
+        v-for="(s, i) in suggestions" :id="`${listId}-${i}`" :key="s.placeId" type="button" role="option"
+        class="addr-option" :class="{ active: i === active }" :aria-selected="i === active"
+        @mousedown.prevent
+        @click="choose(s)"
+      >{{ s.text }}</button>
+      <div class="addr-credit">Powered by Google</div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.addr-input { position: relative; }
+.addr-list {
+  position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 30;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); overflow: hidden;
+}
+.addr-option {
+  display: block; width: 100%; min-height: 46px; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line-2);
+  background: #fff; text-align: left; font-size: 15px; color: var(--ink);
+}
+.addr-option.active,
+.addr-option:active { background: var(--blue-soft); }
+.addr-credit { padding: 7px 12px; font-size: 11px; color: var(--ink-3); text-align: right; }
+</style>

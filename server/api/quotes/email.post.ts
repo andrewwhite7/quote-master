@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   const { token, url } = await upsertLink(event, orgId, quoteId, body.snapshot, user.id)
   const org = await getOrg(orgId)
   const snap = stripPrivate(body.snapshot) as Snapshot & { t?: string, note?: string, c?: { name?: string }, b?: { preparedBy?: string } }
-  const first = (snap.c?.name || '').trim().split(/\s+/)[0]
+  const fullName = (snap.c?.name || '').trim()
   const { data: me } = await adminClient().from('members').select('display_name').eq('org_id', orgId).eq('user_id', user.id).maybeSingle()
   const from = me?.display_name || snap.b?.preparedBy || org.business
   const prices = snap.o.map((o) => optionPrice(o))
@@ -29,9 +29,9 @@ export default defineEventHandler(async (event) => {
   await sendEmail({
     to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
     subject: `Your quote from ${org.business}${snap.t ? ` - ${snap.t}` : ''}`,
-    text: `Hi ${first || 'there'},\n\nHere's your quote from ${org.business}: ${range}.\n\nSee your options and approve: ${url}\n\nThanks,\n${from}\n${org.settings.phone ?? ''}`,
+    text: `Hi ${fullName || 'there'},\n\nHere's your quote from ${org.business}: ${range}.\n\nSee your options and approve: ${url}\n\nThanks,\n${from}\n${org.settings.phone ?? ''}`,
     html: emailLayout({ business: org.business, phone: org.settings.phone, website: org.settings.website, body: `
-      <p style="margin:0 0 12px">Hi ${esc(first || 'there')},</p>
+      <p style="margin:0 0 12px">Hi ${esc(fullName || 'there')},</p>
       <p style="margin:0 0 12px">Here's your quote${snap.t ? ` for <strong>${esc(snap.t)}</strong>` : ''}. Pick the option that's right for you and approve it right from your phone.</p>
       ${snap.note ? `<p style="margin:0 0 12px;padding:12px 14px;background:#f5f7fa;border-radius:10px;color:#475467;white-space:pre-line">${esc(snap.note)}</p>` : ''}
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:15px;margin:8px 0">${optionRows}</table>

@@ -123,6 +123,11 @@ export interface Quote {
   /** Saved customer this quote belongs to, if any. */
   customerId?: string
   title: string
+  /**
+   * Set while the title is still automatic (nobody typed their own). Holds the
+   * title used while there's no customer name, e.g. the template name.
+   */
+  autoTitle?: string
   note: string
   options: QuoteOption[]
   addOns: AddOn[]

@@ -1,4 +1,4 @@
-import { test, expect, newQuote, dbQuote, pull, swipeLeft } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, pull, swipeLeft } from './fixtures'
 
 test.describe('editing', () => {
   test('a new quote is saved with a server-confirmed number', async ({ page, team }) => {
@@ -97,4 +97,36 @@ test.describe('deleting', () => {
     await page.goto('/')
     await expect(row(page, 'Restore Me')).toHaveCount(1)
   })
+})
+
+test('quote title follows the customer name until you type your own', async ({ page, team }) => {
+  const id = await newQuote(page)
+  const title = page.getByRole('textbox', { name: 'Quote title' })
+  await expect(title).toHaveValue('Spring Replacement') // no name yet: the template name
+  await page.getByPlaceholder('Jane Smith').fill('Dana Reyes')
+  await expect(title).toHaveValue('Dana Reyes’s quote')
+  await title.fill('Back door springs')
+  await page.getByPlaceholder('Jane Smith').fill('Dana R. Reyes')
+  await expect(title).toHaveValue('Back door springs') // typed titles are never replaced
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.title).toBe('Back door springs')
+})
+
+test('Save uploads the quote and its new customer right away', async ({ page, team }) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Save Button Person')
+  await page.getByPlaceholder('469-555-0100').first().fill('214-555-0177')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Saved ✓' })).toBeVisible()
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Save Button Person')
+  // The customer was saved now, without leaving the quote.
+  await expect.poll(async () => (await admin.from('customers').select('data').eq('org_id', team.orgId).eq('id', `c_${id}`).maybeSingle()).data?.data.name).toBe('Save Button Person')
+})
+
+test('address field works as a plain input when Google suggestions are not set up', async ({ page }) => {
+  await newQuote(page)
+  const addr = page.getByPlaceholder('123 Main St, Garland')
+  await addr.fill('742 Evergreen Terrace, Garland')
+  await page.waitForTimeout(600)
+  await expect(page.getByRole('listbox', { name: 'Address suggestions' })).toHaveCount(0)
+  await expect(addr).toHaveValue('742 Evergreen Terrace, Garland')
 })

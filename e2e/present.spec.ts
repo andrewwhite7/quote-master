@@ -5,7 +5,9 @@ test('customer approves and signs on the device', async ({ page, team }) => {
   await page.getByPlaceholder('Jane Smith').fill('Signer Person')
   await page.getByRole('link', { name: 'Present' }).click()
   await page.getByRole('button', { name: /See all/ }).click()
-  await page.getByRole('button', { name: /^Approve/ }).click()
+  await expect(page.getByRole('button', { name: 'Choose an option' })).toBeDisabled() // nothing picked for them
+  await page.locator('article.opt', { has: page.getByRole('heading', { name: 'High-Cycle', exact: true }) }).click()
+  await page.getByRole('button', { name: /^Approve \$/ }).click()
   await expect(page.getByRole('textbox', { name: 'Your name' })).toHaveValue('Signer Person')
   const pad = page.locator('canvas.sig')
   const b = (await pad.boundingBox())!
