@@ -57,11 +57,17 @@ function pick(s: JobStatus) {
 const more = ref(false)
 const sending = ref(false)
 const canConfirm = computed(() => !!job.value?.scheduledDate && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(job.value.customer.email.trim()) && job.value.status !== 'cancelled')
+// Paid: ask first, in the app (browser pop-ups can be blocked, and then the
+// tap silently did nothing).
+const confirmingDelete = ref(false)
 function remove() {
   more.value = false
+  if (invoice.value?.status === 'paid') { confirmingDelete.value = true; return }
+  doRemove()
+}
+function doRemove() {
+  confirmingDelete.value = false
   const j = job.value!
-  const paid = invoice.value?.status === 'paid'
-  if (paid && !confirm(`This job's invoice is paid (${money(invoice.value!.total)}). Deleting removes that payment from your totals. Delete anyway?`)) return
   const undo = deleteJob(j.id)
   router.replace('/jobs')
   toast.show(`Job deleted${invoice.value ? ' with its invoice' : ''}`, { label: 'Undo', run: undo })
@@ -149,6 +155,15 @@ async function confirmAgain() {
           </button>
         </div>
         <p class="muted" style="margin:10px 4px 0;font-size:14px">Invoiced and Paid are set by the invoice.</p>
+      </div>
+    </div>
+    <div v-if="confirmingDelete && invoice" class="sheet-backdrop" @click.self="confirmingDelete = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="del-h">
+        <div class="grab" />
+        <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">Delete a paid job?</h2>
+        <p style="margin:0 0 16px;color:var(--ink-2)">Its invoice {{ invoiceLabel(invoice.number) }} was paid {{ money(invoice.payment?.amount ?? invoice.total) }}{{ invoice.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month.{{ invoice.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</p>
+        <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete job and invoice</button>
+        <button class="btn block" style="margin-top:8px;min-height:54px" @click="confirmingDelete = false">Keep it</button>
       </div>
     </div>
     <div v-if="more" class="sheet-backdrop" @click.self="more = false">

@@ -18,6 +18,8 @@ const SECRET = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_e2e_local'
 const sessions = new Map() // id -> session
 const events = new Map() // id -> { event, payload }
 const deliveries = [] // { eventId, status }
+/** invoiceId -> ms to hold the webhook back (Stripe is sometimes slow). */
+const delays = new Map()
 const id = (p) => `${p}_${randomBytes(12).toString('hex')}`
 
 /** Stripe form encoding → flat map of "a[b][0][c]" keys. */
@@ -51,6 +53,8 @@ async function complete(s) {
   const payload = JSON.stringify(event)
   events.set(event.id, { event, payload })
   s.eventId = event.id
+  const wait = delays.get(s.metadata?.invoiceId)
+  if (wait) { setTimeout(() => deliver(event.id).catch(() => {}), wait); return { status: 202, body: 'delayed' } }
   return deliver(event.id)
 }
 
@@ -125,6 +129,8 @@ http.createServer(async (req, res) => {
     // Pay a session as if in another tab, without going through the page.
     m = p.match(/^\/__test\/complete\/([^/]+)$/)
     if (m && req.method === 'POST') { const s = sessions.get(m[1]); return json(res, 200, s ? await complete(s) : { error: 'no session' }) }
+    m = p.match(/^\/__test\/delay\/([^/]+)$/)
+    if (m && req.method === 'POST') { delays.set(m[1], Number(url.searchParams.get('ms') || 0)); return json(res, 200, { ok: true }) }
     if (p === '/__health') return json(res, 200, { ok: true })
     json(res, 404, { error: { message: `fake stripe: no route ${req.method} ${p}` } })
   } catch (e) {

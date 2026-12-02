@@ -63,9 +63,16 @@ async function emailInvoice() {
 }
 const hasEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inv.value?.customer.email.trim() ?? ''))
 
+// Paid: ask first, in the app (browser pop-ups can be blocked, and then the
+// tap silently did nothing).
+const confirmingDelete = ref(false)
 function remove() {
+  if (inv.value?.status === 'paid') { confirmingDelete.value = true; return }
+  doRemove()
+}
+function doRemove() {
+  confirmingDelete.value = false
   const i = inv.value!
-  if (i.status === 'paid' && !confirm(`This invoice is paid (${money(i.total)}). Deleting removes it from your totals. Delete anyway?`)) return
   const jobId = i.jobId
   const undo = deleteInvoice(i.id)
   router.replace(state.jobs.some((j) => j.id === jobId) ? `/jobs/${jobId}` : '/jobs')
@@ -140,6 +147,15 @@ function pay() {
       <p v-if="can.manage" class="muted" style="font-size:13px;margin:6px 4px 0;text-align:center">For mistakes and tests. The job goes back to Completed.</p>
     </div>
 
+    <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="del-h">
+        <div class="grab" />
+        <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">Delete a paid invoice?</h2>
+        <p style="margin:0 0 16px;color:var(--ink-2)">{{ invoiceLabel(inv.number) }} was paid {{ money(inv.payment?.amount ?? inv.total) }}{{ inv.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month and puts the job back to Completed.{{ inv.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</p>
+        <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete invoice</button>
+        <button class="btn block" style="margin-top:8px;min-height:54px" @click="confirmingDelete = false">Keep it</button>
+      </div>
+    </div>
     <div v-if="paying" class="sheet-backdrop" @click.self="paying = false">
       <div class="sheet">
         <div class="grab" />

@@ -8,6 +8,9 @@
 const VERSION = 'v1'
 const CACHE = `qm-${VERSION}`
 const SHELL = '/'
+// Pages the server answers itself (not the app). Never answer these with the
+// cached app: the request has to reach the server.
+const SERVER_PAGES = ['/qa-login']
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll([SHELL, '/manifest.webmanifest', '/icon.svg'])))
@@ -27,6 +30,7 @@ self.addEventListener('fetch', (e) => {
   // /_nuxt/builds/ holds the "which version is deployed" file: never cache it.
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/_nuxt/builds/')) return
 
+  if (SERVER_PAGES.includes(url.pathname)) return
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
       const cache = await caches.open(CACHE)

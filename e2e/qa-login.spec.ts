@@ -54,3 +54,19 @@ test('an owner can’t flag their own company as the QA company', async ({ team 
   expect(org!.name).toBe('renamed by owner') // the update itself went through…
   expect(org!.qa_sandbox).toBe(false) // …but the QA flag didn't
 })
+
+// Found Dec 3: on the address people normally use, the browser had the app's
+// offline cache (service worker) installed, and it answered /qa-login with the
+// cached app, which said "Page not found". New deployment addresses had no
+// cache, so they worked.
+test('QA sign-in works in a browser that already has the app’s offline cache', async ({ page }) => {
+  await page.goto('/login')
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker?.ready)?.active, null, { timeout: 15_000 })
+  await page.reload()
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 15_000 })
+  await page.goto('/qa-login')
+  await expect(page.getByLabel('QA passphrase')).toBeVisible()
+  await page.getByLabel('QA passphrase').fill(QA_SECRET)
+  await page.getByRole('button', { name: 'Sign in as QA' }).click()
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+})

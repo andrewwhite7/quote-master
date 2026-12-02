@@ -296,9 +296,9 @@ test('owner can delete a job and its invoice; totals drop', async ({ page, team 
   const withIt = await dbPaidThisMonth(team.orgId)
   await expect.poll(() => paidThisMonth(page), { timeout: 15_000 }).toBe(withIt)
   await page.goto(`/jobs/${jobId}`)
-  page.once('dialog', (d) => d.accept()) // "invoice is paid, delete anyway?"
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: /Delete job/ }).click()
+  await page.getByRole('button', { name: 'Delete job and invoice' }).click() // "this job is paid" warning
   await expect(page).toHaveURL('/jobs')
   await expect(page.getByText(name)).toHaveCount(0)
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.deleted).toBe(true)

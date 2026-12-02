@@ -26,6 +26,10 @@ const busy = ref(false)
 const error = ref('')
 // Back from Stripe after paying: wait for the webhook to confirm.
 const confirming = ref(route.query.paid === '1')
+/** Stripe says this checkout was paid; our webhook just hasn't landed yet. */
+const stripePaid = ref(false)
+const slow = ref(false)
+const sessionId = String(route.query.session_id ?? '')
 const canceled = ref(route.query.canceled === '1')
 
 async function load() {
@@ -46,12 +50,28 @@ onMounted(async () => {
   if (confirming.value) waitForPayment(Date.now())
 })
 onBeforeUnmount(() => clearTimeout(poll))
-function waitForPayment(started: number) {
+async function checkStripe() {
+  if (!sessionId || stripePaid.value) return
+  try {
+    const r = await $fetch<{ stripePaid: boolean }>(`/api/public/pay/${encodeURIComponent(token)}/session`, { query: { id: sessionId } })
+    stripePaid.value = r.stripePaid
+  } catch { /* try again next round */ }
+}
+/**
+ * Keep checking until the invoice shows Paid. Stripe's notification usually
+ * lands in seconds but can take a minute or two. While Stripe says this
+ * checkout was paid, Pay is never offered again, however long it takes.
+ */
+async function waitForPayment(started: number) {
   if (data.value?.invoice.status === 'paid') { confirming.value = false; return }
-  // Stripe usually confirms within a few seconds. After a minute, stop
-  // spinning but keep Pay hidden-ish: they've very likely paid.
-  if (Date.now() - started > 60_000) { confirming.value = false; return }
-  poll = setTimeout(async () => { try { await load() } catch { /* keep trying */ } waitForPayment(started) }, 2000)
+  const waited = Date.now() - started
+  if (waited < 90_000 || waited % 30_000 < 5000) await checkStripe() // ask Stripe every round at first, then every ~30s
+  slow.value = waited > 20_000
+  // Not confirmed by Stripe after 2 minutes (e.g. someone opened the return
+  // address by hand): stop waiting and show the invoice as it is.
+  if (!stripePaid.value && waited > 120_000) { confirming.value = false; return }
+  const every = waited < 60_000 ? 2000 : 5000
+  poll = setTimeout(async () => { try { await load() } catch { /* keep trying */ } waitForPayment(started) }, every)
 }
 
 async function pay() {
@@ -115,11 +135,16 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
             </div>
           </div>
           <div v-else-if="confirming" class="confirming" role="status">
-            <span class="spin" aria-hidden="true" /> Confirming your payment with the card processor…
+            <span class="spin" aria-hidden="true" />
+            <span>
+              <strong v-if="stripePaid">Payment received. Finishing up…</strong>
+              <template v-else>Confirming your payment with the card processor…</template>
+              <span v-if="slow" class="small" style="display:block;font-weight:600;margin-top:2px">This can take a minute. No need to pay again; you can close this page.</span>
+            </span>
           </div>
           <template v-else>
             <p v-if="canceled" class="note">Payment canceled. You haven’t been charged.</p>
-            <p v-if="route.query.paid === '1'" class="note">We haven’t received confirmation of your payment yet. If you were charged, there’s no need to pay again; call us and we’ll check.</p>
+            <p v-if="route.query.paid === '1'" class="note">We couldn’t confirm a payment yet. If you were charged, there’s no need to pay again; call us and we’ll check.</p>
             <button v-if="data.canPayOnline" class="btn green block pay-btn" :disabled="busy" @click="pay">{{ busy ? 'Opening secure checkout…' : `Pay ${money(data.invoice.total)}` }}</button>
             <p v-else class="note">To pay, call <a :href="`tel:${tel}`">{{ data.business.phone }}</a>.</p>
             <p v-if="error" class="err" role="alert">{{ error }}</p>

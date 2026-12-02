@@ -240,3 +240,77 @@ test('starting checkout twice leaves only one session that can be paid', async (
   expect(s.filter((x) => x.status === 'open')).toHaveLength(1)
   expect(s.filter((x) => x.status === 'expired')).toHaveLength(1)
 })
+
+test('slow webhook: after paying, the page keeps confirming and never offers Pay again', async ({ page, browser, team }, info) => {
+  test.setTimeout(90_000)
+  const { invoiceId } = await invoiced(page, 175)
+  const url = await payLink(page)
+  await fetch(`${STRIPE}/__test/delay/${invoiceId}?ms=35000`, { method: 'POST' }) // Stripe's notification takes 35s
+  const c = await customer(browser, info)
+  await c.goto(url)
+  await c.getByRole('button', { name: 'Pay $175' }).click()
+  await enterCard(c, '4242424242424242')
+  await expect(c).toHaveURL(/\?paid=1&session_id=cs_test_/)
+  await expect(c.getByText('Payment received. Finishing up…')).toBeVisible({ timeout: 10_000 })
+  expect((await dbRow('invoices', team.orgId, invoiceId))!.data.status).toBe('unpaid') // only the webhook marks it paid
+  // The whole time the webhook is on its way: no Pay button, no "not received" message.
+  for (let t = 0; t < 25; t += 5) {
+    await c.waitForTimeout(5000)
+    await expect(c.getByRole('button', { name: /^Pay/ })).toHaveCount(0)
+    await expect(c.getByText(/couldn’t confirm/)).toHaveCount(0)
+  }
+  await expect(c.getByText(/No need to pay again/)).toBeVisible()
+  await expect(c.getByTestId('pay-status')).toHaveText('Paid', { timeout: 30_000 })
+})
+
+test('a made-up or other invoice’s session id doesn’t count as paid', async ({ page, browser }, info) => {
+  const a = await invoiced(page, 40)
+  const urlA = await payLink(page)
+  const c = await customer(browser, info)
+  await c.goto(urlA)
+  await c.getByRole('button', { name: 'Pay $40' }).click()
+  await enterCard(c, '4242424242424242')
+  await expect(c.getByTestId('pay-status')).toHaveText('Paid', { timeout: 15_000 })
+  const [paidSession] = await sessionsFor(a.invoiceId)
+  // Invoice B, with invoice A's paid session id in the return address.
+  await page.goto('/')
+  const b = await invoiced(page, 41)
+  const urlB = await payLink(page)
+  const token = urlB.split('/pay/')[1]
+  const r = await c.request.get(`/api/public/pay/${token}/session?id=${paidSession!.id}`)
+  expect(await r.json()).toEqual({ stripePaid: false })
+  void b
+})
+
+test('owner can delete a PAID invoice after an in-app warning (no browser pop-up needed)', async ({ page, team }) => {
+  const { invoiceId, jobId } = await invoiced(page, 100)
+  await page.getByRole('button', { name: 'Record payment' }).click()
+  await page.getByRole('radio', { name: 'Cash' }).click()
+  await page.getByRole('button', { name: 'Mark paid' }).click()
+  await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
+  // Browsers that block pop-ups: confirm() returns false. The app mustn't depend on it.
+  await page.evaluate(() => { window.confirm = () => false })
+  await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Delete a paid invoice?' })).toContainText('removes it from Paid this month')
+  await page.getByRole('button', { name: 'Delete invoice' }).last().click()
+  await expect(page).toHaveURL(`/jobs/${jobId}`)
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.deleted).toBe(true)
+})
+
+test('owner can delete a PAID job after an in-app warning', async ({ page, team }) => {
+  const { invoiceId, jobId } = await invoiced(page, 100)
+  await page.getByRole('button', { name: 'Record payment' }).click()
+  await page.getByRole('radio', { name: 'Zelle' }).click()
+  await page.getByRole('button', { name: 'Mark paid' }).click()
+  await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid') // uploaded
+  await page.goto(`/jobs/${jobId}`)
+  await page.evaluate(() => { window.confirm = () => false })
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: /Delete job/ }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Delete a paid job?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete job and invoice' }).click()
+  await expect(page).toHaveURL('/jobs')
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.deleted).toBe(true)
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.deleted).toBe(true)
+})
