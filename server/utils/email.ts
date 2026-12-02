@@ -26,6 +26,13 @@ export async function sendEmail(opts: {
     }))
     return { id }
   }
+  // Dev and Preview: every email goes to one test inbox instead of the real
+  // recipients (who are named in the subject). Never set in Production.
+  const redirect = process.env.EMAIL_REDIRECT_TO?.trim()
+  if (redirect) {
+    const real = (Array.isArray(opts.to) ? opts.to : [opts.to]).join(', ')
+    opts = { ...opts, to: [redirect], subject: `[TEST to ${real}] ${opts.subject}`.slice(0, 250) }
+  }
   const key = process.env.RESEND_API_KEY
   if (!key) throw createError({ statusCode: 500, statusMessage: 'Email isn’t set up on the server yet' })
   const res = await fetch('https://api.resend.com/emails', {

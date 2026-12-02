@@ -7,6 +7,12 @@ import { defineConfig, devices } from '@playwright/test'
 // afterwards, so tests never touch real quotes either way.
 const envFile = existsSync('.env.test') ? '.env.test' : '.env'
 process.loadEnvFile(envFile)
+// Tests create and delete throwaway companies. Never in the production
+// database (the real True Safe data) unless someone deliberately says so.
+const PROD_REF = 'jsmzrhfyskidhjndpmzv'
+if (process.env.SUPABASE_PROJECT_REF === PROD_REF && process.env.E2E_ALLOW_PROD !== '1') {
+  throw new Error(`${envFile} points at the PRODUCTION database. Run tests against quote-master-dev: npm run env:pull (or create .env.test). To override once: E2E_ALLOW_PROD=1`)
+}
 
 const PORT = 3456
 const STRIPE_PORT = 3457

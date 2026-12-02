@@ -1,0 +1,32 @@
+# Environments
+
+| | Production | Preview + Development (local) |
+|---|---|---|
+| Supabase | `jsmzrhfyskidhjndpmzv` (real data) | `quote-master-dev` |
+| Stripe | test keys now, live keys at go-live | test keys only |
+| Resend | production key, real recipients | dev key + `EMAIL_REDIRECT_TO` (all mail goes to one test inbox) |
+| Google Maps | shared key | shared key |
+| QA login | on, own passphrase, QA Sandbox company | on, own passphrase, QA Sandbox company |
+
+## Rules
+- Schema changes: `npm run db:push:dev`, test on Preview/local, then `npm run db:push:prod` (asks before applying).
+- `.env` is always **Development** (`npm run env:pull`). Production values only ever live in `.env.production.local` (`npm run env:pull:prod`), used for `db:push:prod` and nothing else.
+- e2e tests refuse to run against production.
+- Secrets only in Vercel / Supabase / Stripe dashboards and git-ignored `.env*` files.
+
+## Local setup (Mac)
+```sh
+nvm install 24 && nvm use          # app needs Node 22+; .nvmrc says 24
+npx vercel link                     # once: pick the quote-master project
+npm run env:pull                    # writes .env with Development values
+npm install
+npm run dev                         # http://localhost:3000
+```
+Card payments locally (Stripe CLI):
+```sh
+brew install stripe/stripe-cli/stripe && stripe login   # once, test mode
+stripe listen --forward-to localhost:3000/api/stripe/webhook
+# copy the whsec_... it prints, then in another terminal:
+STRIPE_WEBHOOK_SECRET=whsec_... npm run dev
+```
+New dev database (once): `npm run db:push:dev && npm run qa:setup`.
