@@ -24,6 +24,7 @@ export const seedSettings = (): Settings => ({
   presentOrder: 'high-low',
   terms: 'Prices include parts, labor and cleanup. Payment is due when the work is complete. Warranty terms are as listed for each option.',
   nextNumber: 1001,
+  nextInvoiceNumber: 1001,
   showMargins: true,
 })
 

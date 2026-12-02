@@ -18,9 +18,11 @@
 
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { CatalogItem, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
+import type { CatalogItem, Invoice, Job, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
 
-type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers'
+type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices'
+/** Tables whose rows get a number from the server (proposed by the device). */
+const numbered = (t: Table) => t === 'quotes' || t === 'invoices'
 /** Only owners/admins upload these; everyone uploads quotes and customers. */
 const managerOnly = (t: Table) => t === 'catalog_items' || t === 'templates'
 type Item = { id: string }
@@ -32,6 +34,8 @@ export interface SyncState {
   customers: SavedCustomer[]
   catalog: CatalogItem[]
   templates: Template[]
+  jobs: Job[]
+  invoices: Invoice[]
   settings: Settings
 }
 
@@ -47,7 +51,9 @@ interface Meta {
   tomb?: Partial<Record<Table, string[]>>
 }
 
-const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates']
+const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices']
+/** Pull/push order: what others refer to goes first. */
+const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'quotes', 'jobs', 'invoices']
 
 /**
  * Every database call gives up after 20s. Bad signal can leave a request
@@ -64,7 +70,7 @@ export interface SyncStatus {
 }
 
 /** Settings that belong to this device/person, not the company. */
-const DEVICE_ONLY: (keyof Settings)[] = ['showMargins', 'nextNumber']
+const DEVICE_ONLY: (keyof Settings)[] = ['showMargins', 'nextNumber', 'nextInvoiceNumber']
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -96,6 +102,13 @@ function takeApproval(local: Quote, server: Quote) {
   if (!server?.approval || local.approval) return
   local.approval = server.approval
   local.status = server.status
+}
+
+/** Copy a server-side payment onto a local invoice that doesn't have one. */
+function takePayment(local: Invoice, server: Invoice) {
+  if (!server?.payment || local.payment) return
+  local.payment = server.payment
+  local.status = 'paid'
 }
 
 const fp = (s: string) => {
@@ -242,9 +255,10 @@ export class Sync {
 
     // Company settings + quote counter
     const { data: org, error: orgErr } = await this.db.from('organizations')
-      .select('settings, next_quote_number').eq('id', this.orgId).abortSignal(limit()).single()
+      .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(limit()).single()
     if (orgErr) throw orgErr
     this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
+    this.s.settings.nextInvoiceNumber = Math.max(this.s.settings.nextInvoiceNumber || 0, org.next_invoice_number ?? 0)
     const remote = (org.settings ?? {}) as Partial<Settings>
     const hasRemote = Object.keys(remote).length > 0
     const localDirty = fp(JSON.stringify(this.companySettings())) !== this.meta.settings
@@ -254,7 +268,7 @@ export class Sync {
     }
 
     let emptyPricebook = true
-    for (const table of ['catalog_items', 'templates', 'customers', 'quotes'] as Table[]) {
+    for (const table of ORDER) {
       const since = first ? null : this.meta.lastPull[table]
       let q = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(limit())
       // 5s overlap: a transaction that committed late can't slip past us.
@@ -309,10 +323,9 @@ export class Sync {
       if (dirty && !forced) {
         // Keep local edits (they upload next), but always take the server's
         // quote number, and an approval signed from the customer's link.
-        if (table === 'quotes') {
-          if (row.number != null) (local as Quote).number = row.number
-          takeApproval(local as Quote, row.data as Quote)
-        }
+        if (numbered(table) && row.number != null) (local as Quote | Invoice).number = row.number
+        if (table === 'quotes') takeApproval(local as Quote, row.data as Quote)
+        if (table === 'invoices') takePayment(local as Invoice, row.data as Invoice)
         continue
       }
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
@@ -340,7 +353,7 @@ export class Sync {
   // ------------------------------------------------------------ push
 
   private async push() {
-    for (const table of ['catalog_items', 'templates', 'customers', 'quotes'] as Table[]) {
+    for (const table of ORDER) {
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
@@ -359,12 +372,12 @@ export class Sync {
           id: x.id,
           data: JSON.parse(JSON.stringify(x)) as Item,
           deleted: false,
-          ...(table === 'quotes' ? { number: (x as Quote).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
+          ...(numbered(table) ? { number: (x as Quote | Invoice).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
         const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
-          .select(table === 'quotes' ? 'id, number, data' : 'id')
+          .select(table === 'quotes' || table === 'invoices' ? 'id, number, data' : 'id')
         if (error) throw error
-        for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number, data?: Quote }>) {
+        for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number, data?: Quote & Invoice }>) {
           const local = list.find((x) => x.id === r.id)
           const sent = rows.find((row) => row.id === r.id)!.data
           if (!local) {
@@ -377,15 +390,20 @@ export class Sync {
           }
           const unchangedSinceSend = this.fpOf(local) === this.fpOf(sent)
           // The server may have given the quote a different number.
-          if (table === 'quotes' && r.number != null) {
-            (local as Quote).number = r.number;
-            (sent as Quote).number = r.number
+          if (numbered(table) && r.number != null) {
+            (local as Quote | Invoice).number = r.number;
+            (sent as Quote | Invoice).number = r.number
           }
           // The server kept an approval this device hadn't seen yet (the
           // customer signed from their link). Show it now, not on the next change.
           if (table === 'quotes' && r.data) {
             takeApproval(local as Quote, r.data)
             takeApproval(sent as Quote, r.data)
+          }
+          // Same for a payment recorded on another device.
+          if (table === 'invoices' && r.data) {
+            takePayment(local as Invoice, r.data)
+            takePayment(sent as Invoice, r.data)
           }
           if (unchangedSinceSend) synced[r.id] = this.fpOf(local)
         }
@@ -421,6 +439,8 @@ export class Sync {
 
   private list(table: Table) {
     if (table === 'customers') return this.s.customers
+    if (table === 'jobs') return this.s.jobs
+    if (table === 'invoices') return this.s.invoices
     return table === 'quotes' ? this.s.quotes : table === 'catalog_items' ? this.s.catalog : this.s.templates
   }
 
@@ -434,7 +454,7 @@ export class Sync {
 
   private countDirty() {
     let n = 0
-    for (const table of ['quotes', 'customers', 'catalog_items', 'templates'] as Table[]) {
+    for (const table of ALL) {
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       n += list.filter((x) => this.isDirty(table, x)).length
@@ -456,10 +476,12 @@ export class Sync {
       if (m?.synced) {
         // Devices that synced before customers existed: start customers fresh.
         if (!m.synced.customers) { m.synced.customers = {}; delete m.lastPull.customers }
+        // Devices that synced before jobs and invoices existed.
+        for (const t of ['jobs', 'invoices'] as const) if (!m.synced[t]) { m.synced[t] = {}; delete m.lastPull[t] }
         return m
       }
     } catch { /* fall through */ }
-    return { first: true, lastPull: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {} }, settings: '' }
+    return { first: true, lastPull: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {} }, settings: '' }
   }
 
   private saveMeta() {

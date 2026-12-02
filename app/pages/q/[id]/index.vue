@@ -4,13 +4,15 @@ import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
 import { cloneOption, customerQuoteTitle, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote, toShared } from '~/utils/share'
+import { JOB_STATUS_LABEL } from '~/utils/jobs'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, sync, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer } = useStore()
+const { state, sync, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer, jobForQuote } = useStore()
+const job = computed(() => q.value ? jobForQuote(q.value.id) : undefined)
 const { session } = useSession()
 const api = useApi()
 const appToast = useToast()
@@ -317,6 +319,10 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         <span class="eye">👁</span>
         <span>Viewed <strong>{{ activity.views }}×</strong><template v-if="activity.lastViewed"> · last {{ ago(activity.lastViewed) }}</template></span>
       </div>
+      <template v-if="q.approval">
+        <NuxtLink v-if="job" :to="`/jobs/${job.id}`" class="btn primary block job-btn">View job · {{ JOB_STATUS_LABEL[job.status] }}</NuxtLink>
+        <NuxtLink v-else :to="`/jobs/new?quote=${q.id}`" class="btn primary block job-btn">🛠 Create job</NuxtLink>
+      </template>
       <button v-if="q.approval" class="btn soft block" style="margin-top:8px" :disabled="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : '📄 Signed copy (PDF)' }}</button>
 
       <div class="section-title">
@@ -495,4 +501,5 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
 .ab-text { flex: 1; min-width: 0; }
 .actionbar .btn { min-height: 50px; padding: 0 20px; border-radius: 14px; }
 .disabled { opacity: .4; pointer-events: none; }
+.job-btn { margin-top: 10px; min-height: 54px; font-size: 17px; border-radius: 14px; }
 </style>

@@ -155,6 +155,8 @@ export interface Settings {
    */
   presentOrder: 'high-low' | 'low-high' | 'as-built'
   nextNumber: number
+  /** Next invoice number this device will propose (the server has the final say). */
+  nextInvoiceNumber: number
   showMargins: boolean
 }
 
@@ -170,4 +172,65 @@ export interface SharedQuote {
   o: Array<Omit<QuoteOption, 'items'> & { items: Array<Omit<LineItem, 'cost' | 'id'>> }>
   a: Array<Omit<AddOn, 'cost'>>
   b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount' | 'presentOrder'>
+}
+
+// ---------------------------------------------------------------- jobs
+
+/** In order. Cancelled sits outside the flow. */
+export type JobStatus = 'scheduled' | 'in_progress' | 'completed' | 'invoiced' | 'paid' | 'cancelled'
+
+export interface Job {
+  id: string
+  createdAt: string
+  updatedAt: string
+  status: JobStatus
+  /** Customer details on the job (copied from the quote or saved customer). */
+  customer: Customer
+  customerId?: string
+  /** Where the work happens. Starts as the customer's address. */
+  serviceAddress: string
+  description: string
+  items: LineItem[]
+  /** Local calendar day, YYYY-MM-DD. Empty = not scheduled yet. */
+  scheduledDate: string
+  /** e.g. "8–10 AM". Free text. */
+  arrivalWindow: string
+  /** Team member's user id. Empty = unassigned. */
+  assigneeId: string
+  /** Their name when assigned, so it shows offline and after they leave. */
+  assigneeName: string
+  /** The approved quote this job came from. */
+  quoteId?: string
+  invoiceId?: string
+  /** Booking confirmation email. */
+  confirmation?: { to: string, at: string }
+}
+
+export type PaymentMethod = 'card' | 'cash' | 'check' | 'zelle' | 'venmo'
+
+export interface Payment {
+  method: PaymentMethod
+  amount: number
+  at: string
+  /** User id of whoever recorded it. */
+  by: string
+}
+
+export interface Invoice {
+  id: string
+  /** Proposed by the device; the server keeps it if free or gives the next one. */
+  number: number
+  createdAt: string
+  updatedAt: string
+  status: 'unpaid' | 'paid'
+  jobId: string
+  quoteId?: string
+  customer: Customer
+  customerId?: string
+  serviceAddress: string
+  description: string
+  items: LineItem[]
+  total: number
+  /** Full payment only in v1. */
+  payment?: Payment
 }

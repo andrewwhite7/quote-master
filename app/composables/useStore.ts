@@ -1,5 +1,5 @@
 import { reactive, watch, toRaw } from 'vue'
-import type { AddOn, CatalogItem, Customer, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
+import type { AddOn, CatalogItem, Customer, Invoice, Job, LineItem, PaymentMethod, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle } from '~/utils/helpers'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
@@ -16,12 +16,14 @@ interface State {
   customers: SavedCustomer[]
   templates: Template[]
   catalog: CatalogItem[]
+  jobs: Job[]
+  invoices: Invoice[]
   settings: Settings
 }
 
-const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'settings'] as const
+const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'settings'] as const
 /** Keys used before sign-in existed. Adopted by the first company signed into on this device. */
-const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', settings: 'qm.settings' }
+const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', jobs: 'qm.jobs', invoices: 'qm.invoices', settings: 'qm.settings' }
 
 let state: State | null = null
 let sync: Sync | null = null
@@ -64,6 +66,8 @@ export function initStore(m: Membership) {
     activity: read<Record<string, QuoteActivity>>(k('activity')) ?? {},
     templates: read<Template[]>(k('templates')) ?? [],
     catalog: read<CatalogItem[]>(k('catalog')) ?? [],
+    jobs: read<Job[]>(k('jobs')) ?? [],
+    invoices: read<Invoice[]>(k('invoices')) ?? [],
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
   })
   state = s
@@ -105,7 +109,7 @@ export function initStore(m: Membership) {
   })
   // Quotes written before Customers existed (or on a device that hasn't seen
   // the customer yet) get linked to a saved customer. Runs after every sync.
-  const link = () => linkUnsavedCustomers(s)
+  const link = () => { linkUnsavedCustomers(s); settleJobs(s) }
   stops.push(watch(() => sync?.status.lastSynced, link))
   sync.run().then(link)
 
@@ -167,6 +171,19 @@ function linkUnsavedCustomers(s: State) {
     // half-typed name never becomes a customer of its own.
     if (q.id === openQuoteId) continue
     if (!q.customerId && hasCustomerDetails(q.customer)) saveCustomerOf(s, q, false)
+  }
+}
+
+/**
+ * A job's invoice was paid on another device, but that device's copy of the
+ * job hadn't uploaded (or was overwritten): the invoice is the source of truth.
+ */
+function settleJobs(s: State) {
+  for (const j of s.jobs) {
+    if (!j.invoiceId) continue
+    const inv = s.invoices.find((i) => i.id === j.invoiceId)
+    if (inv?.status === 'paid' && j.status !== 'paid') j.status = 'paid'
+    else if (inv?.status === 'unpaid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed')) j.status = 'invoiced'
   }
 }
 
@@ -325,6 +342,71 @@ export function useStore() {
     return { changed, templates: templates.length, drafts: drafts.length }
   }
 
+  // ---------------------------------------------------------- jobs
+  /** An empty job (not added yet: the form adds it when you tap Create). */
+  function blankJob(): Job {
+    const now = new Date().toISOString()
+    return {
+      id: uid(), createdAt: now, updatedAt: now, status: 'scheduled',
+      customer: { name: '', phone: '', email: '', address: '' }, serviceAddress: '',
+      description: '', items: [], scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+    }
+  }
+  /** The job an approved quote turns into: its customer, address, chosen option and extras. */
+  function jobFromQuote(q: Quote): Job {
+    const a = q.approval
+    if (!a) throw new Error('Only approved quotes can become jobs')
+    const opt = q.options.find((o) => o.id === a.optionId)
+    const items: LineItem[] = [
+      ...(opt?.items ?? []).map((i) => ({ ...structuredClone(toRaw(i)), id: uid() })),
+      ...q.addOns.filter((x) => a.addOnIds.includes(x.id)).map((x) => ({ id: uid(), name: x.name, description: x.description, qty: 1, price: x.price, cost: x.cost })),
+    ]
+    return {
+      ...blankJob(),
+      customer: pickDetails(q.customer), customerId: q.customerId, serviceAddress: q.customer.address,
+      description: [q.title, opt && [opt.tier, opt.name].filter(Boolean).join(' · ')].filter(Boolean).join(': '),
+      items, quoteId: q.id,
+    }
+  }
+  const jobForQuote = (quoteId: string) => s.jobs.find((j) => j.quoteId === quoteId && j.status !== 'cancelled')
+  /** Add a job made in the form. Saves (or links) its customer too. */
+  function addJob(j: Job) {
+    if (!j.customerId && hasCustomerDetails(j.customer)) {
+      const found = findCustomer(s.customers, j.customer)
+      j.customerId = (found ?? newCustomer(pickDetails(j.customer))).id
+    }
+    s.jobs.unshift(j)
+    return s.jobs[0]!
+  }
+  /** Make the invoice for a job (once). Marks the job Invoiced. */
+  function invoiceJob(j: Job): Invoice {
+    const existing = j.invoiceId ? s.invoices.find((i) => i.id === j.invoiceId) : undefined
+    if (existing) return existing
+    const now = new Date().toISOString()
+    const items = j.items.map((i) => ({ ...structuredClone(toRaw(i)), id: uid() }))
+    const inv: Invoice = {
+      id: uid(), number: s.settings.nextInvoiceNumber++, createdAt: now, updatedAt: now, status: 'unpaid',
+      jobId: j.id, quoteId: j.quoteId, customer: { ...toRaw(j.customer) }, customerId: j.customerId,
+      serviceAddress: j.serviceAddress, description: j.description, items,
+      total: Math.round(items.reduce((t, i) => t + (Number(i.qty) || 0) * (Number(i.price) || 0), 0) * 100) / 100,
+    }
+    s.invoices.unshift(inv)
+    j.invoiceId = inv.id
+    j.status = 'invoiced'
+    j.updatedAt = now
+    return s.invoices[0]!
+  }
+  /** Full payment only (v1). Marks the invoice and its job Paid. */
+  function recordPayment(inv: Invoice, method: PaymentMethod, amount: number, by: string) {
+    if (inv.status === 'paid') return
+    const now = new Date().toISOString()
+    inv.payment = { method, amount: Math.round(amount * 100) / 100, at: now, by }
+    inv.status = 'paid'
+    inv.updatedAt = now
+    const j = s.jobs.find((x) => x.id === inv.jobId)
+    if (j) { j.status = 'paid'; j.updatedAt = now }
+  }
+
   function exportAll() {
     return JSON.stringify({ app: 'quote-master', v: 1, exportedAt: new Date().toISOString(), ...toRaw(s) }, null, 2)
   }
@@ -358,6 +440,7 @@ export function useStore() {
     sync: syncer,
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
+    blankJob, jobFromQuote, jobForQuote, addJob, invoiceJob, recordPayment,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }
 }

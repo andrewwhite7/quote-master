@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
+import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
 import { quotesForCustomer, digits } from '~/utils/customers'
 import type { Quote } from '~/utils/types'
 
@@ -11,6 +12,9 @@ const { state, sync, newQuote, deleteCustomer } = useStore()
 const { show } = useToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
+const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === c.value!.id).sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)) : [])
+const invoices = computed(() => c.value ? state.invoices.filter((i) => i.customerId === c.value!.id || jobs.value.some((j) => j.id === i.jobId)).sort((a, b) => b.number - a.number) : [])
+const paid = computed(() => invoices.value.filter((i) => i.status === 'paid').reduce((s, i) => s + (i.payment?.amount ?? 0), 0))
 const choosing = ref(false)
 
 // Edits here also update draft quotes for this customer, so the next send
@@ -26,7 +30,7 @@ watch(() => c.value && [c.value.name, c.value.phone, c.value.email, c.value.addr
 // Tapped "+ Customer" and left without typing anything: don't keep a blank record.
 onBeforeRouteLeave(() => {
   const x = c.value
-  if (x && ![x.name, x.phone, x.email, x.address, x.notes].some((v) => v.trim()) && !quotes.value.length) deleteCustomer(x.id)
+  if (x && ![x.name, x.phone, x.email, x.address, x.notes].some((v) => v.trim()) && !quotes.value.length && !jobs.value.length) deleteCustomer(x.id)
 })
 
 const tel = computed(() => c.value && digits(c.value.phone))
@@ -108,6 +112,37 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
         <button class="list-row" style="color:var(--blue);font-weight:700" :disabled="!c.name.trim()" @click="choosing = true">+ New quote for {{ c.name || 'this customer' }}</button>
       </div>
 
+      <div class="section-title">
+        Jobs <span class="count">{{ jobs.length }}</span>
+      </div>
+      <div class="list">
+        <NuxtLink v-for="j in jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row">
+          <span class="grow">
+            <strong>{{ dayLabel(j.scheduledDate) }}<template v-if="j.arrivalWindow"> · {{ j.arrivalWindow }}</template></strong>
+            <div class="sub">{{ j.description || j.serviceAddress }}</div>
+          </span>
+          <span style="text-align:right">
+            <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ money(jobTotal(j)) }}</div>
+            <span class="chip" :class="j.status" style="margin-top:4px;text-transform:none">{{ JOB_STATUS_LABEL[j.status] }}</span>
+          </span>
+        </NuxtLink>
+        <NuxtLink class="list-row" style="color:var(--blue);font-weight:700" :to="`/jobs/new?customer=${c.id}`">+ New job for {{ c.name || 'this customer' }}</NuxtLink>
+      </div>
+      <div class="section-title">
+        Invoices <span class="count">{{ invoices.length }}</span>
+        <span class="spacer" />
+        <span v-if="paid" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(paid) }} paid</span>
+      </div>
+      <div class="list">
+        <NuxtLink v-for="i in invoices" :key="i.id" :to="`/invoices/${i.id}`" class="list-row">
+          <span class="grow"><strong>{{ invoiceLabel(i.number) }}</strong><div class="sub">{{ quoteDate(i) }}</div></span>
+          <span style="text-align:right">
+            <div class="tabular" style="font-weight:700;font-size:15px">{{ money(i.total) }}</div>
+            <span class="chip" :class="i.status" style="margin-top:4px;text-transform:none">{{ i.status === 'paid' ? 'Paid' : 'Unpaid' }}</span>
+          </span>
+        </NuxtLink>
+        <div v-if="!invoices.length" class="list-row muted">No invoices yet</div>
+      </div>
       <button class="btn danger block" style="margin-top:28px" @click="remove">Delete customer</button>
     </div>
 

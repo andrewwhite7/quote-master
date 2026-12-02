@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Quote, QuoteStatus } from '~/utils/types'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
+import { byWindow, dayKey, dayLabel, JOB_STATUS_LABEL, jobTotal, paidInMonth, unpaidTotals } from '~/utils/jobs'
 
 const { state, newQuote, deleteQuote } = useStore()
 const router = useRouter()
@@ -25,18 +26,17 @@ const quotes = computed(() => {
     && (!s || [q.customer.name, q.customer.address, q.title, String(q.number)].some((x) => x.toLowerCase().includes(s))))
 })
 
-const stats = computed(() => {
-  // This month in local time (an 8 PM approval on the 30th is still that month).
-  const now = new Date()
-  const thisMonth = (iso: string) => { const d = new Date(iso); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() }
-  const sent = state.quotes.filter((q) => q.status === 'sent')
-  const won = state.quotes.filter((q) => q.status === 'approved' && q.approval && thisMonth(q.approval.at))
-  return {
-    openCount: sent.length,
-    wonCount: won.length,
-    wonTotal: won.reduce((s, q) => s + (q.approval?.total ?? 0), 0),
-  }
-})
+// Money comes from paid invoices only (not approved quotes): every payment
+// recorded this month (local time), summed. Recomputed from the data each
+// time, so a second payment always moves it.
+const stats = computed(() => ({
+  openCount: state.quotes.filter((q) => q.status === 'sent').length,
+  paid: paidInMonth(state.invoices),
+  unpaid: unpaidTotals(state.invoices),
+}))
+// Today's work, at the top of the app.
+const today = dayKey()
+const todaysJobs = computed(() => state.jobs.filter((j) => j.scheduledDate === today && j.status !== 'cancelled').sort(byWindow))
 
 function range(q: Quote) {
   if (q.approval) return money(q.approval.total)
@@ -56,20 +56,47 @@ function start(templateId?: string) {
 <template>
   <div>
     <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
-      <div class="row">
-        <h1 class="large-title" style="flex:1">Quotes</h1>
-        <button class="btn primary new" @click="choosing = true">+ New quote</button>
-      </div>
+      <section class="today" aria-labelledby="today-h">
+        <div class="row">
+          <h1 id="today-h" class="large-title" style="flex:1;margin-bottom:2px">Today</h1>
+          <NuxtLink to="/jobs/new" class="btn new-job">+ New job</NuxtLink>
+        </div>
+        <p class="muted today-date">{{ new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) }}</p>
+        <div class="list" data-testid="todays-jobs">
+          <NuxtLink v-for="j in todaysJobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
+            <span class="when tabular">{{ j.arrivalWindow || 'Any time' }}</span>
+            <span class="grow">
+              <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
+              <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
+            </span>
+            <span style="text-align:right">
+              <div class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
+              <span class="chip" :class="j.status" style="margin-top:4px;text-transform:none">{{ JOB_STATUS_LABEL[j.status] }}</span>
+            </span>
+          </NuxtLink>
+          <div v-if="!todaysJobs.length" class="list-row muted">No jobs scheduled {{ dayLabel(today).toLowerCase() }}.</div>
+        </div>
+        <NuxtLink to="/jobs" class="btn ghost block" style="margin-top:6px">All jobs ›</NuxtLink>
+      </section>
 
-      <div v-if="state.quotes.length" class="stats">
+      <div class="stats">
         <button class="stat" @click="filter = 'sent'">
           <span class="stat-n">{{ stats.openCount }}</span>
           <span class="stat-l">Waiting on customer</span>
         </button>
-        <button class="stat" @click="filter = 'approved'">
-          <span class="stat-n green tabular">{{ money(stats.wonTotal) }}</span>
-          <span class="stat-l">Approved this month ({{ stats.wonCount }})</span>
-        </button>
+        <NuxtLink to="/jobs" class="stat">
+          <span class="stat-n green tabular" data-testid="paid-this-month">{{ money(stats.paid.total) }}</span>
+          <span class="stat-l">Paid this month ({{ stats.paid.count }})</span>
+        </NuxtLink>
+        <NuxtLink to="/jobs" class="stat">
+          <span class="stat-n gold tabular">{{ money(stats.unpaid.total) }}</span>
+          <span class="stat-l">Unpaid invoices ({{ stats.unpaid.count }})</span>
+        </NuxtLink>
+      </div>
+
+      <div class="row">
+        <h2 class="quotes-h" style="flex:1">Quotes</h2>
+        <button class="btn primary new" @click="choosing = true">+ New quote</button>
       </div>
 
       <input v-model="search" class="input" type="search" placeholder="Search name, address or quote #">
@@ -137,7 +164,13 @@ function start(templateId?: string) {
 
 <style scoped>
 .new { border-radius: 22px; }
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0 14px; }
+@media (max-width: 560px) { .stats { grid-template-columns: 1fr 1fr; } .stats > :first-child { grid-column: 1 / -1; } }
+.stat-n.gold { color: var(--gold-ink); }
+.today-date { margin: 0 4px 10px; font-weight: 600; }
+.new-job { border-radius: 22px; }
+.tjob .when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: 13px; color: var(--navy); }
+.quotes-h { font-size: 24px; font-weight: 800; letter-spacing: -.02em; margin: 6px 4px 10px; }
 .stat { display: grid; gap: 2px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 .stat-n { font-size: 24px; font-weight: 800; letter-spacing: -.02em; color: var(--navy); }
 .stat-n.green { color: var(--green); }
