@@ -152,6 +152,9 @@ function mailCustomer() {
   sending.value = false
   location.href = `mailto:${q.value!.customer.email}?subject=${encodeURIComponent(`Your quote #${q.value!.number} from ${state.settings.businessName}`)}&body=${encodeURIComponent(body)}`
 }
+async function copyLink() {
+  try { await navigator.clipboard.writeText(linkUrl.value); say('Link copied') } catch { say('Couldn’t copy. Press and hold the link instead.') }
+}
 async function shareLink() {
   const url = linkUrl.value
   markSent()
@@ -422,6 +425,11 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
           <template v-else-if="linkState === 'offline'">No signal: this link works, but you won't see when it's opened and they'll approve by text. Send again with signal for a tracked link.</template>
           <template v-else-if="linkState === 'error'">{{ linkErr }} <button class="btn sm" style="margin-left:6px" @click="prepareLink">Try again</button></template>
         </div>
+        <!-- The exact link the buttons below send, so you can read it or open it yourself. -->
+        <div v-if="linkUrl" class="link-box">
+          <a :href="linkUrl" target="_blank" rel="noopener" class="link-text" data-testid="customer-link">{{ linkState === 'offline' ? `${linkUrl.slice(0, 48)}…` : linkUrl }}</a>
+          <button class="btn sm" @click="copyLink">Copy</button>
+        </div>
         <div class="list" :class="{ waiting: !linkUrl }">
           <button class="list-row" :disabled="!q.customer.phone || !linkUrl" @click="textCustomer">
             <span class="ico">💬</span>
@@ -504,5 +512,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
 .ab-text { flex: 1; min-width: 0; }
 .actionbar .btn { min-height: 50px; padding: 0 20px; border-radius: 14px; }
 .disabled { opacity: .4; pointer-events: none; }
+.link-box { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 8px 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.link-text { flex: 1; min-width: 0; font-size: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--blue); overflow-wrap: anywhere; }
 .job-btn { margin-top: 10px; min-height: 54px; font-size: 17px; border-radius: 14px; }
 </style>

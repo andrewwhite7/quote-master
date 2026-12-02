@@ -131,3 +131,20 @@ test('bad or unknown links show a clear message', async ({ page }) => {
   await page.goto('/s/not-a-real-token-1234567')
   await expect(page.getByText('We couldn’t find this quote')).toBeVisible()
 })
+
+test('Send shows the exact customer link, and it opens signed out', async ({ page, browser, team }, info) => {
+  await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Shown Link')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
+  const url = await page.getByTestId('customer-link').innerText()
+  expect(url).toMatch(/\/s\/[A-Za-z0-9_-]{16,40}$/)
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const customer = await customerPhone(browser, use)
+  await customer.goto(url)
+  await expect(customer.getByText('Prepared for Shown Link')).toBeVisible()
+  // A hand-made /view/<id> address isn't a link the app sends: friendly message, not a 404.
+  await customer.goto('/view/mx69k4zfaxhzhh')
+  await expect(customer.getByRole('heading', { name: 'This quote link didn\u2019t open'.replace('\u2019', "'") })).toBeVisible()
+  void team
+})
