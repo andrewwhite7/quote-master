@@ -26,9 +26,11 @@ const quotes = computed(() => {
 })
 
 const stats = computed(() => {
-  const month = new Date().toISOString().slice(0, 7)
+  // This month in local time (an 8 PM approval on the 30th is still that month).
+  const now = new Date()
+  const thisMonth = (iso: string) => { const d = new Date(iso); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() }
   const sent = state.quotes.filter((q) => q.status === 'sent')
-  const won = state.quotes.filter((q) => q.status === 'approved' && q.approval?.at.startsWith(month))
+  const won = state.quotes.filter((q) => q.status === 'approved' && q.approval && thisMonth(q.approval.at))
   return {
     openCount: sent.length,
     wonCount: won.length,

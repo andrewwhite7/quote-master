@@ -49,7 +49,9 @@ const opts = computed(() => {
 const recommendedId = computed(() => q.value.o.find((o) => o.badge)?.id)
 const preselect = recommendedId.value ?? opts.value[Math.floor((opts.value.length - 1) / 2)]?.id
 
-const selectedId = ref<string | undefined>(props.approved?.optionId ?? preselect)
+// Nothing is the customer's choice until they tap it. The recommended option is
+// only where the phone carousel starts.
+const selectedId = ref<string | undefined>(props.approved?.optionId)
 const addOnSel = reactive<Record<string, boolean>>(Object.fromEntries(q.value.a.map((a) => [a.id, a.selected])))
 const openItems = reactive<Record<string, boolean>>({})
 
@@ -111,7 +113,7 @@ const inView = ref(0)
 function centerCarousel() {
   const el = track.value
   if (!el || getComputedStyle(el).display !== 'flex') return
-  const i = opts.value.findIndex((o) => o.id === selectedId.value)
+  const i = opts.value.findIndex((o) => o.id === (selectedId.value ?? preselect))
   const card = el.children[i] as HTMLElement | undefined
   if (card) el.scrollLeft = card.offsetLeft - (el.clientWidth - card.clientWidth) / 2
   inView.value = Math.max(0, i)
@@ -292,9 +294,10 @@ function confirm() {
               </tr>
             </table>
           </div>
-          <div class="pick">
+          <div v-if="!approved" class="pick">
             <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose this' }}
           </div>
+          <div v-else-if="o.id === approved.optionId" class="pick approved-pick">✓ Approved</div>
         </article>
       </div>
       <div v-if="q.o.length > 1" class="dots no-print">
@@ -321,16 +324,19 @@ function confirm() {
       </section>
     </main>
 
-    <div v-if="view === 'all' && !approved && selected" class="bar no-print">
+    <div v-if="view === 'all' && !approved" class="bar no-print">
       <div class="wrap bar-inner">
         <div class="bar-text">
-          <div class="bar-label ellipsis">{{ selected.name }}<template v-if="addOnTotal"> + extras</template></div>
-          <div class="bar-total tabular">{{ money(total) }}</div>
+          <template v-if="selected">
+            <div class="bar-label ellipsis">{{ selected.name }}<template v-if="addOnTotal"> + extras</template></div>
+            <div class="bar-total tabular">{{ money(total) }}</div>
+          </template>
+          <div v-else class="bar-label">Tap the option you want</div>
         </div>
         <a v-if="mode === 'link'" :href="tel" class="btn bar-call" aria-label="Call">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z" fill="currentColor" /></svg>
         </a>
-        <button class="btn green bar-cta" @click="showSign = true">Approve {{ money(total) }}</button>
+        <button class="btn green bar-cta" :disabled="!selected" @click="showSign = true">{{ selected ? `Approve ${money(total)}` : 'Choose an option' }}</button>
       </div>
     </div>
 
@@ -584,6 +590,8 @@ function confirm() {
 .radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; opacity: .6; transition: all .15s; }
 .opt.sel .pick { background: var(--gold); color: #3d2600; }
 .opt.sel .radio { opacity: 1; background: #fff; border-color: #fff; box-shadow: inset 0 0 0 5px #3d2600; }
+.opt.sel .pick.approved-pick, .pick.approved-pick { background: var(--green); color: #fff; }
+.bar-cta:disabled { opacity: .55; }
 
 /* Extras */
 .addons { margin-top: 34px; }

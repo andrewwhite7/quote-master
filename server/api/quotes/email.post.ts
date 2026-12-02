@@ -20,7 +20,12 @@ export default defineEventHandler(async (event) => {
   const lo = Math.min(...prices), hi = Math.max(...prices)
   const range = snap.o.length > 1 ? `${snap.o.length} options from ${usd(lo)} to ${usd(hi)}` : usd(lo)
 
-  const optionRows = snap.o.map((o) => `<tr><td style="padding:8px 0;border-top:1px solid #eef1f5">${esc(o.tier ? `${o.tier} · ` : '')}<strong>${esc(o.name)}</strong></td><td style="padding:8px 0;border-top:1px solid #eef1f5;text-align:right;font-weight:700">${esc(usd(optionPrice(o)))}</td></tr>`).join('')
+  // Same order as the customer's page (Settings > "Show options": high to low by default).
+  const order = (snap as { b?: { presentOrder?: string } }).b?.presentOrder ?? 'high-low'
+  const shown = [...snap.o]
+  if (order === 'high-low') shown.sort((x, y) => optionPrice(y) - optionPrice(x))
+  if (order === 'low-high') shown.sort((x, y) => optionPrice(x) - optionPrice(y))
+  const optionRows = shown.map((o) => `<tr><td style="padding:8px 0;border-top:1px solid #eef1f5">${esc(o.tier ? `${o.tier} · ` : '')}<strong>${esc(o.name)}</strong></td><td style="padding:8px 0;border-top:1px solid #eef1f5;text-align:right;font-weight:700">${esc(usd(optionPrice(o)))}</td></tr>`).join('')
   await sendEmail({
     to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
     subject: `Your quote from ${org.business}${snap.t ? ` - ${snap.t}` : ''}`,

@@ -91,6 +91,13 @@ function reconcileArray(target: unknown[], source: unknown[]) {
   if (next.length !== target.length || next.some((x, i) => x !== target[i])) target.splice(0, target.length, ...next)
 }
 
+/** Copy a server-side approval onto a local quote that doesn't have one. */
+function takeApproval(local: Quote, server: Quote) {
+  if (!server?.approval || local.approval) return
+  local.approval = server.approval
+  local.status = server.status
+}
+
 const fp = (s: string) => {
   // FNV-1a, 32-bit: short fingerprint so we don't store every record twice.
   let h = 0x811c9dc5
@@ -300,8 +307,12 @@ export class Sync {
         continue
       }
       if (dirty && !forced) {
-        // Keep local edits (they upload next), but always take the server's quote number.
-        if (table === 'quotes' && row.number != null) (local as Quote).number = row.number
+        // Keep local edits (they upload next), but always take the server's
+        // quote number, and an approval signed from the customer's link.
+        if (table === 'quotes') {
+          if (row.number != null) (local as Quote).number = row.number
+          takeApproval(local as Quote, row.data as Quote)
+        }
         continue
       }
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
@@ -351,9 +362,9 @@ export class Sync {
           ...(table === 'quotes' ? { number: (x as Quote).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
         const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
-          .select(table === 'quotes' ? 'id, number' : 'id')
+          .select(table === 'quotes' ? 'id, number, data' : 'id')
         if (error) throw error
-        for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number }>) {
+        for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number, data?: Quote }>) {
           const local = list.find((x) => x.id === r.id)
           const sent = rows.find((row) => row.id === r.id)!.data
           if (!local) {
@@ -369,6 +380,12 @@ export class Sync {
           if (table === 'quotes' && r.number != null) {
             (local as Quote).number = r.number;
             (sent as Quote).number = r.number
+          }
+          // The server kept an approval this device hadn't seen yet (the
+          // customer signed from their link). Show it now, not on the next change.
+          if (table === 'quotes' && r.data) {
+            takeApproval(local as Quote, r.data)
+            takeApproval(sent as Quote, r.data)
           }
           if (unchangedSinceSend) synced[r.id] = this.fpOf(local)
         }

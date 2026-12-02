@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Sign in with a 6-digit email code (works inside the iPhone home-screen app)
+// Sign in with an email code (works inside the iPhone home-screen app)
 // or Google. Accounts are invite-only: shouldCreateUser is false, and public
 // sign-ups are off in Supabase.
 import { initStore } from '~/composables/useStore'

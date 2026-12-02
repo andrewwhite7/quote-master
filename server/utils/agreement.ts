@@ -62,23 +62,23 @@ export async function buildAgreementPdf(o: {
     return out
   }
   const text = (s: string, opts: { size?: number, f?: PDFFont, color?: ReturnType<typeof rgb>, x?: number, width?: number, gap?: number } = {}) => {
-    const size = opts.size ?? 10.5, f = opts.f ?? font, x = opts.x ?? M, width = opts.width ?? W - M - x
+    const size = opts.size ?? 10, f = opts.f ?? font, x = opts.x ?? M, width = opts.width ?? W - M - x
     for (const l of wrap(s, f, size, width)) {
       need(size + 4)
       page.drawText(l, { x, y: y - size, size, font: f, color: opts.color ?? INK })
-      y -= size + (opts.gap ?? 4)
+      y -= size + (opts.gap ?? 3.5)
     }
   }
   const right = (s: string, size: number, f: PDFFont, yy: number) => page.drawText(safe(s), { x: W - M - f.widthOfTextAtSize(safe(s), size), y: yy, size, font: f, color: INK })
   const rule = () => { need(12); page.drawLine({ start: { x: M, y: y - 4 }, end: { x: W - M, y: y - 4 }, thickness: 0.75, color: LINE }); y -= 14 }
-  const heading = (s: string) => { y -= 6; text(s.toUpperCase(), { size: 9, f: bold, color: GREY, gap: 6 }) }
+  const heading = (s: string) => { y -= 4; text(s.toUpperCase(), { size: 9, f: bold, color: GREY, gap: 6 }) }
 
   // ---- Header band
-  page.drawRectangle({ x: 0, y: H - 92, width: W, height: 92, color: NAVY })
-  page.drawText(safe(o.business), { x: M, y: H - 48, size: 18, font: bold, color: rgb(1, 1, 1) })
+  page.drawRectangle({ x: 0, y: H - 76, width: W, height: 76, color: NAVY })
+  page.drawText(safe(o.business), { x: M, y: H - 40, size: 18, font: bold, color: rgb(1, 1, 1) })
   const sub = [o.settings.website, o.settings.phone, o.settings.license ? `Lic. ${o.settings.license}` : ''].filter(Boolean).join('  |  ')
-  page.drawText(safe(sub), { x: M, y: H - 68, size: 10, font, color: rgb(0.85, 0.9, 0.97) })
-  y = H - 92 - 28
+  page.drawText(safe(sub), { x: M, y: H - 59, size: 10, font, color: rgb(0.85, 0.9, 0.97) })
+  y = H - 76 - 22
 
   text(`Signed agreement - Quote #${o.quote.number ?? ''}`, { size: 17, f: bold, gap: 6 })
   text(`${o.quote.title ?? ''}  ·  Approved ${when(a.at)}`, { color: GREY })
@@ -128,7 +128,7 @@ export async function buildAgreementPdf(o: {
   if (a.signature?.startsWith('data:image/png;base64,')) {
     try {
       const img = await pdf.embedPng(Buffer.from(a.signature.split(',')[1]!, 'base64'))
-      const scale = Math.min(220 / img.width, 80 / img.height, 1)
+      const scale = Math.min(200 / img.width, 54 / img.height, 1)
       need(img.height * scale + 10)
       page.drawImage(img, { x: M, y: y - img.height * scale, width: img.width * scale, height: img.height * scale })
       y -= img.height * scale + 6
@@ -138,17 +138,20 @@ export async function buildAgreementPdf(o: {
   y -= 8
   text(`${a.signedName}  ·  ${when(a.at)}`, { f: bold })
 
-  // ---- Audit record
-  heading('Signature record')
+  // ---- Audit record (built first so it can be kept together on one page)
   const rows: Array<[string, string]> = [
     ['Signed', a.via === 'link' ? 'On the customer\'s own device, from their quote link' : 'In person, on the technician\'s device'],
     ['Time (UTC)', new Date(a.at).toISOString()],
     ...(a.ip ? [['IP address', a.ip] as [string, string]] : []),
-    ...(a.userAgent ? [['Device', a.userAgent] as [string, string]] : []),
+    ...(a.userAgent ? [[a.via === 'link' ? 'Device' : 'Signed on', a.via === 'link' ? a.userAgent : `Technician's device: ${a.userAgent}`] as [string, string]] : []),
     ...(o.sentAt ? [['Quote sent', when(o.sentAt)] as [string, string]] : []),
     ...((o.linkViews ?? []).length ? [['Viewed', (o.linkViews ?? []).slice(0, 6).map(when).join('; ')] as [string, string]] : []),
     ...(a.hash ? [['Fingerprint', `SHA-256 ${a.hash}`] as [string, string]] : []),
   ]
+  const note = 'The fingerprint identifies the exact version of the quote that was shown and signed.'
+  const blockH = 30 + rows.reduce((h, [, v]) => h + wrap(v, font, 8.5, W - M - (M + 80)).length * 12, 0) + 6 + wrap(note, font, 8, W - 2 * M).length * 12
+  need(blockH)
+  heading('Signature record')
   for (const [k, v] of rows) {
     const lines = wrap(v, font, 8.5, W - M - (M + 80))
     need(lines.length * 12)
@@ -156,7 +159,7 @@ export async function buildAgreementPdf(o: {
     for (const l of lines) { page.drawText(l, { x: M + 80, y: y - 8.5, size: 8.5, font, color: GREY }); y -= 12 }
   }
   y -= 6
-  text('The fingerprint identifies the exact version of the quote that was shown and signed. Any change to the quote produces a different fingerprint.', { size: 8, color: GREY })
+  text(note, { size: 8, color: GREY })
 
   return await pdf.save()
 }

@@ -102,6 +102,8 @@ test('a device that hadn’t seen the approval can’t erase it by saving its co
   await page.getByRole('textbox', { name: 'Note to customer' }).fill('Edited before hearing about the approval')
   await page.context().setOffline(false)
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note).toBe('Edited before hearing about the approval')
+  // The app shows the approval right after that upload, not a minute later.
+  await expect(page.getByText('signed from their link')).toBeVisible({ timeout: 8000 })
   const row = await dbQuote(team.orgId, id)
   expect(row.data.approval?.signedName).toBe('Race Signer')
   expect(row.status).toBe('approved')

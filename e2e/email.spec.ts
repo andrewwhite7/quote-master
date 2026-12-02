@@ -1,6 +1,7 @@
 // Emails, signed-copy PDFs and team notifications. Nothing is really sent:
 // the test server writes each email to e2e/.outbox as a JSON file.
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
+import { PDFDocument } from 'pdf-lib'
 import { test, expect, admin, newQuote, dbQuote, sendLink, customerPhone, signAndApprove } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string, attachments?: Array<{ filename: string, bytes: number, pdfHeader: string }> }
@@ -18,6 +19,12 @@ async function setBusinessEmail(orgId: string) {
   return biz
 }
 
+async function pdfPages(orgId: string, quoteId: string) {
+  const { data } = await admin.storage.from('agreements').download(`${orgId}/${quoteId}.pdf`)
+  const buf = Buffer.from(await data!.arrayBuffer())
+  if (process.env.PDF_DUMP) (await import('node:fs')).writeFileSync(process.env.PDF_DUMP, buf)
+  return (await PDFDocument.load(buf)).getPageCount()
+}
 async function storedPdf(orgId: string, quoteId: string) {
   const { data } = await admin.storage.from('agreements').download(`${orgId}/${quoteId}.pdf`)
   return data ? Buffer.from(await data.arrayBuffer()).subarray(0, 5).toString() : null
@@ -67,6 +74,7 @@ test('link approval: team told on first view and on approval; signed PDF stored 
 
   // Done before the approval response returns, so no waiting needed.
   expect(await storedPdf(team.orgId, id)).toBe('%PDF-')
+  expect(await pdfPages(team.orgId, id)).toBe(1) // the signature record doesn't spill onto a blank page
   const custMail = mailTo(cust).find((m) => m.subject.startsWith('Your signed agreement'))
   expect(custMail?.attachments?.[0]).toMatchObject({ pdfHeader: '%PDF-', filename: expect.stringMatching(/signed\.pdf$/) })
   const bizMails = mailTo(biz)
@@ -91,6 +99,8 @@ test('in-person approval: signed copy is made and emailed after it uploads, and 
 
   await expect.poll(() => storedPdf(team.orgId, id), { timeout: 20_000 }).toBe('%PDF-')
   await expect.poll(() => mailTo(cust).filter((m) => m.subject.startsWith('Your signed agreement')).length).toBe(1)
+  // The team hears about in-person approvals too.
+  await expect.poll(() => mailTo(team.owner.email).filter((m) => m.subject.startsWith('Approved: Ipad Signer')).length).toBe(1)
 
   await page.goto(`/q/${id}`)
   // Test browsers download PDFs instead of showing them, so check the request
