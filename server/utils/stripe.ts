@@ -1,0 +1,101 @@
+import process from 'node:process'
+import Stripe from 'stripe'
+import type { H3Event } from 'h3'
+
+// Stripe, server side only. Keys live in Vercel env vars:
+//   STRIPE_SECRET_KEY      sk_test_... now; sk_live_... at go-live (no code change)
+//   STRIPE_WEBHOOK_SECRET  whsec_... from the webhook endpoint in the Stripe dashboard
+//
+// STRIPE_API_BASE is for the e2e tests only (a local stand-in for Stripe's
+// API). It's ignored with a live key, and never set in Vercel.
+
+let client: Stripe | null = null
+let clientKey = ''
+
+export const stripeKey = () => process.env.STRIPE_SECRET_KEY?.trim() || ''
+export const stripeEnabled = () => /^sk_(test|live)_/.test(stripeKey())
+export const stripeTestMode = () => stripeKey().startsWith('sk_test_')
+
+export function stripe(): Stripe {
+  const key = stripeKey()
+  if (!stripeEnabled()) throw createError({ statusCode: 503, statusMessage: 'Online card payments aren’t set up yet. Please call us to pay.' })
+  if (client && clientKey === key) return client
+  const base = process.env.STRIPE_API_BASE && !key.startsWith('sk_live_') ? new URL(process.env.STRIPE_API_BASE) : null
+  client = new Stripe(key, {
+    maxNetworkRetries: 2,
+    timeout: 20_000,
+    ...(base ? { host: base.hostname, port: Number(base.port) || (base.protocol === 'https:' ? 443 : 80), protocol: base.protocol.replace(':', '') as 'http' | 'https' } : {}),
+  })
+  clientKey = key
+  return client
+}
+
+export const toCents = (dollars: number) => Math.round(Number(dollars) * 100)
+
+/** Customer-safe view of an invoice (no costs, no internal ids beyond what's needed). */
+export interface PublicInvoice {
+  number: number
+  status: 'unpaid' | 'paid'
+  createdAt: string
+  description: string
+  customer: { name: string, address: string }
+  items: Array<{ name: string, description?: string, qty: number, price: number }>
+  total: number
+  paid: { method: string, amount: number, at: string } | null
+}
+
+interface InvoiceData {
+  number?: number
+  status?: string
+  createdAt?: string
+  description?: string
+  serviceAddress?: string
+  customer?: { name?: string, email?: string, address?: string }
+  items?: Array<{ name?: string, description?: string, qty?: number, price?: number }>
+  total?: number
+  payment?: { method?: string, amount?: number, at?: string }
+}
+
+export function publicInvoice(number: number, d: InvoiceData): PublicInvoice {
+  return {
+    number,
+    status: d.status === 'paid' && d.payment ? 'paid' : 'unpaid',
+    createdAt: d.createdAt ?? '',
+    description: d.description ?? '',
+    customer: { name: d.customer?.name ?? '', address: d.serviceAddress || d.customer?.address || '' },
+    items: (d.items ?? []).map((i) => ({ name: i.name ?? '', ...(i.description ? { description: i.description } : {}), qty: Number(i.qty) || 0, price: Number(i.price) || 0 })),
+    total: Number(d.total) || 0,
+    paid: d.status === 'paid' && d.payment ? { method: d.payment.method ?? '', amount: Number(d.payment.amount) || 0, at: d.payment.at ?? '' } : null,
+  }
+}
+
+/** The invoice behind a pay link, or a customer-facing error. */
+export async function invoiceForToken(token: string) {
+  if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw createError({ statusCode: 404, statusMessage: 'Invoice not found' })
+  const db = adminClient()
+  const { data: link } = await db.from('invoice_links').select('*').eq('token', token).maybeSingle()
+  if (!link || link.revoked) throw createError({ statusCode: 404, statusMessage: 'Invoice not found' })
+  const { data: row } = await db.from('invoices').select('number, data, deleted, checkout_session_id').eq('org_id', link.org_id).eq('id', link.invoice_id).maybeSingle()
+  if (!row || row.deleted) throw createError({ statusCode: 410, statusMessage: 'This invoice is no longer available' })
+  return { link, row: row as { number: number, data: InvoiceData & Record<string, unknown>, deleted: boolean, checkout_session_id: string | null } }
+}
+
+/** Create (or reuse) the pay link for an invoice. The invoice must be uploaded. */
+export async function upsertPayLink(event: H3Event, orgId: string, invoiceId: string, userId: string) {
+  const db = adminClient()
+  const { data: inv } = await db.from('invoices').select('id, number, data').eq('org_id', orgId).eq('id', invoiceId).eq('deleted', false).maybeSingle()
+  if (!inv) throw createError({ statusCode: 409, statusMessage: 'This invoice hasn’t finished saving yet. Try again in a moment.' })
+  const { data: existing } = await db.from('invoice_links').select('token').eq('org_id', orgId).eq('invoice_id', invoiceId).maybeSingle()
+  let token = existing?.token as string | undefined
+  if (!token) {
+    token = newToken()
+    const { error } = await db.from('invoice_links').insert({ token, org_id: orgId, invoice_id: invoiceId, created_by: userId })
+    if (error) {
+      // Two taps at once: the other one won.
+      const { data: again } = await db.from('invoice_links').select('token').eq('org_id', orgId).eq('invoice_id', invoiceId).maybeSingle()
+      if (!again) throw createError({ statusCode: 500, statusMessage: error.message })
+      token = again.token as string
+    }
+  }
+  return { token, url: `${appOrigin(event)}/pay/${token}`, invoice: inv as { id: string, number: number, data: InvoiceData } }
+}

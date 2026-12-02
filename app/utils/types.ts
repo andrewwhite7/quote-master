@@ -212,8 +212,9 @@ export interface Payment {
   method: PaymentMethod
   amount: number
   at: string
-  /** User id of whoever recorded it. */
+  /** User id of whoever recorded it, or 'stripe' when paid online. */
   by: string
+  stripe?: { sessionId: string, paymentIntentId: string | null }
 }
 
 export interface Invoice {
@@ -233,4 +234,8 @@ export interface Invoice {
   total: number
   /** Full payment only in v1. */
   payment?: Payment
+  /** Set by the server when paid online through Stripe. */
+  stripe?: { sessionId: string, paymentIntentId: string | null, eventId: string }
+  /** Card payments that came in after it was already paid (refund one in Stripe). */
+  stripeDuplicates?: Array<{ sessionId: string, paymentIntentId: string | null, amount: number, at: string }>
 }

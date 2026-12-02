@@ -1,0 +1,168 @@
+<script setup lang="ts">
+// The customer's pay link: https://<app>/pay/<token>. No account needed.
+// Pay sends them to Stripe's checkout. Coming back here proves nothing: the
+// invoice only turns Paid when Stripe tells our server (webhook), so after a
+// payment this page waits for that and shows it.
+import { money } from '~/utils/helpers'
+
+definePageMeta({ layout: false })
+interface PublicInvoice {
+  number: number
+  status: 'unpaid' | 'paid'
+  createdAt: string
+  description: string
+  customer: { name: string, address: string }
+  items: Array<{ name: string, description?: string, qty: number, price: number }>
+  total: number
+  paid: { method: string, amount: number, at: string } | null
+}
+interface Resp { invoice: PublicInvoice, business: { name: string, phone: string, email: string, website: string }, canPayOnline: boolean, testMode: boolean }
+
+const route = useRoute()
+const token = String(route.params.token)
+const data = ref<Resp | null>(null)
+const failed = ref('')
+const busy = ref(false)
+const error = ref('')
+// Back from Stripe after paying: wait for the webhook to confirm.
+const confirming = ref(route.query.paid === '1')
+const canceled = ref(route.query.canceled === '1')
+
+async function load() {
+  const r = await $fetch<Resp>(`/api/public/pay/${encodeURIComponent(token)}`)
+  data.value = r
+  useHead({ title: `Invoice INV-${r.invoice.number} · ${r.business.name}` })
+  return r
+}
+let poll: ReturnType<typeof setTimeout> | undefined
+onMounted(async () => {
+  try {
+    await load()
+  } catch (e) {
+    const status = (e as { statusCode?: number }).statusCode
+    failed.value = status === 410 ? 'This invoice is no longer available.' : status === 404 ? 'We couldn’t find this invoice. Check the link, or ask for it to be sent again.' : 'This invoice didn’t load. Check your connection and try again.'
+    return
+  }
+  if (confirming.value) waitForPayment(Date.now())
+})
+onBeforeUnmount(() => clearTimeout(poll))
+function waitForPayment(started: number) {
+  if (data.value?.invoice.status === 'paid') { confirming.value = false; return }
+  // Stripe usually confirms within a few seconds. After a minute, stop
+  // spinning but keep Pay hidden-ish: they've very likely paid.
+  if (Date.now() - started > 60_000) { confirming.value = false; return }
+  poll = setTimeout(async () => { try { await load() } catch { /* keep trying */ } waitForPayment(started) }, 2000)
+}
+
+async function pay() {
+  busy.value = true
+  error.value = ''
+  try {
+    const r = await $fetch<{ url: string }>(`/api/public/pay/${encodeURIComponent(token)}/checkout`, { method: 'POST' })
+    location.href = r.url
+  } catch (e) {
+    const err = e as { data?: { statusMessage?: string }, statusCode?: number }
+    error.value = err.data?.statusMessage || (navigator.onLine ? 'Card payment didn’t start. Please try again.' : 'You’re offline. Connect and try again.')
+    if (err.statusCode === 409) await load().catch(() => {})
+    busy.value = false
+  }
+}
+const fmt = (iso: string) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''
+const tel = computed(() => data.value?.business.phone.replace(/[^\d+]/g, '') ?? '')
+const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check', zelle: 'Zelle', venmo: 'Venmo' } as Record<string, string>)[m] ?? m
+</script>
+
+<template>
+  <div class="pay-doc">
+    <template v-if="data">
+      <header class="hero">
+        <div class="wrap">
+          <div class="biz">{{ data.business.name }}</div>
+          <div class="muted-l">{{ [data.business.phone, data.business.website].filter(Boolean).join(' · ') }}</div>
+        </div>
+      </header>
+      <main class="wrap">
+        <div v-if="data.testMode" class="test-flag" role="note">Test mode: no real money moves. Use card 4242 4242 4242 4242.</div>
+        <section class="card inv">
+          <div class="row">
+            <div>
+              <div class="label">Invoice</div>
+              <h1>INV-{{ data.invoice.number }}</h1>
+            </div>
+            <span class="spacer" />
+            <span class="badge" :class="data.invoice.status" data-testid="pay-status">{{ data.invoice.status === 'paid' ? 'Paid' : 'Due' }}</span>
+          </div>
+          <div class="meta">
+            <div><strong>{{ data.invoice.customer.name }}</strong></div>
+            <div v-if="data.invoice.customer.address" class="muted">{{ data.invoice.customer.address }}</div>
+            <div class="muted">{{ fmt(data.invoice.createdAt) }}</div>
+          </div>
+          <p v-if="data.invoice.description" class="desc">{{ data.invoice.description }}</p>
+          <table class="items">
+            <tr v-for="(it, i) in data.invoice.items" :key="i">
+              <td>{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span><div v-if="it.description" class="muted small">{{ it.description }}</div></td>
+              <td class="num">{{ money(it.qty * it.price) }}</td>
+            </tr>
+            <tr class="total"><td>Total</td><td class="num" data-testid="pay-total">{{ money(data.invoice.total) }}</td></tr>
+          </table>
+
+          <!-- Paid: no way to pay again -->
+          <div v-if="data.invoice.status === 'paid'" class="paid" role="status">
+            <div class="tick">✓</div>
+            <div>
+              <strong>Paid{{ data.invoice.paid ? ` ${money(data.invoice.paid.amount)}` : '' }}</strong>
+              <div v-if="data.invoice.paid" class="small">by {{ methodName(data.invoice.paid.method) }} on {{ fmt(data.invoice.paid.at) }}. Thank you!</div>
+            </div>
+          </div>
+          <div v-else-if="confirming" class="confirming" role="status">
+            <span class="spin" aria-hidden="true" /> Confirming your payment with the card processor…
+          </div>
+          <template v-else>
+            <p v-if="canceled" class="note">Payment canceled. You haven’t been charged.</p>
+            <p v-if="route.query.paid === '1'" class="note">We haven’t received confirmation of your payment yet. If you were charged, there’s no need to pay again; call us and we’ll check.</p>
+            <button v-if="data.canPayOnline" class="btn green block pay-btn" :disabled="busy" @click="pay">{{ busy ? 'Opening secure checkout…' : `Pay ${money(data.invoice.total)}` }}</button>
+            <p v-else class="note">To pay, call <a :href="`tel:${tel}`">{{ data.business.phone }}</a>.</p>
+            <p v-if="error" class="err" role="alert">{{ error }}</p>
+            <p v-if="data.canPayOnline" class="secure muted small">Secure card payment by Stripe. We never see your card number.</p>
+          </template>
+        </section>
+        <p class="foot muted small">Questions? Call <a :href="`tel:${tel}`">{{ data.business.phone }}</a><template v-if="data.business.email"> or email <a :href="`mailto:${data.business.email}`">{{ data.business.email }}</a></template>.</p>
+      </main>
+    </template>
+    <div v-else-if="failed" class="page empty" style="padding-top:80px"><h2>{{ failed }}</h2></div>
+    <div v-else class="page empty" style="padding-top:30vh"><p class="muted">Loading your invoice…</p></div>
+  </div>
+</template>
+
+<style scoped>
+.pay-doc { min-height: 100vh; background: var(--bg); padding-bottom: calc(var(--safe-bottom) + 40px); }
+.wrap { max-width: 640px; margin: 0 auto; padding: 0 16px; }
+.hero { background: var(--navy); color: #fff; padding: calc(var(--safe-top) + 26px) 0 64px; }
+.biz { font-size: 21px; font-weight: 800; }
+.muted-l { color: rgba(255, 255, 255, .72); font-size: 14px; margin-top: 4px; }
+.test-flag { margin: -44px 0 12px; position: relative; padding: 8px 12px; border-radius: 10px; background: var(--gold-soft); color: var(--gold-ink); font-size: 13px; font-weight: 700; }
+.inv { padding: 22px; margin-top: -44px; position: relative; }
+.test-flag + .inv { margin-top: 0; }
+.label { font-size: 12px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; color: var(--navy); }
+.badge { padding: 6px 14px; border-radius: 999px; font-weight: 800; font-size: 15px; background: var(--gold-soft); color: var(--gold-ink); }
+.badge.paid { background: var(--green-soft); color: var(--green); }
+.meta { margin: 14px 0; display: grid; gap: 2px; }
+.desc { margin: 0 0 10px; color: var(--ink-2); }
+.items { width: 100%; border-collapse: collapse; font-size: 16px; }
+.items td { padding: 10px 0; border-top: 1px solid var(--line-2); vertical-align: top; }
+.items .num { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
+.items .total td { border-top: 2px solid var(--navy); font-weight: 800; font-size: 20px; padding-top: 14px; }
+.small { font-size: 14px; }
+.pay-btn { margin-top: 20px; min-height: 60px; font-size: 20px; font-weight: 800; border-radius: 16px; }
+.pay-btn:disabled { opacity: .7; }
+.paid { margin-top: 20px; display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: 16px; background: var(--green-soft); color: var(--green); font-size: 19px; }
+.tick { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; font-weight: 800; }
+.confirming { margin-top: 20px; display: flex; gap: 10px; align-items: center; padding: 16px; border-radius: 16px; background: var(--blue-soft); color: var(--blue); font-weight: 700; }
+.spin { width: 18px; height: 18px; border-radius: 50%; border: 3px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.note { margin: 16px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--bg); color: var(--ink-2); }
+.err { color: var(--red); font-weight: 600; margin: 10px 0 0; }
+.secure { text-align: center; margin: 10px 0 0; }
+.foot { text-align: center; margin-top: 18px; }
+</style>

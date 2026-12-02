@@ -9,6 +9,8 @@ const envFile = existsSync('.env.test') ? '.env.test' : '.env'
 process.loadEnvFile(envFile)
 
 const PORT = 3456
+const STRIPE_PORT = 3457
+const STRIPE_WEBHOOK_SECRET = 'whsec_e2e_local_only'
 
 function webkitSupported() {
   if (process.env.PW_BROWSER) return process.env.PW_BROWSER === 'webkit'
@@ -45,14 +47,31 @@ export default defineConfig({
         { name: 'iPad', use: { ...devices['iPad Pro 11'], browserName: 'chromium', defaultBrowserType: 'chromium' } },
         { name: 'iPhone', use: { ...devices['iPhone 15'], browserName: 'chromium', defaultBrowserType: 'chromium' } },
       ],
-  webServer: {
-    // The production build, the same thing Vercel runs. Node 24 to match Vercel.
-    command: `npx -y node@24 --env-file=${envFile} .output/server/index.mjs`,
-    url: `http://localhost:${PORT}/login`,
-    // Emails are written to e2e/.outbox as files. Tests never send real email.
-    env: { PORT: String(PORT), EMAIL_OUTBOX_DIR: `${process.cwd()}/e2e/.outbox` },
-    // Always a fresh server: a leftover one can be serving an older build.
-    reuseExistingServer: false,
-    timeout: 60_000,
-  },
+  webServer: [
+    {
+      // The production build, the same thing Vercel runs. Node 24 to match Vercel.
+      command: `npx -y node@24 --env-file=${envFile} .output/server/index.mjs`,
+      url: `http://localhost:${PORT}/login`,
+      env: {
+        PORT: String(PORT),
+        // Emails are written to e2e/.outbox as files. Tests never send real email.
+        EMAIL_OUTBOX_DIR: `${process.cwd()}/e2e/.outbox`,
+        // Card payments go to a local Stripe stand-in (e2e/fake-stripe.mjs),
+        // never to Stripe. The key only has to look like a test key.
+        STRIPE_SECRET_KEY: 'sk_test_e2e_local_only',
+        STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
+        STRIPE_API_BASE: `http://localhost:${STRIPE_PORT}`,
+      },
+      // Always a fresh server: a leftover one can be serving an older build.
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      command: 'node e2e/fake-stripe.mjs',
+      url: `http://localhost:${STRIPE_PORT}/__health`,
+      env: { FAKE_STRIPE_PORT: String(STRIPE_PORT), APP_URL: `http://localhost:${PORT}`, STRIPE_WEBHOOK_SECRET },
+      reuseExistingServer: false,
+      timeout: 20_000,
+    },
+  ],
 })

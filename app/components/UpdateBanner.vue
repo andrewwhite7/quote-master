@@ -2,7 +2,7 @@
 const updateReady = useState('updateReady', () => false)
 const route = useRoute()
 // Never interrupt a customer mid-presentation or on a shared link.
-const hidden = computed(() => route.path.endsWith('/present') || route.path === '/view')
+const hidden = computed(() => route.path.endsWith('/present') || route.path === '/view' || route.path.startsWith('/pay/'))
 
 async function update() {
   // Let the service worker pick up any change to itself, then reload.

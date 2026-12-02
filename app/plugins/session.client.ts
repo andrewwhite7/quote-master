@@ -10,7 +10,7 @@ export default defineNuxtPlugin({
     const { load, session } = useSession()
     const supabase = useSupabaseClient()
 
-    if (!location.pathname.startsWith('/view') && !location.pathname.startsWith('/s/')) {
+    if (!location.pathname.startsWith('/view') && !location.pathname.startsWith('/s/') && !location.pathname.startsWith('/pay/')) {
       const m = await load()
       if (m) initStore(m)
     }

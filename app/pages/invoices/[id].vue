@@ -9,7 +9,8 @@ import { memberLabel } from '~/composables/useTeam'
 definePageMeta({ layout: false })
 const route = useRoute()
 const router = useRouter()
-const { state, recordPayment, deleteInvoice } = useStore()
+const { state, sync, recordPayment, deleteInvoice } = useStore()
+const api = useApi()
 const { can } = useSession()
 const { session } = useSession()
 const { members } = useTeam()
@@ -21,6 +22,7 @@ const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 
 const recordedBy = computed(() => {
   const by = inv.value?.payment?.by
   if (!by) return ''
+  if (by === 'stripe') return 'Stripe (paid online)'
   if (by === session.member?.userId) return 'you'
   const m = members.value.find((x) => x.userId === by)
   return m ? memberLabel(m) : 'a team member'
@@ -32,6 +34,35 @@ const method = ref<PaymentMethod | ''>('')
 const amount = ref<number | string>(inv.value?.total ?? 0)
 const error = ref('')
 watch(paying, (open) => { if (open) { error.value = ''; amount.value = inv.value?.total ?? 0 } })
+// ---- customer pay link and email
+const linkBusy = ref(false)
+const payUrl = ref('')
+async function getLink() {
+  if (payUrl.value) return payUrl.value
+  await sync.run() // the server needs the invoice
+  const r = await api<{ url: string }>('/api/invoices/link', 'POST', { orgId: session.member!.orgId, invoiceId: inv.value!.id })
+  payUrl.value = r.url
+  return r.url
+}
+async function copyPayLink() {
+  linkBusy.value = true
+  try {
+    const url = await getLink()
+    if (navigator.share) { try { await navigator.share({ title: `Invoice ${invoiceLabel(inv.value!.number)}`, url }) } catch { /* cancelled */ } }
+    else { await navigator.clipboard.writeText(url); toast.show('Pay link copied') }
+  } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
+}
+async function emailInvoice() {
+  linkBusy.value = true
+  try {
+    await sync.run()
+    const r = await api<{ to: string, url: string }>('/api/invoices/email', 'POST', { orgId: session.member!.orgId, invoiceId: inv.value!.id })
+    payUrl.value = r.url
+    toast.show(`${inv.value!.status === 'paid' ? 'Receipt' : 'Invoice'} emailed to ${r.to}`)
+  } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
+}
+const hasEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inv.value?.customer.email.trim() ?? ''))
+
 function remove() {
   const i = inv.value!
   if (i.status === 'paid' && !confirm(`This invoice is paid (${money(i.total)}). Deleting removes it from your totals. Delete anyway?`)) return
@@ -82,6 +113,20 @@ function pay() {
         </div>
       </div>
 
+      <p v-if="inv.stripeDuplicates?.length" class="warn-box" role="alert" style="margin-top:12px">
+        ⚠️ Paid twice: {{ inv.stripeDuplicates.length }} extra card payment{{ inv.stripeDuplicates.length > 1 ? 's' : '' }} came in through Stripe after this was already paid ({{ inv.stripeDuplicates.map((d) => money(d.amount)).join(', ') }}). Refund it in the Stripe dashboard.
+      </p>
+      <div class="section-title">Send to customer</div>
+      <div class="list">
+        <button class="list-row" :disabled="linkBusy || !hasEmail" @click="emailInvoice">
+          <span class="ico">✉</span>
+          <span class="grow"><strong>{{ inv.status === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? inv.customer.email : 'Add the customer’s email on the job first' }}</div></span>
+        </button>
+        <button class="list-row" :disabled="linkBusy" @click="copyPayLink">
+          <span class="ico">🔗</span>
+          <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'They can pay by card from it, no account' }}</div></span>
+        </button>
+      </div>
       <div class="section-title">Items</div>
       <div class="list">
         <div v-if="inv.description" class="list-row muted" style="white-space:pre-line">{{ inv.description }}</div>
@@ -129,4 +174,6 @@ function pay() {
 .amount-in { font-size: 24px; font-weight: 700; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: 17px; }
+.ico { width: 36px; height: 36px; border-radius: 10px; background: var(--bg); display: grid; place-items: center; font-size: 18px; flex: 0 0 36px; }
+.list-row:disabled { opacity: .45; }
 </style>
