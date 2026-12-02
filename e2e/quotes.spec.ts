@@ -142,3 +142,13 @@ test('address suggestions: picking one fills the field', async ({ page }) => {
   await page.getByRole('option', { name: '742 Evergreen Terrace, Garland, TX' }).click()
   await expect(page.getByPlaceholder('123 Main St, Garland')).toHaveValue('742 Evergreen Terrace, Garland, TX 75040')
 })
+
+test('quote shows its valid-until date in the editor, Send sheet, and Present view', async ({ page }) => {
+  await newQuote(page)
+  await expect(page.getByTestId('valid-until')).toContainText('Valid until')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText(/Customer can approve until/)).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).first().click()
+  await page.getByRole('link', { name: 'Present' }).click()
+  await expect(page.locator('.valid-until').first()).toContainText('Valid until')
+})

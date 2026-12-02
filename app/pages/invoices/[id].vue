@@ -25,6 +25,8 @@ const paid = computed(() => inv.value ? paidTotal(inv.value) : 0)
 const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
 const statusLabel = computed(() => inv.value?.status === 'paid' ? 'Paid' : inv.value?.status === 'partial' ? 'Part paid' : 'Unpaid')
+const paidBy = computed(() => [...new Set(payments.value.map((p) => methodLabel(p.method)))].join(' + '))
+const afterDeposit = computed(() => inv.value?.deposit && depDue.value > 0 ? Math.max(0, balance.value - depDue.value) : balance.value)
 const recordedBy = computed(() => {
   const by = payments.value.at(-1)?.by
   if (!by) return ''
@@ -146,7 +148,7 @@ function pay() {
         </div>
         <button v-if="inv.status !== 'paid'" class="btn green block next" @click="paying = true">Record payment{{ balance ? ` · ${money(balance)} due` : '' }}</button>
         <div v-else class="paid-banner">
-          ✓ Paid in full · {{ money(paid) }}<template v-if="payments.length"> by {{ payments.map((p) => methodLabel(p.method)).filter((m, i, a) => a.indexOf(m) === i).join(' + ') }}</template>
+          ✓ Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
           <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
         </div>
       </div>
@@ -171,7 +173,10 @@ function pay() {
           <span class="tabular" style="font-weight:700">{{ money(p.amount) }}</span>
         </div>
         <div v-if="!payments.length" class="list-row muted">No payments yet</div>
-        <div v-if="inv.status !== 'paid'" class="list-row balance-row"><span class="grow"><strong>Balance due</strong></span><strong class="tabular" data-testid="balance-row">{{ money(balance) }}</strong></div>
+        <div v-if="inv.status !== 'paid'" class="list-row balance-row">
+          <span class="grow"><strong>{{ inv.deposit && depDue > 0 ? 'After deposit' : 'Balance due' }}</strong><div v-if="inv.deposit && depDue > 0" class="sub">{{ money(balance) }} − {{ money(depDue) }} deposit</div></span>
+          <strong class="tabular" data-testid="balance-row">{{ money(afterDeposit) }}</strong>
+        </div>
       </div>
 
       <div class="section-title">Send to customer</div>

@@ -177,6 +177,7 @@ function confirm() {
           <div class="meta">
             <div class="qnum">Quote #{{ q.n }}</div>
             <div>{{ issued }}</div>
+            <div class="valid-until">Valid until {{ validUntil }}</div>
           </div>
           <slot name="corner" />
         </div>
@@ -416,6 +417,7 @@ function confirm() {
 .eyebrow.dark { color: var(--ink-3); opacity: 1; }
 .hero h1 { font-size: clamp(30px, 5.2vw, 46px); font-weight: 800; margin-top: 6px; letter-spacing: -.028em; line-height: 1.08; }
 .addr { opacity: .7; margin-top: 6px; }
+.valid-until { font-size: 13px; color: rgba(255, 255, 255, .82); margin-top: 2px; }
 .trust { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .14); font-size: 13px; font-weight: 600; }
 .stars { color: #fbbf24; letter-spacing: 1px; }

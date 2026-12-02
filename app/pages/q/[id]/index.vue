@@ -5,6 +5,7 @@ import { setOpenQuote } from '~/composables/useStore'
 import { cloneOption, customerQuoteTitle, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote, toShared } from '~/utils/share'
 import { JOB_STATUS_LABEL } from '~/utils/jobs'
+import { expiryLabel, isExpired } from '~/utils/expiry'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -13,6 +14,8 @@ const route = useRoute()
 const router = useRouter()
 const { state, sync, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer, jobForQuote } = useStore()
 const job = computed(() => q.value ? jobForQuote(q.value.id) : undefined)
+const validUntil = computed(() => q.value ? expiryLabel(q.value.createdAt, state.settings.validDays) : '')
+const expired = computed(() => !!q.value && !q.value.approval && isExpired(q.value.createdAt, state.settings.validDays))
 const { session } = useSession()
 const api = useApi()
 const appToast = useToast()
@@ -306,6 +309,9 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
           <button v-for="s in statuses" :key="s" :class="{ on: q.status === s }" style="text-transform:capitalize" @click="q.status = s">{{ s }}</button>
         </div>
       </div>
+      <p class="valid-line" :class="{ expired }" data-testid="valid-until">
+        {{ expired ? 'Expired' : 'Valid until' }} {{ validUntil }}<template v-if="expired"> · customers can’t approve this version</template>
+      </p>
       <!-- Signed, or marked Approved by hand (said yes on the phone): either way it can become a job. -->
       <template v-if="q.approval || q.status === 'approved'">
         <NuxtLink v-if="job" :to="`/jobs/${job.id}`" class="btn primary block job-btn">View job · {{ JOB_STATUS_LABEL[job.status] }}</NuxtLink>
@@ -430,6 +436,7 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
           <a :href="linkUrl" target="_blank" rel="noopener" class="link-text" data-testid="customer-link">{{ linkState === 'offline' ? `${linkUrl.slice(0, 48)}…` : linkUrl }}</a>
           <button class="btn sm" @click="copyLink">Copy</button>
         </div>
+        <p class="muted" style="font-size:14px;margin:0 0 10px">{{ expired ? 'This quote has expired. The customer can’t approve it.' : `Customer can approve until ${validUntil}.` }}</p>
         <div class="list" :class="{ waiting: !linkUrl }">
           <button class="list-row" :disabled="!q.customer.phone || !linkUrl" @click="textCustomer">
             <span class="ico">💬</span>
@@ -515,4 +522,6 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
 .link-box { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 8px 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
 .link-text { flex: 1; min-width: 0; font-size: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--blue); overflow-wrap: anywhere; }
 .job-btn { margin-top: 10px; min-height: 54px; font-size: 17px; border-radius: 14px; }
+.valid-line { margin: -2px 4px 10px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.valid-line.expired { color: var(--red); }
 </style>
