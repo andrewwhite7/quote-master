@@ -1,13 +1,21 @@
 // Customer tapped Pay: start a Stripe Checkout Session for the exact invoice
 // total and send them to Stripe's page. Nothing is marked paid here; only the
 // webhook does that.
+import { paymentsOf } from '../../../../../app/utils/payments'
+
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token') ?? ''
   const { link, row } = await invoiceForToken(token)
   const inv = publicInvoice(row.number, row.data)
-  if (inv.status === 'paid') throw createError({ statusCode: 409, statusMessage: 'This invoice is already paid. Thank you!' })
-  const cents = toCents(inv.total)
-  if (cents < 50) throw createError({ statusCode: 400, statusMessage: 'This invoice can’t be paid online. Please call us.' })
+  if (inv.status === 'paid' || inv.balance <= 0) throw createError({ statusCode: 409, statusMessage: 'This invoice is already paid. Thank you!' })
+  // The customer picked what to pay: the deposit, the balance, or another
+  // amount. Never more than what's due, and never below Stripe's minimum.
+  const body = await readBody<{ amount?: number, kind?: string }>(event).catch(() => null)
+  const wanted = body && Number.isFinite(Number(body.amount)) ? Number(body.amount) : (inv.deposit && inv.deposit.due > 0 ? inv.deposit.due : inv.balance)
+  const cents = toCents(wanted)
+  if (cents < 50) throw createError({ statusCode: 400, statusMessage: 'Card payments start at $0.50. Please call us.' })
+  if (cents > toCents(inv.balance)) throw createError({ statusCode: 409, statusMessage: `Only ${inv.balance.toFixed(2)} is left to pay on this invoice.` })
+  const kind = body?.kind === 'deposit' || body?.kind === 'balance' || body?.kind === 'custom' ? body.kind : (cents === toCents(inv.balance) ? 'balance' : 'partial')
   const org = await getOrg(link.org_id)
   const s = stripe()
   const db = adminClient()
@@ -17,7 +25,14 @@ export default defineEventHandler(async (event) => {
   if (row.checkout_session_id) {
     try {
       const prev = await s.checkout.sessions.retrieve(row.checkout_session_id)
-      if (prev.status === 'complete') throw createError({ statusCode: 409, statusMessage: 'This invoice was just paid. Thank you!' })
+      if (prev.status === 'complete') {
+        // A completed session is fine if it was a deposit/part payment that
+        // our webhook already recorded: the balance above is what's left.
+        // If it isn't recorded yet, don't start another checkout on top of a
+        // payment that's still on its way in.
+        const recorded = paymentsOf(row.data as never).some((p) => p.stripe?.sessionId === prev.id)
+        if (!recorded) throw createError({ statusCode: 409, statusMessage: 'We’re confirming your last payment. Give it a minute, then reload.' })
+      }
       if (prev.status === 'open') await s.checkout.sessions.expire(prev.id)
     } catch (e) {
       if ((e as { statusCode?: number }).statusCode === 409) throw e
@@ -34,17 +49,20 @@ export default defineEventHandler(async (event) => {
       price_data: {
         currency: 'usd',
         unit_amount: cents,
-        product_data: { name: `${org.business} - Invoice INV-${row.number}`.slice(0, 250), ...(description ? { description } : {}) },
+        product_data: { name: `${org.business} - Invoice INV-${row.number}${cents < toCents(inv.balance) ? ' (partial payment)' : ''}`.slice(0, 250), ...(description ? { description } : {}) },
       },
     }],
     ...(row.data.customer?.email && isEmail(row.data.customer.email) ? { customer_email: row.data.customer.email } : {}),
     client_reference_id: `${link.org_id}:${link.invoice_id}`,
-    metadata: { orgId: link.org_id, invoiceId: link.invoice_id, invoiceNumber: String(row.number), token },
+    metadata: { orgId: link.org_id, invoiceId: link.invoice_id, invoiceNumber: String(row.number), token, kind, amount: String(cents) },
     payment_intent_data: { metadata: { orgId: link.org_id, invoiceId: link.invoice_id, invoiceNumber: String(row.number) }, description: `INV-${row.number}` },
     success_url: `${back}?paid=1&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${back}?canceled=1`,
     expires_at: Math.floor(Date.now() / 1000) + 60 * 60, // 1 hour
-  }, { idempotencyKey: `checkout:${link.invoice_id}:${cents}:${Math.floor(Date.now() / 10_000)}` })
+  // Keyed on the session it replaces: tapping Pay twice in a row makes one
+  // session, but after that one is expired (or another tab opens a new amount)
+  // the next tap makes a fresh session instead of replaying the old one.
+  }, { idempotencyKey: `checkout:${link.invoice_id}:${row.checkout_session_id ?? 'first'}:${cents}` })
 
   await db.from('invoices').update({ checkout_session_id: session.id }).eq('org_id', link.org_id).eq('id', link.invoice_id)
   if (!session.url) throw createError({ statusCode: 502, statusMessage: 'Card payment didn’t start. Please try again.' })

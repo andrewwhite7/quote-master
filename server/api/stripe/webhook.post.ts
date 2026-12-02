@@ -1,6 +1,8 @@
 import process from 'node:process'
 import type Stripe from 'stripe'
 
+const amountNum = (ps: { amount?: number }[] | undefined) => (ps ?? []).reduce((t, p) => t + (Number(p.amount) || 0), 0)
+
 // Stripe → us. The ONLY place an invoice becomes paid by card.
 //
 // Acts on checkout.session.completed (with payment_status "paid") and nothing
@@ -59,18 +61,25 @@ export default defineEventHandler(async (event) => {
   }
   console.info('[stripe]', outcome, { invoiceId, session: session.id, event: evt.id })
 
-  if (outcome === 'paid' || outcome === 'duplicate') {
+  if (outcome === 'paid' || outcome === 'partial' || outcome === 'duplicate') {
     const { data: inv } = await adminClient().from('invoices').select('number, data').eq('org_id', orgId).eq('id', invoiceId).maybeSingle()
     if (inv) {
       const d = inv.data as { customer?: { name?: string }, total?: number }
       const who = d.customer?.name || 'A customer'
       const amount = usd((session.amount_total ?? 0) / 100)
-      await notifyTeam(orgId, invoiceId,
-        outcome === 'paid' ? `Paid: ${who} - INV-${inv.number} - ${amount}` : `Check: INV-${inv.number} was paid twice`,
-        outcome === 'paid'
-          ? `<p style="margin:0 0 12px"><strong>${esc(who)}</strong> paid invoice INV-${esc(inv.number)} online by card.</p><p style="margin:0;font-size:20px;font-weight:800;color:#0f9d6b">${esc(amount)}</p>`
-          : `<p style="margin:0 0 12px">Invoice INV-${esc(inv.number)} (${esc(who)}) was already marked paid, and a card payment of <strong>${esc(amount)}</strong> also came in through Stripe.</p><p style="margin:0">Refund one of them in the Stripe dashboard (payment ${esc(pi ?? session.id)}).</p>`,
-        outcome === 'paid' ? `${who} paid INV-${inv.number} online by card: ${amount}.` : `INV-${inv.number} was already paid; a card payment of ${amount} also came in (${pi ?? session.id}). Refund one in Stripe.`)
+      const left = Math.max(0, Math.round((Number((inv.data as { total?: number }).total ?? 0) - (amountNum((inv.data as { payments?: { amount?: number }[] }).payments))) * 100) / 100)
+      const subject = outcome === 'paid' ? `Paid: ${who} - INV-${inv.number} - ${amount}`
+        : outcome === 'partial' ? `Payment received: ${who} - INV-${inv.number} - ${amount} (balance ${usd(left)})`
+        : `Check: INV-${inv.number} was paid twice`
+      const text = outcome === 'paid' ? `${who} paid INV-${inv.number} online by card: ${amount}.`
+        : outcome === 'partial' ? `${who} paid ${amount} on INV-${inv.number} online. Balance: ${usd(left)}.`
+        : `INV-${inv.number} was already paid; a card payment of ${amount} also came in (${pi ?? session.id}). Refund one in Stripe.`
+      const html = outcome === 'paid'
+        ? `<p style="margin:0 0 12px"><strong>${esc(who)}</strong> paid invoice INV-${esc(inv.number)} online by card.</p><p style="margin:0;font-size:20px;font-weight:800;color:#0f9d6b">${esc(amount)}</p>`
+        : outcome === 'partial'
+        ? `<p style="margin:0 0 12px"><strong>${esc(who)}</strong> paid ${esc(amount)} on invoice INV-${esc(inv.number)} online.</p><p style="margin:0">Balance: <strong>${esc(usd(left))}</strong></p>`
+        : `<p style="margin:0 0 12px">Invoice INV-${esc(inv.number)} (${esc(who)}) was already marked paid, and a card payment of <strong>${esc(amount)}</strong> also came in through Stripe.</p><p style="margin:0">Refund one of them in the Stripe dashboard (payment ${esc(pi ?? session.id)}).</p>`
+      await notifyTeam(orgId, invoiceId, subject, html, text)
     }
   }
   return { received: true, outcome }

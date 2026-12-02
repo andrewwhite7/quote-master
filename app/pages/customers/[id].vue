@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
 import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
+import { balanceOf, paymentsOf } from '~/utils/payments'
 import { quotesForCustomer, digits } from '~/utils/customers'
 import type { Quote } from '~/utils/types'
 
@@ -14,7 +15,7 @@ const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
 const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === c.value!.id).sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)) : [])
 const invoices = computed(() => c.value ? state.invoices.filter((i) => i.customerId === c.value!.id || jobs.value.some((j) => j.id === i.jobId)).sort((a, b) => b.number - a.number) : [])
-const paid = computed(() => invoices.value.filter((i) => i.status === 'paid').reduce((s, i) => s + (i.payment?.amount ?? 0), 0))
+const paid = computed(() => invoices.value.reduce((s, i) => s + paymentsOf(i).reduce((t, p) => t + (Number(p.amount) || 0), 0), 0))
 const choosing = ref(false)
 
 // Edits here also update draft quotes for this customer, so the next send
@@ -36,10 +37,15 @@ onBeforeRouteLeave(() => {
 const tel = computed(() => c.value && digits(c.value.phone))
 const mapUrl = computed(() => c.value?.address ? `https://maps.apple.com/?q=${encodeURIComponent(c.value.address)}` : '')
 
-function startQuote(templateId?: string) {
-  const q = newQuote(templateId, c.value!.id)
+const picked = ref<string | null | undefined>(undefined)
+function startQuote() {
+  if (picked.value === undefined) return
+  const q = newQuote(picked.value ?? undefined, c.value!.id)
+  choosing.value = false
+  picked.value = undefined
   router.push(`/q/${q.id}`)
 }
+watch(choosing, (open) => { if (!open) picked.value = undefined })
 function remove() {
   const name = c.value!.name || 'Customer'
   const undo = deleteCustomer(c.value!.id)
@@ -137,8 +143,8 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
         <NuxtLink v-for="i in invoices" :key="i.id" :to="`/invoices/${i.id}`" class="list-row">
           <span class="grow"><strong>{{ invoiceLabel(i.number) }}</strong><div class="sub">{{ quoteDate(i) }}</div></span>
           <span style="text-align:right">
-            <div class="tabular" style="font-weight:700;font-size:15px">{{ money(i.total) }}</div>
-            <span class="chip" :class="i.status" style="margin-top:4px;text-transform:none">{{ i.status === 'paid' ? 'Paid' : 'Unpaid' }}</span>
+            <div class="tabular" style="font-weight:700;font-size:15px">{{ i.status === 'paid' ? money(i.total) : `${money(balanceOf(i))} due` }}</div>
+            <span class="chip" :class="i.status" style="margin-top:4px;text-transform:none">{{ i.status === 'paid' ? 'Paid' : i.status === 'partial' ? 'Part paid' : 'Unpaid' }}</span>
           </span>
         </NuxtLink>
         <div v-if="!invoices.length" class="list-row muted">No invoices yet</div>
@@ -151,10 +157,15 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
         <div class="grab" />
         <div class="sheet-head"><h2>New quote for {{ c.name }}</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
         <div class="list">
-          <button v-for="t in state.templates" :key="t.id" class="list-row" @click="startQuote(t.id)">
+          <button v-for="t in state.templates" :key="t.id" class="list-row" :class="{ picked: picked === t.id }" @click="picked = t.id">
             <span class="grow"><strong>{{ t.name }}</strong><div class="sub">{{ t.options.length }} options</div></span><span class="chev">›</span>
           </button>
-          <button class="list-row" @click="startQuote()"><span class="grow"><strong>Blank quote</strong></span><span class="chev">›</span></button>
+          <button class="list-row" :class="{ picked: picked === null }" @click="picked = null"><span class="grow"><strong>Blank quote</strong></span><span class="chev">›</span></button>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <span class="spacer" />
+          <button class="btn" @click="choosing = false">Cancel</button>
+          <button class="btn primary" :disabled="picked === undefined" @click="startQuote">Create quote</button>
         </div>
       </div>
     </div>
@@ -168,4 +179,5 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 .act span { font-size: 20px; }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
 .list-row:disabled { opacity: .45; }
+.list-row.picked { background: var(--blue-soft); }
 </style>

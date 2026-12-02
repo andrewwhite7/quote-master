@@ -19,6 +19,7 @@
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CatalogItem, Invoice, Job, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
+import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 
 type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices'
 /** Tables whose rows get a number from the server (proposed by the device). */
@@ -104,11 +105,30 @@ export function takeApproval(local: Quote, server: Quote) {
   local.status = server.status
 }
 
-/** Copy a server-side payment onto a local invoice that doesn't have one. */
+/**
+ * Merge payments and deposit info from another copy of an invoice (the server,
+ * or another tab). Payments never get lost this way. If two offline devices
+ * each recorded a payment and together they'd overpay the invoice, the
+ * server's list wins: no double-counting.
+ */
 export function takePayment(local: Invoice, server: Invoice) {
-  if (!server?.payment || local.payment) return
-  local.payment = server.payment
-  local.status = 'paid'
+  if (!server) return
+  const mine = paymentsOf(local)
+  const theirs = paymentsOf(server)
+  const both = mergePayments(theirs, mine)
+  const over = paidTotal({ ...local, payments: both }) > (Number(local.total) || 0) + 0.005
+  const merged = over && theirs.length ? theirs : both
+  if (JSON.stringify(mine) !== JSON.stringify(merged)) local.payments = merged
+  if (!local.deposit && server.deposit) local.deposit = server.deposit
+  if (server.stripe && !local.stripe) local.stripe = server.stripe
+  if (server.stripeDuplicates?.length) {
+    const seen = new Set((local.stripeDuplicates ?? []).map((d) => d.sessionId))
+    local.stripeDuplicates = [...(local.stripeDuplicates ?? []), ...server.stripeDuplicates.filter((d) => !seen.has(d.sessionId))]
+  }
+  local.status = statusOf(local)
+  const last = merged[merged.length - 1]
+  if (local.status === 'paid' && last) local.payment = local.payment ?? server.payment ?? { ...last, amount: paidTotal(local) }
+  else if (local.status !== 'paid') delete local.payment
 }
 
 const fp = (s: string) => {

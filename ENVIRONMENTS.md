@@ -9,7 +9,8 @@
 | QA login | on, own passphrase, QA Sandbox company | on, own passphrase, QA Sandbox company |
 
 ## Rules
-- Schema changes: `npm run db:push:dev`, test on Preview/local, then `npm run db:push:prod` (asks before applying).
+- Schema changes: `npm run db:push:dev`, test on Preview/local, then `npm run db:push:prod` (asks before applying). Both build a **direct** connection from `POSTGRES_HOST` and refuse to run unless it matches the project ref.
+- `db:*` build a direct connection from `POSTGRES_HOST` and ignore `POSTGRES_URL_NON_POOLING`. That's deliberate: a shell-level `POSTGRES_URL_NON_POOLING` overrides `--env-file`, and an old exported value once sent a dev push to production. Don't `export` database URLs in a terminal you also use for migrations.
 - `.env` is always **Development** (`npm run env:pull`). Production values only ever live in `.env.production.local` (`npm run env:pull:prod`), used for `db:push:prod` and nothing else.
 - e2e tests refuse to run against production.
 - Secrets only in Vercel / Supabase / Stripe dashboards and git-ignored `.env*` files.

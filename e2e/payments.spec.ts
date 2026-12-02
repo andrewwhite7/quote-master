@@ -107,7 +107,7 @@ test('card 4242 pays: webhook marks invoice and job Paid, and Paid this month go
   await page.goto(`/jobs/${jobId}`)
   await expect(page.getByTestId('job-status')).toHaveText('Paid')
   await page.goto(`/invoices/${invoiceId}`)
-  await expect(page.getByText(/Paid \$1,149 by Card/)).toBeVisible()
+  await expect(page.getByText(/Paid in full · \$1,149 by Card/)).toBeVisible()
   await expect(page.getByText(/recorded by Stripe/)).toBeVisible()
 
   // Paid link: shows Paid, no way to pay again (page or API).
@@ -199,7 +199,7 @@ test('paid by hand, then a card payment arrives: no second payment, the invoice 
   // …meanwhile the tech takes cash and records it.
   await page.getByRole('button', { name: 'Record payment' }).click()
   await page.getByRole('radio', { name: 'Cash' }).click()
-  await page.getByRole('button', { name: 'Mark paid' }).click()
+  await page.getByRole('button', { name: /^Record \$/ }).click()
   await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.payment?.method).toBe('cash')
   const total = await dbPaidThisMonth(team.orgId)
   // Then the card payment completes anyway.
@@ -278,7 +278,7 @@ test('a made-up or other invoice’s session id doesn’t count as paid', async 
   const urlB = await payLink(page)
   const token = urlB.split('/pay/')[1]
   const r = await c.request.get(`/api/public/pay/${token}/session?id=${paidSession!.id}`)
-  expect(await r.json()).toEqual({ stripePaid: false })
+  expect(await r.json()).toMatchObject({ stripePaid: false })
   void b
 })
 
@@ -286,8 +286,9 @@ test('owner can delete a PAID invoice after an in-app warning (no browser pop-up
   const { invoiceId, jobId } = await invoiced(page, 100)
   await page.getByRole('button', { name: 'Record payment' }).click()
   await page.getByRole('radio', { name: 'Cash' }).click()
-  await page.getByRole('button', { name: 'Mark paid' }).click()
+  await page.getByRole('button', { name: /^Record \$/ }).click()
   await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.status).toBe('paid') // uploaded
   // Browsers that block pop-ups: confirm() returns false. The app mustn't depend on it.
   await page.evaluate(() => { window.confirm = () => false })
   await page.getByRole('button', { name: 'Delete invoice' }).click()
@@ -301,7 +302,7 @@ test('owner can delete a PAID job after an in-app warning', async ({ page, team 
   const { invoiceId, jobId } = await invoiced(page, 100)
   await page.getByRole('button', { name: 'Record payment' }).click()
   await page.getByRole('radio', { name: 'Zelle' }).click()
-  await page.getByRole('button', { name: 'Mark paid' }).click()
+  await page.getByRole('button', { name: /^Record \$/ }).click()
   await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid') // uploaded
   await page.goto(`/jobs/${jobId}`)
@@ -313,4 +314,42 @@ test('owner can delete a PAID job after an in-app warning', async ({ page, team 
   await expect(page).toHaveURL('/jobs')
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.deleted).toBe(true)
   await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.deleted).toBe(true)
+})
+
+
+test('deposit by card, then the balance: part paid in between, paid in full after', async ({ page, browser, team }, info) => {
+  const before = await dbPaidThisMonth(team.orgId)
+  const { invoiceId, jobId } = await invoiced(page, 1000)
+  await page.getByRole('button', { name: 'Request deposit' }).click()
+  await page.getByRole('button', { name: 'Percentage' }).click()
+  await page.getByLabel('Deposit value').fill('25')
+  await page.getByRole('button', { name: 'Save deposit' }).click()
+  const url = await payLink(page)
+  const c = await customer(browser, info)
+  await c.goto(url)
+  await expect(c.getByText('Deposit requested: $250')).toBeVisible()
+  const dep = c.getByRole('radio', { name: /Pay deposit/ })
+  await expect(dep).toBeVisible({ timeout: 15_000 })
+  await dep.click()
+  await c.getByRole('button', { name: 'Pay $250', exact: true }).click()
+  await expect(c).toHaveURL(/localhost:3457\/checkout\//)
+  await enterCard(c, '4242424242424242')
+  await expect(c.getByTestId('pay-status')).toHaveText('Part paid', { timeout: 15_000 })
+  await expect(c.getByRole('button', { name: 'Pay $750' })).toBeVisible()
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.status).toBe('partial')
+  let inv = (await dbRow('invoices', team.orgId, invoiceId))!
+  expect(inv.data.status).toBe('partial')
+  expect(inv.data.payments.map((x: { amount: number }) => x.amount)).toEqual([250])
+  expect((await dbRow('jobs', team.orgId, jobId))!.data.status).toBe('invoiced')
+
+  await c.getByRole('button', { name: 'Pay $750' }).click()
+  await expect(c.getByRole('heading', { name: 'Pay $750.00' })).toBeVisible() // balance only
+  await enterCard(c, '4242424242424242')
+  await expect(c.getByTestId('pay-status')).toHaveText('Paid', { timeout: 15_000 })
+  inv = (await dbRow('invoices', team.orgId, invoiceId))!
+  expect(inv.data.status).toBe('paid')
+  expect(inv.data.payments.map((x: { amount: number }) => x.amount)).toEqual([250, 750])
+  expect(inv.data.payment).toMatchObject({ method: 'card', amount: 1000 })
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid')
+  expect(await dbPaidThisMonth(team.orgId)).toBe(before + 1000)
 })

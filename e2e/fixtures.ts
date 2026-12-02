@@ -114,6 +114,7 @@ export async function newQuote(page: Page) {
   await page.goto('/')
   await page.getByRole('button', { name: '+ New quote' }).click()
   await page.locator('.tpl', { hasText: 'Spring Replacement' }).click()
+  await page.getByRole('button', { name: 'Create quote' }).click()
   await expect(page).toHaveURL(/\/q\/.+/)
   return page.url().split('/q/')[1]!
 }

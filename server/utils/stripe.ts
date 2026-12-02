@@ -1,6 +1,7 @@
 import process from 'node:process'
 import Stripe from 'stripe'
 import type { H3Event } from 'h3'
+import { balanceOf, depositDue, paidTotal, paymentsOf } from '../../app/utils/payments'
 
 // Stripe, server side only. Keys live in Vercel env vars:
 //   STRIPE_SECRET_KEY      sk_test_... now; sk_live_... at go-live (no code change)
@@ -35,12 +36,18 @@ export const toCents = (dollars: number) => Math.round(Number(dollars) * 100)
 /** Customer-safe view of an invoice (no costs, no internal ids beyond what's needed). */
 export interface PublicInvoice {
   number: number
-  status: 'unpaid' | 'paid'
+  status: 'unpaid' | 'partial' | 'paid'
   createdAt: string
   description: string
   customer: { name: string, address: string }
   items: Array<{ name: string, description?: string, qty: number, price: number }>
   total: number
+  /** Deposit requested, and how much of it is still to collect. */
+  deposit: { amount: number, due: number } | null
+  paidTotal: number
+  balance: number
+  payments: Array<{ amount: number, at: string, method: string }>
+  /** The payment that completed it (for a receipt). */
   paid: { method: string, amount: number, at: string } | null
 }
 
@@ -53,19 +60,29 @@ interface InvoiceData {
   customer?: { name?: string, email?: string, address?: string }
   items?: Array<{ name?: string, description?: string, qty?: number, price?: number }>
   total?: number
-  payment?: { method?: string, amount?: number, at?: string }
+  payment?: { id?: string, method?: string, amount?: number, at?: string, by?: string, stripe?: { sessionId: string, paymentIntentId: string | null } }
+  payments?: Array<{ id?: string, method?: string, amount?: number, at?: string, by?: string, stripe?: { sessionId: string, paymentIntentId: string | null } }>
+  deposit?: { type?: 'amount' | 'percent', value?: number, amount?: number, requestedAt?: string }
 }
 
 export function publicInvoice(number: number, d: InvoiceData): PublicInvoice {
+  const inv = { total: Number(d.total) || 0, payment: d.payment as never, payments: (d.payments ?? []) as never, deposit: d.deposit as never } as never as Parameters<typeof paidTotal>[0]
+  const paid = paidTotal(inv)
+  const balance = balanceOf(inv)
+  const status: PublicInvoice['status'] = d.status === 'paid' || balance <= 0.005 ? 'paid' : paid > 0 ? 'partial' : 'unpaid'
   return {
     number,
-    status: d.status === 'paid' && d.payment ? 'paid' : 'unpaid',
+    status,
     createdAt: d.createdAt ?? '',
     description: d.description ?? '',
     customer: { name: d.customer?.name ?? '', address: d.serviceAddress || d.customer?.address || '' },
     items: (d.items ?? []).map((i) => ({ name: i.name ?? '', ...(i.description ? { description: i.description } : {}), qty: Number(i.qty) || 0, price: Number(i.price) || 0 })),
     total: Number(d.total) || 0,
-    paid: d.status === 'paid' && d.payment ? { method: d.payment.method ?? '', amount: Number(d.payment.amount) || 0, at: d.payment.at ?? '' } : null,
+    deposit: d.deposit?.amount ? { amount: Number(d.deposit.amount), due: depositDue(inv) } : null,
+    paidTotal: paid,
+    balance,
+    payments: paymentsOf(inv).map((p) => ({ amount: Number(p.amount) || 0, at: p.at, method: p.method })),
+    paid: status === 'paid' ? { method: d.payment?.method ?? '', amount: paid, at: d.payment?.at ?? paymentsOf(inv).at(-1)?.at ?? '' } : null,
   }
 }
 

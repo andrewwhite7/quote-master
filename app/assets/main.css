@@ -144,7 +144,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .chip.scheduled { background: var(--blue-soft); color: var(--blue); }
 .chip.in_progress { background: var(--gold-soft); color: var(--gold-ink); }
 .chip.completed { background: #eef1f5; color: var(--navy); }
-.chip.invoiced, .chip.unpaid { background: var(--gold-soft); color: var(--gold-ink); }
+.chip.invoiced, .chip.unpaid, .chip.partial { background: var(--gold-soft); color: var(--gold-ink); }
 .chip.paid { background: var(--green-soft); color: var(--green); }
 .chip.cancelled { background: var(--red-soft); color: var(--red); }
 .warn-box { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--gold-soft); color: var(--gold-ink); font-weight: 600; font-size: 15px; border: 1px solid #f6d79b; }

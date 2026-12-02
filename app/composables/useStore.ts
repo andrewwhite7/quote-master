@@ -2,6 +2,7 @@ import { reactive, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Invoice, Job, LineItem, PaymentMethod, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle } from '~/utils/helpers'
+import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { Sync, takeApproval, takePayment } from '~/utils/sync'
 import type { Membership } from './useSession'
@@ -209,7 +210,7 @@ function settleJobs(s: State) {
     if (!j.invoiceId) continue
     const inv = s.invoices.find((i) => i.id === j.invoiceId)
     if (inv?.status === 'paid' && j.status !== 'paid') j.status = 'paid'
-    else if (inv?.status === 'unpaid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed')) j.status = 'invoiced'
+    else if (inv && inv.status !== 'paid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed')) j.status = 'invoiced'
   }
 }
 
@@ -432,6 +433,7 @@ export function useStore() {
       jobId: j.id, quoteId: j.quoteId, customer: { ...toRaw(j.customer) }, customerId: j.customerId,
       serviceAddress: j.serviceAddress, description: j.description, items,
       total: Math.round(items.reduce((t, i) => t + (Number(i.qty) || 0) * (Number(i.price) || 0), 0) * 100) / 100,
+      payments: [],
     }
     s.invoices.unshift(inv)
     j.invoiceId = inv.id
@@ -467,15 +469,35 @@ export function useStore() {
       if (job && before) Object.assign(job, before)
     }
   }
-  /** Full payment only (v1). Marks the invoice and its job Paid. */
-  function recordPayment(inv: Invoice, method: PaymentMethod, amount: number, by: string) {
-    if (inv.status === 'paid') return
-    const now = new Date().toISOString()
-    inv.payment = { method, amount: Math.round(amount * 100) / 100, at: now, by }
-    inv.status = 'paid'
-    inv.updatedAt = now
+  /**
+   * Record one payment (a deposit, part payment, or the rest). Partial
+   * payments leave the invoice Part paid and its job Invoiced; the payment
+   * that brings the balance to zero marks both Paid.
+   */
+  function recordPayment(inv: Invoice, method: PaymentMethod, amount: number, by: string, at = new Date().toISOString()) {
+    const problem = paymentProblem(inv, amount)
+    if (problem) throw new Error(problem)
+    const payment = { id: uid(), method, amount: Math.round(amount * 100) / 100, at, by }
+    const next = applyPayment(inv, payment)
+    Object.assign(inv, { payments: next.payments, status: next.status, payment: next.payment, updatedAt: at })
     const j = s.jobs.find((x) => x.id === inv.jobId)
-    if (j) { j.status = 'paid'; j.updatedAt = now }
+    if (j) {
+      if (next.status === 'paid') j.status = 'paid'
+      else if (j.status !== 'cancelled') j.status = 'invoiced'
+      j.updatedAt = at
+    }
+    return payment
+  }
+  /** Ask for a deposit: a fixed dollar amount or a percentage of the total. */
+  function setDeposit(inv: Invoice, type: 'amount' | 'percent', value: number) {
+    const amount = depositAmountFor(inv.total, type, value)
+    if (!(amount > 0)) return removeDeposit(inv)
+    inv.deposit = { type, value: Math.max(0, value), amount, requestedAt: new Date().toISOString() }
+    inv.updatedAt = inv.deposit.requestedAt
+  }
+  function removeDeposit(inv: Invoice) {
+    delete inv.deposit
+    inv.updatedAt = new Date().toISOString()
   }
 
   function exportAll() {
@@ -511,7 +533,7 @@ export function useStore() {
     sync: syncer,
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
-    blankJob, jobFromQuote, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, deleteJob, deleteInvoice,
+    blankJob, jobFromQuote, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }
 }

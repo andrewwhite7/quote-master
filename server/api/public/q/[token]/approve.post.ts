@@ -35,6 +35,7 @@ export default defineEventHandler(async (event) => {
   if (!quote || quote.deleted) throw createError({ statusCode: 410, statusMessage: 'This quote is no longer available' })
   const data = quote.data as Record<string, unknown> & { approval?: unknown, addOns?: Array<{ id: string, selected: boolean }> }
   if (data.approval) throw createError({ statusCode: 409, statusMessage: 'This quote has already been approved' })
+  if (quoteLinkExpired(link)) throw createError({ statusCode: 410, statusMessage: 'This quote has expired. Ask us for an updated quote.' })
 
   const { ip, userAgent } = clientInfo(event)
   const at = new Date().toISOString()

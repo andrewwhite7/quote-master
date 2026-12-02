@@ -122,11 +122,23 @@ test('Save uploads the quote and its new customer right away', async ({ page, te
   await expect.poll(async () => (await admin.from('customers').select('data').eq('org_id', team.orgId).eq('id', `c_${id}`).maybeSingle()).data?.data.name).toBe('Save Button Person')
 })
 
-test('address field works as a plain input when Google suggestions are not set up', async ({ page }) => {
+test('address field still works when suggestions are unavailable', async ({ page }) => {
+  // The server says it has no Google key (or the request failed): the field
+  // must stay an ordinary input, never an error.
+  await page.route('**/api/address/suggestions*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available: false, suggestions: [] }) }))
   await newQuote(page)
   const addr = page.getByPlaceholder('123 Main St, Garland')
   await addr.fill('742 Evergreen Terrace, Garland')
   await page.waitForTimeout(600)
   await expect(page.getByRole('listbox', { name: 'Address suggestions' })).toHaveCount(0)
   await expect(addr).toHaveValue('742 Evergreen Terrace, Garland')
+})
+
+test('address suggestions: picking one fills the field', async ({ page }) => {
+  await page.route('**/api/address/suggestions*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available: true, suggestions: [{ placeId: 'p1', text: '742 Evergreen Terrace, Garland, TX' }] }) }))
+  await page.route('**/api/address/details*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available: true, address: '742 Evergreen Terrace, Garland, TX 75040' }) }))
+  await newQuote(page)
+  await page.getByPlaceholder('123 Main St, Garland').fill('742 Ever')
+  await page.getByRole('option', { name: '742 Evergreen Terrace, Garland, TX' }).click()
+  await expect(page.getByPlaceholder('123 Main St, Garland')).toHaveValue('742 Evergreen Terrace, Garland, TX 75040')
 })

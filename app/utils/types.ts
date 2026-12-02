@@ -209,6 +209,8 @@ export interface Job {
 export type PaymentMethod = 'card' | 'cash' | 'check' | 'zelle' | 'venmo'
 
 export interface Payment {
+  /** Stable id, so a payment syncs once (old payments may not have one). */
+  id?: string
   method: PaymentMethod
   amount: number
   at: string
@@ -217,13 +219,24 @@ export interface Payment {
   stripe?: { sessionId: string, paymentIntentId: string | null }
 }
 
+/** A deposit requested on an invoice: part of the total, not extra. */
+export interface Deposit {
+  type: 'amount' | 'percent'
+  /** Dollars or percent, as entered. */
+  value: number
+  /** The dollar amount, worked out when it was requested. */
+  amount: number
+  requestedAt: string
+}
+
 export interface Invoice {
   id: string
   /** Proposed by the device; the server keeps it if free or gives the next one. */
   number: number
   createdAt: string
   updatedAt: string
-  status: 'unpaid' | 'paid'
+  /** unpaid = nothing collected, partial = deposit/part payment, paid = in full. */
+  status: 'unpaid' | 'partial' | 'paid'
   jobId: string
   quoteId?: string
   customer: Customer
@@ -232,7 +245,11 @@ export interface Invoice {
   description: string
   items: LineItem[]
   total: number
-  /** Full payment only in v1. */
+  /** Deposit requested (not added to the total). */
+  deposit?: Deposit
+  /** Every payment, oldest first. `payment` is the old single-payment field. */
+  payments?: Payment[]
+  /** The payment that completed it (kept for old app versions). */
   payment?: Payment
   /** Set by the server when paid online through Stripe. */
   stripe?: { sessionId: string, paymentIntentId: string | null, eventId: string }

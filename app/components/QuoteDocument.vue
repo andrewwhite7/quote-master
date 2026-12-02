@@ -13,6 +13,7 @@
 // the ribbon marks the one option you recommend.
 import type { SharedQuote } from '~/utils/types'
 import { money, itemsTotal } from '~/utils/helpers'
+import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
 
 export interface ApprovePayload {
@@ -29,6 +30,8 @@ const props = defineProps<{
   /** 'device': handed over on your iPad/phone. 'link': the customer's own phone. */
   mode: 'device' | 'link'
   approved?: { optionId: string, signedName: string, at: string, total: number } | null
+  /** Past its valid-for date: show the quote, but no signing. */
+  expired?: boolean
   /** Link mode: the parent is sending the approval (shows a spinner / error). */
   busy?: boolean
   error?: string
@@ -60,13 +63,15 @@ const addOnTotal = computed(() => q.value.a.filter((a) => addOnSel[a.id]).reduce
 const total = computed(() => (selected.value ? itemsTotal(selected.value.items) : 0) + addOnTotal.value)
 
 const fmtDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-const validUntil = computed(() => {
-  const d = new Date(q.value.d)
-  d.setDate(d.getDate() + (q.value.b.validDays || 30))
-  return fmtDate(d)
-})
+const validUntil = computed(() => expiryLabel(q.value.d, q.value.b.validDays || 30))
 const issued = computed(() => fmtDate(new Date(q.value.d)))
 const tel = computed(() => 'tel:' + q.value.b.phone.replace(/[^\d+]/g, ''))
+const updateHref = computed(() => {
+  const subject = `Please update quote #${q.value.n}`
+  return q.value.b.email
+    ? `mailto:${q.value.b.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`Hi, could you send me an updated version of quote #${q.value.n}? Thanks.`)}`
+    : tel.value
+})
 const dollars = (n: number) => money(n).replace('$', '')
 
 // ---------------- view switching ----------------
@@ -131,7 +136,7 @@ function onScroll() {
   inView.value = best
 }
 function choose(id: string) {
-  if (!props.approved) selectedId.value = id
+  if (!props.approved && !props.expired) selectedId.value = id
 }
 
 // ---------------- approval ----------------
@@ -254,6 +259,12 @@ function confirm() {
         </div>
       </div>
 
+      <div v-if="expired && !approved" class="expired-banner" role="status">
+        <strong>This quote has expired.</strong>
+        <p>It was valid until {{ validUntil }}. Ask us for an updated quote and we'll send a new one.</p>
+        <a class="btn primary" :href="updateHref">Request an updated quote</a>
+      </div>
+
       <div v-if="q.note" class="note">
         <div class="note-from">A note from {{ q.b.preparedBy || q.b.businessName }}</div>
         {{ q.note }}
@@ -262,7 +273,7 @@ function confirm() {
       <div v-if="q.o.length > 1" class="row step-row">
         <h2 class="step"><span>1</span>{{ approved ? 'Your choice' : 'Choose your option' }}</h2>
         <span class="spacer" />
-        <button v-if="!approved" class="btn ghost sm no-print" @click="walk">One at a time</button>
+        <button v-if="!approved && !expired" class="btn ghost sm no-print" @click="walk">One at a time</button>
       </div>
 
       <div ref="track" class="options" :class="[`n${Math.min(q.o.length, 5)}`, { single: q.o.length === 1 }]" @scroll.passive="onScroll">
@@ -294,10 +305,10 @@ function confirm() {
               </tr>
             </table>
           </div>
-          <div v-if="!approved" class="pick">
+          <div v-if="!approved && !expired" class="pick">
             <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose this' }}
           </div>
-          <div v-else-if="o.id === approved.optionId" class="pick approved-pick">✓ Approved</div>
+          <div v-else-if="o.id === approved?.optionId" class="pick approved-pick">✓ Approved</div>
         </article>
       </div>
       <div v-if="q.o.length > 1" class="dots no-print">
@@ -324,7 +335,7 @@ function confirm() {
       </section>
     </main>
 
-    <div v-if="view === 'all' && !approved" class="bar no-print">
+    <div v-if="view === 'all' && !approved && !expired" class="bar no-print">
       <div class="wrap bar-inner">
         <div class="bar-text">
           <template v-if="selected">
@@ -477,6 +488,8 @@ function confirm() {
 
 /* ---------- Overview ---------- */
 .body { padding: 26px 16px calc(var(--safe-bottom) + 130px); }
+.expired-banner { margin: 0 0 20px; padding: 18px; border-radius: 16px; background: var(--gold-soft); color: var(--gold-ink); }
+.expired-banner p { margin: 6px 0 12px; }
 .note { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 22px; line-height: 1.55; color: var(--ink-2); white-space: pre-line; }
 .note-from { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin-bottom: 4px; white-space: normal; }
 .step-row { margin: 4px 0 6px; }

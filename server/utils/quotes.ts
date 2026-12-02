@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { expiresAt, isPast } from '../../app/utils/expiry'
 
 export interface OrgSettings {
   businessName?: string
@@ -17,6 +18,14 @@ export async function getOrg(orgId: string) {
   const s = (data.settings ?? {}) as OrgSettings
   return { name: data.name as string, settings: s, business: s.businessName || (data.name as string) }
 }
+
+/** When a sent quote stops accepting approvals, based on its issue date. */
+export function quoteLinkExpiresAt(link: { expires_at?: string | null, created_at?: string | null, snapshot?: unknown }) {
+  if (link.expires_at) return link.expires_at
+  const s = (link.snapshot ?? {}) as { d?: string, b?: { validDays?: number } }
+  return expiresAt(s.d || link.created_at || new Date().toISOString(), s.b?.validDays ?? 30)
+}
+export const quoteLinkExpired = (link: { expires_at?: string | null, created_at?: string | null, snapshot?: unknown }) => isPast(quoteLinkExpiresAt(link))
 
 export function appOrigin(event: H3Event) {
   return getRequestURL(event).origin
@@ -43,6 +52,7 @@ export async function upsertLink(event: H3Event, orgId: string, quoteId: string,
   const token = (existing?.token as string | undefined) ?? newToken()
   const { error } = await db.from('quote_links').upsert({
     token, org_id: orgId, quote_id: quoteId, snapshot, snapshot_hash: hash,
+    expires_at: expiresAt((snapshot as unknown as { d: string }).d, (snapshot as unknown as { b: { validDays?: number } }).b?.validDays ?? 30),
     created_by: userId, updated_at: new Date().toISOString(), revoked: false,
   }, { onConflict: 'token' })
   if (error) throw createError({ statusCode: 500, statusMessage: error.message })

@@ -88,6 +88,7 @@ test('customer page: their quotes, edits flow to drafts, new quote is pre-filled
 
   await page.getByRole('button', { name: `+ New quote for ${name}` }).click()
   await page.locator('.sheet .list-row').first().click()
+  await page.getByRole('button', { name: 'Create quote' }).click()
   await expect(page).toHaveURL(/\/q\/.+/)
   await expect(page.getByPlaceholder('Jane Smith')).toHaveValue(name)
 })

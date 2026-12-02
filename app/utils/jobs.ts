@@ -88,28 +88,4 @@ export function groupJobs(jobs: Job[], today = dayKey()): JobGroup[] {
   return order.map((k) => ({ key: k || 'none', label: dayLabel(k, today), jobs: byDay.get(k)!.sort(byWindow) }))
 }
 
-/**
- * Money collected in the month containing `now` (local time): the sum of every
- * paid invoice's payment in that month. Every payment counts once; nothing
- * here depends on quotes or on which device recorded it.
- */
-export function paidInMonth(invoices: Invoice[], now = new Date()) {
-  let total = 0
-  let count = 0
-  for (const inv of invoices) {
-    const p = inv.payment
-    if (inv.status !== 'paid' || !p) continue
-    const d = new Date(p.at)
-    if (d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth()) continue
-    total += Number(p.amount) || 0
-    count++
-  }
-  return { total: Math.round(total * 100) / 100, count }
-}
-
-export function unpaidTotals(invoices: Invoice[]) {
-  const open = invoices.filter((i) => i.status === 'unpaid')
-  return { total: open.reduce((s, i) => s + i.total, 0), count: open.length }
-}
-
 export const invoiceLabel = (n: number) => `INV-${n}`
