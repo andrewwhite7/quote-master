@@ -2,6 +2,7 @@
 // Hand-the-iPad-over view. Approval and signature save straight onto the quote.
 import { toShared } from '~/utils/share'
 import { hashOf } from '~/utils/esign'
+import { isExpired } from '~/utils/expiry'
 import type { ApprovePayload } from '~/components/QuoteDocument.vue'
 
 definePageMeta({ layout: false })
@@ -9,6 +10,7 @@ definePageMeta({ layout: false })
 const route = useRoute()
 const { state } = useStore()
 const agreement = useAgreement()
+const expired = computed(() => !!q.value && isExpired(q.value.createdAt, state.settings.validDays))
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 const shared = computed(() => q.value && toShared(q.value, state.settings))
 
@@ -26,7 +28,7 @@ async function approve(p: ApprovePayload) {
 
 <template>
   <div v-if="q && shared">
-    <QuoteDocument :quote="shared" mode="device" :approved="q.approval" @approve="approve">
+    <QuoteDocument :quote="shared" mode="device" :approved="q.approval" :expired="expired" @approve="approve">
       <template #corner>
         <NuxtLink :to="`/q/${q.id}`" class="exit no-print" aria-label="Back to editor">✕</NuxtLink>
       </template>

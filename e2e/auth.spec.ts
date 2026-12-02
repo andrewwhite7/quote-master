@@ -50,6 +50,8 @@ test.describe('signed out', () => {
   })
 
   test('Continue with Google goes to Google via Supabase', async ({ page }) => {
+    const settings = await (await fetch(`${process.env.SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: process.env.SUPABASE_ANON_KEY! } })).json() as { external?: Record<string, boolean> }
+    test.skip(!settings.external?.google, 'Google sign-in is off in this environment')
     await page.goto('/login')
     const googleReq = page.waitForRequest((r) => r.url().startsWith('https://accounts.google.com/'))
     await page.getByRole('button', { name: 'Continue with Google' }).click()

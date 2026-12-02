@@ -49,5 +49,8 @@ export default defineEventHandler(async (event) => {
     quote: link.snapshot,
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
+    expiresAt: quoteLinkExpiresAt(link),
+    // An approval is forever, even after the quote's validity ran out.
+    expired: !approval && quoteLinkExpired(link),
   }
 })

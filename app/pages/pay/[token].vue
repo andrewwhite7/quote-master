@@ -8,12 +8,16 @@ import { money } from '~/utils/helpers'
 definePageMeta({ layout: false })
 interface PublicInvoice {
   number: number
-  status: 'unpaid' | 'paid'
+  status: 'unpaid' | 'partial' | 'paid'
   createdAt: string
   description: string
   customer: { name: string, address: string }
   items: Array<{ name: string, description?: string, qty: number, price: number }>
   total: number
+  deposit: { amount: number, due: number } | null
+  paidTotal: number
+  balance: number
+  payments: Array<{ amount: number, at: string, method: string }>
   paid: { method: string, amount: number, at: string } | null
 }
 interface Resp { invoice: PublicInvoice, business: { name: string, phone: string, email: string, website: string }, canPayOnline: boolean, testMode: boolean }
@@ -28,6 +32,8 @@ const error = ref('')
 const confirming = ref(route.query.paid === '1')
 /** Stripe says this checkout was paid; our webhook just hasn't landed yet. */
 const stripePaid = ref(false)
+/** Our webhook has recorded this exact checkout on the invoice. */
+const recorded = ref(false)
 const slow = ref(false)
 const sessionId = String(route.query.session_id ?? '')
 const canceled = ref(route.query.canceled === '1')
@@ -47,14 +53,16 @@ onMounted(async () => {
     failed.value = status === 410 ? 'This invoice is no longer available.' : status === 404 ? 'We couldn’t find this invoice. Check the link, or ask for it to be sent again.' : 'This invoice didn’t load. Check your connection and try again.'
     return
   }
+  if (data.value!.invoice.deposit?.due && data.value!.invoice.deposit.due > 0 && data.value!.invoice.status !== 'paid') choice.value = 'deposit'
   if (confirming.value) waitForPayment(Date.now())
 })
 onBeforeUnmount(() => clearTimeout(poll))
 async function checkStripe() {
   if (!sessionId || stripePaid.value) return
   try {
-    const r = await $fetch<{ stripePaid: boolean }>(`/api/public/pay/${encodeURIComponent(token)}/session`, { query: { id: sessionId } })
+    const r = await $fetch<{ stripePaid: boolean, recorded: boolean }>(`/api/public/pay/${encodeURIComponent(token)}/session`, { query: { id: sessionId } })
     stripePaid.value = r.stripePaid
+    recorded.value = r.recorded
   } catch { /* try again next round */ }
 }
 /**
@@ -63,9 +71,11 @@ async function checkStripe() {
  * checkout was paid, Pay is never offered again, however long it takes.
  */
 async function waitForPayment(started: number) {
-  if (data.value?.invoice.status === 'paid') { confirming.value = false; return }
+  // The webhook has applied this checkout: show the result, paid in full or
+  // part paid (a deposit leaves a balance).
+  if (recorded.value || data.value?.invoice.status === 'paid') { confirming.value = false; return }
   const waited = Date.now() - started
-  if (waited < 90_000 || waited % 30_000 < 5000) await checkStripe() // ask Stripe every round at first, then every ~30s
+  if (waited < 120_000 || waited % 30_000 < 5000) await checkStripe() // ask Stripe every round for 2 minutes, then every ~30s
   slow.value = waited > 20_000
   // Not confirmed by Stripe after 2 minutes (e.g. someone opened the return
   // address by hand): stop waiting and show the invoice as it is.
@@ -74,11 +84,23 @@ async function waitForPayment(started: number) {
   poll = setTimeout(async () => { try { await load() } catch { /* keep trying */ } waitForPayment(started) }, every)
 }
 
+const choice = ref<'deposit' | 'balance' | 'custom'>('balance')
+const custom = ref<number | string>('')
+const amountToPay = computed(() => {
+  const inv = data.value?.invoice
+  if (!inv) return 0
+  if (choice.value === 'deposit' && inv.deposit) return Math.min(inv.deposit.due, inv.balance)
+  if (choice.value === 'custom') return Math.round((Number(custom.value) || 0) * 100) / 100
+  return inv.balance
+})
+const amountOk = computed(() => amountToPay.value >= 0.5 && amountToPay.value <= (data.value?.invoice.balance ?? 0) + 0.005)
 async function pay() {
+  if (!amountOk.value) { error.value = `Enter an amount between $0.50 and ${money(data.value?.invoice.balance ?? 0)}.`; return }
   busy.value = true
   error.value = ''
   try {
-    const r = await $fetch<{ url: string }>(`/api/public/pay/${encodeURIComponent(token)}/checkout`, { method: 'POST' })
+    const kind = choice.value === 'custom' ? 'custom' : choice.value
+    const r = await $fetch<{ url: string }>(`/api/public/pay/${encodeURIComponent(token)}/checkout`, { method: 'POST', body: { amount: amountToPay.value, kind } })
     location.href = r.url
   } catch (e) {
     const err = e as { data?: { statusMessage?: string }, statusCode?: number }
@@ -110,7 +132,7 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
               <h1>INV-{{ data.invoice.number }}</h1>
             </div>
             <span class="spacer" />
-            <span class="badge" :class="data.invoice.status" data-testid="pay-status">{{ data.invoice.status === 'paid' ? 'Paid' : 'Due' }}</span>
+            <span class="badge" :class="data.invoice.status" data-testid="pay-status">{{ data.invoice.status === 'paid' ? 'Paid' : data.invoice.status === 'partial' ? 'Part paid' : 'Due' }}</span>
           </div>
           <div class="meta">
             <div><strong>{{ data.invoice.customer.name }}</strong></div>
@@ -124,7 +146,14 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
               <td class="num">{{ money(it.qty * it.price) }}</td>
             </tr>
             <tr class="total"><td>Total</td><td class="num" data-testid="pay-total">{{ money(data.invoice.total) }}</td></tr>
+            <template v-if="data.invoice.paidTotal > 0 && data.invoice.status !== 'paid'">
+              <tr><td>Paid so far</td><td class="num">−{{ money(data.invoice.paidTotal) }}</td></tr>
+              <tr class="total"><td>Balance due</td><td class="num">{{ money(data.invoice.balance) }}</td></tr>
+            </template>
           </table>
+          <p v-if="data.invoice.deposit && data.invoice.status !== 'paid'" class="deposit-line">
+            Deposit requested: <strong>{{ money(data.invoice.deposit.amount) }}</strong><template v-if="data.invoice.deposit.due > 0"> ({{ money(data.invoice.deposit.due) }} still due)</template>
+          </p>
 
           <!-- Paid: no way to pay again -->
           <div v-if="data.invoice.status === 'paid'" class="paid" role="status">
@@ -145,7 +174,19 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
           <template v-else>
             <p v-if="canceled" class="note">Payment canceled. You haven’t been charged.</p>
             <p v-if="route.query.paid === '1'" class="note">We couldn’t confirm a payment yet. If you were charged, there’s no need to pay again; call us and we’ll check.</p>
-            <button v-if="data.canPayOnline" class="btn green block pay-btn" :disabled="busy" @click="pay">{{ busy ? 'Opening secure checkout…' : `Pay ${money(data.invoice.total)}` }}</button>
+            <div v-if="data.canPayOnline && data.invoice.deposit && data.invoice.deposit.due > 0" class="choices" role="radiogroup" aria-label="How much to pay">
+              <button type="button" role="radio" :aria-checked="choice === 'deposit'" class="choice" :class="{ on: choice === 'deposit' }" @click="choice = 'deposit'">
+                Pay deposit<strong>{{ money(Math.min(data.invoice.deposit.due, data.invoice.balance)) }}</strong>
+              </button>
+              <button type="button" role="radio" :aria-checked="choice === 'balance'" class="choice" :class="{ on: choice === 'balance' }" @click="choice = 'balance'">
+                Pay in full<strong>{{ money(data.invoice.balance) }}</strong>
+              </button>
+              <button type="button" role="radio" :aria-checked="choice === 'custom'" class="choice" :class="{ on: choice === 'custom' }" @click="choice = 'custom'">
+                Another amount<strong>You choose</strong>
+              </button>
+            </div>
+            <label v-if="data.canPayOnline && choice === 'custom'" class="custom-amt"><span>Amount to pay</span><input v-model="custom" class="input" type="number" inputmode="decimal" min="0.50" step="0.01" :max="data.invoice.balance" aria-label="Amount to pay"></label>
+            <button v-if="data.canPayOnline" class="btn green block pay-btn" :disabled="busy || !amountOk" @click="pay">{{ busy ? 'Opening secure checkout…' : `Pay ${money(amountToPay)}` }}</button>
             <p v-else class="note">To pay, call <a :href="`tel:${tel}`">{{ data.business.phone }}</a>.</p>
             <p v-if="error" class="err" role="alert">{{ error }}</p>
             <p v-if="data.canPayOnline" class="secure muted small">Secure card payment by Stripe. We never see your card number.</p>
@@ -179,6 +220,14 @@ h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; color: var(--nav
 .items .num { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
 .items .total td { border-top: 2px solid var(--navy); font-weight: 800; font-size: 20px; padding-top: 14px; }
 .small { font-size: 14px; }
+.deposit-line { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--gold-soft); color: var(--gold-ink); }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 18px; }
+.choice { min-height: 68px; border-radius: 14px; border: 2px solid var(--line); background: #fff; font-weight: 700; color: var(--ink-2); display: grid; gap: 2px; align-content: center; }
+.choice strong { font-size: 18px; color: var(--navy); }
+.choice.on { border-color: var(--green); background: var(--green-soft); }
+.choice.on strong { color: var(--green); }
+.custom-amt { display: block; margin-top: 12px; }
+.custom-amt span { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
 .pay-btn { margin-top: 20px; min-height: 60px; font-size: 20px; font-weight: 800; border-radius: 16px; }
 .pay-btn:disabled { opacity: .7; }
 .paid { margin-top: 20px; display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: 16px; background: var(--green-soft); color: var(--green); font-size: 19px; }

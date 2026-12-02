@@ -17,16 +17,18 @@ const approved = ref<Approved | null>(null)
 const failed = ref('')
 const busy = ref(false)
 const error = ref('')
+const expired = ref(false)
 
 onMounted(async () => {
   try {
     // Opening your own link while signed in (to check it) doesn't count as a view.
     const { data: { session } } = await useSupabaseClient().auth.getSession()
     const headers = session ? { Authorization: `Bearer ${session.access_token}` } : undefined
-    const r = await $fetch<{ quote: SharedQuote, hash: string, approved: Approved | null }>(`/api/public/q/${encodeURIComponent(token)}`, { headers })
+    const r = await $fetch<{ quote: SharedQuote, hash: string, approved: Approved | null, expiresAt: string, expired: boolean }>(`/api/public/q/${encodeURIComponent(token)}`, { headers })
     quote.value = r.quote
     hash.value = r.hash
     approved.value = r.approved
+    expired.value = r.expired
     useHead({ title: `Quote #${r.quote.n} · ${r.quote.b.businessName}` })
   } catch (e) {
     const status = (e as { statusCode?: number }).statusCode
@@ -54,7 +56,7 @@ async function approve(p: ApprovePayload) {
 </script>
 
 <template>
-  <QuoteDocument v-if="quote" :quote="quote" mode="link" :approved="approved" :busy="busy" :error="error" @approve="approve" />
+  <QuoteDocument v-if="quote" :quote="quote" mode="link" :approved="approved" :expired="expired" :busy="busy" :error="error" @approve="approve" />
   <div v-else-if="failed" class="page empty" style="padding-top:80px">
     <h2>{{ failed }}</h2>
   </div>

@@ -43,7 +43,7 @@ async function pay(page: Page, method: string, amount?: number) {
   await page.getByRole('button', { name: 'Record payment' }).click()
   await page.getByRole('radio', { name: method }).click()
   if (amount != null) await page.getByRole('spinbutton', { name: 'Amount' }).fill(String(amount))
-  await page.getByRole('button', { name: 'Mark paid' }).click()
+  await page.getByRole('button', { name: /^Record \$/ }).click()
 }
 
 test('approved quote → job → assigned → Sunday warning → complete → invoice → paid; revenue goes up', async ({ page, team }, info) => {
@@ -121,10 +121,10 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   expect(money(await page.getByTestId('invoice-total').innerText())).toBe(approvedTotal) // invoice total = quote total
 
   // 6. Full payment only.
-  await pay(page, 'Cash', 100)
-  await expect(page.getByRole('alert')).toContainText('Partial payments aren’t supported yet')
+  await pay(page, 'Cash', approvedTotal + 1)
+  await expect(page.getByRole('alert')).toContainText('more than the') // can't overpay
   await page.getByRole('spinbutton', { name: 'Amount' }).fill(String(approvedTotal))
-  await page.getByRole('button', { name: 'Mark paid' }).click()
+  await page.getByRole('button', { name: /^Record \$/ }).click()
   await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
   await expect(page.locator('.paid-banner')).toContainText('by Cash')
 
@@ -331,4 +331,31 @@ test('techs don’t see delete for jobs or invoices', async ({ page, browser, te
   await tp.getByRole('button', { name: 'More' }).click()
   await expect(tp.getByRole('button', { name: /Delete job/ })).toHaveCount(0)
   await ctx.close()
+})
+
+
+test('deposit and partial payments: part paid, then paid in full', async ({ page, team }) => {
+  const jobId = await directJob(page, `Deposit ${rand()}`, 1000)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invoiceId = page.url().split('/invoices/')[1]!
+  await page.getByRole('button', { name: 'Request deposit' }).click()
+  await page.getByRole('button', { name: 'Percentage' }).click()
+  await page.getByLabel('Deposit value').fill('25')
+  await page.getByRole('button', { name: 'Save deposit' }).click()
+  await expect(page.getByText('Deposit requested')).toBeVisible()
+  await pay(page, 'Cash', 250)
+  await expect(page.getByTestId('invoice-status')).toHaveText('Part paid')
+  await expect(page.getByTestId('balance-row')).toHaveText('$750')
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('invoiced')
+  await page.getByRole('button', { name: /Record payment ·/ }).click()
+  await expect(page.getByRole('button', { name: /^Record \$/ })).toContainText('$750')
+  await page.getByRole('radio', { name: 'Check' }).click()
+  await page.getByRole('button', { name: /^Record \$/ }).click()
+  await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.payments?.length).toBe(2)
+  const inv = (await dbRow('invoices', team.orgId, invoiceId))!
+  expect(inv.data.payments.map((x: { amount: number }) => x.amount)).toEqual([250, 750])
+  expect(inv.data.payment).toMatchObject({ method: 'check', amount: 1000 })
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid')
 })

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Quote, QuoteStatus } from '~/utils/types'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
-import { byWindow, dayKey, dayLabel, JOB_STATUS_LABEL, jobTotal, paidInMonth, unpaidTotals } from '~/utils/jobs'
+import { byWindow, dayKey, dayLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
+import { paidInMonth, unpaidTotals } from '~/utils/payments'
 
 const { state, newQuote, deleteQuote } = useStore()
 const router = useRouter()
@@ -47,10 +48,17 @@ function range(q: Quote) {
 }
 const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
 
-function start(templateId?: string) {
-  const q = newQuote(templateId)
+// Nothing is created until "Create quote": tapping a template and then
+// changing your mind (Back / Cancel / swipe the sheet away) leaves no draft.
+const picked = ref<string | null | undefined>(undefined)
+function startPicked() {
+  if (picked.value === undefined) return
+  const q = newQuote(picked.value ?? undefined)
+  choosing.value = false
+  picked.value = undefined
   router.push(`/q/${q.id}`)
 }
+watch(choosing, (open) => { if (!open) picked.value = undefined })
 </script>
 
 <template>
@@ -90,7 +98,7 @@ function start(templateId?: string) {
         </NuxtLink>
         <NuxtLink to="/jobs" class="stat">
           <span class="stat-n gold tabular">{{ money(stats.unpaid.total) }}</span>
-          <span class="stat-l">Unpaid invoices ({{ stats.unpaid.count }})</span>
+          <span class="stat-l">Still owed ({{ stats.unpaid.count }})</span>
         </NuxtLink>
       </div>
 
@@ -145,17 +153,23 @@ function start(templateId?: string) {
         <div class="grab" />
         <div class="sheet-head"><h2>New quote</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
         <div class="tpls">
-          <button v-for="t in state.templates" :key="t.id" class="tpl" @click="start(t.id)">
+          <button v-for="t in state.templates" :key="t.id" class="tpl" :class="{ picked: picked === t.id }" :aria-pressed="picked === t.id" @click="picked = t.id">
             <span class="tpl-cat">{{ t.category }}</span>
             <strong>{{ t.name }}</strong>
             <span class="muted">{{ t.options.length }} option{{ t.options.length === 1 ? '' : 's' }}<template v-if="t.options.length"> · from {{ money(Math.min(...t.options.map(optionTotal))) }}</template></span>
           </button>
-          <button class="tpl blank" @click="start()">
+          <button class="tpl blank" :class="{ picked: picked === null }" :aria-pressed="picked === null" @click="picked = null">
             <span class="tpl-cat">Blank</span>
             <strong>Start from scratch</strong>
             <span class="muted">Build options from your pricebook</span>
           </button>
         </div>
+        <div v-if="picked !== undefined" class="pick-foot">
+          <span class="muted grow">{{ picked === null ? 'Blank quote' : state.templates.find((t) => t.id === picked)?.name }}</span>
+          <button class="btn" @click="choosing = false">Cancel</button>
+          <button class="btn primary" @click="startPicked">Create quote</button>
+        </div>
+        <p v-else class="muted" style="margin:12px 4px 0;font-size:14px">Pick a template, then Create quote. Nothing is saved until then.</p>
         <NuxtLink to="/pricebook?tab=templates" class="btn ghost block" style="margin-top:8px">Manage templates</NuxtLink>
       </div>
     </div>
@@ -192,4 +206,7 @@ function start(templateId?: string) {
 .tpl .muted { font-size: 13px; }
 .tpl-cat { font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); }
 .tpl.blank { border-style: dashed; background: var(--bg); }
+.tpl.picked { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.pick-foot { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.pick-foot .grow { flex: 1; min-width: 0; font-weight: 600; }
 </style>

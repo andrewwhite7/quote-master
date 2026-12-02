@@ -3,13 +3,14 @@
 // payments are v2) and marks the invoice and its job Paid.
 import type { PaymentMethod } from '~/utils/types'
 import { invoiceLabel, methodLabel, PAYMENT_METHODS } from '~/utils/jobs'
+import { balanceOf, depositDue, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 
 definePageMeta({ layout: false })
 const route = useRoute()
 const router = useRouter()
-const { state, sync, recordPayment, deleteInvoice } = useStore()
+const { state, sync, recordPayment, deleteInvoice, setDeposit, removeDeposit } = useStore()
 const api = useApi()
 const { can } = useSession()
 const { session } = useSession()
@@ -19,21 +20,52 @@ const toast = useToast()
 const inv = computed(() => state.invoices.find((i) => i.id === route.params.id))
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
 const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+const payments = computed(() => inv.value ? paymentsOf(inv.value) : [])
+const paid = computed(() => inv.value ? paidTotal(inv.value) : 0)
+const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
+const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
+const statusLabel = computed(() => inv.value?.status === 'paid' ? 'Paid' : inv.value?.status === 'partial' ? 'Part paid' : 'Unpaid')
+const paidBy = computed(() => [...new Set(payments.value.map((p) => methodLabel(p.method)))].join(' + '))
+const afterDeposit = computed(() => inv.value?.deposit && depDue.value > 0 ? Math.max(0, balance.value - depDue.value) : balance.value)
 const recordedBy = computed(() => {
-  const by = inv.value?.payment?.by
+  const by = payments.value.at(-1)?.by
   if (!by) return ''
   if (by === 'stripe') return 'Stripe (paid online)'
   if (by === session.member?.userId) return 'you'
   const m = members.value.find((x) => x.userId === by)
   return m ? memberLabel(m) : 'a team member'
 })
-
-// ---- record payment
-const paying = ref(route.query.pay === '1' && inv.value?.status === 'unpaid')
+// ---- record payment (deposit, part payment, or the rest)
+const paying = ref(route.query.pay === '1' && inv.value?.status !== 'paid')
 const method = ref<PaymentMethod | ''>('')
-const amount = ref<number | string>(inv.value?.total ?? 0)
+const amount = ref<number | string>(inv.value ? balanceOf(inv.value) : 0)
 const error = ref('')
-watch(paying, (open) => { if (open) { error.value = ''; amount.value = inv.value?.total ?? 0 } })
+watch(paying, (open) => {
+  if (!open || !inv.value) return
+  error.value = ''
+  amount.value = depDue.value > 0 ? depDue.value : balanceOf(inv.value)
+})
+// ---- deposit requested on the invoice
+const depositOpen = ref(false)
+const depType = ref<'amount' | 'percent'>('amount')
+const depValue = ref<number | string>('')
+const depPreview = computed(() => {
+  const v = Number(depValue.value)
+  if (!Number.isFinite(v) || !inv.value) return 0
+  return depType.value === 'percent' ? Math.min(inv.value.total, Math.round(inv.value.total * Math.min(100, Math.max(0, v))) / 100) : Math.min(inv.value.total, Math.max(0, Math.round(v * 100) / 100))
+})
+function openDeposit() {
+  if (!inv.value) return
+  depType.value = inv.value.deposit?.type ?? 'amount'
+  depValue.value = inv.value.deposit?.value ?? ''
+  depositOpen.value = true
+}
+function saveDeposit() {
+  if (!inv.value || !(depPreview.value > 0)) return
+  setDeposit(inv.value, depType.value, Number(depValue.value))
+  depositOpen.value = false
+  toast.show(`Deposit of ${money(inv.value.deposit!.amount)} requested`)
+}
 // ---- customer pay link and email
 const linkBusy = ref(false)
 const payUrl = ref('')
@@ -84,11 +116,11 @@ function pay() {
   error.value = ''
   const a = Math.round(Number(amount.value) * 100) / 100
   if (!method.value) { error.value = 'Pick how they paid.'; return }
-  if (!Number.isFinite(a) || a <= 0) { error.value = 'Enter the amount paid.'; return }
-  if (Math.abs(a - i.total) >= 0.005) { error.value = `Partial payments aren’t supported yet. Enter the full ${money(i.total)}.`; return }
+  const problem = paymentProblem(i, a)
+  if (problem) { error.value = problem; return }
   recordPayment(i, method.value, a, session.member?.userId ?? '')
   paying.value = false
-  toast.show(`Paid · ${money(a)} by ${methodLabel(method.value)}`)
+  toast.show(i.status === 'paid' ? `Paid in full · ${money(paidTotal(i))} by ${methodLabel(method.value)}` : `${money(a)} recorded by ${methodLabel(method.value)} · ${money(balanceOf(i))} still due`)
   if (route.query.pay) router.replace({ query: {} })
 }
 </script>
@@ -103,26 +135,50 @@ function pay() {
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
       <div class="card head">
         <div class="row">
-          <span class="chip big-chip" :class="inv.status" data-testid="invoice-status">{{ inv.status === 'paid' ? 'Paid' : 'Unpaid' }}</span>
+          <span class="chip big-chip" :class="inv.status" data-testid="invoice-status">{{ statusLabel }}</span>
           <span class="spacer" />
           <span class="muted">{{ fmt(inv.createdAt) }}</span>
         </div>
         <div class="amount tabular" data-testid="invoice-total">{{ money(inv.total) }}</div>
+        <div v-if="inv.status === 'partial'" class="part-line" data-testid="balance">{{ money(paid) }} paid · <strong>{{ money(balance) }}</strong> still due</div>
         <div class="bill">
           <strong>{{ inv.customer.name }}</strong>
           <div v-if="inv.serviceAddress" class="muted">{{ inv.serviceAddress }}</div>
           <div v-if="inv.customer.phone || inv.customer.email" class="muted">{{ [inv.customer.phone, inv.customer.email].filter(Boolean).join(' · ') }}</div>
         </div>
-        <button v-if="inv.status === 'unpaid'" class="btn green block next" @click="paying = true">Record payment</button>
-        <div v-else-if="inv.payment" class="paid-banner">
-          ✓ Paid {{ money(inv.payment.amount) }} by {{ methodLabel(inv.payment.method) }}
-          <div class="paid-sub">{{ fmt(inv.payment.at) }}<template v-if="recordedBy"> · recorded by {{ recordedBy }}</template></div>
+        <button v-if="inv.status !== 'paid'" class="btn green block next" @click="paying = true">Record payment{{ balance ? ` · ${money(balance)} due` : '' }}</button>
+        <div v-else class="paid-banner">
+          ✓ Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
+          <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
         </div>
       </div>
 
       <p v-if="inv.stripeDuplicates?.length" class="warn-box" role="alert" style="margin-top:12px">
-        ⚠️ Paid twice: {{ inv.stripeDuplicates.length }} extra card payment{{ inv.stripeDuplicates.length > 1 ? 's' : '' }} came in through Stripe after this was already paid ({{ inv.stripeDuplicates.map((d) => money(d.amount)).join(', ') }}). Refund it in the Stripe dashboard.
+        ⚠ Paid twice: {{ inv.stripeDuplicates.length }} extra card payment{{ inv.stripeDuplicates.length > 1 ? 's' : '' }} came in through Stripe after this was already paid ({{ inv.stripeDuplicates.map((d) => money(d.amount)).join(', ') }}). Refund it in the Stripe dashboard.
       </p>
+
+      <div class="section-title">
+        Payments <span class="count">{{ payments.length }}</span>
+        <span class="spacer" />
+        <button v-if="inv.status !== 'paid'" class="btn ghost sm" style="text-transform:none;letter-spacing:0" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</button>
+      </div>
+      <div class="list">
+        <div v-if="inv.deposit" class="list-row">
+          <span class="grow"><strong>Deposit requested</strong><div class="sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
+          <span class="tabular" style="font-weight:700">{{ money(inv.deposit.amount) }}</span>
+          <button class="btn ghost sm" style="margin-left:6px" @click="removeDeposit(inv)">Remove</button>
+        </div>
+        <div v-for="p in payments" :key="p.id || p.at" class="list-row">
+          <span class="grow"><strong>{{ methodLabel(p.method) }}</strong><div class="sub">{{ fmt(p.at) }}<template v-if="p.by === 'stripe'"> · online</template></div></span>
+          <span class="tabular" style="font-weight:700">{{ money(p.amount) }}</span>
+        </div>
+        <div v-if="!payments.length" class="list-row muted">No payments yet</div>
+        <div v-if="inv.status !== 'paid'" class="list-row balance-row">
+          <span class="grow"><strong>{{ inv.deposit && depDue > 0 ? 'After deposit' : 'Balance due' }}</strong><div v-if="inv.deposit && depDue > 0" class="sub">{{ money(balance) }} − {{ money(depDue) }} deposit</div></span>
+          <strong class="tabular" data-testid="balance-row">{{ money(afterDeposit) }}</strong>
+        </div>
+      </div>
+
       <div class="section-title">Send to customer</div>
       <div class="list">
         <button class="list-row" :disabled="linkBusy || !hasEmail" @click="emailInvoice">
@@ -151,9 +207,24 @@ function pay() {
       <div class="sheet" role="alertdialog" aria-labelledby="del-h">
         <div class="grab" />
         <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">Delete a paid invoice?</h2>
-        <p style="margin:0 0 16px;color:var(--ink-2)">{{ invoiceLabel(inv.number) }} was paid {{ money(inv.payment?.amount ?? inv.total) }}{{ inv.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month and puts the job back to Completed.{{ inv.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</p>
+        <p style="margin:0 0 16px;color:var(--ink-2)">{{ invoiceLabel(inv.number) }} was paid {{ money(paid) }}{{ inv.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month and puts the job back to Completed.{{ inv.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</p>
         <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete invoice</button>
         <button class="btn block" style="margin-top:8px;min-height:54px" @click="confirmingDelete = false">Keep it</button>
+      </div>
+    </div>
+    <div v-if="depositOpen" class="sheet-backdrop" @click.self="depositOpen = false">
+      <div class="sheet">
+        <div class="grab" />
+        <div class="sheet-head"><h2>Request a deposit</h2><button class="btn ghost sm" @click="depositOpen = false">Cancel</button></div>
+        <div class="pills" role="group" aria-label="Deposit type">
+          <button :class="{ on: depType === 'amount' }" style="text-transform:none" @click="depType = 'amount'">Dollar amount</button>
+          <button :class="{ on: depType === 'percent' }" style="text-transform:none" @click="depType = 'percent'">Percentage</button>
+        </div>
+        <label class="field" style="margin-top:12px"><span>{{ depType === 'percent' ? 'Percent of the total' : 'Amount' }}</span>
+          <input v-model="depValue" class="input amount-in tabular" type="number" inputmode="decimal" min="0" step="0.01" :placeholder="depType === 'percent' ? '50' : '500'" aria-label="Deposit value">
+        </label>
+        <p class="muted" style="margin:8px 2px 0">Asks for {{ money(depPreview) }} of {{ money(inv.total) }}. It’s part of the total, not extra.</p>
+        <button class="btn primary block next" style="margin-top:16px" :disabled="!(depPreview > 0)" @click="saveDeposit">Save deposit</button>
       </div>
     </div>
     <div v-if="paying" class="sheet-backdrop" @click.self="paying = false">
@@ -165,10 +236,14 @@ function pay() {
             <button v-for="m in PAYMENT_METHODS" :key="m.id" type="button" role="radio" :aria-checked="method === m.id" class="method" :class="{ on: method === m.id }" @click="method = m.id">{{ m.label }}</button>
           </div>
         </div>
-        <label class="field" style="margin-top:14px"><span>Amount</span><input v-model="amount" class="input amount-in tabular" type="number" inputmode="decimal" step="0.01" min="0" aria-label="Amount"></label>
-        <p class="muted" style="font-size:14px;margin:6px 2px 0">Full payment of {{ money(inv.total) }}. Partial payments come later.</p>
+        <div v-if="depDue > 0 || paid > 0" class="quick">
+          <button v-if="depDue > 0" type="button" class="btn soft" style="text-transform:none" @click="amount = depDue">Deposit due {{ money(depDue) }}</button>
+          <button type="button" class="btn soft" style="text-transform:none" @click="amount = balance">Full balance {{ money(balance) }}</button>
+        </div>
+        <label class="field" style="margin-top:14px"><span>Amount (balance {{ money(balance) }})</span><input v-model="amount" class="input amount-in tabular" type="number" inputmode="decimal" step="0.01" min="0" :max="balance" aria-label="Amount"></label>
+        <p class="muted" style="font-size:14px;margin:6px 2px 0">Deposits and part payments are fine. The invoice is Paid once the balance reaches zero.</p>
         <p v-if="error" class="err" role="alert">{{ error }}</p>
-        <button class="btn green block next" style="margin-top:16px" @click="pay">Mark paid</button>
+        <button class="btn green block next" style="margin-top:16px" @click="pay">Record {{ money(Number(amount) || 0) }}</button>
       </div>
     </div>
   </div>
@@ -188,6 +263,11 @@ function pay() {
 .method { min-height: 60px; border-radius: 14px; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 700; color: var(--ink-2); }
 .method.on { border-color: var(--green); background: var(--green-soft); color: var(--green); }
 .amount-in { font-size: 24px; font-weight: 700; }
+.part-line { font-size: 17px; margin: -4px 0 12px; color: var(--ink-2); }
+.part-line strong { color: var(--gold-ink); }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.balance-row { background: var(--bg); font-size: 17px; }
+.quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: 17px; }
 .ico { width: 36px; height: 36px; border-radius: 10px; background: var(--bg); display: grid; place-items: center; font-size: 18px; flex: 0 0 36px; }

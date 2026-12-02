@@ -2,6 +2,7 @@
 // The job screen. Made for a driveway: the next step is one big button.
 import type { JobStatus } from '~/utils/types'
 import { dayLabel, invoiceLabel, isSunday, JOB_FLOW, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
+import { balanceOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { digits } from '~/utils/customers'
 
@@ -38,7 +39,7 @@ const next = computed<{ label: string, run: () => void, tone: string } | null>((
     case 'scheduled': return { label: '▶  Start job', tone: 'blue', run: () => setStatus('in_progress') }
     case 'in_progress': return { label: '✓  Complete & invoice', tone: 'green', run: completeAndInvoice }
     case 'completed': return { label: 'Create invoice', tone: 'green', run: completeAndInvoice }
-    case 'invoiced': return { label: `Record payment · ${money(invoice.value?.total ?? total.value)}`, tone: 'green', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) }
+    case 'invoiced': return { label: `Record payment · ${money(invoice.value ? balanceOf(invoice.value) : total.value)} due`, tone: 'green', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) }
     case 'cancelled': return { label: 'Reopen job', tone: 'blue', run: () => setStatus('scheduled') }
     default: return null
   }
@@ -138,7 +139,7 @@ async function confirmAgain() {
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><span class="chev">›</span></NuxtLink>
         <NuxtLink v-if="invoice" :to="`/invoices/${invoice.id}`" class="list-row">
           <span class="grow"><strong>Invoice {{ invoiceLabel(invoice.number) }}</strong><div class="sub">{{ money(invoice.total) }}</div></span>
-          <span class="chip" :class="invoice.status">{{ invoice.status === 'paid' ? 'Paid' : 'Unpaid' }}</span>
+          <span class="chip" :class="invoice.status">{{ invoice.status === 'paid' ? 'Paid' : invoice.status === 'partial' ? 'Part paid' : 'Unpaid' }}</span>
         </NuxtLink>
         <div v-if="job.confirmation" class="list-row"><span class="grow"><strong>Confirmation emailed</strong><div class="sub">{{ job.confirmation.to }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
         <div v-if="!quote && !invoice && !job.confirmation" class="list-row muted">Nothing linked yet</div>
