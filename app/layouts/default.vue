@@ -39,7 +39,7 @@ const tabs = [
 }
 .tab {
   flex: 0 1 140px; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  font-size: 11px; font-weight: 600; color: var(--ink-3); border-radius: 12px;
+  font-size: var(--text-xs); font-weight: 600; color: var(--ink-3); border-radius: var(--radius-md);
 }
 .tab.on { color: var(--navy); }
 .tab.on svg { stroke-width: 2.2; }

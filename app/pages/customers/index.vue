@@ -78,5 +78,5 @@ const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0
 <style scoped>
 .cline { border-bottom: 1px solid var(--line-2); }
 .cline:last-child { border-bottom: 0; }
-.avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--navy-soft); color: var(--navy); }
+.avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: var(--text-body); background: var(--navy-soft); color: var(--navy); }
 </style>

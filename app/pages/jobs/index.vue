@@ -53,9 +53,9 @@ const groups = computed(() => {
 </template>
 
 <style scoped>
-.new { border-radius: 22px; }
-.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.new { border-radius: var(--radius-xl); }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--text-xs); letter-spacing: 0; }
 .section-title.today { color: var(--blue); }
-.when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: 13px; color: var(--navy); }
+.when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--text-sm); color: var(--color-primary); }
 .chip { text-transform: none; }
 </style>

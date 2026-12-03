@@ -176,8 +176,8 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
 .off { opacity: .55; }
 .list-row:disabled { opacity: 1; cursor: default; }
 .list-row.off:disabled { opacity: .55; }
-.err { margin: 10px 0; padding: 12px 14px; border-radius: 12px; background: var(--red-soft); color: var(--red); font-weight: 600; font-size: 14px; }
+.err { margin: 10px 0; padding: 12px 14px; border-radius: var(--radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; font-size: var(--text-md); }
 .done { display: grid; gap: 10px; text-align: center; padding: 8px 0; }
 .done p { margin: 0 0 6px; line-height: 1.45; }
-.tick { width: 52px; height: 52px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; font-size: 24px; font-weight: 900; margin: 0 auto 4px; }
+.tick { width: 52px; height: 52px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; font-size: var(--text-2xl); font-weight: 900; margin: 0 auto 4px; }
 </style>

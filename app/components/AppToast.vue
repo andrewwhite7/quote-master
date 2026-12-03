@@ -20,11 +20,11 @@ function act() {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 80;
   bottom: calc(var(--safe-bottom) + var(--tabbar) + 18px);
   display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px);
-  background: var(--ink); color: #fff; padding: 6px 6px 6px 18px; min-height: 48px; border-radius: 14px;
+  background: var(--ink); color: var(--color-on-primary); padding: 6px 6px 6px 18px; min-height: 48px; border-radius: var(--radius-lg);
   font-weight: 600; box-shadow: var(--shadow-lg);
 }
 .app-toast:not(:has(.act)) { padding-right: 18px; }
-.act { min-height: 38px; padding: 0 14px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .14); color: #8ec2ff; font-weight: 700; font-size: 15px; }
+.act { min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius-md); background: rgba(255, 255, 255, .14); color: var(--color-inverse-primary); font-weight: 700; font-size: var(--text-body); }
 .t-enter-active, .t-leave-active { transition: opacity .2s, transform .2s; }
 .t-enter-from, .t-leave-to { opacity: 0; transform: translate(-50%, 12px); }
 </style>

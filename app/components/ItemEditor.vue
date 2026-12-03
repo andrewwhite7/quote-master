@@ -113,10 +113,10 @@ function remove() {
 </template>
 
 <style scoped>
-.sheet-head h2 { font-size: 17px; }
-.gm { font-style: normal; font-size: 11px; font-weight: 700; color: var(--green); background: var(--green-soft); padding: 2px 7px; border-radius: 999px; margin-left: 6px; }
-.variant { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: 12px; margin-bottom: 8px; }
-.variant .input { background: #fff; }
+.sheet-head h2 { font-size: var(--text-lg); }
+.gm { font-style: normal; font-size: var(--text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); padding: 2px 7px; border-radius: var(--radius-full); margin-left: 6px; }
+.variant { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--radius-md); margin-bottom: 8px; }
+.variant .input { background: var(--color-surface); }
 .v-nums { display: flex; gap: 8px; align-items: center; }
 .v-nums .money-in { flex: 1; }
 .cost .input { color: var(--ink-2); }

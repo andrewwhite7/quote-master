@@ -61,7 +61,7 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 
     <div v-if="open" class="body">
       <div class="grid2">
-        <label class="field"><span>Tier label</span><input v-model="o.tier" class="input" placeholder="Good / Better / Best"></label>
+        <label class="field"><span>Tier label</span><input v-model="o.tier" class="input" placeholder="e.g. Good, Better, Best"></label>
         <label class="field"><span>Option name</span><input v-model="o.name" class="input" placeholder="e.g. Protect"></label>
       </div>
       <label class="field"><span>One-line pitch</span><input v-model="o.tagline" class="input" placeholder="Why someone picks this one"></label>
@@ -75,7 +75,7 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
       <div class="lbl">Line items</div>
       <div class="items">
         <div v-for="(it, i) in o.items" :key="it.id" class="item">
-          <input v-model="it.name" class="input iname" placeholder="Item name">
+          <input v-model="it.name" class="input iname" aria-label="Item name" placeholder="e.g. High-Cycle Springs - Pair">
           <div class="nums">
             <label class="mini"><span>Qty</span><input :value="it.qty" class="input qty tabular" inputmode="decimal" @input="it.qty = num(($event.target as HTMLInputElement).value)"></label>
             <label class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
@@ -92,7 +92,7 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
           <span class="dot">✓</span>
           <input
             :ref="(el) => { if (el) featureEls[i] = el as HTMLInputElement }"
-            v-model="o.features[i]" class="input bare" placeholder="Bullet point"
+            v-model="o.features[i]" class="input bare" aria-label="Feature bullet" placeholder="e.g. Full safety inspection"
             @keydown.enter.prevent="addFeature(i)" @keydown.backspace="featureBackspace(i, $event)"
           >
         </div>
@@ -115,28 +115,28 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 <style scoped>
 .opt-ed { overflow: hidden; transition: box-shadow .2s; }
 .opt-ed.open { box-shadow: var(--shadow); }
-.opt-ed.pop { border-color: #f6d79b; }
+.opt-ed.pop { border-color: var(--color-warning-outline); }
 .summary { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; background: none; border: 0; text-align: left; }
-.num { flex: 0 0 30px; height: 30px; border-radius: 9px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
+.num { flex: 0 0 30px; height: 30px; border-radius: 9px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; font-size: var(--text-md); }
 .pop .num { background: var(--gold-soft); color: var(--gold-ink); }
 .grow { flex: 1; min-width: 0; }
-.tier { font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); display: flex; gap: 8px; align-items: center; }
-.ribbon { color: var(--gold-ink); background: var(--gold-soft); padding: 1px 7px; border-radius: 999px; letter-spacing: .04em; }
-.total { font-size: 18px; color: var(--navy); }
-.w { display: block; font-size: 13px; font-weight: 600; color: #0a7a53; margin-top: 2px; }
-.gm { font-size: 12px; font-weight: 700; color: var(--green); background: var(--green-soft); padding: 3px 8px; border-radius: 999px; }
+.tier { font-size: var(--text-xs); font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); display: flex; gap: 8px; align-items: center; }
+.ribbon { color: var(--gold-ink); background: var(--gold-soft); padding: 1px 7px; border-radius: var(--radius-full); letter-spacing: .04em; }
+.total { font-size: var(--text-lg); color: var(--navy); }
+.w { display: block; font-size: var(--text-sm); font-weight: 600; color: var(--color-success); margin-top: 2px; }
+.gm { font-size: var(--text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); padding: 3px 8px; border-radius: var(--radius-full); }
 .gm.low { color: var(--gold-ink); background: var(--gold-soft); }
-.chev { color: var(--ink-3); font-size: 20px; transition: transform .2s; }
+.chev { color: var(--ink-3); font-size: var(--text-xl); transition: transform .2s; }
 .chev.flip { transform: rotate(180deg); }
 
 .body { padding: 4px 14px 14px; border-top: 1px solid var(--line-2); display: grid; gap: 12px; }
-.lbl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 8px 2px -4px; }
+.lbl { font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 8px 2px -4px; }
 .items { display: grid; gap: 10px; }
-.item { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: 12px; }
-.item .input { background: #fff; }
+.item { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--radius-md); }
+.item .input { background: var(--color-surface); }
 .nums { display: flex; gap: 8px; align-items: flex-end; }
 .mini { display: grid; gap: 3px; flex: 1; min-width: 0; }
-.mini > span { font-size: 11px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; padding-left: 2px; }
+.mini > span { font-size: var(--text-xs); font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; padding-left: 2px; }
 .mini:first-child { flex: 0 0 64px; }
 .qty { text-align: center; padding: 10px 4px; }
 .cost .input { color: var(--ink-2); }

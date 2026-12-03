@@ -115,7 +115,7 @@ function newTemplate() {
 </template>
 
 <style scoped>
-.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
-.gm { font-size: 11px; font-weight: 700; color: var(--green); margin-top: 2px; }
-.tpl-ico { flex: 0 0 40px; height: 40px; border-radius: 12px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--text-xs); letter-spacing: 0; }
+.gm { font-size: var(--text-xs); font-weight: 700; color: var(--green); margin-top: 2px; }
+.tpl-ico { flex: 0 0 40px; height: 40px; border-radius: var(--radius-md); background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; }
 </style>

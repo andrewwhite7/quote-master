@@ -175,9 +175,9 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
 <style scoped>
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
-.act { display: grid; justify-items: center; gap: 4px; padding: 12px 6px; min-height: 64px; background: #fff; border: 1px solid var(--line); border-radius: 14px; font-size: 13px; font-weight: 700; color: var(--blue); }
-.act span { font-size: 20px; }
-.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--radius-lg); font-size: var(--text-sm); font-weight: 700; color: var(--blue); }
+.act span { font-size: var(--text-xl); }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--text-xs); letter-spacing: 0; }
 .list-row:disabled { opacity: .45; }
 .list-row.picked { background: var(--blue-soft); }
 </style>

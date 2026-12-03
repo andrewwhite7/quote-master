@@ -99,7 +99,7 @@ async function confirmAgain() {
           <button v-if="!job.invoiceId && job.status !== 'paid'" class="btn ghost sm" @click="changing = true">Change status</button>
         </div>
         <ol class="steps" aria-label="Job progress">
-          <li v-for="(s, i) in JOB_FLOW" :key="s" :class="{ done: stepIndex >= 0 && i < stepIndex, now: i === stepIndex }">{{ JOB_STATUS_LABEL[s] }}</li>
+          <li v-for="(s, i) in JOB_FLOW" :key="s" :class="{ done: stepIndex >= 0 && i < stepIndex, now: i === stepIndex, paid: s === 'paid' }">{{ JOB_STATUS_LABEL[s] }}</li>
         </ol>
         <button v-if="next" class="btn block next" :class="next.tone" @click="next.run">{{ next.label }}</button>
         <div v-else-if="job.status === 'paid'" class="paid-banner">✓ Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
@@ -187,23 +187,24 @@ async function confirmAgain() {
 <style scoped>
 .status-card { padding: 16px; margin-top: 4px; }
 .chip { text-transform: none; }
-.big-chip { height: 32px; font-size: 15px; padding: 0 14px; }
+.big-chip { height: 32px; font-size: var(--text-body); padding: 0 14px; }
 .steps { display: flex; gap: 4px; list-style: none; padding: 0; margin: 14px 0; }
-.steps li { flex: 1; text-align: center; font-size: 12px; font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
+.steps li { flex: 1; text-align: center; font-size: var(--text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
 .steps li.done { color: var(--green); border-color: var(--green); }
-.steps li.now { color: var(--navy); border-color: var(--navy); }
-.next { min-height: 68px; font-size: 20px; font-weight: 800; border-radius: 16px; }
-.paid-banner { min-height: 68px; display: grid; place-items: center; border-radius: 16px; background: var(--green-soft); color: var(--green); font-size: 20px; font-weight: 800; }
+.steps li.now { color: var(--color-primary); border-color: var(--color-primary); }
+.steps li.now.paid { color: var(--color-success); border-color: var(--color-success); }
+.next { min-height: 68px; font-size: var(--text-xl); font-weight: 800; border-radius: var(--radius-lg); }
+.paid-banner { min-height: 68px; display: grid; place-items: center; border-radius: var(--radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--text-xl); font-weight: 800; }
 .info { padding: 16px; margin-top: 12px; }
 .when { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.when-day { font-size: 24px; font-weight: 800; color: var(--navy); }
-.when-day.none { color: var(--ink-3); font-size: 18px; }
-.when-win { font-size: 20px; font-weight: 700; color: var(--blue); }
-.addr { font-size: 17px; margin-top: 8px; }
+.when-day { font-size: var(--text-2xl); font-weight: 800; color: var(--color-primary); }
+.when-day.none { color: var(--ink-3); font-size: var(--text-lg); }
+.when-win { font-size: var(--text-xl); font-weight: 700; color: var(--color-secondary); }
+.addr { font-size: var(--text-lg); margin-top: 8px; }
 .assignee { margin-top: 6px; color: var(--ink-2); }
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 14px; }
-.act { display: grid; justify-items: center; gap: 4px; padding: 12px 6px; min-height: 64px; background: var(--bg); border-radius: 14px; font-size: 13px; font-weight: 700; color: var(--blue); }
-.act span { font-size: 20px; }
-.total-row { background: var(--bg); font-size: 17px; }
+.act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--bg); border-radius: var(--radius-lg); font-size: var(--text-sm); font-weight: 700; color: var(--blue); }
+.act span { font-size: var(--text-xl); }
+.total-row { background: var(--bg); font-size: var(--text-lg); }
 .list-row:disabled { opacity: .45; }
 </style>

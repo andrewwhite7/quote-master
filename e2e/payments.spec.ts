@@ -304,7 +304,8 @@ test('owner can delete a PAID job after an in-app warning', async ({ page, team 
   await page.getByRole('radio', { name: 'Zelle' }).click()
   await page.getByRole('button', { name: /^Record \$/ }).click()
   await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
-  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid') // uploaded
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.status).toBe('paid') // uploaded
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid')
   await page.goto(`/jobs/${jobId}`)
   await page.evaluate(() => { window.confirm = () => false })
   await page.getByRole('button', { name: 'More' }).click()

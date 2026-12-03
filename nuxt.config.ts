@@ -27,7 +27,7 @@ export default defineNuxtConfig({
     },
   },
 
-  css: ['~/assets/main.css'],
+  css: ['~/assets/tokens.css', '~/assets/main.css'],
 
   modules: ['@nuxtjs/supabase'],
 

@@ -46,6 +46,38 @@ const assignee = computed({
 const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) => m.userId === j.assigneeId) ? j.assigneeName || 'Former team member' : '')
 
 // ---- schedule
+// A text date: iOS's native date input rejects typed dates. Accept the two
+// formats people actually type and keep the stored value as YYYY-MM-DD.
+const dateText = ref(j.scheduledDate)
+const dateError = ref('')
+watch(() => j.scheduledDate, (v) => { if (v !== dateText.value) dateText.value = v })
+function parseDate(value: string): string | null {
+  const s = value.trim()
+  if (!s) return ''
+  const pad = (n: string | number) => String(n).padStart(2, '0')
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+  let y: string, mo: string, d: string
+  if (m) { y = m[1]!; mo = m[2]!; d = m[3]! }
+  else {
+    m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+    if (!m) return null
+    mo = m[1]!; d = m[2]!; y = m[3]!
+  }
+  const iso = `${y}-${pad(mo)}-${pad(d)}`
+  const dt = new Date(`${iso}T12:00:00`)
+  return !Number.isNaN(dt.getTime()) && dt.getFullYear() === Number(y) && dt.getMonth() === Number(mo) - 1 && dt.getDate() === Number(d) ? iso : null
+}
+function onDateInput() {
+  const iso = parseDate(dateText.value)
+  if (iso !== null) { j.scheduledDate = iso; dateError.value = '' }
+}
+function normalizeDate() {
+  const iso = parseDate(dateText.value)
+  if (iso === null) { dateError.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
+  dateError.value = ''
+  j.scheduledDate = iso
+  dateText.value = iso
+}
 const sunday = computed(() => isSunday(j.scheduledDate))
 const dateChanged = computed(() => j.scheduledDate !== props.job.scheduledDate || j.arrivalWindow !== props.job.arrivalWindow)
 
@@ -59,6 +91,7 @@ const error = ref('')
 const askSunday = ref(false)
 function trySave() {
   error.value = ''
+  if (dateText.value.trim() && parseDate(dateText.value) === null) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
   if (!j.customer.name.trim()) { error.value = 'Add the customer’s name.'; return }
   if (!j.description.trim() && !j.items.length) { error.value = 'Add a description or at least one line item.'; return }
   if (j.items.some((i) => !i.name.trim())) { error.value = 'Every line item needs a name.'; return }
@@ -93,7 +126,7 @@ function pickAnotherDay() {
     <div class="section-title">Schedule</div>
     <div class="card pad sched">
       <div class="grid2">
-        <label class="field"><span>Date</span><input id="job-date" v-model="j.scheduledDate" class="input" type="date"></label>
+        <label class="field"><span>Date</span><input id="job-date" v-model="dateText" class="input" type="text" inputmode="numeric" placeholder="MM/DD/YYYY or YYYY-MM-DD" autocomplete="off" @input="onDateInput" @blur="normalizeDate" @keydown.enter.prevent="normalizeDate"></label>
         <label class="field">
           <span>Assigned to</span>
           <select v-model="assignee" class="input">
@@ -130,6 +163,7 @@ function pickAnotherDay() {
       </span>
     </label>
 
+    <p v-if="dateError" class="err" role="alert">{{ dateError }}</p>
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <div class="form-foot">
       <span class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
@@ -156,11 +190,11 @@ function pickAnotherDay() {
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }
-.confirm-row .sub { display: block; font-size: 14px; margin-top: 2px; }
+.confirm-row .sub { display: block; font-size: var(--text-md); margin-top: 2px; }
 .confirm-row.off { opacity: .6; }
 .err { color: var(--red); font-weight: 600; margin: 14px 4px 0; }
 .form-foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
-.big-btn { min-height: 54px; font-size: 17px; padding: 0 24px; border-radius: 14px; }
-.sunday h2 { font-size: 21px; margin: 4px 0 8px; }
-.sunday p { margin: 0 0 18px; font-size: 16px; color: var(--ink-2); }
+.big-btn { min-height: 54px; font-size: var(--text-lg); padding: 0 24px; border-radius: var(--radius-lg); }
+.sunday h2 { font-size: var(--text-2xl); margin: 4px 0 8px; }
+.sunday p { margin: 0 0 18px; font-size: var(--text-body); color: var(--ink-2); }
 </style>
