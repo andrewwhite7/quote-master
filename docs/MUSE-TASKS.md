@@ -19,12 +19,12 @@ saved data on a device, so moving later means re-signing in everywhere.
 
 | Step | Done |
 |---|---|
-| Vercel → **quote-master** → Settings → **Domains** → Add `quotes.truesafegaragedoors.com`. | ☐ |
-| Vercel shows one DNS record (a CNAME). Add it where truesafegaragedoors.com's DNS is managed (the same place the Resend records went). Wait until Vercel shows **Valid Configuration**. | ☐ |
-| Supabase → **Authentication** → **URL Configuration** → **Site URL**: change to `https://quotes.truesafegaragedoors.com`. | ☐ |
-| Same page → **Redirect URLs**: add `https://quotes.truesafegaragedoors.com/**`. Keep the existing `quote-master-sandy.vercel.app` and localhost entries. | ☐ |
-| Google Cloud → project **TrueSafe Quotes** → Google Auth Platform → **Branding** → Authorized domains: make sure `truesafegaragedoors.com` is listed. The redirect URI (the `supabase.co/auth/v1/callback` one) does **not** change. | ☐ |
-| Test: open `https://quotes.truesafegaragedoors.com` and sign in with an email code. | ☐ |
+| Vercel → **quote-master** → Settings → **Domains** → Add `app.squatchflow.com`. | ☐ |
+| Vercel shows one DNS record (a CNAME). Add it where squatchflow.com's DNS is managed (Namecheap). Wait until Vercel shows **Valid Configuration**. | ☐ |
+| Supabase → **Authentication** → **URL Configuration** → **Site URL**: change to `https://app.squatchflow.com`. | ☐ |
+| Same page → **Redirect URLs**: add `https://app.squatchflow.com/**`. Keep the existing `quote-master-sandy.vercel.app` and localhost entries. | ☐ |
+| Google Cloud → project **TrueSafe Quotes** → Google Auth Platform → **Branding** → Authorized domains: make sure `squatchflow.com` is listed. The redirect URI (the `supabase.co/auth/v1/callback` one) does **not** change. | ☐ |
+| Test: open `https://app.squatchflow.com` and sign in with an email code. | ☐ |
 | Tell Andrew: on his iPhone and iPad, open the new address in Safari, sign in, **Add to Home Screen**, and delete the old home-screen icon. His data is in the cloud, so nothing is lost. | ☐ |
 
 ## 2. Two-factor sign-in on every account that controls the app

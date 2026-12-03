@@ -63,7 +63,7 @@ so login codes would not reach techs. This step is required.
 
 | Step | Done |
 |---|---|
-| Supabase → **Authentication** → **URL Configuration** → Site URL: the app's production address (e.g. `https://quotes.truesafegaragedoors.com` or the `.vercel.app` address). | ☐ |
+| Supabase → **Authentication** → **URL Configuration** → Site URL: the app's production address (`https://app.squatchflow.com`). | ☐ |
 | Same page → Redirect URLs, add: `https://<production address>/**` and `http://localhost:3000/**` | ☐ |
 | Supabase → **Authentication** → **Sign In / Providers** → **Email**: enabled. **Confirm email** on. | ☐ |
 | Same page → turn **off** "Allow new users to sign up". Techs join by invite only. | ☐ |
