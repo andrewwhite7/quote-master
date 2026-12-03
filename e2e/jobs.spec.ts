@@ -334,6 +334,20 @@ test('techs don’t see delete for jobs or invoices', async ({ page, browser, te
 })
 
 
+test('job date: tapping opens the picker, and typed dates still work', async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLInputElement.prototype.showPicker = function () { (window as unknown as { __picker: boolean }).__picker = true }
+  })
+  await page.goto('/jobs/new')
+  const field = page.locator('#job-date')
+  await field.click()
+  expect(await page.evaluate(() => (window as unknown as { __picker?: boolean }).__picker)).toBe(true)
+  await field.fill('12/31/2026')
+  await field.blur()
+  await expect(field).toHaveValue('2026-12-31')
+  await expect(page.locator('.native-picker')).toHaveValue('2026-12-31')
+})
+
 test('deposit and partial payments: part paid, then paid in full', async ({ page, team }) => {
   const jobId = await directJob(page, `Deposit ${rand()}`, 1000)
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()

@@ -49,6 +49,8 @@ const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) =
 // A text date: iOS's native date input rejects typed dates. Accept the two
 // formats people actually type and keep the stored value as YYYY-MM-DD.
 const dateText = ref(j.scheduledDate)
+const dateInput = ref<HTMLInputElement>()
+const nativePicker = ref<HTMLInputElement>()
 const dateError = ref('')
 watch(() => j.scheduledDate, (v) => { if (v !== dateText.value) dateText.value = v })
 function parseDate(value: string): string | null {
@@ -70,6 +72,30 @@ function parseDate(value: string): string | null {
 function onDateInput() {
   const iso = parseDate(dateText.value)
   if (iso !== null) { j.scheduledDate = iso; dateError.value = '' }
+}
+function openPicker() {
+  const el = nativePicker.value
+  if (!el) return
+  try {
+    if (typeof el.showPicker === 'function') el.showPicker()
+    else { el.focus(); el.click() }
+  } catch {
+    // Some browsers only allow it from certain elements; focus still lets
+    // the native control be used with the keyboard.
+    el.focus()
+  }
+}
+function onDatePointerDown() {
+  // First tap opens the calendar; a tap into an already-focused field is for
+  // placing the cursor so they can type.
+  if (document.activeElement !== dateInput.value) openPicker()
+}
+function onPicked(e: Event) {
+  const v = (e.target as HTMLInputElement).value
+  if (!v) return
+  j.scheduledDate = v
+  dateText.value = v
+  dateError.value = ''
 }
 function normalizeDate() {
   const iso = parseDate(dateText.value)
@@ -126,7 +152,15 @@ function pickAnotherDay() {
     <div class="section-title">Schedule</div>
     <div class="card pad sched">
       <div class="grid2">
-        <label class="field"><span>Date</span><input id="job-date" v-model="dateText" class="input" type="text" inputmode="numeric" placeholder="MM/DD/YYYY or YYYY-MM-DD" autocomplete="off" @input="onDateInput" @blur="normalizeDate" @keydown.enter.prevent="normalizeDate"></label>
+        <label class="field"><span>Date</span>
+          <span class="date-field">
+            <input id="job-date" ref="dateInput" v-model="dateText" class="input" type="text" inputmode="numeric" placeholder="MM/DD/YYYY or YYYY-MM-DD" autocomplete="off" @input="onDateInput" @blur="normalizeDate" @keydown.enter.prevent="normalizeDate" @pointerdown="onDatePointerDown">
+            <button type="button" class="date-picker-btn" aria-label="Open calendar" @click="openPicker">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </button>
+            <input ref="nativePicker" class="native-picker" type="date" tabindex="-1" aria-hidden="true" :value="j.scheduledDate" @change="onPicked">
+          </span>
+        </label>
         <label class="field">
           <span>Assigned to</span>
           <select v-model="assignee" class="input">
@@ -186,7 +220,12 @@ function pickAnotherDay() {
 </template>
 
 <style scoped>
-.pad { padding: 16px; }
+.pad { padding: var(--space-4); }
+.date-field { position: relative; display: block; }
+.date-field .input { padding-right: 52px; }
+.date-picker-btn { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-secondary); }
+.date-picker-btn:active { background: var(--color-secondary-container); }
+.native-picker { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }
