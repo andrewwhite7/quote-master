@@ -4,7 +4,7 @@
 // after a real restart. Every time the app comes back on screen (and on launch)
 // we compare this build's id with the deployed one in /_nuxt/builds/latest.json.
 export default defineNuxtPlugin(() => {
-  const current = useRuntimeConfig().app.buildId
+  const current = useRuntimeConfig().public.appVersion
   const updateReady = useState('updateReady', () => false)
   let last = 0
 
@@ -12,7 +12,7 @@ export default defineNuxtPlugin(() => {
     if (import.meta.dev || (!force && Date.now() - last < 30_000)) return updateReady.value
     last = Date.now()
     try {
-      const r = await fetch('/_nuxt/builds/latest.json', { cache: 'no-store' })
+      const r = await fetch('/version.json', { cache: 'no-store' })
       if (r.ok) {
         const { id } = await r.json()
         if (id && id !== current) updateReady.value = true

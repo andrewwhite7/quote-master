@@ -60,7 +60,7 @@ async function doSignOut() {
 
 // ---------- updates ----------
 const { $checkForUpdate } = useNuxtApp()
-const buildId = useRuntimeConfig().app.buildId.slice(0, 8)
+const buildId = useRuntimeConfig().public.appVersion
 const updateMsg = ref('')
 async function checkUpdate() {
   updateMsg.value = 'Checking…'

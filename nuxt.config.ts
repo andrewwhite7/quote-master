@@ -2,6 +2,8 @@
 // (localStorage), so there is nothing to server-render, and running as an SPA
 // means the whole app loads once and then works offline from the service worker.
 // Server routes (server/api) are still available for the CRM hookup later.
+import { appVersion } from './scripts/app-version.mjs'
+
 export default defineNuxtConfig({
   ssr: false,
   devtools: { enabled: false },
@@ -27,6 +29,7 @@ export default defineNuxtConfig({
     },
   },
 
+  runtimeConfig: { public: { appVersion: appVersion() } },
   css: ['~/assets/tokens.css', '~/assets/main.css'],
 
   modules: ['@nuxtjs/supabase'],

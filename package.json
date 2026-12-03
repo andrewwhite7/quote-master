@@ -17,7 +17,9 @@
     "env:pull": "npx --yes vercel env pull .env --environment=development --yes",
     "env:pull:prod": "npx --yes vercel env pull .env.production.local --environment=production --yes",
     "qa:setup": "node --env-file=.env scripts/qa-setup.mjs",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "prebuild": "node scripts/write-version.mjs",
+    "predev": "node scripts/write-version.mjs"
   },
   "dependencies": {
     "@nuxtjs/supabase": "^2.1.0",
