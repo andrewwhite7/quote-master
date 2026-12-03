@@ -122,6 +122,8 @@ export interface Quote {
   customer: Customer
   /** Saved customer this quote belongs to, if any. */
   customerId?: string
+  /** Door/opener this quote is about, if the customer has equipment records. */
+  equipmentId?: string
   title: string
   /**
    * Set while the title is still automatic (nobody typed their own). Holds the
@@ -201,6 +203,8 @@ export interface Job {
   assigneeName: string
   /** The approved quote this job came from. */
   quoteId?: string
+  /** Door/opener being worked on. */
+  equipmentId?: string
   invoiceId?: string
   /** Booking confirmation email. */
   confirmation?: { to: string, at: string }
@@ -239,6 +243,7 @@ export interface Invoice {
   status: 'unpaid' | 'partial' | 'paid'
   jobId: string
   quoteId?: string
+  equipmentId?: string
   customer: Customer
   customerId?: string
   serviceAddress: string
@@ -255,4 +260,67 @@ export interface Invoice {
   stripe?: { sessionId: string, paymentIntentId: string | null, eventId: string }
   /** Card payments that came in after it was already paid (refund one in Stripe). */
   stripeDuplicates?: Array<{ sessionId: string, paymentIntentId: string | null, amount: number, at: string }>
+}
+
+// ---------------------------------------------------------------- equipment
+
+export type EquipmentKind = 'door' | 'opener'
+
+/** Spring details, for a door or a spring-only record. */
+export interface SpringSpecs {
+  wireSize?: string
+  length?: string
+  insideDiameter?: string
+  wind?: 'left' | 'right' | ''
+  cycleLife?: string
+}
+
+/** Warranty terms for the installed item. The register (phase 5) reads these. */
+export interface EquipmentWarranty {
+  /** e.g. "Lifetime spring", "5-year parts", "1-year labor". */
+  tier: string
+  partsMonths?: number
+  laborMonths?: number
+  /** Set directly, or worked out from install date + months. */
+  expiresAt?: string
+  notes?: string
+}
+
+/** A door or opener at a customer's address. */
+export interface Equipment {
+  id: string
+  customerId: string
+  kind: EquipmentKind
+  brand: string
+  model: string
+  /** Door size, e.g. 16x7. Blank for openers. */
+  size: string
+  springSpecs?: SpringSpecs
+  /** YYYY-MM-DD, or '' if unknown. */
+  installDate: string
+  warranty?: EquipmentWarranty
+  notes: string
+  createdAt: string
+  updatedAt: string
+}
+
+// ---------------------------------------------------------------- photos
+
+/** A job photo. The original full-resolution file is in storage; its path is here. */
+export interface Photo {
+  id: string
+  jobId: string
+  customerId?: string
+  /** Which door/opener it shows, if known. */
+  equipmentId?: string
+  /** Storage path in the private job-photos bucket. */
+  path: string
+  contentType: string
+  /** Bytes, for showing size before/after upload. */
+  size: number
+  width?: number
+  height?: number
+  caption?: string
+  takenAt: string
+  createdAt: string
 }

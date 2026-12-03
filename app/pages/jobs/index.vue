@@ -3,6 +3,7 @@ import { dayKey, groupJobs, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
 import { money } from '~/utils/helpers'
 
 const { state } = useStore()
+const { can } = useSession()
 const show = ref<'open' | 'all'>('open')
 const search = ref('')
 const today = dayKey()
@@ -43,7 +44,7 @@ const groups = computed(() => {
             <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
           </span>
           <span style="text-align:right">
-            <div class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
+            <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
             <span class="chip" :class="j.status" style="margin-top:4px">{{ JOB_STATUS_LABEL[j.status] }}</span>
           </span>
         </NuxtLink>

@@ -290,6 +290,7 @@ async function resendPdf() {
 
 const statuses: QuoteStatus[] = ['draft', 'sent', 'approved', 'declined']
 const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.value?.approval?.optionId))
+const customerEquipment = computed(() => q.value?.customerId ? state.equipment.filter((e) => e.customerId === q.value!.customerId) : [])
 </script>
 
 <template>
@@ -357,6 +358,12 @@ const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.va
         <label class="field"><span>Mobile</span><input v-model="q.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="q.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><AddressInput v-model="q.customer.address" /></label>
+        <label class="field"><span>Equipment</span>
+          <select v-model="q.equipmentId" class="input">
+            <option value="">Not specified</option>
+            <option v-for="e in customerEquipment" :key="e.id" :value="e.id">{{ e.kind === 'door' ? 'Door' : 'Opener' }} · {{ [e.brand, e.model, e.size].filter(Boolean).join(' ') || 'Unnamed' }}</option>
+          </select>
+        </label>
       </div>
       <p v-if="!q.customerId && hasCustomerDetails(q.customer)" class="muted autosave">New customer · saves to Customers when you leave this quote</p>
 

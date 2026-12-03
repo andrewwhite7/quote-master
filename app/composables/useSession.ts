@@ -30,12 +30,20 @@ export function useSession() {
 
   /** Load (or refresh) the signed-in user's membership. */
   async function load(): Promise<Membership | null> {
+    const cached = readCache()
+    // A garage with no signal must open immediately, even if the auth token
+    // expired while the phone was asleep. The cached membership is already
+    // the offline authority (RLS still protects every request); the normal
+    // refresh below runs as soon as there is a connection.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && cached) {
+      session.member = cached
+      return cached
+    }
     const { data: { session: s } } = await supabase.auth.getSession()
     if (!s) {
       session.member = null
       return null
     }
-    const cached = readCache()
     try {
       const { data, error } = await supabase
         .from('members')
@@ -44,6 +52,7 @@ export function useSession() {
         .eq('active', true)
         .order('created_at')
         .limit(1)
+        .abortSignal(AbortSignal.timeout(5000))
       if (error) throw error
       const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string } } | undefined
       if (!row) {
@@ -77,6 +86,8 @@ export function useSession() {
   const can = {
     /** Pricebook, templates and company settings. */
     get manage() { return session.member?.role === 'owner' || session.member?.role === 'admin' },
+    /** Company money: totals, invoices, reports. Techs don't see revenue. */
+    get revenue() { return session.member?.role === 'owner' || session.member?.role === 'admin' },
   }
 
   return { session, load, signOut, can }

@@ -19,6 +19,7 @@ const toast = useToast()
 
 const inv = computed(() => state.invoices.find((i) => i.id === route.params.id))
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
+const equipment = computed(() => inv.value?.equipmentId ? state.equipment.find((e) => e.id === inv.value!.equipmentId) : undefined)
 const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const payments = computed(() => inv.value ? paymentsOf(inv.value) : [])
 const paid = computed(() => inv.value ? paidTotal(inv.value) : 0)
@@ -36,8 +37,13 @@ const recordedBy = computed(() => {
   return m ? memberLabel(m) : 'a team member'
 })
 // ---- record payment (deposit, part payment, or the rest)
+const online = ref(true)
+const updateOnline = () => { online.value = navigator.onLine }
+onMounted(() => { updateOnline(); addEventListener('online', updateOnline); addEventListener('offline', updateOnline) })
+onBeforeUnmount(() => { removeEventListener('online', updateOnline); removeEventListener('offline', updateOnline) })
 const paying = ref(route.query.pay === '1' && inv.value?.status !== 'paid')
 const method = ref<PaymentMethod | ''>('')
+const canRecord = computed(() => !!method.value && (method.value !== 'card' || online.value))
 const amount = ref<number | string>(inv.value ? balanceOf(inv.value) : 0)
 const error = ref('')
 watch(paying, (open) => {
@@ -116,6 +122,7 @@ function pay() {
   error.value = ''
   const a = Math.round(Number(amount.value) * 100) / 100
   if (!method.value) { error.value = 'Pick how they paid.'; return }
+  if (method.value === 'card' && !online.value) { error.value = 'Card payments need a connection. Reconnect, or record cash or a check.'; return }
   const problem = paymentProblem(i, a)
   if (problem) { error.value = problem; return }
   recordPayment(i, method.value, a, session.member?.userId ?? '')
@@ -144,6 +151,7 @@ function pay() {
         <div class="bill">
           <strong>{{ inv.customer.name }}</strong>
           <div v-if="inv.serviceAddress" class="muted">{{ inv.serviceAddress }}</div>
+          <div v-if="equipment" class="muted">Equipment: {{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}<template v-if="equipment.size"> · {{ equipment.size }}</template></div>
           <div v-if="inv.customer.phone || inv.customer.email" class="muted">{{ [inv.customer.phone, inv.customer.email].filter(Boolean).join(' · ') }}</div>
         </div>
         <button v-if="inv.status !== 'paid'" class="btn green block next" @click="paying = true">Record payment{{ balance ? ` · ${money(balance)} due` : '' }}</button>
@@ -239,8 +247,9 @@ function pay() {
         </div>
         <label class="field" style="margin-top:14px"><span>Amount (balance {{ money(balance) }})</span><input v-model="amount" class="input amount-in tabular" type="number" inputmode="decimal" step="0.01" min="0" :max="balance" aria-label="Amount"></label>
         <p class="muted" style="font-size:14px;margin:6px 2px 0">Deposits and part payments are fine. The invoice is Paid once the balance reaches zero.</p>
+        <p v-if="!online" class="warn-box" role="status" style="margin-top:10px">Card payments need a connection. Cash and checks can be recorded offline and will sync.</p>
         <p v-if="error" class="err" role="alert">{{ error }}</p>
-        <button class="btn green block next" style="margin-top:16px" @click="pay">Record {{ money(Number(amount) || 0) }}</button>
+        <button class="btn green block next" style="margin-top:16px" :disabled="!canRecord" @click="pay">Record {{ money(Number(amount) || 0) }}</button>
       </div>
     </div>
   </div>

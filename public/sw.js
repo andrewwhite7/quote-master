@@ -4,17 +4,29 @@
 //   stale shell from an old deploy points at page chunks that no longer exist.
 //   The SPA router handles the actual route.
 // - /_nuxt/* files are content-hashed, so cache-first is always correct.
-// Bump VERSION only if the caching strategy itself changes.
-// v2: clears shells cached by v1, which could keep showing an old build.
-const VERSION = 'v2'
-const CACHE = `qm-${VERSION}`
+// - The built app is pre-cached at install so every route works offline.
+//   The per-deploy build id is appended when the app registers this file, so
+//   each deploy gets a fresh cache and the browser notices the new worker.
+const BUILD = new URL(self.location.href).searchParams.get('v') || 'v3'
+const CACHE = `qm-${BUILD}`
 const SHELL = '/'
+const PRECACHE = '/precache-manifest.json'
 // Pages the server answers itself (not the app). Never answer these with the
 // cached app: the request has to reach the server.
 const SERVER_PAGES = ['/qa-login']
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll([SHELL, '/manifest.webmanifest', '/icon.svg'])))
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE)
+    let assets = []
+    try {
+      const r = await fetch(`${PRECACHE}?v=${encodeURIComponent(BUILD)}`, { cache: 'no-store' })
+      if (r.ok) assets = (await r.json()).assets ?? []
+    } catch {
+      // Fall back to the shell; runtime caching still fills in visited assets.
+    }
+    await cache.addAll([...new Set([SHELL, '/manifest.webmanifest', '/icon.svg', ...assets])])
+  })())
   self.skipWaiting()
 })
 

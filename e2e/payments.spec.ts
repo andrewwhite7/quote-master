@@ -354,3 +354,21 @@ test('deposit by card, then the balance: part paid in between, paid in full afte
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid')
   expect(await dbPaidThisMonth(team.orgId)).toBe(before + 1000)
 })
+
+test('card needs a connection; cash records offline and syncs later', async ({ page, context, team }) => {
+  const { invoiceId } = await invoiced(page, 500)
+  await page.getByRole('button', { name: /Record payment ·/ }).click()
+  await context.setOffline(true)
+  await page.getByRole('radio', { name: 'Card' }).click()
+  await expect(page.getByText('Card payments need a connection')).toBeVisible()
+  const record = page.getByRole('button', { name: /^Record \$/ })
+  await expect(record).toBeDisabled()
+  await page.getByRole('radio', { name: 'Cash' }).click()
+  await expect(record).toBeEnabled()
+  await record.click()
+  await expect(page.getByTestId('invoice-status')).toHaveText('Paid') // saved locally right away
+  expect((await dbRow('invoices', team.orgId, invoiceId))?.data.status).not.toBe('paid')
+  await context.setOffline(false)
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.status, { timeout: 20_000 }).toBe('paid')
+  expect((await dbRow('invoices', team.orgId, invoiceId))!.data.payment).toMatchObject({ method: 'cash', amount: 500 })
+})

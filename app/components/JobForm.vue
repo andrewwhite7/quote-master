@@ -13,6 +13,9 @@ const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }]
 
 const j = reactive<Job>(structuredClone(toRaw(props.job)))
 const { members, refresh } = useTeam()
+const { equipmentFor } = useStore()
+const customerEquipment = computed(() => j.customerId ? equipmentFor(j.customerId) : [])
+watch(() => j.customerId, () => { if (j.equipmentId && !customerEquipment.value.some((e) => e.id === j.equipmentId)) j.equipmentId = undefined })
 onMounted(refresh)
 
 // ---- customer
@@ -46,64 +49,8 @@ const assignee = computed({
 const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) => m.userId === j.assigneeId) ? j.assigneeName || 'Former team member' : '')
 
 // ---- schedule
-// A text date: iOS's native date input rejects typed dates. Accept the two
-// formats people actually type and keep the stored value as YYYY-MM-DD.
-const dateText = ref(j.scheduledDate)
-const dateInput = ref<HTMLInputElement>()
-const nativePicker = ref<HTMLInputElement>()
-const dateError = ref('')
-watch(() => j.scheduledDate, (v) => { if (v !== dateText.value) dateText.value = v })
-function parseDate(value: string): string | null {
-  const s = value.trim()
-  if (!s) return ''
-  const pad = (n: string | number) => String(n).padStart(2, '0')
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
-  let y: string, mo: string, d: string
-  if (m) { y = m[1]!; mo = m[2]!; d = m[3]! }
-  else {
-    m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
-    if (!m) return null
-    mo = m[1]!; d = m[2]!; y = m[3]!
-  }
-  const iso = `${y}-${pad(mo)}-${pad(d)}`
-  const dt = new Date(`${iso}T12:00:00`)
-  return !Number.isNaN(dt.getTime()) && dt.getFullYear() === Number(y) && dt.getMonth() === Number(mo) - 1 && dt.getDate() === Number(d) ? iso : null
-}
-function onDateInput() {
-  const iso = parseDate(dateText.value)
-  if (iso !== null) { j.scheduledDate = iso; dateError.value = '' }
-}
-function openPicker() {
-  const el = nativePicker.value
-  if (!el) return
-  try {
-    if (typeof el.showPicker === 'function') el.showPicker()
-    else { el.focus(); el.click() }
-  } catch {
-    // Some browsers only allow it from certain elements; focus still lets
-    // the native control be used with the keyboard.
-    el.focus()
-  }
-}
-function onDatePointerDown() {
-  // First tap opens the calendar; a tap into an already-focused field is for
-  // placing the cursor so they can type.
-  if (document.activeElement !== dateInput.value) openPicker()
-}
-function onPicked(e: Event) {
-  const v = (e.target as HTMLInputElement).value
-  if (!v) return
-  j.scheduledDate = v
-  dateText.value = v
-  dateError.value = ''
-}
-function normalizeDate() {
-  const iso = parseDate(dateText.value)
-  if (iso === null) { dateError.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
-  dateError.value = ''
-  j.scheduledDate = iso
-  dateText.value = iso
-}
+// A text date plus a native picker (see DateField). Stored as YYYY-MM-DD.
+const dateInvalid = ref(false)
 const sunday = computed(() => isSunday(j.scheduledDate))
 const dateChanged = computed(() => j.scheduledDate !== props.job.scheduledDate || j.arrivalWindow !== props.job.arrivalWindow)
 
@@ -117,7 +64,7 @@ const error = ref('')
 const askSunday = ref(false)
 function trySave() {
   error.value = ''
-  if (dateText.value.trim() && parseDate(dateText.value) === null) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
+  if (dateInvalid.value) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
   if (!j.customer.name.trim()) { error.value = 'Add the customer’s name.'; return }
   if (!j.description.trim() && !j.items.length) { error.value = 'Add a description or at least one line item.'; return }
   if (j.items.some((i) => !i.name.trim())) { error.value = 'Every line item needs a name.'; return }
@@ -147,20 +94,18 @@ function pickAnotherDay() {
       <label class="field"><span>Mobile</span><input v-model="j.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
       <label class="field"><span>Email</span><input v-model="j.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
       <label class="field"><span>Service address</span><AddressInput v-model="j.serviceAddress" @update:model-value="touchAddr" /></label>
+      <label class="field"><span>Equipment</span>
+        <select v-model="j.equipmentId" class="input">
+          <option value="">Not specified</option>
+          <option v-for="e in customerEquipment" :key="e.id" :value="e.id">{{ e.kind === 'door' ? 'Door' : 'Opener' }} · {{ [e.brand, e.model, e.size].filter(Boolean).join(' ') || 'Unnamed' }}</option>
+        </select>
+      </label>
     </div>
 
     <div class="section-title">Schedule</div>
     <div class="card pad sched">
       <div class="grid2">
-        <label class="field"><span>Date</span>
-          <span class="date-field">
-            <input id="job-date" ref="dateInput" v-model="dateText" class="input" type="text" inputmode="numeric" placeholder="MM/DD/YYYY or YYYY-MM-DD" autocomplete="off" @input="onDateInput" @blur="normalizeDate" @keydown.enter.prevent="normalizeDate" @pointerdown="onDatePointerDown">
-            <button type="button" class="date-picker-btn" aria-label="Open calendar" @click="openPicker">
-              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
-            </button>
-            <input ref="nativePicker" class="native-picker" type="date" tabindex="-1" aria-hidden="true" :value="j.scheduledDate" @change="onPicked">
-          </span>
-        </label>
+        <label class="field"><span>Date</span><DateField id="job-date" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></label>
         <label class="field">
           <span>Assigned to</span>
           <select v-model="assignee" class="input">
@@ -197,7 +142,6 @@ function pickAnotherDay() {
       </span>
     </label>
 
-    <p v-if="dateError" class="err" role="alert">{{ dateError }}</p>
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <div class="form-foot">
       <span class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
@@ -221,11 +165,6 @@ function pickAnotherDay() {
 
 <style scoped>
 .pad { padding: var(--space-4); }
-.date-field { position: relative; display: block; }
-.date-field .input { padding-right: 52px; }
-.date-picker-btn { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-secondary); }
-.date-picker-btn:active { background: var(--color-secondary-container); }
-.native-picker { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }

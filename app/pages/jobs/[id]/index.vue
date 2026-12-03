@@ -16,6 +16,7 @@ const toast = useToast()
 
 const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
 const invoice = computed(() => job.value?.invoiceId ? state.invoices.find((i) => i.id === job.value!.invoiceId) : undefined)
+const equipment = computed(() => job.value?.equipmentId ? state.equipment.find((e) => e.id === job.value!.equipmentId) : undefined)
 const quote = computed(() => job.value?.quoteId ? state.quotes.find((q) => q.id === job.value!.quoteId) : undefined)
 const total = computed(() => job.value ? jobTotal(job.value) : 0)
 const tel = computed(() => job.value && digits(job.value.customer.phone))
@@ -37,8 +38,10 @@ const next = computed<{ label: string, run: () => void, tone: string } | null>((
   if (!j) return null
   switch (j.status) {
     case 'scheduled': return { label: '▶  Start job', tone: 'blue', run: () => setStatus('in_progress') }
-    case 'in_progress': return { label: '✓  Complete & invoice', tone: 'green', run: completeAndInvoice }
-    case 'completed': return { label: 'Create invoice', tone: 'green', run: completeAndInvoice }
+    case 'in_progress': return can.revenue
+      ? { label: '✓  Complete & invoice', tone: 'green', run: completeAndInvoice }
+      : { label: '✓  Mark completed', tone: 'green', run: () => setStatus('completed') }
+    case 'completed': return can.revenue ? { label: 'Create invoice', tone: 'green', run: completeAndInvoice } : null
     case 'invoiced': return { label: `Record payment · ${money(invoice.value ? balanceOf(invoice.value) : total.value)} due`, tone: 'green', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) }
     case 'cancelled': return { label: 'Reopen job', tone: 'blue', run: () => setStatus('scheduled') }
     default: return null
@@ -103,8 +106,8 @@ async function confirmAgain() {
         </ol>
         <button v-if="next" class="btn block next" :class="next.tone" @click="next.run">{{ next.label }}</button>
         <div v-else-if="job.status === 'paid'" class="paid-banner">✓ Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
-        <button v-if="job.status === 'scheduled'" class="btn ghost block" style="margin-top:6px" @click="completeAndInvoice">Complete & invoice now</button>
-        <button v-if="job.status === 'in_progress'" class="btn ghost block" style="margin-top:6px" @click="setStatus('completed')">Mark completed (invoice later)</button>
+        <button v-if="can.revenue && job.status === 'scheduled'" class="btn ghost block" style="margin-top:6px" @click="completeAndInvoice">Complete & invoice now</button>
+        <button v-if="can.revenue && job.status === 'in_progress'" class="btn ghost block" style="margin-top:6px" @click="setStatus('completed')">Mark completed (invoice later)</button>
       </div>
 
       <!-- When and where -->
@@ -115,6 +118,9 @@ async function confirmAgain() {
         </div>
         <p v-if="isSunday(job.scheduledDate)" class="warn-box" style="margin:10px 0 0">⚠️ This is a Sunday. True Safe is closed on Sundays.</p>
         <div v-if="job.serviceAddress" class="addr">{{ job.serviceAddress }}</div>
+        <NuxtLink v-if="equipment" :to="`/equipment/${equipment.id}`" class="assignee" style="display:block">
+          Equipment: <strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}</strong>
+        </NuxtLink>
         <div class="assignee">Assigned to <strong>{{ job.assigneeName || 'Unassigned' }}</strong></div>
         <div class="actions">
           <a v-if="tel" :href="`tel:${tel}`" class="act"><span>📞</span>Call</a>
@@ -129,19 +135,23 @@ async function confirmAgain() {
         <div v-if="job.description" class="list-row" style="white-space:pre-line">{{ job.description }}</div>
         <div v-for="it in job.items" :key="it.id" class="list-row">
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
-          <span class="tabular">{{ money(it.qty * it.price) }}</span>
+          <span v-if="can.revenue" class="tabular">{{ money(it.qty * it.price) }}</span>
         </div>
-        <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
+        <div v-if="can.revenue" class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
       </div>
+
+      <div class="section-title">Photos</div>
+      <PhotoGrid :job-id="job.id" :job="job" addable />
 
       <div class="section-title">Linked</div>
       <div class="list">
+        <NuxtLink v-if="equipment && job.customerId" :to="`/equipment/${equipment.id}`" class="list-row"><span class="grow"><strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }}</strong><div class="sub">{{ [equipment.brand, equipment.model, equipment.size].filter(Boolean).join(' · ') }}</div></span><span class="chev">›</span></NuxtLink>
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><span class="chev">›</span></NuxtLink>
-        <NuxtLink v-if="invoice" :to="`/invoices/${invoice.id}`" class="list-row">
+        <NuxtLink v-if="invoice && can.revenue" :to="`/invoices/${invoice.id}`" class="list-row">
           <span class="grow"><strong>Invoice {{ invoiceLabel(invoice.number) }}</strong><div class="sub">{{ money(invoice.total) }}</div></span>
           <span class="chip" :class="invoice.status">{{ invoice.status === 'paid' ? 'Paid' : invoice.status === 'partial' ? 'Part paid' : 'Unpaid' }}</span>
         </NuxtLink>
-        <div v-if="job.confirmation" class="list-row"><span class="grow"><strong>Confirmation emailed</strong><div class="sub">{{ job.confirmation.to }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
+        <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>Confirmation emailed</strong><div class="sub">{{ job.confirmation.to }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
         <div v-if="!quote && !invoice && !job.confirmation" class="list-row muted">Nothing linked yet</div>
       </div>
     </div>

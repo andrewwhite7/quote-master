@@ -1,5 +1,5 @@
 import { reactive, watch, toRaw } from 'vue'
-import type { AddOn, CatalogItem, Customer, Invoice, Job, LineItem, PaymentMethod, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
+import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle } from '~/utils/helpers'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
@@ -19,12 +19,14 @@ interface State {
   catalog: CatalogItem[]
   jobs: Job[]
   invoices: Invoice[]
+  equipment: Equipment[]
+  photos: Photo[]
   settings: Settings
 }
 
-const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'settings'] as const
+const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos', 'settings'] as const
 /** Keys used before sign-in existed. Adopted by the first company signed into on this device. */
-const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', jobs: 'qm.jobs', invoices: 'qm.invoices', settings: 'qm.settings' }
+const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', jobs: 'qm.jobs', invoices: 'qm.invoices', equipment: 'qm.equipment', photos: 'qm.photos', settings: 'qm.settings' }
 
 let state: State | null = null
 let sync: Sync | null = null
@@ -69,6 +71,8 @@ export function initStore(m: Membership) {
     catalog: read<CatalogItem[]>(k('catalog')) ?? [],
     jobs: read<Job[]>(k('jobs')) ?? [],
     invoices: read<Invoice[]>(k('invoices')) ?? [],
+    equipment: read<Equipment[]>(k('equipment')) ?? [],
+    photos: read<Photo[]>(k('photos')) ?? [],
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
   })
   state = s
@@ -406,7 +410,7 @@ export function useStore() {
     return {
       ...blankJob(),
       customer: pickDetails(q.customer), customerId: q.customerId, serviceAddress: q.customer.address,
-      ...fromQuoteOption(q, optionId), quoteId: q.id,
+      ...fromQuoteOption(q, optionId), quoteId: q.id, equipmentId: q.equipmentId,
     }
   }
   /** Quotes a job can be made from: approved first, then sent. */
@@ -430,7 +434,7 @@ export function useStore() {
     const items = j.items.map((i) => ({ ...structuredClone(toRaw(i)), id: uid() }))
     const inv: Invoice = {
       id: uid(), number: s.settings.nextInvoiceNumber++, createdAt: now, updatedAt: now, status: 'unpaid',
-      jobId: j.id, quoteId: j.quoteId, customer: { ...toRaw(j.customer) }, customerId: j.customerId,
+      jobId: j.id, quoteId: j.quoteId, equipmentId: j.equipmentId, customer: { ...toRaw(j.customer) }, customerId: j.customerId,
       serviceAddress: j.serviceAddress, description: j.description, items,
       total: Math.round(items.reduce((t, i) => t + (Number(i.qty) || 0) * (Number(i.price) || 0), 0) * 100) / 100,
       payments: [],
@@ -440,6 +444,41 @@ export function useStore() {
     j.status = 'invoiced'
     j.updatedAt = now
     return s.invoices[0]!
+  }
+  // ---------------------------------------------------------- equipment
+  const equipmentFor = (customerId: string) => s.equipment.filter((e) => e.customerId === customerId)
+  function saveEquipment(e: Equipment) {
+    e.updatedAt = new Date().toISOString()
+    const i = s.equipment.findIndex((x) => x.id === e.id)
+    if (i >= 0) s.equipment.splice(i, 1, e)
+    else s.equipment.unshift(e)
+    return e
+  }
+  /** Soft delete; jobs/quotes/invoices keep their history but lose the link. */
+  function deleteEquipment(id: string) {
+    const i = s.equipment.findIndex((e) => e.id === id)
+    if (i < 0) return () => {}
+    const [removed] = s.equipment.splice(i, 1)
+    const linked = [
+      ...s.jobs.filter((j) => j.equipmentId === id).map((j) => ({ o: j as { equipmentId?: string }, k: 'equipmentId' as const })),
+      ...s.quotes.filter((q) => q.equipmentId === id).map((q) => ({ o: q as { equipmentId?: string }, k: 'equipmentId' as const })),
+      ...s.invoices.filter((v) => v.equipmentId === id).map((v) => ({ o: v as { equipmentId?: string }, k: 'equipmentId' as const })),
+    ]
+    for (const { o } of linked) o.equipmentId = undefined
+    return () => {
+      if (!s.equipment.some((e) => e.id === id)) s.equipment.splice(Math.min(i, s.equipment.length), 0, removed!)
+      for (const { o } of linked) o.equipmentId = id
+    }
+  }
+  // ---------------------------------------------------------- photo metadata
+  function addPhoto(p: Photo) {
+    if (!s.photos.some((x) => x.id === p.id)) s.photos.unshift(p)
+  }
+  function deletePhoto(id: string) {
+    const i = s.photos.findIndex((p) => p.id === id)
+    if (i < 0) return () => {}
+    const [removed] = s.photos.splice(i, 1)
+    return () => { if (!s.photos.some((p) => p.id === id)) s.photos.splice(Math.min(i, s.photos.length), 0, removed!) }
   }
   /**
    * Remove a job (and its invoice, if it has one). Marked deleted in the
@@ -534,6 +573,7 @@ export function useStore() {
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
     blankJob, jobFromQuote, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
+    equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }
 }

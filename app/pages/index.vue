@@ -5,6 +5,7 @@ import { byWindow, dayKey, dayLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 
 const { state, newQuote, deleteQuote } = useStore()
+const { can } = useSession()
 const router = useRouter()
 const { show } = useToast()
 const editing = ref(false)
@@ -78,7 +79,7 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
               <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
             </span>
             <span style="text-align:right">
-              <div class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
+              <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
               <span class="chip" :class="j.status" style="margin-top:4px;text-transform:none">{{ JOB_STATUS_LABEL[j.status] }}</span>
             </span>
           </NuxtLink>
@@ -87,7 +88,7 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
         <NuxtLink to="/jobs" class="btn ghost block" style="margin-top:6px">All jobs ›</NuxtLink>
       </section>
 
-      <div class="stats">
+      <div v-if="can.revenue" class="stats">
         <button class="stat" @click="filter = 'sent'">
           <span class="stat-n">{{ stats.openCount }}</span>
           <span class="stat-l">Waiting on customer</span>
@@ -136,7 +137,7 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
                 <div class="sub">#{{ q.number }} · {{ q.title }} · {{ quoteDate(q) }}</div>
               </span>
               <span style="text-align:right">
-                <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
+                <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
                 <span v-if="q.status === 'sent' && state.activity[q.id]?.views" class="chip sent" style="margin-top:4px">👁 Viewed {{ state.activity[q.id]!.views }}×</span>
                 <span v-else class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
               </span>

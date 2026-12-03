@@ -1,0 +1,137 @@
+// Field foundations: equipment history, offline photos, role permissions.
+import { test, expect, admin, newQuote, signIn, createUser } from './fixtures'
+
+const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const rand = () => Math.random().toString(36).slice(2, 8)
+
+async function directJob(page: import('@playwright/test').Page, name: string) {
+  await page.goto('/jobs/new')
+  await page.getByPlaceholder('Jane Smith').fill(name)
+  await page.getByPlaceholder(/Broken spring/).fill('Broken spring; door off track.')
+  await page.getByRole('button', { name: '+ Add item' }).click()
+  await page.getByRole('button', { name: /Custom item/ }).click()
+  await page.getByRole('textbox', { name: 'Item name' }).last().fill('High-Cycle Springs - Pair')
+  await page.getByRole('spinbutton', { name: 'Price' }).last().fill('1149')
+  await page.locator('#job-date').fill(day(new Date()))
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  return page.url().split('/jobs/')[1]!
+}
+
+test('equipment on the customer flows onto a job and its invoice', async ({ page, team }) => {
+  const qid = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Equipment Person')
+  await page.getByPlaceholder('123 Main St, Garland').fill('12 Oak Ln, Garland')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Saved ✓' })).toBeVisible()
+  const customerId = `c_${qid}`
+
+  await page.goto(`/customers/${customerId}`)
+  await page.getByRole('link', { name: '+ Add' }).click()
+  await expect(page).toHaveURL(new RegExp(`/equipment/new\\?customer=${customerId}`))
+  await page.getByLabel('Brand').fill('Clopay')
+  await page.getByLabel('Model').fill('Coachman')
+  await page.getByLabel('Door size').fill('16x7')
+  await page.getByLabel('Wire size').fill('.225')
+  await page.getByLabel('Cycle life').fill('25,000')
+  await page.getByLabel('Installed').fill('12/01/2025')
+  await page.getByLabel('Installed').blur()
+  await expect(page.getByLabel('Installed')).toHaveValue('2025-12-01')
+  await page.getByLabel('Tier / coverage').fill('Lifetime spring')
+  await page.getByLabel('Parts (months)').fill('120')
+  await page.getByRole('button', { name: 'Add equipment' }).click()
+  await expect(page).toHaveURL(`/customers/${customerId}`)
+  await expect(page.getByText('Door · Clopay Coachman')).toBeVisible()
+  await expect(page.getByText('16x7 · .225')).toBeVisible()
+  const equipmentHref = await page.locator('.list-row', { hasText: 'Door · Clopay Coachman' }).getAttribute('href')
+  const equipmentId = equipmentHref!.split('/').pop()!
+
+  // The quote offers that equipment; the job and invoice inherit it.
+  await page.goto(`/q/${qid}`)
+  await page.getByLabel('Equipment').selectOption({ label: 'Door · Clopay Coachman 16x7' })
+  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('link', { name: /Create job/ }).click()
+  await page.getByRole('button', { name: /High-Cycle/ }).click()
+  await expect(page.getByLabel('Equipment')).toHaveValue(/.+/)
+  await page.locator('#job-date').fill(day(new Date()))
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  await expect(page.getByText('Equipment: Door · Clopay Coachman')).toBeVisible()
+  const jobUrl = page.url()
+
+  // A job photo also surfaces on the customer and equipment records.
+  await page.locator('.photo-file-input').setInputFiles({ name: 'door.png', mimeType: 'image/png', buffer: PNG })
+  await expect(page.locator('.photo-state.uploaded')).toBeVisible({ timeout: 25_000 })
+  await page.goto(`/customers/${customerId}`)
+  await expect(page.locator('.photo-card img')).toBeVisible()
+  await page.goto(`/equipment/${equipmentId}`)
+  await expect(page.locator('.photo-card img')).toBeVisible()
+
+  await page.goto(jobUrl)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  await expect(page.getByText(/Equipment: Door · Clopay Coachman/)).toBeVisible()
+})
+
+// A tiny 2x2 PNG with a known byte signature: proves the original file is
+// stored, not a recompressed thumbnail.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP8z8Dwn4EIwDiqEAACqAABL2dWJwAAAABJRU5ErkJggg==', 'base64')
+
+test('photos queue offline, survive a reload, then upload at full resolution', async ({ page, context, team }) => {
+  const jobId = await directJob(page, `Photo Job ${rand()}`)
+  // Make sure the offline app shell is controlling the page before cutting signal.
+  await page.evaluate(() => navigator.serviceWorker?.ready)
+  await page.reload()
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller)
+  await context.setOffline(true)
+  await page.locator('.photo-file-input').setInputFiles({ name: 'door.png', mimeType: 'image/png', buffer: PNG })
+  await expect(page.locator('.photo-state.queued')).toBeVisible()
+  await page.reload()
+  await expect(page.locator('.photo-state.queued')).toBeVisible() // IndexedDB, not memory
+  await context.setOffline(false)
+  await expect(page.locator('.photo-state.uploaded')).toBeVisible({ timeout: 25_000 })
+
+  await expect.poll(async () => {
+    const { data } = await admin.from('photos').select('data').eq('org_id', team.orgId).eq('job_id', jobId).eq('deleted', false)
+    return data?.length ?? 0
+  }, { timeout: 15_000 }).toBe(1)
+  const { data: files } = await admin.storage.from('job-photos').list(`${team.orgId}/${jobId}`)
+  expect(files).toHaveLength(1)
+  const { data: blob } = await admin.storage.from('job-photos').download(`${team.orgId}/${jobId}/${files![0]!.name}`)
+  const bytes = Buffer.from(await blob!.arrayBuffer())
+  expect(bytes.equals(PNG)).toBe(true) // byte-for-byte original, no compression
+})
+
+test('techs see their jobs and equipment but no revenue, and cannot read invoices', async ({ page, browser, team }, info) => {
+  const tech = await createUser(team, 'tech', `tech-ff-${info.workerIndex}`)
+  const jobId = await directJob(page, `Tech Job ${rand()}`)
+  // Give the job an invoice so there is revenue to protect.
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invoiceId = page.url().split('/invoices/')[1]!
+  await expect.poll(async () => (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).single()).data?.data.status).toBe('invoiced')
+
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
+  const tp = await ctx.newPage()
+  await signIn(tp, tech.email)
+  await expect(tp).toHaveURL('/')
+  await expect(tp.getByText('Paid this month')).toHaveCount(0)
+  await expect(tp.getByText('Still owed')).toHaveCount(0)
+  await tp.goto(`/jobs/${jobId}`)
+  await expect(tp.getByTestId('job-status')).toBeVisible()
+  await expect(tp.getByTestId('job-total')).toHaveCount(0)
+  await expect(tp.getByRole('link', { name: /Invoice INV-/ })).toHaveCount(0)
+  await tp.goto(`/invoices/${invoiceId}`)
+  await expect(tp.getByText('Invoice not found')).toBeVisible()
+
+  // Data-level: the API returns no invoices to a tech, even by direct request.
+  const { data: link } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
+  const { createClient } = await import('@supabase/supabase-js')
+  const techClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
+  const { error: authErr } = await techClient.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: 'magiclink' })
+  expect(authErr).toBeNull()
+  expect((await techClient.from('invoices').select('id')).data).toEqual([])
+  expect((await techClient.from('jobs').select('id').eq('id', jobId)).data).toHaveLength(1)
+  await ctx.close()
+})

@@ -9,10 +9,12 @@ definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, sync, newQuote, deleteCustomer } = useStore()
+const { state, sync, newQuote, deleteCustomer, equipmentFor } = useStore()
+const { can } = useSession()
 const { show } = useToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
+const equipment = computed(() => c.value ? equipmentFor(c.value.id) : [])
 const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === c.value!.id).sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)) : [])
 const invoices = computed(() => c.value ? state.invoices.filter((i) => i.customerId === c.value!.id || jobs.value.some((j) => j.id === i.jobId)).sort((a, b) => b.number - a.number) : [])
 const paid = computed(() => invoices.value.reduce((s, i) => s + paymentsOf(i).reduce((t, p) => t + (Number(p.amount) || 0), 0), 0))
@@ -100,9 +102,28 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       </div>
 
       <div class="section-title">
+        Equipment <span class="count">{{ equipment.length }}</span>
+        <span class="spacer" />
+        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft sm">+ Add</NuxtLink>
+      </div>
+      <div class="list">
+        <NuxtLink v-for="e in equipment" :key="e.id" :to="`/equipment/${e.id}`" class="list-row">
+          <span class="grow">
+            <strong>{{ e.kind === 'door' ? 'Door' : 'Opener' }}<template v-if="e.brand || e.model"> · {{ [e.brand, e.model].filter(Boolean).join(' ') }}</template></strong>
+            <div class="sub">{{ [e.size, e.springSpecs?.wireSize, e.installDate ? `Installed ${e.installDate}` : ''].filter(Boolean).join(' · ') || 'No details yet' }}</div>
+          </span>
+          <span class="chev">›</span>
+        </NuxtLink>
+        <div v-if="!equipment.length" class="list-row muted">No doors or openers on file yet</div>
+      </div>
+
+      <div class="section-title">Photos</div>
+      <PhotoGrid :customer-id="c.id" />
+
+      <div class="section-title">
         Quotes <span class="count">{{ quotes.length }}</span>
         <span class="spacer" />
-        <span v-if="won" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(won) }} approved</span>
+        <span v-if="won && can.revenue" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(won) }} approved</span>
       </div>
       <div class="list">
         <NuxtLink v-for="q in quotes" :key="q.id" :to="`/q/${q.id}`" class="list-row">
@@ -111,7 +132,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
             <div class="sub">{{ quoteDate(q) }}</div>
           </span>
           <span style="text-align:right">
-            <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
+            <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
             <span class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
           </span>
         </NuxtLink>
@@ -128,18 +149,18 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
             <div class="sub">{{ j.description || j.serviceAddress }}</div>
           </span>
           <span style="text-align:right">
-            <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ money(jobTotal(j)) }}</div>
+            <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ money(jobTotal(j)) }}</div>
             <span class="chip" :class="j.status" style="margin-top:4px;text-transform:none">{{ JOB_STATUS_LABEL[j.status] }}</span>
           </span>
         </NuxtLink>
         <NuxtLink class="list-row" style="color:var(--blue);font-weight:700" :to="`/jobs/new?customer=${c.id}`">+ New job for {{ c.name || 'this customer' }}</NuxtLink>
       </div>
-      <div class="section-title">
+      <div v-if="can.revenue" class="section-title">
         Invoices <span class="count">{{ invoices.length }}</span>
         <span class="spacer" />
         <span v-if="paid" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(paid) }} paid</span>
       </div>
-      <div class="list">
+      <div v-if="can.revenue" class="list">
         <NuxtLink v-for="i in invoices" :key="i.id" :to="`/invoices/${i.id}`" class="list-row">
           <span class="grow"><strong>{{ invoiceLabel(i.number) }}</strong><div class="sub">{{ quoteDate(i) }}</div></span>
           <span style="text-align:right">
