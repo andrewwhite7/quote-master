@@ -5,7 +5,8 @@
 //   The SPA router handles the actual route.
 // - /_nuxt/* files are content-hashed, so cache-first is always correct.
 // Bump VERSION only if the caching strategy itself changes.
-const VERSION = 'v1'
+// v2: clears shells cached by v1, which could keep showing an old build.
+const VERSION = 'v2'
 const CACHE = `qm-${VERSION}`
 const SHELL = '/'
 // Pages the server answers itself (not the app). Never answer these with the
