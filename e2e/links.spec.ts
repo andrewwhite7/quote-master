@@ -133,10 +133,11 @@ test('bad or unknown links show a clear message', async ({ page }) => {
 })
 
 test('Send shows the exact customer link, and it opens signed out', async ({ page, browser, team }, info) => {
-  await newQuote(page)
+  const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Shown Link')
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.status).toBe('sent')
   const url = await page.getByTestId('customer-link').innerText()
   expect(url).toMatch(/\/s\/[A-Za-z0-9_-]{16,40}$/)
   const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>

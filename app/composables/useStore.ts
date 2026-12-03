@@ -241,6 +241,12 @@ export function useStore() {
   const s = state
   const syncer = sync
 
+  const defaultEquipmentId = (customerId?: string) => {
+    if (!customerId) return undefined
+    const equipment = s.equipment.filter((e) => e.customerId === customerId)
+    return equipment.length === 1 ? equipment[0]!.id : undefined
+  }
+
   function newQuote(templateId?: string, customerId?: string): Quote {
     const tpl = s.templates.find((t) => t.id === templateId)
     const cust = customerId ? s.customers.find((c) => c.id === customerId) : undefined
@@ -255,6 +261,7 @@ export function useStore() {
       updatedAt: now,
       customer: cust ? pickDetails(cust) : { name: '', phone: '', email: '', address: '' },
       customerId: cust?.id,
+      equipmentId: defaultEquipmentId(cust?.id),
       title: cust?.name.trim() ? customerQuoteTitle(cust.name) : autoTitle,
       autoTitle,
       note: '',
@@ -278,6 +285,9 @@ export function useStore() {
   function useCustomerOnQuote(q: Quote, c: SavedCustomer) {
     q.customerId = c.id
     Object.assign(q.customer, pickDetails(c))
+    if (!s.equipment.some((e) => e.id === q.equipmentId && e.customerId === c.id)) {
+      q.equipmentId = defaultEquipmentId(c.id)
+    }
   }
   /** Quote typed a new customer? Save or link them. */
   function saveQuoteCustomer(q: Quote) {

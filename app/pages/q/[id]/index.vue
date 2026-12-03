@@ -106,11 +106,13 @@ async function prepareLink() {
     }
     linkUrl.value = r.url
     linkState.value = 'ready'
+    markSent()
   } catch (e) {
     if (!navigator.onLine) {
       // No signal: an all-in-one link still works (no view tracking or online signing).
       linkUrl.value = `${location.origin}/view#${await encodeQuote(q.value!, state.settings)}`
       linkState.value = 'offline'
+      markSent()
     } else {
       linkErr.value = (e as Error).message
       linkState.value = 'error'
@@ -120,7 +122,12 @@ async function prepareLink() {
 watch(sending, (open) => { if (open) prepareLink() })
 
 const firstName = () => q.value!.customer.name.trim().split(/\s+/)[0]
-const markSent = () => { if (q.value!.status === 'draft') q.value!.status = 'sent' }
+const markSent = () => {
+  if (q.value!.status !== 'draft') return
+  q.value!.status = 'sent'
+  q.value!.updatedAt = new Date().toISOString()
+  void sync.run()
+}
 const greeting = () => `Hi${firstName() ? ' ' + firstName() : ''}`
 
 function textCustomer() {

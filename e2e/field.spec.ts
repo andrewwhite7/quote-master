@@ -18,7 +18,7 @@ async function directJob(page: import('@playwright/test').Page, name: string) {
   return page.url().split('/jobs/')[1]!
 }
 
-test('equipment on the customer flows onto a job and its invoice', async ({ page, team }) => {
+test('equipment on the customer flows onto a job and its invoice', async ({ page, context, team }) => {
   const qid = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Equipment Person')
   await page.getByPlaceholder('123 Main St, Garland').fill('12 Oak Ln, Garland')
@@ -46,9 +46,15 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
   const equipmentHref = await page.locator('.list-row', { hasText: 'Door · Clopay Coachman' }).getAttribute('href')
   const equipmentId = equipmentHref!.split('/').pop()!
 
+  // A new quote for a customer with one door selects it automatically.
+  await page.getByRole('button', { name: '+ New quote for Equipment Person' }).click()
+  await page.getByRole('button', { name: /Spring Replacement/ }).click()
+  await page.getByRole('button', { name: 'Create quote' }).click()
+  await expect(page).toHaveURL(/\/q\/.+/)
+  const equipmentQuoteId = page.url().split('/q/')[1]!
+  await expect(page.getByLabel('Equipment')).toHaveValue(equipmentId)
+
   // The quote offers that equipment; the job and invoice inherit it.
-  await page.goto(`/q/${qid}`)
-  await page.getByLabel('Equipment').selectOption({ label: 'Door · Clopay Coachman 16x7' })
   await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
   await page.getByRole('link', { name: /Create job/ }).click()
   await page.getByRole('button', { name: /High-Cycle/ }).click()
@@ -58,6 +64,7 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   await expect(page.getByText('Equipment: Door · Clopay Coachman')).toBeVisible()
   const jobUrl = page.url()
+  const jobId = jobUrl.split('/jobs/')[1]!
 
   // A job photo also surfaces on the customer and equipment records.
   await page.locator('.photo-file-input').setInputFiles({ name: 'door.png', mimeType: 'image/png', buffer: PNG })
@@ -70,7 +77,26 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
   await page.goto(jobUrl)
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()
   await expect(page).toHaveURL(/\/invoices\//)
+  const invoiceId = page.url().split('/invoices/')[1]!
   await expect(page.getByText(/Equipment: Door · Clopay Coachman/)).toBeVisible()
+
+  // The equipment record is a complete work-history view, not just photos.
+  await page.goto(`/equipment/${equipmentId}`)
+  await expect(page.locator(`a[href="/q/${equipmentQuoteId}"]`)).toBeVisible()
+  await expect(page.locator(`a[href="/jobs/${jobId}"]`)).toBeVisible()
+  await expect(page.locator(`a[href="/invoices/${invoiceId}"]`)).toBeVisible()
+
+  // The same equipment work history remains available with no signal.
+  await page.evaluate(() => navigator.serviceWorker?.ready)
+  await page.reload()
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller)
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.locator(`a[href="/q/${equipmentQuoteId}"]`)).toBeVisible()
+  await expect(page.locator(`a[href="/jobs/${jobId}"]`)).toBeVisible()
+  await expect(page.locator(`a[href="/invoices/${invoiceId}"]`)).toBeVisible()
+  await expect(page.locator('.photo-card img')).toBeVisible()
+  await context.setOffline(false)
 })
 
 // A tiny 2x2 PNG with a known byte signature: proves the original file is
@@ -100,6 +126,25 @@ test('photos queue offline, survive a reload, then upload at full resolution', a
   const { data: blob } = await admin.storage.from('job-photos').download(`${team.orgId}/${jobId}/${files![0]!.name}`)
   const bytes = Buffer.from(await blob!.arrayBuffer())
   expect(bytes.equals(PNG)).toBe(true) // byte-for-byte original, no compression
+})
+
+test('first photo save reopens an IndexedDB connection that is closing', async ({ page }) => {
+  await directJob(page, `Closing DB ${rand()}`)
+  await page.evaluate(() => {
+    const original = IDBDatabase.prototype.transaction
+    let closeOnce = true
+    IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+      if (closeOnce && this.name === 'qm-photos' && args[1] === 'readwrite') {
+        closeOnce = false
+        this.close()
+        throw new DOMException('The database connection is closing.', 'InvalidStateError')
+      }
+      return original.apply(this, args)
+    }
+  })
+  await page.locator('.photo-file-input').setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: PNG })
+  await expect(page.locator('.photo-state.uploaded')).toBeVisible({ timeout: 25_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('techs see their jobs and equipment but no revenue, and cannot read invoices', async ({ page, browser, team }, info) => {

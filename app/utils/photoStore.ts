@@ -28,8 +28,17 @@ const DB_NAME = 'qm-photos'
 const STORE_NAME = 'photos'
 
 let dbPromise: Promise<IDBDatabase> | null = null
+let activeDb: IDBDatabase | null = null
 let memoryOnly = false
 const memory = new Map<string, PhotoRecord>()
+
+function discardDb(db: IDBDatabase) {
+  if (activeDb === db) {
+    activeDb = null
+    dbPromise = null
+  }
+  try { db.close() } catch { /* already closed */ }
+}
 
 function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
@@ -43,9 +52,13 @@ function openDb(): Promise<IDBDatabase> {
       }
       req.onsuccess = () => {
         const db = req.result
-        db.onversionchange = () => {
-          db.close()
-          dbPromise = null
+        activeDb = db
+        db.onversionchange = () => discardDb(db)
+        db.onclose = () => {
+          if (activeDb === db) {
+            activeDb = null
+            dbPromise = null
+          }
         }
         resolve(db)
       }
@@ -77,28 +90,42 @@ function copy(record: PhotoRecord): PhotoRecord {
   return { ...record, blob: record.blob }
 }
 
+const connectionClosing = (error: unknown) => {
+  const e = error as { name?: string, message?: string } | null
+  return e?.name === 'InvalidStateError' || /connection is closing|database.*clos/i.test(e?.message ?? '')
+}
+
+/** Retry once with a fresh connection if WebKit closes IndexedDB mid-action. */
+async function withDatabase<T>(run: (db: IDBDatabase) => Promise<T>, fallback: () => T | Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const db = await database()
+    if (!db) return fallback()
+    try {
+      return await run(db)
+    } catch (error) {
+      if (attempt === 0 && connectionClosing(error)) {
+        discardDb(db)
+        continue
+      }
+      throw error
+    }
+  }
+  throw new Error('Photo storage did not reopen')
+}
+
 export async function putPhoto(record: PhotoRecord): Promise<void> {
   const value = copy({ ...record, key: `${record.orgId}/${record.id}` })
-  const db = await database()
-  if (!db) {
-    memory.set(value.key, value)
-    return
-  }
-  await new Promise<void>((resolve, reject) => {
+  await withDatabase((db) => new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).put(value)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error)
-  })
+  }), () => { memory.set(value.key, value) })
 }
 
 export async function listPhotos(orgId: string): Promise<PhotoRecord[]> {
-  const db = await database()
-  if (!db) {
-    return [...memory.values()].filter((r) => r.orgId === orgId).map(copy)
-  }
-  return new Promise((resolve, reject) => {
+  return withDatabase((db) => new Promise<PhotoRecord[]>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly')
     const req = tx.objectStore(STORE_NAME).getAll()
     req.onsuccess = () => {
@@ -106,21 +133,17 @@ export async function listPhotos(orgId: string): Promise<PhotoRecord[]> {
       resolve(rows.map(copy))
     }
     req.onerror = () => reject(req.error)
-  })
+    tx.onabort = () => reject(tx.error)
+  }), () => [...memory.values()].filter((r) => r.orgId === orgId).map(copy))
 }
 
 export async function deletePhoto(orgId: string, id: string): Promise<void> {
   const key = `${orgId}/${id}`
-  const db = await database()
-  if (!db) {
-    memory.delete(key)
-    return
-  }
-  await new Promise<void>((resolve, reject) => {
+  await withDatabase((db) => new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).delete(key)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error)
-  })
+  }), () => { memory.delete(key) })
 }
