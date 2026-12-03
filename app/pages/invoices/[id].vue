@@ -147,6 +147,7 @@ function pay() {
           <div v-if="inv.customer.phone || inv.customer.email" class="muted">{{ [inv.customer.phone, inv.customer.email].filter(Boolean).join(' · ') }}</div>
         </div>
         <button v-if="inv.status !== 'paid'" class="btn green block next" @click="paying = true">Record payment{{ balance ? ` · ${money(balance)} due` : '' }}</button>
+        <button v-if="inv.status !== 'paid'" class="btn green block next" style="margin-top:8px" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</button>
         <div v-else class="paid-banner">
           ✓ Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
           <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
@@ -157,11 +158,7 @@ function pay() {
         ⚠ Paid twice: {{ inv.stripeDuplicates.length }} extra card payment{{ inv.stripeDuplicates.length > 1 ? 's' : '' }} came in through Stripe after this was already paid ({{ inv.stripeDuplicates.map((d) => money(d.amount)).join(', ') }}). Refund it in the Stripe dashboard.
       </p>
 
-      <div class="section-title">
-        Payments <span class="count">{{ payments.length }}</span>
-        <span class="spacer" />
-        <button v-if="inv.status !== 'paid'" class="btn soft sm" style="text-transform:none;letter-spacing:0" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</button>
-      </div>
+      <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list">
         <div v-if="inv.deposit" class="list-row">
           <span class="grow"><strong>Deposit requested</strong><div class="sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>

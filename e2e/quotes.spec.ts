@@ -146,6 +146,7 @@ test('address suggestions: picking one fills the field', async ({ page }) => {
 test('quote shows its valid-until date in the editor, Send sheet, and Present view', async ({ page }) => {
   await newQuote(page)
   await expect(page.getByTestId('valid-until')).toContainText('Valid until')
+  await expect(page.locator('.topbar h1')).toHaveCSS('text-align', 'left')
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText(/Customer can approve until/)).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).first().click()

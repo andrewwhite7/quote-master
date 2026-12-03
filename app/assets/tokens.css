@@ -84,7 +84,7 @@
   --color-on-error: var(--md-sys-color-on-error);
   --color-error-container: var(--md-sys-color-error-container);
   --color-focus-ring: color-mix(in srgb, var(--color-secondary) 14%, transparent);
-  --color-topbar: color-mix(in srgb, var(--color-surface-variant) 88%, transparent);
+  --color-topbar: var(--color-surface-variant);
 
   /* ---------------------------------------------------------------- type */
   --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
