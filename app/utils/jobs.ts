@@ -13,6 +13,10 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   cancelled: 'Cancelled',
 }
 
+/** Status label for one job: a 'scheduled' job with no date yet reads "Not scheduled". */
+export const jobStatusLabel = (j: Pick<Job, 'status' | 'scheduledDate'>) =>
+  j.status === 'scheduled' && !j.scheduledDate ? 'Not scheduled' : JOB_STATUS_LABEL[j.status]
+
 export const PAYMENT_METHODS: Array<{ id: PaymentMethod, label: string }> = [
   { id: 'card', label: 'Card' },
   { id: 'cash', label: 'Cash' },

@@ -4,7 +4,7 @@ import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
 import { cloneOption, customerQuoteTitle, markAddedBy, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote, toShared } from '~/utils/share'
-import { JOB_STATUS_LABEL } from '~/utils/jobs'
+import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 
@@ -400,7 +400,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </div>
       <!-- Signed, or marked Approved by hand (said yes on the phone): either way it can become a job. -->
       <template v-if="q.approval || q.status === 'approved'">
-        <NuxtLink v-if="job" :to="`/jobs/${job.id}`" class="btn primary block job-btn">View job · {{ JOB_STATUS_LABEL[job.status] }}</NuxtLink>
+        <NuxtLink v-if="job" :to="`/jobs/${job.id}`" class="btn primary block job-btn">View job · {{ jobStatusLabel(job) }}</NuxtLink>
         <NuxtLink v-else :to="`/jobs/new?quote=${q.id}`" class="btn primary block job-btn">🛠 Create job</NuxtLink>
       </template>
 

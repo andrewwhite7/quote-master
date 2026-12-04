@@ -70,6 +70,8 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   await page.goto('/')
   await expect(page.getByText(/job(?:s need| needs).*scheduling/)).toBeVisible()
   await page.goto(`/q/${qid}`)
+  // The banner tells the truth about a job with no date yet.
+  await expect(page.getByRole('link', { name: 'View job · Not scheduled' })).toBeVisible()
   await page.getByRole('link', { name: /View job/ }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
@@ -404,15 +406,74 @@ test('Create Job: keyboard-typed date saves when Create is tapped with the field
   await expect(page.locator('#job-date')).toBeFocused()
   expect(await createAndReadDate(page, team.orgId)).toBe('2026-12-10')
 })
-test('Create Job: a day picked in the real calendar fills the field and saves', async ({ page, team, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Keyboard control of the native calendar popup is Chromium-only')
-  await startBlankJob(page, `Picked ${rand()}`)
+/** A day in the month the calendar opened on, other than the one it opened at. */
+async function pickableDay(page: Page) {
+  const cal = page.getByTestId('calendar')
+  await expect(cal).toBeVisible()
+  const focused = await cal.locator('.cal-day:focus').getAttribute('data-date')
+  const days = await cal.locator('.cal-day:not(.out):not(.sun)').evaluateAll((els) => els.map((e) => e.getAttribute('data-date')!))
+  return days.find((d) => d !== focused)!
+}
+test('Create Job: a day clicked with the mouse in the calendar fills the field and saves', async ({ page, team }) => {
+  await startBlankJob(page, `Clicked ${rand()}`)
   await page.getByRole('button', { name: 'Open calendar' }).click()
-  await page.keyboard.press('ArrowRight')
+  const iso = await pickableDay(page)
+  // A real mouse press/release on the day: the path that used to close without a date.
+  const box = (await page.locator(`.cal-day[data-date="${iso}"]`).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(page.getByTestId('calendar')).toHaveCount(0)
+  await expect(page.locator('#job-date')).toHaveValue(iso)
+  expect(await createAndReadDate(page, team.orgId)).toBe(iso)
+})
+test('Create Job: the calendar works from the keyboard and can change month', async ({ page, team }) => {
+  await startBlankJob(page, `Keyed ${rand()}`)
+  await page.getByRole('button', { name: 'Open calendar' }).focus()
   await page.keyboard.press('Enter')
-  const shown = await page.locator('#job-date').inputValue()
-  expect(shown).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-  expect(await createAndReadDate(page, team.orgId)).toBe(shown)
+  await expect(page.getByTestId('calendar')).toBeVisible()
+  await page.keyboard.press('PageDown')
+  await page.keyboard.press('ArrowRight')
+  if (new Date(`${await page.locator('.cal-day:focus').getAttribute('data-date')}T12:00:00`).getDay() === 0) await page.keyboard.press('ArrowRight')
+  const want = await page.locator('.cal-day:focus').getAttribute('data-date')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#job-date')).toHaveValue(want!)
+  await expect(page.getByRole('button', { name: 'Open calendar' })).toBeFocused()
+  // Escape closes without changing anything.
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('calendar')).toHaveCount(0)
+  await expect(page.locator('#job-date')).toHaveValue(want!)
+  expect(await createAndReadDate(page, team.orgId)).toBe(want)
+})
+test('Create Job: clicking elsewhere closes the calendar without setting a date; a finger tap on the button uses the native picker', async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLInputElement.prototype.showPicker = function () { (window as unknown as { __picker: boolean }).__picker = true }
+  })
+  await startBlankJob(page, `Away ${rand()}`)
+  await page.getByRole('button', { name: 'Open calendar' }).click()
+  await expect(page.getByTestId('calendar')).toBeVisible()
+  await page.getByPlaceholder('Jane Smith').click()
+  await expect(page.getByTestId('calendar')).toHaveCount(0)
+  await expect(page.locator('#job-date')).toHaveValue('')
+  expect(await page.evaluate(() => (window as unknown as { __picker?: boolean }).__picker)).toBeFalsy()
+  await page.getByRole('button', { name: 'Open calendar' }).tap()
+  expect(await page.evaluate(() => (window as unknown as { __picker?: boolean }).__picker)).toBe(true)
+  await expect(page.getByTestId('calendar')).toHaveCount(0)
+})
+test('Edit job: a day clicked with the mouse in the calendar saves', async ({ page, team }) => {
+  await startBlankJob(page, `EditCal ${rand()}`)
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  const jobId = page.url().split('/jobs/')[1]!
+  await page.getByRole('link', { name: 'Edit' }).click()
+  await page.getByRole('button', { name: 'Open calendar' }).click()
+  const iso = await pickableDay(page)
+  await page.locator(`.cal-day[data-date="${iso}"]`).click()
+  await expect(page.locator('#job-date')).toHaveValue(iso)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.scheduledDate).toBe(iso)
 })
 test('Create Job: a picker value with no input/change event is still saved', async ({ page, team }) => {
   await startBlankJob(page, `Silent ${rand()}`)
