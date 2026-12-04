@@ -220,6 +220,15 @@ export class Sync {
     return ((this.meta.tomb ??= {})[table] ??= [])
   }
 
+  /**
+   * True if this item differs from the copy last synced with the server, i.e.
+   * it holds a local edit. False right after a pull rewrote it in place: a
+   * screen watching the item uses this to tell its own edits from the server's.
+   */
+  hasLocalEdits(table: Table, x: Item) {
+    return !!this.meta.synced[table] && this.isDirty(table, x)
+  }
+
   /** Upload soon (debounced). Call after any local change. */
   changed() {
     // Anything that vanished from a list since last time was deleted here.

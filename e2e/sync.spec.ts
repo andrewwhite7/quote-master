@@ -96,3 +96,49 @@ test('an out-of-date device doesn’t overwrite newer templates when it opens', 
   expect((await tpl()).name).toBe('Openers (updated elsewhere)')
   await save(old) // put the template back for the other tests on this team
 })
+
+test('an open quote doesn’t re-upload what it just downloaded', async ({ page, team }) => {
+  // A pull rewrites the open quote in place. The editor used to stamp that as
+  // an edit and upload the whole quote again, which could overwrite a newer
+  // save from another device made in between (roles.spec, qty 3 -> 1).
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Echo Check')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Echo Check')
+  // Let this device finish saving (the automatic title is a second upload):
+  // a save still in flight would be a real edit racing the other device.
+  // Settled = the server holds exactly the device's copy, twice in a row.
+  const deviceCopy = () => page.evaluate(([org, qid]) =>
+    JSON.parse(localStorage.getItem(`qm.${org}.quotes`) || '[]').find((x: { id: string }) => x.id === qid), [team.orgId, id])
+  const sorted = (x: unknown): unknown => Array.isArray(x) ? x.map(sorted)
+    : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, sorted(v)])) : x
+  let seen = ''
+  await expect.poll(async () => {
+    const row = (await dbQuote(team.orgId, id))!
+    const same = JSON.stringify(sorted({ ...row.data, id })) === JSON.stringify(sorted(await deviceCopy()))
+    const settled = same && row.updated_at === seen
+    seen = same ? row.updated_at : ''
+    return settled
+  }, { intervals: [1500], timeout: 20_000 }).toBe(true)
+  const uploads: string[] = []
+  page.on('request', (r) => {
+    // Only this quote: after a sync the device may rightly link other quotes
+    // (left by earlier tests on this team) to saved customers and upload those.
+    if (r.method() === 'POST' && /rest\/v1\/quotes/.test(r.url()) && (r.postData() ?? '').includes(id)) uploads.push(r.postData()!)
+  })
+
+  const row = (await dbQuote(team.orgId, id))!
+  const data = structuredClone(row.data)
+  data.note = 'Changed on another device'
+  data.updatedAt = new Date().toISOString()
+  await admin.from('quotes').update({ data } as never).eq('org_id', team.orgId).eq('id', id)
+  await pull(page)
+  await expect(page.getByPlaceholder(/What I found today/)).toHaveValue('Changed on another device')
+  await page.waitForTimeout(4000) // past the 1.2s upload debounce
+  expect(uploads).toEqual([])
+  expect((await dbQuote(team.orgId, id))!.data.updatedAt).toBe(data.updatedAt)
+
+  // A real edit here still saves.
+  await page.getByPlaceholder('Jane Smith').fill('Echo Check 2')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Echo Check 2')
+  expect((await dbQuote(team.orgId, id))!.data.note).toBe('Changed on another device')
+})

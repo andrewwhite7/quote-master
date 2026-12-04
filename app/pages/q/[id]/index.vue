@@ -27,8 +27,12 @@ const needsResend = computed(() => {
   return Date.parse(q.value.updatedAt) > Date.parse(q.value.lastSentAt)
 })
 
+// Stamp the quote as edited when its content changes here. A sync pull also
+// rewrites the open quote in place; that isn't an edit, and stamping it made
+// this device re-upload the pulled copy, which could overwrite a newer save
+// from another device that landed in between (roles.spec: qty 3 -> 1).
 watch(() => q.value && JSON.stringify([q.value.customer, q.value.options, q.value.addOns, q.value.title, q.value.note, q.value.showItems]), (n, o) => {
-  if (q.value && o) q.value.updatedAt = new Date().toISOString()
+  if (q.value && o && sync.hasLocalEdits('quotes', q.value)) q.value.updatedAt = new Date().toISOString()
 })
 // "Jane Smith's quote" while the title is still automatic. Typing your own
 // title turns this off for that quote.

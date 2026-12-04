@@ -209,14 +209,14 @@ test('quote shows its valid-until date in the editor, Send sheet, and Present vi
 
 test('a draft or sent quote past its valid-until date shows Expired in the list', async ({ page, team }) => {
   const id = await newQuote(page)
-  await page.getByPlaceholder('Jane Smith').fill('Old Quote Person')
+  await page.getByPlaceholder('Jane Smith').fill('Expiry Check Person')
   await page.goto('/quotes')
-  await expect(page.locator('.qline', { hasText: 'Old Quote Person' })).toBeVisible()
+  await expect(page.locator('.qline', { hasText: 'Expiry Check Person' })).toBeVisible()
   // Written 60 days ago (quotes are valid 30 days by default), as the server has it.
   await expect.poll(async () => !!(await dbQuote(team.orgId, id))).toBe(true)
   const row = (await dbQuote(team.orgId, id))!
   const at = new Date().toISOString()
   await admin.from('quotes').update({ data: { ...row.data, createdAt: new Date(Date.now() - 60 * 864e5).toISOString(), updatedAt: at }, updated_at: at } as never).eq('org_id', team.orgId).eq('id', id)
   await pull(page)
-  await expect(page.locator('.qline', { hasText: 'Old Quote Person' }).getByText('Expired')).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.qline', { hasText: 'Expiry Check Person' }).getByText('Expired')).toBeVisible({ timeout: 15_000 })
 })

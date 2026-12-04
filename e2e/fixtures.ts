@@ -6,7 +6,7 @@
 // - The company and its accounts are deleted when the worker finishes.
 // - Sign-in emails are never sent: the "send code" request is answered by the
 //   test, and the real code comes from Supabase's admin API.
-import { test as base, expect, type Browser, type Page } from '@playwright/test'
+import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { mkdirSync } from 'node:fs'
 
@@ -61,8 +61,12 @@ export async function createUser(team: Team, role: 'owner' | 'admin' | 'tech', l
 /** A second "device" signed in as the same person (fresh browser, own storage). */
 export async function newDevice(browser: Browser, statePath: string, use: Record<string, unknown>) {
   const ctx = await browser.newContext({ ...use, storageState: statePath })
+  devices.push(ctx)
   return ctx.newPage()
 }
+// Closed when the test ends: a device left open keeps syncing on the worker's
+// team and can change the next test's quotes (e.g. linking customers).
+const devices: BrowserContext[] = []
 
 export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam: Team }>({
   /** test.use({ signedIn: false }) to start on a fresh, signed-out device. */
@@ -101,7 +105,10 @@ export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam:
     for (const id of team.users) await admin.auth.admin.deleteUser(id)
   }, { scope: 'worker', timeout: 60_000 }],
 
-  team: async ({ workerTeam }, use) => use(workerTeam),
+  team: async ({ workerTeam }, use) => {
+    await use(workerTeam)
+    await Promise.all(devices.splice(0).map((d) => d.close().catch(() => {})))
+  },
   storageState: async ({ workerTeam, signedIn }, use) => use(signedIn ? workerTeam.statePath : { cookies: [], origins: [] }),
 })
 
