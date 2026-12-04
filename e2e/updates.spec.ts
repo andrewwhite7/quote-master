@@ -24,6 +24,7 @@ test('/version.json opened directly shows the version file, not the app, even wi
 test('Check for updates says so when it can’t reach the server, instead of "latest"', async ({ page }) => {
   await underOfflineCache(page, '/settings')
   await page.route('**/api/version*', (r) => r.fulfill({ status: 500, body: 'oops' }))
+  await page.context().route(/\/\?__v=/, (r) => r.fulfill({ status: 500, body: 'oops' }))
   await page.getByRole('button', { name: 'Check for updates' }).click()
   await expect(page.getByText('Couldn’t reach the server to check')).toBeVisible()
   await expect(page.getByText(/You have the latest version/)).toHaveCount(0)
@@ -33,6 +34,22 @@ test('Check for updates with the current build says latest', async ({ page }) =>
   await underOfflineCache(page, '/settings')
   await page.getByRole('button', { name: 'Check for updates' }).click()
   await expect(page.getByText(/You have the latest version\. \(Server: \w+\)/)).toBeVisible()
+})
+
+test('an old build updates when the page says newer even if the API still says current (Muse’s case)', async ({ page }) => {
+  await underOfflineCache(page, '/settings')
+  const current = await page.evaluate(() => (window as unknown as { __NUXT__: { config: { public: { appVersion: string } } } }).__NUXT__.config.public.appVersion)
+  await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: current }) }))
+  await page.context().route(/\/\?__v=/, async (r) => {
+    const res = await r.fetch()
+    await r.fulfill({ response: res, body: (await res.text()).replace(/appVersion:"[^"]+"/, 'appVersion:"newer456"') })
+  })
+  await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByRole('button', { name: 'Check for updates' }).click(),
+  ])
+  expect(await page.evaluate(() => (window as unknown as { __old?: boolean }).__old)).toBeUndefined()
 })
 
 test('the update check asks the server, which never lets a cache answer', async ({ request }) => {

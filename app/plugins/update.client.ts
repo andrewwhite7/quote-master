@@ -4,7 +4,7 @@ import { ref } from 'vue'
 //
 // iOS keeps home-screen apps suspended in memory, so a new version only loads
 // after a real restart. Every time the app comes back on screen (and on launch)
-// we compare this build's id with the deployed one (server/api/version.get.ts).
+// we compare this build's id with the deployed one (page HTML and /api/version).
 //
 // check() answers 'ready' (a newer build is deployed), 'current', or
 // 'unknown' (the server couldn't be reached or answered oddly). 'unknown' must
@@ -24,18 +24,31 @@ export default defineNuxtPlugin(() => {
     if (import.meta.dev) return 'current'
     if (!force && Date.now() - last < 30_000) return updateReady.value ? 'ready' : 'current'
     last = Date.now()
+    // Two independent answers, because one alone has let an old build be
+    // told it was current (Muse's QA, three builds in a row): the page HTML
+    // (how a new build actually reaches a browser; its runtime config carries
+    // the build id) and the server's /api/version. Either one newer = update.
+    const [html, api] = await Promise.all([fromHtml(), fromApi()])
+    const ids = [html, api].filter((x): x is string => !!x)
+    if (!ids.length) return updateReady.value ? 'ready' : 'unknown'
+    const newer = ids.find((id) => id !== current)
+    serverBuild.value = newer ?? ids[0]!
+    if (newer) updateReady.value = true
+    return updateReady.value ? 'ready' : 'current'
+  }
+
+  async function fromHtml(): Promise<string | undefined> {
     try {
-      // Asked of the server itself (server/api/version.get.ts, never cached).
-      // The static /version.json can be answered by Vercel's CDN cache.
+      const r = await fetch(`/?__v=${Date.now()}`, { cache: 'no-store' })
+      return r.ok ? (await r.text()).match(/appVersion:"([^"]+)"/)?.[1] : undefined
+    } catch { return undefined }
+  }
+  async function fromApi(): Promise<string | undefined> {
+    try {
       const r = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store' })
       const id = r.ok ? (await r.json() as { id?: unknown })?.id : undefined
-      if (typeof id !== 'string' || !id) return updateReady.value ? 'ready' : 'unknown'
-      serverBuild.value = id
-      if (id !== current) updateReady.value = true
-      return updateReady.value ? 'ready' : 'current'
-    } catch {
-      return updateReady.value ? 'ready' : 'unknown'
-    }
+      return typeof id === 'string' && id ? id : undefined
+    } catch { return undefined }
   }
 
   async function applyUpdate() {
