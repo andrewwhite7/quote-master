@@ -11,9 +11,11 @@ Both of these have to be true:
    and the record shows how it was approved), tech price and reduction locks,
    and tech Settings (no backup or cost toggle). Production stays on the
    previous build until that check passes.
-2. **Andrew decides custom vs Vuetify.** That decision is still open. Don't
-   start on either assumption: no Vuetify install, and no custom
-   component-library work, until he decides.
+2. **Andrew picks the component library.** On Dec 3 he asked for a real
+   component library plus an icon library, leaning Nuxt UI.
+   [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) recommends Nuxt UI v4 + Lucide and
+   lists the open decisions. Until he approves it: no library installs and no
+   component work, only documentation.
 
 ## What exists already
 
@@ -35,6 +37,8 @@ Any redesign has to keep these behaviors (each one has e2e tests):
   exactly one unscheduled job, and the record reads "marked approved by
   [name]". Signed approvals read "signed from their link" or "signed in
   person".
-- Date fields accept typed dates and the native calendar. A mouse/trackpad
-  click must not open the calendar, because an open desktop calendar takes
-  every keystroke.
+- Date fields accept typed dates. A mouse/trackpad click in the text field
+  must not open a calendar, because an open desktop calendar takes every
+  keystroke. The calendar button opens an in-page calendar for mouse and
+  keyboard (Chrome's native popup dropped mouse-clicked days, fixed in
+  `c6511c6`) and the native picker for finger taps.
