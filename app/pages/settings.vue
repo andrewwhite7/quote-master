@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
+import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
 const { session, can, signOut } = useSession()
@@ -24,6 +25,15 @@ async function saveProfile() {
   profileMsg.value = error ? (navigator.onLine ? error.message : "You're offline. Try again with signal.") : 'Saved.'
   if (!error) me.displayName = profile.display_name
 }
+
+// ---------- appearance (this device) and brand (whole company) ----------
+const colorMode = useColorMode()
+const APPEARANCE = [
+  { value: 'light', label: 'Light', icon: 'i-lucide-sun' },
+  { value: 'dark', label: 'Dark', icon: 'i-lucide-moon' },
+  { value: 'system', label: 'Match device', icon: 'i-lucide-smartphone' },
+] as const
+const brandKey = computed(() => s.brand ?? DEFAULT_BRAND)
 
 // ---------- sync ----------
 const syncLabel = computed(() => {
@@ -137,6 +147,16 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
         <div class="row"><button class="btn" @click="saveProfile">Save profile</button><span class="muted" style="font-size:14px">{{ profileMsg }}</span></div>
       </div>
 
+      <div class="section-title">Appearance · this device</div>
+      <div class="card pad" style="display:grid;gap:10px">
+        <div class="seg" role="group" aria-label="Appearance">
+          <button v-for="a in APPEARANCE" :key="a.value" :class="{ on: colorMode.preference === a.value }" :aria-pressed="colorMode.preference === a.value" @click="colorMode.preference = a.value">
+            <UIcon :name="a.icon" class="seg-ico" />{{ a.label }}
+          </button>
+        </div>
+        <p class="muted" style="font-size:13px;margin:0">Light is easiest to read outside in the sun. Customer pages and Present always stay light.</p>
+      </div>
+
       <p v-if="!can.manage" class="muted" style="margin:22px 4px 0;font-size:14px">Business settings below are managed by your owner or admin.</p>
 
       <fieldset :disabled="!can.manage" class="plain">
@@ -148,6 +168,22 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
           <label class="field"><span>Email</span><input v-model="s.email" class="input" type="email"></label>
           <label class="field"><span>Website</span><input v-model="s.website" class="input"></label>
           <label class="field"><span>License # (optional)</span><input v-model="s.license" class="input"></label>
+        </div>
+
+        <div class="section-title">Brand color · the whole team sees it</div>
+        <div class="card pad" style="display:grid;gap:10px">
+          <div class="swatches" role="group" aria-label="Brand color">
+            <button
+              v-for="b in BRAND_SWATCHES" :key="b.key" type="button" class="swatch"
+              :aria-pressed="brandKey === b.key" :data-brand="b.key" @click="s.brand = b.key"
+            >
+              <span class="sw-dot" :style="{ background: `var(--color-${b.scale}-${b.light})` }">
+                <UIcon v-if="brandKey === b.key" name="i-lucide-check" class="size-5" />
+              </span>
+              <span>{{ b.label }}{{ b.key === 'navy' ? ' (default)' : '' }}</span>
+            </button>
+          </div>
+          <p class="muted" style="font-size:13px;margin:0">Used for buttons, tabs and highlights. Every color here is checked to stay readable in light and dark mode.</p>
         </div>
 
         <div class="section-title">Trust · leave blank to hide</div>
@@ -233,4 +269,10 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 .dot.offline { background: var(--ink-3); }
 .dot.error { background: var(--red); }
 @keyframes pulse { 50% { opacity: .3; } }
+.seg-ico { width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.swatch { display: grid; justify-items: center; gap: 6px; padding: 8px 4px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md); background: none; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); text-align: center; }
+.swatch[aria-pressed="true"] { background: var(--bg); color: var(--ink); }
+.sw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+fieldset:disabled .swatch { cursor: default; }
 </style>

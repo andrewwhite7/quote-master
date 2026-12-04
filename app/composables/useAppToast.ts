@@ -1,21 +1,21 @@
-import { reactive } from 'vue'
-
-// One app-wide toast with an optional action ("Undo"). Survives navigation,
-// so "Quote deleted · Undo" still shows after leaving the quote screen.
-const toast = reactive<{ text: string, action?: { label: string, run: () => void }, id: number }>({ text: '', id: 0 })
-let timer: ReturnType<typeof setTimeout> | undefined
+// The app's toast ("Quote deleted · Undo"), drawn by Nuxt UI's toaster.
+// One at a time: a new one replaces the last. It survives navigation, so
+// Undo still shows after leaving the quote screen. The toaster sits above the
+// tab bar or the quote editor's action bar (app.vue).
+let current: string | number | undefined
 
 export function useAppToast() {
+  const toast = useToast()
   function show(text: string, action?: { label: string, run: () => void }, ms = action ? 6000 : 2400) {
-    clearTimeout(timer)
-    toast.text = text
-    toast.action = action
-    toast.id++
-    timer = setTimeout(hide, ms)
+    if (current !== undefined) toast.remove(current)
+    current = toast.add({
+      title: text,
+      duration: ms,
+      close: false,
+      progress: false,
+      class: 'app-toast',
+      actions: action ? [{ label: action.label, color: 'primary', variant: 'soft', size: 'lg', onClick: () => action.run() }] : undefined,
+    }).id
   }
-  function hide() {
-    toast.text = ''
-    toast.action = undefined
-  }
-  return { toast, show, hide }
+  return { show }
 }

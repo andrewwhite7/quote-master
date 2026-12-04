@@ -62,7 +62,7 @@ test.describe('deleting', () => {
     const id = await newQuote(page)
     await page.getByPlaceholder('Jane Smith').fill(name)
     await expect.poll(async () => (await dbQuote(orgId, id))?.customer_name).toBe(name)
-    await page.goto('/')
+    await page.goto('/quotes')
     return id
   }
   const row = (page: import('@playwright/test').Page, name: string) => page.locator('.qline', { hasText: name })
@@ -74,7 +74,7 @@ test.describe('deleting', () => {
     await page.getByRole('button', { name: 'Delete quote', exact: true }).click()
     await expect(row(page, 'Swipe Full')).toHaveCount(0)
     await expect(page.locator('.app-toast')).toContainText('deleted')
-    await expect(page).toHaveURL('/') // the swipe didn't open the quote
+    await expect(page).toHaveURL('/quotes') // the swipe didn't open the quote
     await pull(page) // the race that used to resurrect deleted quotes
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
     await page.reload()
@@ -112,7 +112,7 @@ test.describe('deleting', () => {
     await page.getByRole('button', { name: /Delete quote/ }).click()
     await expect(page.getByRole('alertdialog', { name: /Delete quote/ })).toBeVisible()
     await page.getByRole('button', { name: 'Delete quote', exact: true }).click()
-    await expect(page).toHaveURL('/')
+    await expect(page).toHaveURL('/quotes')
     await expect(row(page, 'From Editor')).toHaveCount(0)
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
     expect((await dbQuote(team.orgId, id))?.status).toBe('draft')
@@ -129,7 +129,7 @@ test.describe('deleting', () => {
     await item.getByRole('button', { name: 'Restore' }).click()
     await expect(item).toHaveCount(0)
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(false)
-    await page.goto('/')
+    await page.goto('/quotes')
     await expect(row(page, 'Restore Me')).toHaveCount(1)
   })
 })

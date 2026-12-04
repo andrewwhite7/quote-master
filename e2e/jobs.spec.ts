@@ -375,13 +375,19 @@ test('job date: picker and MM/DD/YYYY both populate and save reliably', async ({
 
   await page.getByPlaceholder('Jane Smith').fill('Typed Date')
   await page.getByPlaceholder(/Broken spring/).fill('Date regression')
-  await field.fill('12/04/2026')
+  // Tomorrow, so the job shows "Tomorrow" whatever day the test runs; on a
+  // Saturday, Monday instead (Sundays ask for confirmation, tested elsewhere).
+  const t = new Date(); t.setDate(t.getDate() + 1)
+  const sunday = t.getDay() === 0
+  if (sunday) t.setDate(t.getDate() + 1)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  await field.fill(`${pad(t.getMonth() + 1)}/${pad(t.getDate())}/${t.getFullYear()}`)
   // Save while the field is still focused: JobForm commits the typed text.
   await page.getByRole('button', { name: 'Create job' }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
-  await expect(page.getByText('Tomorrow')).toBeVisible()
-  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.scheduledDate).toBe('2026-12-04')
+  if (!sunday) await expect(page.getByText('Tomorrow')).toBeVisible()
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.scheduledDate).toBe(`${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`)
 })
 // The tests below use the browser's real calendar (no showPicker stub): the
 // stub hid that an open desktop calendar swallowed every typed key.

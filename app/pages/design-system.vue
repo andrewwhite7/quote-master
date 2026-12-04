@@ -2,15 +2,12 @@
 // Living style guide (docs/DESIGN-SYSTEM.md). Not in the navigation: open
 // /design-system while signed in. Everything here is a real Nuxt UI component
 // in our theme, so it's also what the offline-icon test checks.
-import { BRAND_SWATCHES, DEFAULT_BRAND, type BrandKey } from '~/utils/brand'
+import { activeBrand as brand, applyBrand as setBrand, BRAND_SWATCHES } from '~/utils/brand'
 import { INVOICE_STATUS, JOB_STATUS, QUOTE_STATUS } from '~/utils/status'
 
-const { $setBrand } = useNuxtApp()
-const setBrand = $setBrand as (key: BrandKey) => void
-const brand = useState<BrandKey>('brand')
 // A preview: leaving the page puts the company's color back.
 const saved = brand.value
-onBeforeUnmount(() => setBrand(saved ?? DEFAULT_BRAND))
+onBeforeUnmount(() => setBrand(saved))
 
 const groups = [
   { title: 'Quotes', items: Object.values(QUOTE_STATUS) },

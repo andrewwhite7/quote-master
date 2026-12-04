@@ -49,7 +49,7 @@ const daysLeft = (at: string) => Math.max(0, 30 - Math.floor((Date.now() - Date.
 <template>
   <div>
     <header class="topbar">
-      <div class="side"><NuxtLink to="/" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
+      <div class="side"><NuxtLink to="/quotes" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
       <h1>Recently deleted</h1>
       <div class="side end" />
     </header>

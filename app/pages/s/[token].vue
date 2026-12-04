@@ -5,7 +5,7 @@
 import type { SharedQuote } from '~/utils/types'
 import type { ApprovePayload } from '~/components/QuoteDocument.vue'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 
 interface Approved { optionId: string, signedName: string, at: string, total: number }
 

@@ -20,7 +20,7 @@ async function overflow(page: Page) {
   })
 }
 
-for (const path of ['/', '/customers', '/pricebook', '/pricebook?tab=templates', '/settings', '/team', '/deleted']) {
+for (const path of ['/', '/quotes', '/more', '/customers', '/pricebook', '/pricebook?tab=templates', '/settings', '/team', '/deleted']) {
   test(`${path} fits the screen`, async ({ page }) => {
     await page.goto(path)
     await expect(page.locator('h1').first()).toBeVisible()

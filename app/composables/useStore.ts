@@ -4,6 +4,7 @@ import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal } from '~/utils/helpers'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
+import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import type { Membership } from './useSession'
 
@@ -81,6 +82,8 @@ export function initStore(m: Membership) {
   state = s
 
   migrateWarranties(s)
+  // The company's brand color, now and whenever it syncs from another device.
+  stops.push(watch(() => s.settings.brand, applyBrand, { immediate: true }))
 
   const canManage = m.role === 'owner' || m.role === 'admin'
   const saveAll = () => { for (const c of COLLECTIONS) localStorage.setItem(k(c), JSON.stringify(toRaw(s[c]))) }
@@ -163,6 +166,7 @@ export function closeStore(wipe = false) {
   }
   state = null
   sync = null
+  applyBrand(null)
   currentOrg = ''
   currentRole = ''
 }

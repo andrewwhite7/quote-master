@@ -11,11 +11,13 @@
  */
 :root {
   /* ---------------------------------------------------------- color roles */
-  --md-sys-color-primary: #1b3a5c;
+  /* Primary follows the company's brand swatch (utils/brand.ts); navy =
+     True Safe #1B3A5C. Falls back to navy before Nuxt UI's variables load. */
+  --md-sys-color-primary: var(--ui-primary, #1b3a5c);
   --md-sys-color-inverse-primary: #8ec2ff;
   --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #e9eef5;
-  --md-sys-color-on-primary-container: #0e2238;
+  --md-sys-color-primary-container: var(--ui-color-primary-100, #e9eef5);
+  --md-sys-color-on-primary-container: var(--ui-color-primary-800, #0e2238);
 
   --md-sys-color-secondary: #1f6fcf;
   --md-sys-color-on-secondary: #ffffff;
@@ -150,4 +152,53 @@
   --qm-shadow-sm: var(--md-sys-elevation-1);
   --qm-shadow: var(--md-sys-elevation-2);
   --qm-shadow-lg: var(--md-sys-elevation-3);
+}
+
+/* Dark mode (Settings › Appearance; per device, Light by default). Same roles,
+ * dark values: page slate-950, cards slate-900, text slate-100. Accent colors
+ * use their 400 shade, so text on a filled button is dark (on-* = slate-950).
+ * Customer-facing pages (Present, shared quote, pay) stay light. */
+html.dark {
+  color-scheme: dark;
+  --md-sys-color-inverse-primary: var(--ui-color-primary-700);
+  --md-sys-color-on-primary: #020618;
+  --md-sys-color-primary-container: var(--ui-color-primary-950);
+  --md-sys-color-on-primary-container: var(--ui-color-primary-300);
+
+  --md-sys-color-secondary: #51a2ff;
+  --md-sys-color-on-secondary: #020618;
+  --md-sys-color-secondary-container: #162456;
+  --md-sys-color-on-secondary-container: #bedbff;
+
+  --md-sys-color-surface: #0f172b;
+  --md-sys-color-surface-variant: #020618;
+  --md-sys-color-surface-container: #1d293d;
+  --md-sys-color-surface-container-high: #314158;
+  --md-sys-color-on-surface: #f1f5f9;
+  --md-sys-color-on-surface-variant: #cad5e2;
+  --md-sys-color-outline: #62748e;
+  --md-sys-color-outline-variant: #1d293d;
+  --color-text-muted: #90a1b9;
+  --line-2: #1d293d;
+
+  --md-sys-color-success: #00d492;
+  --md-sys-color-on-success: #020618;
+  --md-sys-color-success-container: #002c22;
+  --md-sys-color-on-success-container: #a4f4cf;
+
+  --md-sys-color-warning: #ffb900;
+  --md-sys-color-on-warning: #020618;
+  --md-sys-color-warning-container: #461901;
+  --md-sys-color-on-warning-container: #fee685;
+  --md-sys-color-warning-outline: #7b3306;
+
+  --md-sys-color-error: #ff6467;
+  --md-sys-color-on-error: #020618;
+  --md-sys-color-error-container: #460809;
+  --md-sys-color-on-error-container: #ffc9c9;
+
+  --md-sys-color-scrim: rgba(0, 0, 0, .6);
+  --md-sys-elevation-1: 0 1px 2px rgba(0, 0, 0, .4);
+  --md-sys-elevation-2: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .4);
+  --md-sys-elevation-3: 0 4px 8px rgba(0, 0, 0, .3), 0 16px 40px rgba(0, 0, 0, .5);
 }

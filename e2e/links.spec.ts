@@ -32,7 +32,7 @@ test('send a link → customer views it → you see "Viewed"', async ({ page, br
     await pull(page)
     await expect(page.getByText(/Viewed\s*1×/)).toBeVisible({ timeout: 1500 })
   }).toPass({ timeout: 15_000 })
-  await page.goto('/')
+  await page.goto('/quotes')
   await expect(page.locator('.qline', { hasText: 'Viewer Person' }).getByText(/Viewed 1×/)).toBeVisible()
 })
 

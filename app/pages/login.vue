@@ -5,7 +5,7 @@
 import { initStore } from '~/composables/useStore'
 
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
 const { load, session, signOut } = useSession()

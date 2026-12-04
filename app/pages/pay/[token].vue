@@ -5,7 +5,7 @@
 // payment this page waits for that and shows it.
 import { money } from '~/utils/helpers'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 interface PublicInvoice {
   number: number
   status: 'unpaid' | 'partial' | 'paid'

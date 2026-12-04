@@ -47,6 +47,9 @@ const sending = ref(false)
 const more = ref(false)
 const confirmingDelete = ref(false)
 const toast = ref('')
+// The Send / Present bar: content always ends above it (it used to cover "Add option").
+const actionbar = ref<HTMLElement>()
+useBarHeight(actionbar, '--actionbar-h')
 let toastT: ReturnType<typeof setTimeout>
 const say = (m: string) => { toast.value = m; clearTimeout(toastT); toastT = setTimeout(() => (toast.value = ''), 2200) }
 
@@ -226,7 +229,7 @@ function confirmRemove() {
   confirmingDelete.value = false
   const n = q.value!.number
   const undo = deleteQuote(q.value!.id)
-  router.replace('/')
+  router.replace('/quotes')
   appToast.show(`Quote #${n} deleted`, { label: 'Undo', run: undo })
 }
 function dup() {
@@ -376,7 +379,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 <template>
   <div v-if="q">
     <header class="topbar">
-      <div class="side"><NuxtLink to="/" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
+      <div class="side"><NuxtLink to="/quotes" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
       <h1>Quote #{{ q.number }}</h1>
       <div class="side end">
         <button class="btn primary sm" :disabled="saveState === 'saving'" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : 'Save' }}</button>
@@ -384,7 +387,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </div>
     </header>
 
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 120px)">
+    <div class="page" style="padding-bottom:calc(var(--actionbar-h, calc(var(--safe-bottom) + 96px)) + 24px)">
       <div class="status-row">
         <div class="seg">
           <button v-for="s in statuses" :key="s" :class="{ on: q.status === s }" :disabled="statusDisabled(s)" style="text-transform:capitalize" @click="setStatus(s)">{{ s }}</button>
@@ -483,7 +486,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
     </div>
 
     <!-- Bottom action bar -->
-    <div class="actionbar no-print">
+    <div ref="actionbar" class="actionbar no-print">
       <div class="ab-inner">
         <div class="ab-text">
           <div class="muted" style="font-size:12px;font-weight:600">{{ q.options.length }} option{{ q.options.length === 1 ? '' : 's' }}</div>
@@ -601,7 +604,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
     <CatalogPicker v-if="addingExtra" title="Add optional extra" :allow-custom="can.manage" @pick="addExtra" @close="addingExtra = false" />
     <div v-if="toast" class="toast" style="bottom:calc(var(--safe-bottom) + 100px)">{{ toast }}</div>
   </div>
-  <div v-else class="page empty"><h2>Quote not found</h2><NuxtLink to="/" class="btn" style="margin-top:12px">Back to quotes</NuxtLink></div>
+  <div v-else class="page empty"><h2>Quote not found</h2><NuxtLink to="/quotes" class="btn" style="margin-top:12px">Back to quotes</NuxtLink></div>
 </template>
 
 <style scoped>
@@ -640,7 +643,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .actionbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
   padding: 10px 16px calc(var(--safe-bottom) + 10px);
-  background: rgba(255, 255, 255, .92); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
+  background: color-mix(in srgb, var(--color-surface) 97%, transparent); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
   border-top: 1px solid var(--line);
 }
 .ab-inner { max-width: 1000px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }

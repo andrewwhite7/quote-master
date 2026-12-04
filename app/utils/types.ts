@@ -188,6 +188,8 @@ export interface Settings {
   /** Next invoice number this device will propose (the server has the final say). */
   nextInvoiceNumber: number
   showMargins: boolean
+  /** Company brand color: a key from BRAND_SWATCHES (utils/brand.ts). Missing = navy. */
+  brand?: string
 }
 
 /** What a shared link carries. Costs and internal fields are stripped. */

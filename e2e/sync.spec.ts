@@ -9,7 +9,7 @@ test('a quote made on one device shows on another, and edits go both ways', asyn
 
   const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
   const phone = await newDevice(browser, team.statePath, use)
-  await phone.goto('/')
+  await phone.goto('/quotes')
   await expect(phone.locator('.qline', { hasText: 'Two Devices' })).toBeVisible()
 
   await phone.goto(`/q/${id}`)

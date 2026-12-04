@@ -468,11 +468,41 @@ in the token sweep.
     `--shadow*`, `--text-xs…3xl`). They're renamed `--qm-*` in the old CSS.
   - Our `useToast()` clashed with Nuxt UI's: renamed `useAppToast()`. Phase 1
     replaces it with Nuxt UI toasts.
-- **Color mode** is locked to light (`colorMode.preference`) until phase 1.
+- **Color mode** is locked to light (`colorMode.preference`) until phase 1 (now a setting).
 - **Offline download (precache):** 82 files / 810 KB (≈286 KB compressed)
   before; 90 files / 1,191 KB (≈422 KB compressed) after. Most of it is Nuxt
   UI's core JS and the theme CSS. `ui.experimental.componentDetection` keeps
   CSS to the components we use (it was 237 KB of CSS without it, 108 KB with).
+
+### Phase 1: what was built (Dec 4, 2026, branch `redesign/phase-1-shell`)
+
+- **Navigation** (`layouts/default.vue`, `utils/nav.ts`): tabs Today ·
+  Quotes · Jobs · Customers · More below 1024px; a sidebar (company mark,
+  every place, SquatchFlow footer) at 1024px and up. Detail screens (a quote,
+  job, invoice…) still have no layout: full screen with a back button.
+- **Today / Quotes split:** `/` is Today (today's jobs, scheduling alert,
+  money); the quote list moved to `/quotes` (search, filters, swipe-to-delete,
+  New quote sheet). "Waiting on customer" opens `/quotes?status=sent`; Today's
+  "+ New quote" opens `/quotes?new=1`. Quote back links go to `/quotes`.
+- **More** (`/more`): Pricebook (owners/admins), Team, Settings, Recently
+  deleted.
+- **Nothing hidden behind bars:** the tab bar and the quote editor's Send /
+  Present bar measure their real height (`useBarHeight` → `--tabbar-h`,
+  `--actionbar-h`) and pages leave exactly that room. Both bars are now nearly
+  opaque (97%) so text no longer shows through. Tested in `e2e/shell.spec.ts`.
+- **Dark mode:** Settings › Appearance (Light / Dark / Match device), stored
+  on the device; Light is the default. The old screens go dark through a dark
+  set of the role tokens in `tokens.css`. Present, the customer's quote and
+  pay pages, and sign-in are forced light (`definePageMeta({ colorMode })`).
+- **Brand color:** Settings › Brand color (owners/admins), saved as
+  `settings.brand` in the company's existing synced settings, so **no
+  database migration** was needed. It drives Nuxt UI's `primary` and, through
+  `--md-sys-color-primary`, the old screens' primary buttons, tabs and
+  highlights. Navy stays exactly #1B3A5C. **Not yet:** the logo (needs image
+  storage) and the customer pages (quote, pay) using the company's color;
+  both are phase 3.
+- **Toasts:** Nuxt UI toasts behind the same `useAppToast().show(text, action)`;
+  they sit above whichever bottom bar is showing. `AppToast.vue` is gone.
 
 ---
 

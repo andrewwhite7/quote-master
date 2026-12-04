@@ -5,7 +5,7 @@ import type { SharedQuote } from '~/utils/types'
 import { decodeQuote } from '~/utils/share'
 import { money } from '~/utils/helpers'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 
 const quote = ref<SharedQuote | null>(null)
 const error = ref(false)

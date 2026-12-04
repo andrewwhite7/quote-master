@@ -44,8 +44,8 @@ test('design screenshots', async ({ page }, info) => {
   await page.goto('/')
   await expect(page.getByTestId('todays-jobs')).toContainText('Jordan Example')
   await shot('dashboard')
-  await page.getByRole('heading', { name: 'Quotes', exact: true }).scrollIntoViewIfNeeded()
-  await page.waitForTimeout(200)
+  await page.goto('/quotes')
+  await expect(page.getByRole('heading', { name: 'Quotes', exact: true })).toBeVisible()
   await shot('quotes-list', false)
   void quoteId
   void jobId

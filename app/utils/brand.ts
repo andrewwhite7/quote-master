@@ -11,6 +11,8 @@
 // - dark mode: slate-950 text on the dark shade; the dark shade as text on slate-900
 // - soft tints: shade 800 text on shade 100 (light), shade 300 text on shade 950 (dark)
 
+import { ref } from 'vue'
+
 export type BrandKey = 'navy' | 'blue' | 'sky' | 'teal' | 'green' | 'red' | 'orange' | 'violet' | 'charcoal' | 'evergreen'
 
 export interface BrandSwatch {
@@ -58,3 +60,11 @@ export function brandCss(key: string | null | undefined): string {
     + `html.dark,html .dark{--ui-primary:var(--ui-color-primary-${s.dark});}`
     + `html .light{--ui-primary:var(--ui-color-primary-${s.light});}`
 }
+
+/**
+ * The brand shown right now. The signed-in company's choice (set from the
+ * store when it opens or syncs); navy when signed out. plugins/brand.client.ts
+ * turns it into CSS.
+ */
+export const activeBrand = ref<BrandKey>(DEFAULT_BRAND)
+export const applyBrand = (key: string | null | undefined) => { activeBrand.value = brandSwatch(key).key }

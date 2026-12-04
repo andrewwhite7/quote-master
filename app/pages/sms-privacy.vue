@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Public SMS privacy policy for A2P 10DLC registration. No account, no app
 // shell: carriers and customers must be able to read it signed out.
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 useHead({
   title: 'SMS Privacy Policy · TrueSafe Garage Door Repair',
   meta: [{ name: 'description', content: 'How TrueSafe Garage Door Repair uses text messages, and how to opt out.' }],

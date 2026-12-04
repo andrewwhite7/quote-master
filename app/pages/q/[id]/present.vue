@@ -6,7 +6,7 @@ import { isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import type { ApprovePayload } from '~/components/QuoteDocument.vue'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 
 const route = useRoute()
 const { state, ensureJobForApproval } = useStore()
