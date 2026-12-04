@@ -1,14 +1,23 @@
-# SquatchFlow design system (proposal)
+# SquatchFlow design system
 
-Status: **proposal, not started.** Written Dec 3, 2026. Nothing here is
-installed or built yet. The redesign start conditions are in
-[REDESIGN.md](REDESIGN.md); this file is the plan for *what* we build once they
-are met.
+Status: **approved direction, not started.** Written Dec 3, 2026. Nothing here
+is installed or built yet. Building starts when Muse passes the calendar fix
+(see [REDESIGN.md](REDESIGN.md)).
 
 Andrew's direction (Dec 3): use a real component library plus an icon library
-instead of hand-rolled components, leaning Nuxt UI. The goal is the
-best-looking, easiest-to-use field-service CRM available. This doc records the
-research, the recommendation, and the system itself so none of it is lost.
+instead of hand-rolled components. The goal is the best-looking,
+easiest-to-use field-service CRM available. This doc records the research,
+the decisions and the system itself so none of it is lost.
+
+**Decided Dec 3 (Andrew):** Nuxt UI v4 · Lucide icons · dark mode in the first
+build phase · companies can theme their brand, gated to safe choices. Font and
+navigation were left to Claude: Inter, and the tab layout in section 5.
+SquatchFlow gets its own brand (section 4.6).
+
+**Visual preview:** the "SquatchFlow redesign preview" design canvas (Today,
+Quote, Settings › Brand, and iPad Jobs, with brand and dark mode switches):
+https://claude.ai/artifact/VR1Qyw3eqrZpTPhH7V1cbE. The canvas is private to
+Andrew until he shares it.
 
 ---
 
@@ -161,14 +170,49 @@ Nuxt UI semantic aliases, mapped from our current roles:
 | `error` | Declined, overdue, destructive | `--color-error` | Red |
 | `neutral` | Text, borders, surfaces, Draft | `--ink*`, `--line*` | Slate |
 
-- A custom brand color needs a full 50–950 scale. We generate it from the one
-  hex the company picks in Settings, and check AA contrast for white text on
-  `primary-600`.
 - Status colors are fixed across companies. A brand color must never be
-  confused with a status color.
-- **Dark mode:** supported by Nuxt UI via color-mode. Recommendation: light by
-  default and dark as a Settings option, because sunlight legibility matters
-  most for techs. Decision open (section 9).
+  confused with a status color, which is why every status badge also has an
+  icon and a word.
+- **Dark mode (decided: phase 1):** Nuxt UI's color mode. Each person picks
+  Light, Dark or Match device; the default is Light, because sunlight
+  legibility matters most for techs. It's a per-person setting, not a
+  per-company one.
+
+#### Company brand themes (gated)
+
+A company picks its brand color from a **fixed list of swatches** in
+Settings › Brand, plus a logo. There is no free hex picker: each swatch is a
+full 50–950 scale that has been checked for contrast in both modes, so no
+company can make the app or its customer pages unreadable. The choice changes
+`primary` at runtime (Nuxt UI `app.config` colors / `useAppConfig()`), is
+stored on the company, and also styles that company's customer quote,
+invoice and pay pages.
+
+Each swatch defines a button shade per mode. Light mode uses white text on the
+light shade; dark mode uses near-black (slate-950) text on the dark shade.
+Contrast was computed from Tailwind v4.3.5's own color values (WCAG 2; AA
+needs 4.5:1):
+
+| Swatch | Scale | Light button | White text | Dark button | Text on it | As text on dark bg |
+|---|---|---|---|---|---|---|
+| Navy (True Safe) | custom, anchored on #1B3A5C | #1b3a5c | 11.6 | navy-400 #80a4cb | 7.8 | 6.9 |
+| Blue | blue | 600 #155dfc | 5.3 | 400 #51a2ff | 7.6 | 6.8 |
+| Sky | sky | 700 #0069a8 | 5.9 | 400 #00bcff | 9.3 | 8.2 |
+| Teal | teal | 700 #00786f | 5.4 | 400 #00d5be | 10.8 | 9.6 |
+| Green | emerald | 700 #007a55 | 5.4 | 400 #00d492 | 10.4 | 9.2 |
+| Red | red | 600 #e7000b | 4.8 | 400 #ff6467 | 7.0 | 6.2 |
+| Orange | orange | 700 #ca3500 | 5.2 | 400 #ff8904 | 8.5 | 7.5 |
+| Violet | violet | 600 #7f22fe | 5.9 | 400 #a684ff | 7.1 | 6.3 |
+| Charcoal | slate | 800 #1d293d | 14.6 | 300 #cad5e2 | 13.6 | 12.0 |
+| Evergreen (SquatchFlow) | custom, from green | #397a5a | 5.1 | #73d2a2 | 11.0 | 9.8 |
+
+Soft tints (selected tab, "In progress" badge, secondary buttons) use the
+100 shade with 800 text in light mode and the 950 shade with 300 text in dark
+mode; all pass AA. In phase 0 this check becomes a script plus a unit test,
+so a new swatch can't be added without passing it.
+
+Later, if companies ask: an "accent" second color, or a free hex picker that
+snaps to the nearest safe shade. Neither is in scope now.
 
 ### 4.2 Status system (one table for the whole app)
 
@@ -234,6 +278,21 @@ Rendered as `UBadge` (subtle variant, leading icon). This also fixes the
   sign · `send` · `credit-card` · `banknote` cash · `wifi-off` offline ·
   `ellipsis` more.
 
+### 4.6 SquatchFlow's own brand (proposal)
+
+Used where no company brand applies: login, sign-up, the "Powered by
+SquatchFlow" footer on customer pages, the marketing site, the app icon.
+
+- **Color:** Evergreen (scale in 4.1): a Pacific Northwest forest green that
+  fits the Sasquatch name and is distinct from the navy most garage-door
+  companies use.
+- **Mark (placeholder):** a footprint (Lucide `footprints`) in an Evergreen
+  rounded square, beside the "SquatchFlow" wordmark in Inter Semibold. It
+  works for now; a finished logo is worth a designer before selling to other
+  companies.
+- **Rule:** inside a company's app, the company's brand leads and SquatchFlow
+  appears only as a small footer mark (see the iPad preview's sidebar).
+
 ---
 
 ## 5. Layout and navigation
@@ -244,9 +303,13 @@ Rendered as `UBadge` (subtle variant, leading icon). This also fixes the
 | iPad portrait | Bottom tab bar | Wider single column, two-column forms |
 | iPad landscape / desktop | Collapsible sidebar (`UDashboardSidebar`) | List + detail side by side (`UDashboardPanel`), ⌘K search |
 
-- Tabs: **Today · Quotes · Jobs · Customers · More** (Pricebook, Invoices,
-  Team, Settings go under More). The current tab bar has no Invoices tab, and
-  Settings is a full tab.
+- Tabs (decided): **Today · Quotes · Jobs · Customers · More**. Pricebook,
+  Invoices, Team and Settings go under More. Today is new: it's the daily
+  home (schedule, money waiting, jobs needing a date). Quotes gets its own
+  list instead of sharing the dashboard. Techs see the same tabs; under More
+  they only get what their role allows.
+- The main "new" action lives in a floating button above the tab bar (New
+  quote on Today and Quotes, New job on Jobs), within thumb reach.
 - **Fix the overlap bugs seen in today's screenshots.** Content scrolls under
   the tab bar with nothing protecting it: the "Swipe left to delete" hint and
   the last quote card show through it. The quote builder's sticky Send/Present
@@ -322,9 +385,12 @@ Each phase is its own branch → dev → Muse QA → Andrew OK → main, as usua
 0. **Foundation (no visual change to existing screens):** install `@nuxt/ui`,
    Tailwind v4, `@iconify-json/lucide`, `@nuxt/fonts`. Set up the theme in
    `app.config.ts` + `main.css` mapped from tokens.css, with offline icon
-   bundling and a test for it. Record precache size before and after.
+   bundling and a test for it. Brand swatches as Tailwind colors, plus the
+   contrast check as a unit test. Record precache size before and after.
 1. **Shell:** layout, tab bar / sidebar, top bar, safe areas, `AppSheet`,
-   toasts, update banner. Fixes the overlap bugs.
+   toasts, update banner, dark mode, and Settings › Brand (company color and
+   logo; needs a company column and migration, dev first). Fixes the overlap
+   bugs.
 2. **Today + lists:** dashboard, quotes, jobs, customers, invoices.
    `AppListRow`, status badges, empty states, search.
 3. **Quote builder + customer quote page** (the money screens), then
@@ -338,17 +404,19 @@ in the token sweep.
 
 ---
 
-## 9. Decisions for Andrew
+## 9. Decisions (Dec 3, 2026)
 
-1. **Library:** Nuxt UI v4 (recommended), Vuetify 4, or custom?
-2. **Icons:** Lucide (recommended; Nuxt UI's default) or Phosphor (has filled
-   variants, nice for active tabs, but a second style to keep consistent)?
-3. **Font:** Inter (recommended) or the system font (SF Pro on Apple devices)?
-4. **Dark mode:** ship it as a Settings option in phase 1, or later?
-5. **Navigation:** Today · Quotes · Jobs · Customers · More (recommended), or
-   keep the current five tabs?
-6. **SquatchFlow's own brand color and logo** (the app chrome for
-   non-branded screens such as login).
+| # | Question | Decision |
+|---|---|---|
+| 1 | Library | **Nuxt UI v4** (Andrew) |
+| 2 | Icons | **Lucide** (Andrew) |
+| 3 | Font | **Inter**, self-hosted (Claude, as Andrew asked) |
+| 4 | Dark mode | **Phase 1**, per-person setting (Andrew). Plus company brand themes from a gated swatch list (section 4.1) |
+| 5 | Navigation | **Today · Quotes · Jobs · Customers · More** (Claude, as Andrew asked; see the preview) |
+| 6 | SquatchFlow brand | **Yes** (Andrew). Proposal in section 4.6 |
+
+Still open: the SquatchFlow logo itself (4.6), and whether Andrew wants a
+designer for the final mark.
 
 ## Sources
 
