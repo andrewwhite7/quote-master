@@ -1,7 +1,14 @@
 // Before the first screen renders: find out who's signed in and which
 // company they're on, and open that company's local data. Customer links
 // (/view) skip all of this; they never need an account.
+//
+// A device that has signed in before opens straight away with the membership
+// it last confirmed (as it already does offline), and checks with the server
+// in the background: waiting for the token refresh and the membership lookup
+// left pages blank for up to ~10 seconds on a slow connection. If the server
+// says the person is signed out or no longer on the team, they go to sign-in.
 import { initStore, closeStore } from '~/composables/useStore'
+import { cachedMembership } from '~/composables/useSession'
 
 export default defineNuxtPlugin({
   name: 'session',
@@ -10,12 +17,6 @@ export default defineNuxtPlugin({
     const { load, session } = useSession()
     const supabase = useSupabaseClient()
     const publicPage = () => location.pathname.startsWith('/view') || location.pathname.startsWith('/s/') || location.pathname.startsWith('/pay/') || location.pathname.startsWith('/sms-privacy')
-
-    if (!publicPage()) {
-      const m = await load()
-      if (m) initStore(m)
-    }
-    session.ready = true
 
     let refreshing = false
     async function refreshMembership() {
@@ -32,6 +33,19 @@ export default defineNuxtPlugin({
         refreshing = false
       }
     }
+
+    if (!publicPage()) {
+      const cached = cachedMembership()
+      if (cached) {
+        session.member = cached
+        initStore(cached)
+        void refreshMembership()
+      } else {
+        const m = await load()
+        if (m) initStore(m)
+      }
+    }
+    session.ready = true
 
     const onVisible = () => { if (document.visibilityState === 'visible') void refreshMembership() }
     document.addEventListener('visibilitychange', onVisible)

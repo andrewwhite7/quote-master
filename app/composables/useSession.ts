@@ -98,6 +98,11 @@ export function useSession() {
   return { session, load, signOut, can }
 }
 
+/** The membership this device last confirmed, if any. */
+export function cachedMembership(): Membership | null {
+  return readCache()
+}
+
 function readCache(): Membership | null {
   try {
     return JSON.parse(localStorage.getItem(CACHE) || 'null')
