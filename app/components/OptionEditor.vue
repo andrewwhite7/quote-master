@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CatalogItem, QuoteOption } from '~/utils/types'
+import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
@@ -7,7 +7,7 @@ const props = defineProps<{ option: QuoteOption, index: number, count: number, s
 // option can be the recommendation.
 const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1], highlight: [] }>()
 const { state } = useStore()
-const { can } = useSession()
+const { can, session } = useSession()
 // Always the live option object. If the quote is refreshed from the server,
 // the parent passes the new object and edits keep going to the right place.
 const o = toRef(props, 'option')
@@ -20,7 +20,11 @@ const gm = computed(() => margin(o.value))
 
 function addItem(c: CatalogItem | null, variantId?: string) {
   picking.value = false
-  o.value.items.push(c ? lineFromCatalog(c, variantId) : { id: uid(), name: '', qty: 1, price: 0 })
+  // Techs build from the pricebook at its prices; custom lines are office-only.
+  if (!c && !can.manage) return
+  const line = c ? lineFromCatalog(c, variantId) : { id: uid(), name: '', qty: 1, price: 0 }
+  if (!can.manage) line.addedBy = session.member!.userId
+  o.value.items.push(line)
   if (c?.warranty && !o.value.warranty) o.value.warranty = c.warranty
 }
 
@@ -49,6 +53,18 @@ function confirmRemove() {
   emit('remove')
 }
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
+// Techs: whole quantities, and never below what the office put on the quote.
+const officeQty = new Map(o.value.items.map((i) => [i.id, i.qty]))
+const qtyFloor = (it: LineItem) => can.reduce(it) ? 1 : (officeQty.get(it.id) ?? (officeQty.set(it.id, it.qty), it.qty))
+function onQty(it: LineItem, e: Event, done: boolean) {
+  const el = e.target as HTMLInputElement
+  const v = num(el.value)
+  if (can.manage) { it.qty = v; return }
+  const floor = qtyFloor(it)
+  if (!done) { if (Number.isInteger(v) && v >= floor) it.qty = v; return }
+  it.qty = Math.max(floor, Math.ceil(v) || floor)
+  el.value = String(it.qty)
+}
 </script>
 
 <template>
@@ -83,10 +99,11 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
         <div v-for="(it, i) in o.items" :key="it.id" class="item">
           <input v-model="it.name" class="input iname" aria-label="Item name" placeholder="e.g. High-Cycle Springs - Pair">
           <div class="nums">
-            <label class="mini"><span>Qty</span><input :value="it.qty" class="input qty tabular" inputmode="decimal" @input="it.qty = num(($event.target as HTMLInputElement).value)"></label>
-            <label class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
+            <label class="mini"><span>Qty</span><input :value="it.qty" class="input qty tabular" :inputmode="can.manage ? 'decimal' : 'numeric'" @input="onQty(it, $event, false)" @change="onQty(it, $event, true)"></label>
+            <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
+            <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
-            <button class="btn ghost icon danger" aria-label="Remove item" @click="o.items.splice(i, 1)">✕</button>
+            <button v-if="can.reduce(it)" class="btn ghost icon danger" aria-label="Remove item" @click="o.items.splice(i, 1)">✕</button>
           </div>
         </div>
         <button class="btn soft block" @click="picking = true">+ Add line item</button>
@@ -110,11 +127,11 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
         <button class="btn sm" :disabled="index === count - 1" @click="emit('move', 1)">↓ Down</button>
         <button class="btn sm" @click="emit('duplicate')">Duplicate</button>
         <span class="spacer" />
-        <button class="btn sm danger" @click="removeOption">Remove</button>
+        <button v-if="can.reduce(o)" class="btn sm danger" @click="removeOption">Remove</button>
       </div>
     </div>
 
-    <CatalogPicker v-if="picking" @pick="addItem" @close="picking = false" />
+    <CatalogPicker v-if="picking" :allow-custom="can.manage" @pick="addItem" @close="picking = false" />
     <div v-if="confirmingRemove" class="sheet-backdrop" @click.self="confirmingRemove = false">
       <div class="sheet" role="alertdialog" aria-labelledby="remove-option-h">
         <div class="grab" />
@@ -155,6 +172,7 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 .mini:first-child { flex: 0 0 64px; }
 .qty { text-align: center; padding: 10px 4px; }
 .cost .input { color: var(--ink-2); }
+.price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
 .feats { display: grid; gap: 2px; }
 .feat { display: flex; align-items: center; gap: 6px; }
 .dot { color: var(--green); font-weight: 900; width: 18px; text-align: center; }

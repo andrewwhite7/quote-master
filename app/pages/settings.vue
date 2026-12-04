@@ -69,8 +69,9 @@ async function checkUpdate() {
   else updateMsg.value = navigator.onLine ? 'You have the latest version.' : 'Offline. Try again with signal.'
 }
 
-// ---------- backup ----------
+// ---------- backup (owner/admin only) ----------
 function download() {
+  if (!can.manage) return
   const blob = new Blob([exportAll()], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -80,7 +81,7 @@ function download() {
 }
 async function upload(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
-  if (!f) return
+  if (!f || !can.manage) return
   if (!confirm('Add everything from this backup? Matching quotes and items are replaced with the backup copy; nothing is removed.')) return
   try {
     importAll(await f.text())
@@ -90,6 +91,7 @@ async function upload(e: Event) {
   }
 }
 function reset() {
+  if (!can.manage) return
   if (confirm('Reset templates and pricebook to the built-in TrueSafe defaults for the whole team? Your quotes are kept, but any items or templates you created are removed.')) {
     resetTemplates()
     msg.value = 'Templates and pricebook reset.'
@@ -181,11 +183,13 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
         </div>
       </fieldset>
 
-      <div class="section-title">On this device</div>
-      <div class="card pad">
-        <label class="toggle"><input v-model="s.showMargins" type="checkbox">Show my costs and gross margin</label>
-        <p class="muted" style="font-size:13px;margin:4px 0 0">Costs are never shown to customers or included in shared links.</p>
-      </div>
+      <template v-if="can.manage">
+        <div class="section-title">On this device</div>
+        <div class="card pad">
+          <label class="toggle"><input v-model="s.showMargins" type="checkbox">Show my costs and gross margin</label>
+          <p class="muted" style="font-size:13px;margin:4px 0 0">Costs are never shown to customers or included in shared links.</p>
+        </div>
+      </template>
 
       <div class="section-title">App version</div>
       <div class="card pad row" style="flex-wrap:wrap">
@@ -196,19 +200,22 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
         <button class="btn" @click="checkUpdate">Check for updates</button>
       </div>
 
-      <div class="section-title">Backup</div>
-      <div class="card pad">
-        <p class="muted" style="margin:0 0 14px;font-size:14px">
-          Everything is saved to your team's account automatically. A backup file is an extra copy you keep yourself.
-        </p>
-        <div class="row" style="flex-wrap:wrap">
-          <button class="btn" @click="download">Download backup</button>
-          <label class="btn">Restore backup<input type="file" accept="application/json,.json" hidden @change="upload"></label>
-          <span class="spacer" />
-          <button v-if="can.manage" class="btn danger" @click="reset">Reset pricebook</button>
+      <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
+      <template v-if="can.manage">
+        <div class="section-title">Backup</div>
+        <div class="card pad">
+          <p class="muted" style="margin:0 0 14px;font-size:14px">
+            Everything is saved to your team's account automatically. A backup file is an extra copy you keep yourself.
+          </p>
+          <div class="row" style="flex-wrap:wrap">
+            <button class="btn" @click="download">Download backup</button>
+            <label class="btn">Restore backup<input type="file" accept="application/json,.json" hidden @change="upload"></label>
+            <span class="spacer" />
+            <button class="btn danger" @click="reset">Reset pricebook</button>
+          </div>
         </div>
-        <p v-if="msg" style="margin:12px 0 0;font-weight:600">{{ msg }}</p>
-      </div>
+      </template>
+      <p v-if="msg" style="margin:12px 4px 0;font-weight:600">{{ msg }}</p>
 
       <button class="btn danger block" style="margin-top:28px" @click="doSignOut">Sign out</button>
     </div>

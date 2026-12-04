@@ -56,11 +56,9 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
 
   // The quote offers that equipment; the job and invoice inherit it.
   await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
-  await page.getByRole('link', { name: /Create job/ }).click()
-  await page.getByRole('button', { name: /High-Cycle/ }).click()
-  await expect(page.getByLabel('Equipment')).toHaveValue(/.+/)
-  await page.locator('#job-date').fill(day(new Date()))
-  await page.getByRole('button', { name: 'Create job' }).click()
+  await page.getByRole('radio', { name: /High-Cycle/ }).click()
+  await page.getByRole('button', { name: /^Mark approved · \$/ }).click()
+  await page.getByRole('link', { name: /View job/ }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   await expect(page.getByText('Equipment: Door · Clopay Coachman')).toBeVisible()
   const jobUrl = page.url()

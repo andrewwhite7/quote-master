@@ -1,7 +1,7 @@
 import { reactive, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
-import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle } from '~/utils/helpers'
+import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal } from '~/utils/helpers'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
@@ -245,8 +245,8 @@ function migrateWarranties(s: State) {
 }
 
 const addOnFromCatalog = (c: CatalogItem, variantId?: string): AddOn => {
-  const { name, description, price, cost } = lineFromCatalog(c, variantId)
-  return { id: uid(), name, description, price, cost, selected: false }
+  const { name, description, price, cost, catalogId, variantId: v } = lineFromCatalog(c, variantId)
+  return { id: uid(), name, description, price, cost, selected: false, catalogId, variantId: v }
 }
 
 export function useStore() {
@@ -460,6 +460,32 @@ export function useStore() {
     }
     return addJob(job)
   }
+  /**
+   * Owner/admin override: the customer said yes (at the door, on the phone)
+   * without signing. Records who marked it and creates the job exactly like a
+   * signed approval. The ticked extras are the ones they agreed to.
+   */
+  function markApproved(q: Quote, optionId: string, by: { userId: string, name: string }): Job | undefined {
+    if (q.approval) return ensureJobForApproval(q)
+    const opt = q.options.find((o) => o.id === optionId)
+    if (!opt) throw new Error('Pick which option they chose')
+    const extras = q.addOns.filter((a) => a.selected)
+    const now = new Date().toISOString()
+    q.approval = {
+      optionId,
+      addOnIds: extras.map((a) => a.id),
+      total: optionTotal(opt) + extras.reduce((t, a) => t + a.price, 0),
+      signedName: q.customer.name.trim(),
+      at: now,
+      via: 'owner',
+      markedBy: by.name,
+      markedById: by.userId,
+    }
+    q.status = 'approved'
+    q.declinedAt = null
+    q.updatedAt = now
+    return ensureJobForApproval(q)
+  }
   /** Quotes a job can be made from: signed or explicitly approved. */
   const jobableQuotes = () => s.quotes.filter((q) => q.approval || q.status === 'approved')
     .sort((a, b) => Number(!!b.approval || b.status === 'approved') - Number(!!a.approval || a.status === 'approved') || b.createdAt.localeCompare(a.createdAt))
@@ -619,7 +645,7 @@ export function useStore() {
     sync: syncer,
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
-    blankJob, jobFromQuote, ensureJobForApproval, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
+    blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }

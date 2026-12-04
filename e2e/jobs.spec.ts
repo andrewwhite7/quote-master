@@ -244,18 +244,17 @@ test('a device with an old copy can’t erase a recorded payment', async ({ page
 
 // ---------------------------------------------------------------- QA round (Dec 2)
 
-test('quote marked Approved by hand (no signature) still makes a job with its items and total', async ({ page, team }) => {
+test('quote marked Approved by hand (no signature) makes its job with the items and total', async ({ page, team }) => {
   const qid = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Phone Yes')
   await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
-  await page.getByRole('link', { name: /Create job/ }).click()
-  // Several options and no signature: asks which one, then fills the job in.
-  await page.getByRole('button', { name: /High-Cycle/ }).click()
-  await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Phone Yes')
-  expect(money(await page.locator('.job-total').innerText())).toBe(1149)
-  await page.getByRole('button', { name: 'Create job' }).click()
+  // Several options and no signature: asks which one while approving.
+  await page.getByRole('radio', { name: /High-Cycle/ }).click()
+  await page.getByRole('button', { name: 'Mark approved · $1,149' }).click()
+  await page.getByRole('link', { name: /View job/ }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
+  await expect(page.getByText('Not scheduled')).toBeVisible()
   await expect(page.getByTestId('job-total')).toHaveText('$1,149')
   await expect(page.getByRole('link', { name: /Quote #/ })).toBeVisible() // linked
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.quoteId).toBe(qid)
@@ -263,20 +262,27 @@ test('quote marked Approved by hand (no signature) still makes a job with its it
   await expect(page.getByTestId('invoice-total')).toHaveText('$1,149')
 })
 
-test('new job form can pick a quote, which fills in customer, items and total', async ({ page }) => {
+test('new job form can pick a quote, which fills in customer, items and total', async ({ page, team }) => {
   const qid = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Picker Person')
   await page.getByPlaceholder('123 Main St, Garland').fill('9 Elm St')
-  await page.locator('.seg').getByRole('button', { name: 'approved' }).click() // phone approval, no signature
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await dbQuote(team.orgId, qid))?.customer_name).toBe('Picker Person')
+  // Marked Approved by an older app version: Approved, but no approval record or job yet.
+  const row = (await dbQuote(team.orgId, qid))!
+  await admin.from('quotes').update({ data: { ...row.data, status: 'approved' } }).eq('org_id', team.orgId).eq('id', qid)
   await page.goto('/jobs/new')
-  await page.getByRole('button', { name: /Choose a quote/ }).click()
+  await expect(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.getByRole('button', { name: /Choose a quote/ }).click()
+    await expect(page.locator('.sheet').getByRole('button', { name: /Picker Person/ })).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
   await page.locator('.sheet').getByRole('button', { name: /Picker Person/ }).click()
   await page.getByRole('button', { name: /Lifetime DuraMaster/ }).click()
   await expect(page.getByTestId('linked-quote')).toContainText('Picker Person')
   await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Picker Person')
   await expect(page.getByPlaceholder('123 Main St, Garland')).toHaveValue('9 Elm St')
   expect(money(await page.locator('.job-total').innerText())).toBe(1399)
-  void qid
 })
 
 test('Present opened in a second tab: the editor tab shows the approval and doesn’t overwrite it', async ({ page, context, team }) => {
@@ -356,7 +362,11 @@ test('job date: picker and MM/DD/YYYY both populate and save reliably', async ({
   })
   await page.goto('/jobs/new')
   const field = page.locator('#job-date')
+  // A finger tap opens the calendar; a mouse click doesn't (it would eat typing).
   await field.click()
+  expect(await page.evaluate(() => (window as unknown as { __picker?: boolean }).__picker)).toBeFalsy()
+  await page.getByPlaceholder('Jane Smith').focus()
+  await field.tap()
   expect(await page.evaluate(() => (window as unknown as { __picker?: boolean }).__picker)).toBe(true)
   await page.locator('.native-picker').fill('2026-12-30')
   await expect(field).toHaveValue('2026-12-30')
@@ -370,6 +380,44 @@ test('job date: picker and MM/DD/YYYY both populate and save reliably', async ({
   const jobId = page.url().split('/jobs/')[1]!
   await expect(page.getByText('Tomorrow')).toBeVisible()
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.scheduledDate).toBe('2026-12-04')
+})
+// The tests below use the browser's real calendar (no showPicker stub): the
+// stub hid that an open desktop calendar swallowed every typed key.
+async function startBlankJob(page: Page, name: string) {
+  await page.goto('/jobs/new')
+  await page.getByPlaceholder('Jane Smith').fill(name)
+  await page.getByPlaceholder(/Broken spring/).fill('Create Job date')
+}
+async function createAndReadDate(page: Page, orgId: string) {
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  await expect(page.getByText('Not scheduled')).toHaveCount(0)
+  const jobId = page.url().split('/jobs/')[1]!
+  await expect.poll(async () => (await dbRow('jobs', orgId, jobId))?.data.scheduledDate ?? null).not.toBeNull()
+  return (await dbRow('jobs', orgId, jobId))!.data.scheduledDate as string
+}
+test('Create Job: keyboard-typed date saves when Create is tapped with the field focused', async ({ page, team }) => {
+  await startBlankJob(page, `Typed ${rand()}`)
+  await page.locator('#job-date').click()
+  await page.keyboard.type('12/10/2026')
+  await expect(page.locator('#job-date')).toHaveValue('12/10/2026')
+  await expect(page.locator('#job-date')).toBeFocused()
+  expect(await createAndReadDate(page, team.orgId)).toBe('2026-12-10')
+})
+test('Create Job: a day picked in the real calendar fills the field and saves', async ({ page, team, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Keyboard control of the native calendar popup is Chromium-only')
+  await startBlankJob(page, `Picked ${rand()}`)
+  await page.getByRole('button', { name: 'Open calendar' }).click()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  const shown = await page.locator('#job-date').inputValue()
+  expect(shown).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  expect(await createAndReadDate(page, team.orgId)).toBe(shown)
+})
+test('Create Job: a picker value with no input/change event is still saved', async ({ page, team }) => {
+  await startBlankJob(page, `Silent ${rand()}`)
+  await page.locator('.native-picker').evaluate((el: HTMLInputElement) => { el.value = '2026-12-11' })
+  expect(await createAndReadDate(page, team.orgId)).toBe('2026-12-11')
 })
 
 test('deposit and partial payments: part paid, then paid in full', async ({ page, team }) => {

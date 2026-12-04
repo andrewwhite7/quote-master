@@ -2,7 +2,7 @@
 import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/utils/types'
 import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
-import { cloneOption, customerQuoteTitle, money, optionTotal, uid } from '~/utils/helpers'
+import { cloneOption, customerQuoteTitle, markAddedBy, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote, toShared } from '~/utils/share'
 import { JOB_STATUS_LABEL } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
@@ -13,11 +13,11 @@ definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, sync, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer, jobForQuote } = useStore()
+const { state, sync, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer, jobForQuote, markApproved } = useStore()
 const job = computed(() => q.value ? jobForQuote(q.value.id) : undefined)
 const validUntil = computed(() => q.value ? expiryLabel(q.value.createdAt, state.settings.validDays) : '')
 const expired = computed(() => !!q.value && !q.value.approval && isExpired(q.value.createdAt, state.settings.validDays))
-const { session } = useSession()
+const { session, can } = useSession()
 const api = useApi()
 const appToast = useToast()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
@@ -64,6 +64,7 @@ function addOption(src?: QuoteOption) {
   const o = src
     ? { ...cloneOption(src), badge: q.value!.options.some((x) => x.badge) ? '' : src.badge }
     : { id: uid(), tier: ['Good', 'Better', 'Best'][q.value!.options.length] ?? `Option ${q.value!.options.length + 1}`, name: '', tagline: '', badge: '', features: [], items: [] }
+  if (!can.manage) markAddedBy(o, session.member!.userId)
   fresh.add(o.id)
   q.value!.options.push(o)
 }
@@ -74,6 +75,7 @@ function dupOption(i: number) {
   const c = cloneOption(q.value!.options[i]!)
   c.badge = ''
   c.name = `${c.name} (copy)`
+  if (!can.manage) markAddedBy(c, session.member!.userId)
   fresh.add(c.id)
   q.value!.options.splice(i + 1, 0, c)
 }
@@ -84,7 +86,10 @@ function moveOption(i: number, dir: -1 | 1) {
 }
 function addExtra(c: CatalogItem | null, variantId?: string) {
   addingExtra.value = false
-  q.value!.addOns.push(c ? addOnFromCatalog(c, variantId) : { id: uid(), name: '', price: 0, selected: false })
+  if (!c && !can.manage) return
+  const extra = c ? addOnFromCatalog(c, variantId) : { id: uid(), name: '', price: 0, selected: false }
+  if (!can.manage) extra.addedBy = session.member!.userId
+  q.value!.addOns.push(extra)
 }
 
 // ---------------------------------------------------------- sending
@@ -317,16 +322,54 @@ async function resendPdf() {
 }
 
 const statuses: QuoteStatus[] = ['draft', 'sent', 'approved', 'declined']
+// Tapping Approved (no signature yet) is the owner/admin override for a
+// customer who said yes in person or on the phone. It's a real approval: it
+// records who marked it and creates the job, the same as a signature does.
+const markingApproved = ref(false)
+const markOptionId = ref<string>()
+const myName = computed(() => session.member?.displayName || session.member?.email || 'the office')
+const statusDisabled = (s: QuoteStatus) => !!q.value?.approval
+  ? s !== 'approved'
+  : s === 'approved' && !can.manage && q.value?.status !== 'approved'
 function setStatus(status: QuoteStatus) {
   if (!q.value) return
   if (q.value.approval) status = 'approved'
+  if (status === 'approved' && !q.value.approval && q.value.status !== 'approved') {
+    if (!can.manage) return
+    if (quoteProblem.value) { say(quoteProblem.value); return }
+    if (!q.value.options.length) { say('Add an option first'); return }
+    markOptionId.value = q.value.options.length === 1 ? q.value.options[0]!.id : undefined
+    markingApproved.value = true
+    return
+  }
   const wasDeclined = q.value.status === 'declined'
   q.value.status = status
   q.value.updatedAt = new Date().toISOString()
   if (status === 'declined') q.value.declinedAt = q.value.updatedAt
   else if (wasDeclined) q.value.declinedAt = null
 }
+const markExtras = computed(() => q.value?.addOns.filter((a) => a.selected) ?? [])
+const markTotal = computed(() => {
+  const o = q.value?.options.find((x) => x.id === markOptionId.value)
+  return o ? optionTotal(o) + markExtras.value.reduce((t, a) => t + a.price, 0) : 0
+})
+function confirmMarkApproved() {
+  if (!q.value || !markOptionId.value || !can.manage) return
+  markApproved(q.value, markOptionId.value, { userId: session.member!.userId, name: myName.value })
+  markingApproved.value = false
+  void sync.run()
+  say('Approved · job created')
+}
 const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.value?.approval?.optionId))
+const approvedHow = computed(() => {
+  const a = q.value?.approval
+  if (!a) return ''
+  if (a.via === 'link') return 'signed from their link'
+  if (a.via === 'owner') return `marked approved by ${a.markedBy || 'the office'}`
+  return 'signed in person'
+})
+/** Owner-marked approvals have no signature, so there is no signed agreement. */
+const signed = computed(() => !!q.value?.approval && q.value.approval.via !== 'owner')
 const customerEquipment = computed(() => q.value?.customerId ? state.equipment.filter((e) => e.customerId === q.value!.customerId) : [])
 </script>
 
@@ -344,7 +387,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 120px)">
       <div class="status-row">
         <div class="seg">
-          <button v-for="s in statuses" :key="s" :class="{ on: q.status === s }" :disabled="!!q.approval && s !== 'approved'" style="text-transform:capitalize" @click="setStatus(s)">{{ s }}</button>
+          <button v-for="s in statuses" :key="s" :class="{ on: q.status === s }" :disabled="statusDisabled(s)" style="text-transform:capitalize" @click="setStatus(s)">{{ s }}</button>
         </div>
       </div>
       <p class="valid-line" :class="{ expired }" data-testid="valid-until">
@@ -367,7 +410,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
           <strong>{{ approvedOption?.name ?? 'Option removed' }} · {{ money(q.approval.total) }}</strong>
           <div class="muted" style="font-size:14px">
             {{ q.approval.signedName }} · {{ new Date(q.approval.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}
-            · {{ q.approval.via === 'link' ? 'signed from their link' : 'signed in person' }}
+            · <span data-testid="approved-how">{{ approvedHow }}</span>
           </div>
         </div>
         <img v-if="q.approval.signature" :src="q.approval.signature" alt="Signature">
@@ -377,7 +420,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <span>Viewed <strong>{{ activity.views }}×</strong><template v-if="activity.lastViewed"> · last {{ ago(activity.lastViewed) }}</template></span>
       </div>
 
-      <button v-if="q.approval" class="btn soft block" style="margin-top:8px" :disabled="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : '📄 Signed copy (PDF)' }}</button>
+      <button v-if="signed" class="btn soft block" style="margin-top:8px" :disabled="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : '📄 Signed copy (PDF)' }}</button>
 
       <div class="section-title">
         Customer
@@ -431,8 +474,9 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <div class="list">
         <div v-for="(a, i) in q.addOns" :key="a.id" class="list-row extra">
           <input v-model="a.name" class="input bare" style="flex:1;min-width:0" placeholder="Extra">
-          <div class="money-in" style="width:104px"><span>$</span><input :value="a.price" class="input" inputmode="decimal" @input="a.price = Number(($event.target as HTMLInputElement).value) || 0"></div>
-          <button class="btn ghost sm icon danger" aria-label="Remove" @click="q.addOns.splice(i, 1)">✕</button>
+          <div v-if="can.manage" class="money-in" style="width:104px"><span>$</span><input :value="a.price" class="input" inputmode="decimal" @input="a.price = Number(($event.target as HTMLInputElement).value) || 0"></div>
+          <span v-else class="tabular extra-price" data-testid="locked-price">{{ money(a.price) }}</span>
+          <button v-if="can.reduce(a)" class="btn ghost sm icon danger" aria-label="Remove" @click="q.addOns.splice(i, 1)">✕</button>
         </div>
         <button class="list-row" style="color:var(--blue);font-weight:600" @click="addingExtra = true">+ Add extra</button>
       </div>
@@ -518,6 +562,26 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </div>
     </div>
 
+    <div v-if="markingApproved" class="sheet-backdrop" @click.self="markingApproved = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="mark-approved-h">
+        <div class="grab" />
+        <h2 id="mark-approved-h">Mark quote #{{ q.number }} approved?</h2>
+        <p>For when {{ q.customer.name.trim() || 'the customer' }} said yes without signing. It's recorded as marked approved by {{ myName }}, and one unscheduled job is created.</p>
+        <template v-if="q.options.length > 1">
+          <div class="section-title" style="margin-top:4px">Which option did they choose?</div>
+          <div class="list" role="radiogroup" aria-label="Option they chose">
+            <button v-for="o in q.options" :key="o.id" type="button" class="list-row mark-opt" role="radio" :aria-checked="markOptionId === o.id" :class="{ on: markOptionId === o.id }" @click="markOptionId = o.id">
+              <span class="grow"><strong>{{ [o.tier, o.name].filter(Boolean).join(' · ') }}</strong><div v-if="o.warranty" class="sub">{{ o.warranty }}</div></span>
+              <span class="tabular" style="font-weight:700">{{ money(optionTotal(o)) }}</span>
+            </button>
+          </div>
+        </template>
+        <p v-if="markExtras.length" class="muted" style="margin-top:12px">Includes the ticked extras: {{ markExtras.map((a) => a.name).join(', ') }}</p>
+        <button type="button" class="btn primary block" style="min-height:54px;margin-top:12px" :disabled="!markOptionId" @click="confirmMarkApproved">{{ markOptionId ? `Mark approved · ${money(markTotal)}` : 'Pick an option' }}</button>
+        <button type="button" class="btn block" style="margin-top:8px" @click="markingApproved = false">Cancel</button>
+      </div>
+    </div>
+
     <!-- More sheet -->
     <div v-if="more" class="sheet-backdrop" @click.self="more = false">
       <div class="sheet">
@@ -525,7 +589,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <div class="sheet-head"><h2>Quote #{{ q.number }}</h2><button class="btn ghost sm" @click="more = false">Done</button></div>
         <div class="list">
           <NuxtLink v-if="!job && (q.approval || q.status === 'approved')" :to="`/jobs/new?quote=${q.id}`" class="list-row"><span class="grow"><strong>Create job</strong><div class="sub">Customer, address, items and total come from this quote</div></span></NuxtLink>
-          <button v-if="q.approval" class="list-row" :disabled="pdfBusy" @click="resendPdf"><span class="grow"><strong>Email signed copy again</strong><div class="sub">To the customer and the business email</div></span></button>
+          <button v-if="signed" class="list-row" :disabled="pdfBusy" @click="resendPdf"><span class="grow"><strong>Email signed copy again</strong><div class="sub">To the customer and the business email</div></span></button>
           <button class="list-row" @click="saveTemplate"><span class="grow"><strong>Save as template</strong><div class="sub">Reuse these options on future quotes</div></span></button>
           <button class="list-row" @click="dup"><span class="grow"><strong>Duplicate quote</strong><div class="sub">Same options, new customer</div></span></button>
           <button class="list-row" @click="remove"><span class="grow"><strong style="color:var(--red)">Delete quote</strong></span></button>
@@ -534,7 +598,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
     </div>
 
     <CustomerPicker v-if="pickingCustomer" @pick="chooseCustomer" @new="newCustomerForQuote" @close="pickingCustomer = false" />
-    <CatalogPicker v-if="addingExtra" title="Add optional extra" @pick="addExtra" @close="addingExtra = false" />
+    <CatalogPicker v-if="addingExtra" title="Add optional extra" :allow-custom="can.manage" @pick="addExtra" @close="addingExtra = false" />
     <div v-if="toast" class="toast" style="bottom:calc(var(--safe-bottom) + 100px)">{{ toast }}</div>
   </div>
   <div v-else class="page empty"><h2>Quote not found</h2><NuxtLink to="/" class="btn" style="margin-top:12px">Back to quotes</NuxtLink></div>
@@ -567,6 +631,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .add-opt span { font-size: var(--text-2xl); line-height: 1; }
 .approved { margin-top: 14px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; border-left: 5px solid var(--green); }
 .approved img { height: 54px; }
+.extra-price { width: 104px; text-align: right; font-weight: 700; padding-right: 4px; }
+.mark-opt.on { background: var(--color-secondary-container); box-shadow: inset 4px 0 0 var(--color-secondary); }
 .tick { flex: 0 0 36px; height: 36px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; font-weight: 900; }
 .extra { gap: 6px; padding: 6px 8px 6px 10px; }
 .ico { width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--bg); display: grid; place-items: center; font-size: var(--text-lg); }

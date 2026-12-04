@@ -2,7 +2,8 @@
 import type { CatalogItem } from '~/utils/types'
 import { money, catalogPrice } from '~/utils/helpers'
 
-const props = withDefaults(defineProps<{ title?: string, showPrices?: boolean }>(), { showPrices: true })
+// allowCustom: false hides "Custom item" (techs can't set their own prices on quotes).
+const props = withDefaults(defineProps<{ title?: string, showPrices?: boolean, allowCustom?: boolean }>(), { showPrices: true, allowCustom: true })
 const emit = defineEmits<{ pick: [item: CatalogItem | null, variantId?: string], close: [] }>()
 const { state } = useStore()
 
@@ -37,7 +38,7 @@ function tap(c: CatalogItem) {
       </div>
 
       <div class="list">
-        <button class="list-row custom" @click="emit('pick', null)">
+        <button v-if="allowCustom" class="list-row custom" @click="emit('pick', null)">
           <span class="plus">+</span>
           <span class="grow"><strong>Custom item</strong><div class="sub">{{ showPrices ? 'Type your own name and price' : 'Type your own item' }}</div></span>
         </button>

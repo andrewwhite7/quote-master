@@ -1,0 +1,40 @@
+# Redesign: status and start conditions
+
+Status: **not started**, and that's on purpose. Written Dec 3, 2026.
+
+## When it starts
+
+Both of these have to be true:
+
+1. **This round passes Muse's spot-check on dev.** The round covers the Create
+   Job date fix, owner "mark approved" (one job created as part of approving,
+   and the record shows how it was approved), tech price and reduction locks,
+   and tech Settings (no backup or cost toggle). Production stays on the
+   previous build until that check passes.
+2. **Andrew decides custom vs Vuetify.** That decision is still open. Don't
+   start on either assumption: no Vuetify install, and no custom
+   component-library work, until he decides.
+
+## What exists already
+
+- Design tokens and the normalized screens from the design-token sweep
+  (commit `80fe404`): semantic color tokens, accessible contrast, 44px tap
+  targets. Tokens live in `app/assets/tokens.css`.
+- Before/after screenshots of that sweep (iPad and iPhone: dashboard, quotes
+  list, quote builder, job, invoice) in `design/before` and `design/after`.
+
+## Rules that carry into the redesign
+
+Any redesign has to keep these behaviors (each one has e2e tests):
+
+- Techs see customer-facing quote prices but never costs, margins, job
+  totals, invoices or payments. Techs can't edit prices, set fractional
+  quantities, or remove anything the office put on a quote. They build scope
+  up from the pricebook, and only owners/admins reduce a total.
+- Owners/admins can mark a quote approved without a signature. It creates
+  exactly one unscheduled job, and the record reads "marked approved by
+  [name]". Signed approvals read "signed from their link" or "signed in
+  person".
+- Date fields accept typed dates and the native calendar. A mouse/trackpad
+  click must not open the calendar, because an open desktop calendar takes
+  every keystroke.

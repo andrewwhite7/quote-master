@@ -10,6 +10,11 @@ export interface LineItem {
   /** Pricebook item this came from, so pricebook edits can be pushed to it. */
   catalogId?: string
   variantId?: string
+  /**
+   * Set when a tech added this. Techs can change or remove only what they
+   * added; anything the office put on the quote they can't reduce.
+   */
+  addedBy?: string
 }
 
 export interface QuoteOption {
@@ -26,6 +31,11 @@ export interface QuoteOption {
   /** e.g. "5-year spring warranty". Shown as a badge under the price. */
   warranty?: string
   items: LineItem[]
+  /**
+   * Set when a tech added this. Techs can change or remove only what they
+   * added; anything the office put on the quote they can't reduce.
+   */
+  addedBy?: string
 }
 
 /** A template is a ready-made set of options, e.g. the three spring packages. */
@@ -72,6 +82,14 @@ export interface AddOn {
   cost?: number
   /** Customer ticked it (or you pre-ticked it). */
   selected: boolean
+  /** Pricebook item this came from (lets the server check a tech's price). */
+  catalogId?: string
+  variantId?: string
+  /**
+   * Set when a tech added this. Techs can change or remove only what they
+   * added; anything the office put on the quote they can't reduce.
+   */
+  addedBy?: string
 }
 
 export type QuoteStatus = 'draft' | 'sent' | 'approved' | 'declined'
@@ -98,8 +116,14 @@ export interface Approval {
   signedName: string
   signature?: string // PNG data URL
   at: string
-  /** 'device' = signed on your iPad/phone; 'link' = signed from the customer's link. */
-  via?: 'device' | 'link'
+  /**
+   * 'device' = signed on your iPad/phone; 'link' = signed from the customer's link;
+   * 'owner' = an owner/admin marked it approved (the customer said yes, no signature).
+   */
+  via?: 'device' | 'link' | 'owner'
+  /** 'owner' approvals: who marked it approved. */
+  markedBy?: string
+  markedById?: string
   /** E-signature record: consent wording agreed to, and SHA-256 of the version signed. */
   consent?: string
   hash?: string

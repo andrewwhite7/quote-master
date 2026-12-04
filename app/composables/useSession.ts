@@ -88,6 +88,11 @@ export function useSession() {
     get manage() { return session.member?.role === 'owner' || session.member?.role === 'admin' },
     /** Company money: totals, invoices, reports. Techs don't see revenue. */
     get revenue() { return session.member?.role === 'owner' || session.member?.role === 'admin' },
+    /**
+     * Remove or lower something on a quote. Owners/admins always; a tech only
+     * what they added themselves. Techs build scope up, never down.
+     */
+    reduce(x: { addedBy?: string }) { return this.manage || (!!x.addedBy && x.addedBy === session.member?.userId) },
   }
 
   return { session, load, signOut, can }
