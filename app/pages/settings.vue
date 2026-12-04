@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
@@ -59,14 +60,15 @@ async function doSignOut() {
 }
 
 // ---------- updates ----------
-const { $checkForUpdate } = useNuxtApp()
+const { $checkForUpdate, $applyUpdate } = useNuxtApp()
 const buildId = useRuntimeConfig().public.appVersion
 const updateMsg = ref('')
 async function checkUpdate() {
   updateMsg.value = 'Checking…'
-  const ready = await ($checkForUpdate as (force?: boolean) => Promise<boolean>)(true)
-  if (ready) location.reload()
-  else updateMsg.value = navigator.onLine ? 'You have the latest version.' : 'Offline. Try again with signal.'
+  const result = await ($checkForUpdate as (force?: boolean) => Promise<UpdateCheck>)(true)
+  if (result === 'ready') { updateMsg.value = 'Updating…'; await ($applyUpdate as () => Promise<void>)() }
+  else if (result === 'current') updateMsg.value = 'You have the latest version.'
+  else updateMsg.value = navigator.onLine ? 'Couldn’t reach the server to check. Try again in a moment.' : 'Offline. Try again with signal.'
 }
 
 // ---------- backup (owner/admin only) ----------

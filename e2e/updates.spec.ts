@@ -1,0 +1,51 @@
+// Moving to a new deploy. A phone holding an old build must find out, and the
+// update must actually load the new build (not the cached old app shell).
+import type { Page } from '@playwright/test'
+import { test, expect } from './fixtures'
+
+async function underOfflineCache(page: Page, path: string) {
+  await page.goto(path)
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker?.ready)?.active, null, { timeout: 15_000 })
+  await page.reload()
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 15_000 })
+}
+const cachedEntries = (page: Page) => page.evaluate(async () => {
+  let n = 0
+  for (const k of await caches.keys()) n += (await (await caches.open(k)).keys()).length
+  return n
+})
+
+test('/version.json opened directly shows the version file, not the app, even with the offline cache', async ({ page }) => {
+  await underOfflineCache(page, '/login')
+  await page.goto('/version.json')
+  expect(JSON.parse(await page.locator('body').innerText())).toHaveProperty('id')
+})
+
+test('Check for updates says so when it can’t reach the server, instead of "latest"', async ({ page }) => {
+  await underOfflineCache(page, '/settings')
+  await page.route('**/version.json*', (r) => r.fulfill({ status: 500, body: 'oops' }))
+  await page.getByRole('button', { name: 'Check for updates' }).click()
+  await expect(page.getByText('Couldn’t reach the server to check')).toBeVisible()
+  await expect(page.getByText('You have the latest version.')).toHaveCount(0)
+})
+
+test('Check for updates with the current build says latest', async ({ page }) => {
+  await underOfflineCache(page, '/settings')
+  await page.getByRole('button', { name: 'Check for updates' }).click()
+  await expect(page.getByText('You have the latest version.')).toBeVisible()
+})
+
+test('Check for updates on an old build drops the cached app and reloads', async ({ page }) => {
+  await underOfflineCache(page, '/settings')
+  const before = await cachedEntries(page)
+  expect(before).toBeGreaterThan(5) // the pre-cached app
+  await page.route('**/version.json*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer123"}' }))
+  await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByRole('button', { name: 'Check for updates' }).click(),
+  ])
+  expect(await page.evaluate(() => (window as unknown as { __old?: boolean }).__old)).toBeUndefined()
+  // The old pre-cache is gone; only what this load fetched is cached again.
+  expect(await cachedEntries(page)).toBeLessThan(before)
+})

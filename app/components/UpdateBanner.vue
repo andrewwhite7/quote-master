@@ -4,16 +4,8 @@ const route = useRoute()
 // Never interrupt a customer mid-presentation or on a shared link.
 const hidden = computed(() => route.path.endsWith('/present') || route.path === '/view' || route.path.startsWith('/pay/') || route.path === '/sms-privacy')
 
-async function update() {
-  // Let the service worker pick up any change to itself, drop the old app
-  // shell (which would keep showing the previous build), then reload.
-  try {
-    const reg = await navigator.serviceWorker?.getRegistration()
-    await reg?.update().catch(() => {})
-    if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k)
-  } catch { /* reload anyway */ }
-  location.reload()
-}
+const { $applyUpdate } = useNuxtApp()
+const update = () => ($applyUpdate as () => Promise<void>)()
 </script>
 
 <template>
