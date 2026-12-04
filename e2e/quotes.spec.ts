@@ -132,6 +132,15 @@ test.describe('deleting', () => {
     await page.goto('/quotes')
     await expect(row(page, 'Restore Me')).toHaveCount(1)
   })
+
+  test('a quote deleted a moment ago is already in Recently deleted', async ({ page, team }) => {
+    await quoteNamed(page, team.orgId, 'Just Deleted')
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await row(page, 'Just Deleted').getByRole('button', { name: /Delete quote/ }).click()
+    await page.getByRole('button', { name: 'Delete quote', exact: true }).click()
+    await page.getByRole('link', { name: 'Recently deleted' }).click() // no wait for the upload
+    await expect(page.locator('.list-row', { hasText: 'Just Deleted' })).toBeVisible()
+  })
 })
 
 test('quote title follows the customer name until you type your own', async ({ page, team }) => {

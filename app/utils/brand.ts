@@ -56,9 +56,15 @@ export function brandCss(key: string | null | undefined): string {
   const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
   const scale = shades.map((n) => `--ui-color-primary-${n}:var(--color-${s.scale}-${n});`).join('')
   // html:root / html.dark outrank Nuxt UI's own :root / .dark rules, whatever order the styles load in.
-  return `html:root{${scale}--ui-primary:var(--ui-color-primary-${s.light});}`
-    + `html.dark,html .dark{--ui-primary:var(--ui-color-primary-${s.dark});}`
-    + `html .light{--ui-primary:var(--ui-color-primary-${s.light});}`
+  // Links and text buttons ("All jobs ›", "Edit") follow the brand too, as
+  // --brand-link* (tokens.css: the secondary role). Navy keeps True Safe's
+  // blue links, so nothing changes for the default brand.
+  const p = (n: number) => `var(--ui-color-primary-${n})`
+  const link = (main: number, soft: number, onSoft: number) => s.key === DEFAULT_BRAND ? ''
+    : `--brand-link:${p(main)};--brand-link-soft:${p(soft)};--brand-link-on-soft:${p(onSoft)};`
+  return `html:root{${scale}--ui-primary:${p(s.light)};${link(s.light, 100, 800)}}`
+    + `html.dark,html .dark{--ui-primary:${p(s.dark)};${link(s.dark, 950, 300)}}`
+    + `html .light{--ui-primary:${p(s.light)};${link(s.light, 100, 800)}}`
 }
 
 /**

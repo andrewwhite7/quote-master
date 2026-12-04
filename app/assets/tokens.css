@@ -19,10 +19,12 @@
   --md-sys-color-primary-container: var(--ui-color-primary-100, #e9eef5);
   --md-sys-color-on-primary-container: var(--ui-color-primary-800, #0e2238);
 
-  --md-sys-color-secondary: #1f6fcf;
+  /* Links and selection. Blue for navy (True Safe); other brands set
+     --brand-link* (utils/brand.ts) so links match their color. */
+  --md-sys-color-secondary: var(--brand-link, #1f6fcf);
   --md-sys-color-on-secondary: #ffffff;
-  --md-sys-color-secondary-container: #eaf2fd;
-  --md-sys-color-on-secondary-container: #123c6b;
+  --md-sys-color-secondary-container: var(--brand-link-soft, #eaf2fd);
+  --md-sys-color-on-secondary-container: var(--brand-link-on-soft, #123c6b);
 
   --md-sys-color-surface: #ffffff;
   --md-sys-color-surface-variant: #f5f7fa;
@@ -133,6 +135,9 @@
   --navy-ink: var(--md-sys-color-on-primary-container);
   --navy-soft: var(--md-sys-color-primary-container);
   --blue: var(--md-sys-color-secondary);
+  /* Status blue (Sent, Scheduled): fixed for every brand, unlike --blue. */
+  --info: #1f6fcf;
+  --info-soft: #eaf2fd;
   --blue-soft: var(--md-sys-color-secondary-container);
   --gold: #f59e0b;
   --gold-ink: var(--md-sys-color-warning);
@@ -165,10 +170,12 @@ html.dark {
   --md-sys-color-primary-container: var(--ui-color-primary-950);
   --md-sys-color-on-primary-container: var(--ui-color-primary-300);
 
-  --md-sys-color-secondary: #51a2ff;
+  --md-sys-color-secondary: var(--brand-link, #51a2ff);
   --md-sys-color-on-secondary: #020618;
-  --md-sys-color-secondary-container: #162456;
-  --md-sys-color-on-secondary-container: #bedbff;
+  --md-sys-color-secondary-container: var(--brand-link-soft, #162456);
+  --md-sys-color-on-secondary-container: var(--brand-link-on-soft, #bedbff);
+  --info: #51a2ff;
+  --info-soft: #162456;
 
   --md-sys-color-surface: #0f172b;
   --md-sys-color-surface-variant: #020618;

@@ -643,7 +643,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .actionbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
   padding: 10px 16px calc(var(--safe-bottom) + 10px);
-  background: color-mix(in srgb, var(--color-surface) 97%, transparent); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
+  background: var(--color-surface); /* solid: text showed through while scrolling */
   border-top: 1px solid var(--line);
 }
 .ab-inner { max-width: 1000px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }

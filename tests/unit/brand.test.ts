@@ -92,6 +92,11 @@ describe('brandCss', () => {
     expect(css).toContain('--ui-primary:var(--ui-color-primary-700)')
     expect(css).toMatch(/\.dark\{--ui-primary:var\(--ui-color-primary-400\)/)
   })
+  it('links follow the brand, except navy, which keeps True Safe’s blue links', () => {
+    expect(brandCss('orange')).toContain('--brand-link:var(--ui-color-primary-700)')
+    expect(brandCss('orange')).toMatch(/\.dark\{--ui-primary:[^}]*--brand-link:var\(--ui-color-primary-400\)/)
+    expect(brandCss('navy')).not.toContain('--brand-link')
+  })
   it('falls back to navy for an unknown or missing choice', () => {
     expect(brandSwatch('neon').key).toBe('navy')
     expect(brandSwatch(null).key).toBe('navy')

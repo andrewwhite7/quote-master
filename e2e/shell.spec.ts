@@ -37,6 +37,9 @@ test('tabs: Today · Quotes · Jobs · Customers · More, and More holds the res
   await page.getByRole('link', { name: /Waiting on customer/ }).click()
   await expect(page).toHaveURL('/quotes?status=sent')
   await expect(page.locator('.pills button.on')).toHaveText('sent')
+  // Picking All updates the address too.
+  await page.locator('.pills').getByRole('button', { name: 'all' }).click()
+  await expect(page).toHaveURL('/quotes')
 })
 
 test('iPad landscape and desktop get a sidebar instead of tabs', async ({ page }) => {
@@ -61,6 +64,10 @@ test('nothing ends up hidden behind the tab bar or the quote editor’s Send / P
   await newQuote(page)
   await expect(page.locator('.actionbar')).toBeVisible()
   expect(await hiddenBehind(page, '.actionbar')).toBeLessThanOrEqual(0)
+  // Solid, so nothing shows through while scrolling (any transparency did).
+  for (const bar of ['.actionbar']) expect(await bg(page, bar)).toMatch(/^rgb\(/)
+  await page.goto('/')
+  expect(await bg(page, 'nav.tabbar')).toMatch(/^rgb\(/)
 })
 
 test('dark mode is per device; customer pages and Present stay light', async ({ page }) => {
@@ -97,6 +104,9 @@ test('Settings › Brand recolors the app for the whole company', async ({ page,
     const orange = 'oklch(0.553 0.195 38.402)' // Tailwind orange-700, the swatch's light-mode shade
     await expect.poll(() => bg(page, newQuoteButton)).toMatch(/0\.553 0\.195 38\.402|\(0\.553 0\.15/)
     await expect(page.getByRole('navigation', { name: 'Tabs' }).getByRole('link', { name: 'Today' })).toHaveCSS('color', orange)
+    // Links and text buttons follow the brand too.
+    await expect(page.getByRole('link', { name: 'All jobs ›' })).toHaveCSS('color', orange)
+    await expect(page.getByRole('link', { name: 'All quotes ›' })).toHaveCSS('color', orange)
     await page.reload()
     await expect(page.getByRole('navigation', { name: 'Tabs' }).getByRole('link', { name: 'Today' })).toHaveCSS('color', orange)
   } finally {

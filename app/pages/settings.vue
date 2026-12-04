@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { UpdateCheck } from '~/plugins/update.client'
+import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
 import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
 
@@ -77,7 +77,7 @@ async function checkUpdate() {
   updateMsg.value = 'Checking…'
   const result = await ($checkForUpdate as (force?: boolean) => Promise<UpdateCheck>)(true)
   if (result === 'ready') { updateMsg.value = 'Updating…'; await ($applyUpdate as () => Promise<void>)() }
-  else if (result === 'current') updateMsg.value = 'You have the latest version.'
+  else if (result === 'current') updateMsg.value = `You have the latest version. (Server: ${serverBuild.value})`
   else updateMsg.value = navigator.onLine ? 'Couldn’t reach the server to check. Try again in a moment.' : 'Offline. Try again with signal.'
 }
 

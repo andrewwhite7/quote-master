@@ -26,6 +26,8 @@ const FILTERS = ['all', 'draft', 'sent', 'approved', 'declined'] as const
 const search = ref('')
 // "Waiting on customer" on Today opens this list filtered to Sent.
 const filter = ref<QuoteStatus | 'all'>(FILTERS.includes(route.query.status as never) ? route.query.status as QuoteStatus : 'all')
+// The address follows the filter, so Back and reload keep what you picked.
+watch(filter, (f) => router.replace({ query: { ...route.query, status: f === 'all' ? undefined : f } }))
 const choosing = ref(route.query.new === '1')
 if (route.query.new) router.replace({ query: { ...route.query, new: undefined } })
 
@@ -155,7 +157,7 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
 .minus::before { content: "−"; width: 26px; height: 26px; border-radius: 50%; background: var(--red); color: var(--color-on-primary); font-size: var(--qm-text-2xl); font-weight: 700; line-height: 25px; text-align: center; }
 .avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: var(--text-body); background: var(--navy-soft); color: var(--navy); }
 .avatar.approved { background: var(--green-soft); color: var(--green); }
-.avatar.sent { background: var(--blue-soft); color: var(--blue); }
+.avatar.sent { background: var(--info-soft); color: var(--info); }
 .avatar.declined { background: var(--red-soft); color: var(--red); }
 .hero-ico { width: 56px; height: 56px; border-radius: var(--qm-radius-lg); background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-size: var(--qm-text-3xl); margin: 0 auto 14px; }
 .tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }

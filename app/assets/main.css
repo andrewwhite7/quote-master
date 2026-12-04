@@ -133,11 +133,11 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: var(--radius-full); font-size: var(--qm-text-xs); font-weight: 700; text-transform: capitalize; white-space: nowrap; }
 .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .chip.draft { background: var(--color-surface-container); color: var(--ink-2); }
-.chip.sent { background: var(--blue-soft); color: var(--blue); }
+.chip.sent { background: var(--info-soft); color: var(--info); }
 .chip.approved { background: var(--green-soft); color: var(--green); }
 .chip.declined { background: var(--red-soft); color: var(--red); }
 /* Jobs and invoices */
-.chip.scheduled { background: var(--blue-soft); color: var(--blue); }
+.chip.scheduled { background: var(--info-soft); color: var(--info); }
 .chip.in_progress { background: var(--gold-soft); color: var(--gold-ink); }
 .chip.completed { background: var(--color-surface-container); color: var(--color-primary); }
 .chip.invoiced, .chip.unpaid, .chip.partial { background: var(--gold-soft); color: var(--gold-ink); }

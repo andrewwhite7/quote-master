@@ -23,23 +23,29 @@ test('/version.json opened directly shows the version file, not the app, even wi
 
 test('Check for updates says so when it can’t reach the server, instead of "latest"', async ({ page }) => {
   await underOfflineCache(page, '/settings')
-  await page.route('**/version.json*', (r) => r.fulfill({ status: 500, body: 'oops' }))
+  await page.route('**/api/version*', (r) => r.fulfill({ status: 500, body: 'oops' }))
   await page.getByRole('button', { name: 'Check for updates' }).click()
   await expect(page.getByText('Couldn’t reach the server to check')).toBeVisible()
-  await expect(page.getByText('You have the latest version.')).toHaveCount(0)
+  await expect(page.getByText(/You have the latest version/)).toHaveCount(0)
 })
 
 test('Check for updates with the current build says latest', async ({ page }) => {
   await underOfflineCache(page, '/settings')
   await page.getByRole('button', { name: 'Check for updates' }).click()
-  await expect(page.getByText('You have the latest version.')).toBeVisible()
+  await expect(page.getByText(/You have the latest version\. \(Server: \w+\)/)).toBeVisible()
+})
+
+test('the update check asks the server, which never lets a cache answer', async ({ request }) => {
+  const r = await request.get('/api/version')
+  expect(r.headers()['cache-control']).toContain('no-store')
+  expect((await r.json()).id).toBeTruthy()
 })
 
 test('Check for updates on an old build drops the cached app and reloads', async ({ page }) => {
   await underOfflineCache(page, '/settings')
   const before = await cachedEntries(page)
   expect(before).toBeGreaterThan(5) // the pre-cached app
-  await page.route('**/version.json*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer123"}' }))
+  await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer123"}' }))
   await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
   await Promise.all([
     page.waitForEvent('load'),

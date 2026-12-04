@@ -18,6 +18,8 @@ const busy = ref('')
 
 async function load() {
   loading.value = true
+  // A quote deleted a moment ago may not have uploaded yet: send it first.
+  if (navigator.onLine) await sync.run().catch(() => {})
   const since = new Date(Date.now() - 30 * 864e5).toISOString()
   const { data, error: e } = await supabase.from('quotes').select('id, number, data, updated_at')
     .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false })

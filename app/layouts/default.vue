@@ -57,11 +57,10 @@ const company = computed(() => state.settings.businessName || session.member?.or
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
   display: flex; justify-content: center; gap: 4px;
   padding: 6px 8px calc(var(--safe-bottom) + 6px);
-  background: color-mix(in srgb, var(--color-surface) 97%, transparent);
-  backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
+  /* Solid: anything see-through let page text show through while scrolling. */
+  background: var(--color-surface);
   border-top: 1px solid var(--line);
 }
-@media (prefers-reduced-transparency: reduce) { .tabbar { background: var(--color-surface); } }
 .tab {
   flex: 0 1 120px; min-width: 0; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font-size: var(--qm-text-xs); font-weight: 600; color: var(--ink-3); border-radius: var(--qm-radius-md);
