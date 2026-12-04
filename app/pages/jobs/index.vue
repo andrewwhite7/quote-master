@@ -59,11 +59,11 @@ const groups = computed(() => {
 </template>
 
 <style scoped>
-.new { border-radius: var(--radius-xl); }
-.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--text-xs); letter-spacing: 0; }
+.new { border-radius: var(--qm-radius-xl); }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .section-title.today { color: var(--blue); }
 .unscheduled-alert { margin: var(--space-3) 0; }
-.alert-sub { font-size: var(--text-sm); font-weight: 500; }
-.when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--text-sm); color: var(--color-primary); }
+.alert-sub { font-size: var(--qm-text-sm); font-weight: 500; }
+.when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--qm-text-sm); color: var(--color-primary); }
 .chip { text-transform: none; }
 </style>

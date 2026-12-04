@@ -11,7 +11,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, sync, newQuote, deleteCustomer, equipmentFor } = useStore()
 const { can } = useSession()
-const { show } = useToast()
+const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
 const equipment = computed(() => c.value ? equipmentFor(c.value.id) : [])
@@ -210,10 +210,10 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
 <style scoped>
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
-.act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--radius-lg); font-size: var(--text-sm); font-weight: 700; color: var(--blue); }
-.act span { font-size: var(--text-xl); }
-.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--text-xs); letter-spacing: 0; }
-.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--text-xs); text-align: right; }
+.act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
+.act span { font-size: var(--qm-text-xl); }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
+.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 .list-row:disabled { opacity: .45; }
 .list-row.picked { background: var(--blue-soft); }
 </style>

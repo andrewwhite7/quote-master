@@ -33,12 +33,12 @@ useHead({
   background: var(--color-surface);
   color: var(--ink, #0f172a);
   padding: calc(var(--safe-top, 0px) + 40px) 22px calc(var(--safe-bottom, 0px) + 56px);
-  font-size: var(--text-lg);
+  font-size: var(--qm-text-lg);
   line-height: 1.65;
 }
 article { max-width: 720px; margin: 0 auto; }
-h1 { font-size: var(--text-3xl); line-height: 1.2; letter-spacing: -.02em; color: var(--navy, #1b3a5c); }
-.business { margin: 6px 0 28px; font-size: var(--text-xl); font-weight: 700; color: var(--navy, #1b3a5c); }
+h1 { font-size: var(--qm-text-3xl); line-height: 1.2; letter-spacing: -.02em; color: var(--navy, #1b3a5c); }
+.business { margin: 6px 0 28px; font-size: var(--qm-text-xl); font-weight: 700; color: var(--navy, #1b3a5c); }
 p { margin: 0 0 20px; }
 strong { font-weight: 800; }
 a { color: var(--blue, #1f6fcf); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
@@ -46,6 +46,6 @@ a:focus-visible { outline: 3px solid var(--blue, #1f6fcf); outline-offset: 3px; 
 .questions { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line, #e4e8ee); }
 @media (max-width: 480px) {
   .privacy { font-size: var(--text-body); padding-left: 18px; padding-right: 18px; }
-  h1 { font-size: var(--text-3xl); }
+  h1 { font-size: var(--qm-text-3xl); }
 }
 </style>

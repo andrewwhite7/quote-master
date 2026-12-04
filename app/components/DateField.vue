@@ -239,18 +239,18 @@ defineExpose({ commit: normalize })
 <style scoped>
 .date-field { position: relative; display: block; }
 .date-field .input { padding-right: 52px; }
-.date-picker-btn { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-secondary); }
+.date-picker-btn { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--qm-radius-md); background: transparent; color: var(--color-secondary); }
 .date-picker-btn:active, .date-picker-btn[aria-expanded="true"] { background: var(--color-secondary-container); }
 .native-picker { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.date-err { display: block; color: var(--color-error); font-size: var(--text-sm); font-weight: 600; margin: 4px 2px 0; }
+.date-err { display: block; color: var(--color-error); font-size: var(--qm-text-sm); font-weight: 600; margin: 4px 2px 0; }
 
-.cal { position: absolute; z-index: 40; top: calc(100% + 4px); right: 0; width: 304px; max-width: calc(100vw - 32px); padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); display: block; cursor: default; }
+.cal { position: absolute; z-index: 40; top: calc(100% + 4px); right: 0; width: 304px; max-width: calc(100vw - 32px); padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); box-shadow: var(--qm-shadow-lg); display: block; cursor: default; }
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
 .cal-title { font-size: var(--text-body); color: var(--color-on-surface); }
 .cal-nav { width: 40px; height: 40px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--color-on-surface); font-size: 24px; line-height: 1; cursor: pointer; }
 .cal-nav:hover { background: var(--color-surface-container); }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.cal-wd { text-align: center; font-size: var(--text-xs); font-weight: 600; color: var(--color-text-muted); padding: 4px 0; }
+.cal-wd { text-align: center; font-size: var(--qm-text-xs); font-weight: 600; color: var(--color-text-muted); padding: 4px 0; }
 .cal-day { height: 38px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--color-on-surface); font: inherit; font-size: var(--text-md); cursor: pointer; font-variant-numeric: tabular-nums; }
 .cal-day:hover { background: var(--color-surface-container); }
 .cal-day:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }

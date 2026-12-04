@@ -47,6 +47,6 @@ async function approve(p: ApprovePayload) {
 <style scoped>
 .exit {
   width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 44px;
-  background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .7); font-size: var(--text-sm);
+  background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .7); font-size: var(--qm-text-sm);
 }
 </style>

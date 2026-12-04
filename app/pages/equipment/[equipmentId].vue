@@ -11,7 +11,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, saveEquipment, deleteEquipment } = useStore()
 const { can } = useSession()
-const toast = useToast()
+const toast = useAppToast()
 const isNew = route.params.equipmentId === 'new'
 const existing = computed(() => isNew ? undefined : state.equipment.find((e) => e.id === route.params.equipmentId))
 const customerId = computed(() => String(route.query.customer || existing.value?.customerId || ''))
@@ -173,7 +173,7 @@ function confirmRemove() {
 </template>
 
 <style scoped>
-.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--text-xs); letter-spacing: 0; }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .history-right { display: grid; justify-items: end; gap: var(--space-1); flex: 0 0 auto; font-size: var(--text-md); }
 .history-sub { display: block; }
 .chip { text-transform: none; }

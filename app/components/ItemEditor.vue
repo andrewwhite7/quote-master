@@ -113,9 +113,9 @@ function remove() {
 </template>
 
 <style scoped>
-.sheet-head h2 { font-size: var(--text-lg); }
-.gm { font-style: normal; font-size: var(--text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); padding: 2px 7px; border-radius: var(--radius-full); margin-left: 6px; }
-.variant { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--radius-md); margin-bottom: 8px; }
+.sheet-head h2 { font-size: var(--qm-text-lg); }
+.gm { font-style: normal; font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); padding: 2px 7px; border-radius: var(--radius-full); margin-left: 6px; }
+.variant { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); margin-bottom: 8px; }
 .variant .input { background: var(--color-surface); }
 .v-nums { display: flex; gap: 8px; align-items: center; }
 .v-nums .money-in { flex: 1; }

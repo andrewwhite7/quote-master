@@ -21,7 +21,7 @@ const update = () => ($applyUpdate as () => Promise<void>)()
   top: calc(var(--safe-top) + 8px);
   display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px;
   border: 0; border-radius: var(--radius-full); background: var(--navy); color: var(--color-on-primary); font-size: var(--text-body);
-  box-shadow: var(--shadow-lg); white-space: nowrap; animation: drop .25s ease;
+  box-shadow: var(--qm-shadow-lg); white-space: nowrap; animation: drop .25s ease;
 }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--color-success-on-dark); box-shadow: 0 0 0 4px rgba(94, 234, 212, .25); }
 @keyframes drop { from { transform: translate(-50%, -20px); opacity: 0; } }

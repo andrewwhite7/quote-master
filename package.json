@@ -22,10 +22,13 @@
     "predev": "node scripts/write-version.mjs"
   },
   "dependencies": {
+    "@iconify-json/lucide": "^1.2.163",
+    "@nuxt/ui": "^4.13.1",
     "@nuxtjs/supabase": "^2.1.0",
     "nuxt": "^4.7.1",
     "pdf-lib": "^1.17.1",
     "stripe": "^23.2.0",
+    "tailwindcss": "^4.3.5",
     "vue": "^3.5.0",
     "vue-router": "^4.5.0"
   },

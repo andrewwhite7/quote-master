@@ -5,7 +5,7 @@ import { quotesForCustomer } from '~/utils/customers'
 
 const { state, newCustomer, deleteCustomer } = useStore()
 const router = useRouter()
-const { show } = useToast()
+const { show } = useAppToast()
 const search = ref('')
 const pendingDelete = ref<SavedCustomer | null>(null)
 

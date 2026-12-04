@@ -39,5 +39,5 @@ const list = computed(() => {
 </template>
 
 <style scoped>
-.plus { width: 32px; height: 32px; border-radius: var(--radius-md); background: var(--blue-soft); color: var(--blue); display: grid; place-items: center; font-size: var(--text-2xl); font-weight: 600; }
+.plus { width: 32px; height: 32px; border-radius: var(--qm-radius-md); background: var(--blue-soft); color: var(--blue); display: grid; place-items: center; font-size: var(--qm-text-2xl); font-weight: 600; }
 </style>

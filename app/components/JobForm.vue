@@ -168,7 +168,7 @@ function pickAnotherDay() {
 
 <style scoped>
 .pad { padding: var(--space-4); }
-.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--text-xs); text-align: right; }
+.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }
@@ -176,7 +176,7 @@ select.input { appearance: auto; }
 .confirm-row.off { opacity: .6; }
 .err { color: var(--red); font-weight: 600; margin: 14px 4px 0; }
 .form-foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
-.big-btn { min-height: 54px; font-size: var(--text-lg); padding: 0 24px; border-radius: var(--radius-lg); }
-.sunday h2 { font-size: var(--text-2xl); margin: 4px 0 8px; }
+.big-btn { min-height: 54px; font-size: var(--qm-text-lg); padding: 0 24px; border-radius: var(--qm-radius-lg); }
+.sunday h2 { font-size: var(--qm-text-2xl); margin: 4px 0 8px; }
 .sunday p { margin: 0 0 18px; font-size: var(--text-body); color: var(--ink-2); }
 </style>

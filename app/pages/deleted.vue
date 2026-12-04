@@ -7,7 +7,7 @@ import { money, optionTotal } from '~/utils/helpers'
 const supabase = useSupabaseClient()
 const { session } = useSession()
 const { sync } = useStore()
-const { show } = useToast()
+const { show } = useAppToast()
 const me = session.member!
 
 interface Row { id: string, number: number, data: Quote, updated_at: string }

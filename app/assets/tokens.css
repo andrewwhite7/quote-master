@@ -88,14 +88,14 @@
 
   /* ---------------------------------------------------------------- type */
   --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --text-xs: 12px;
-  --text-sm: 13px;
+  --qm-text-xs: 12px;
+  --qm-text-sm: 13px;
   --text-md: 14px;
   --text-body: 16px;
-  --text-lg: 17px;
-  --text-xl: 20px;
-  --text-2xl: 24px;
-  --text-3xl: 32px;
+  --qm-text-lg: 17px;
+  --qm-text-xl: 20px;
+  --qm-text-2xl: 24px;
+  --qm-text-3xl: 32px;
   --text-display: 40px;
 
   /* ------------------------------------------------------------- spacing */
@@ -115,10 +115,10 @@
   --md-sys-shape-corner-large: 16px;
   --md-sys-shape-corner-extra-large: 22px;
   --md-sys-shape-corner-full: 999px;
-  --radius-sm: var(--md-sys-shape-corner-small);
-  --radius-md: var(--md-sys-shape-corner-medium);
-  --radius-lg: var(--md-sys-shape-corner-large);
-  --radius-xl: var(--md-sys-shape-corner-extra-large);
+  --qm-radius-sm: var(--md-sys-shape-corner-small);
+  --qm-radius-md: var(--md-sys-shape-corner-medium);
+  --qm-radius-lg: var(--md-sys-shape-corner-large);
+  --qm-radius-xl: var(--md-sys-shape-corner-extra-large);
   --radius-full: var(--md-sys-shape-corner-full);
 
   /* ----------------------------------------------------------- elevation */
@@ -146,8 +146,8 @@
   --line-2: #eef1f5;
   --bg: var(--md-sys-color-surface-variant);
   --card: var(--md-sys-color-surface);
-  --radius: var(--md-sys-shape-corner-large);
-  --shadow-sm: var(--md-sys-elevation-1);
-  --shadow: var(--md-sys-elevation-2);
-  --shadow-lg: var(--md-sys-elevation-3);
+  --qm-radius: var(--md-sys-shape-corner-large);
+  --qm-shadow-sm: var(--md-sys-elevation-1);
+  --qm-shadow: var(--md-sys-elevation-2);
+  --qm-shadow-lg: var(--md-sys-elevation-3);
 }

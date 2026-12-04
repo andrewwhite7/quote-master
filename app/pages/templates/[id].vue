@@ -83,11 +83,11 @@ function remove() {
 </template>
 
 <style scoped>
-.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--text-xs); letter-spacing: 0; }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .add-opt {
-  min-height: 64px; border: 2px dashed var(--color-outline); border-radius: var(--radius); background: transparent;
+  min-height: 64px; border: 2px dashed var(--color-outline); border-radius: var(--qm-radius); background: transparent;
   color: var(--blue); font-weight: 700; font-size: var(--text-body); display: flex; align-items: center; justify-content: center; gap: 8px;
 }
-.add-opt span { font-size: var(--text-2xl); line-height: 1; }
+.add-opt span { font-size: var(--qm-text-2xl); line-height: 1; }
 </style>

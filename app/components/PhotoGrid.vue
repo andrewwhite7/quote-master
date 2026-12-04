@@ -260,7 +260,7 @@ onBeforeUnmount(() => {
   margin: 0 0 var(--space-3);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-error);
-  border-radius: var(--radius-md);
+  border-radius: var(--qm-radius-md);
   background: var(--color-error-container);
   color: var(--color-on-error-container);
   font-size: var(--text-md);
@@ -282,8 +282,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--qm-radius-lg);
+  box-shadow: var(--qm-shadow-sm);
 }
 .photo-thumb {
   position: relative;
@@ -310,11 +310,11 @@ onBeforeUnmount(() => {
   gap: var(--space-1);
   padding: var(--space-3);
   color: var(--color-on-surface-variant);
-  font-size: var(--text-sm);
+  font-size: var(--qm-text-sm);
   font-weight: 600;
   text-align: center;
 }
-.photo-placeholder small { color: var(--color-text-muted); font-size: var(--text-xs); font-weight: 500; }
+.photo-placeholder small { color: var(--color-text-muted); font-size: var(--qm-text-xs); font-weight: 500; }
 .photo-state {
   position: absolute;
   left: var(--space-2);
@@ -332,7 +332,7 @@ onBeforeUnmount(() => {
 .photo-error {
   margin: 0 0 var(--space-2);
   color: var(--color-error);
-  font-size: var(--text-sm);
+  font-size: var(--qm-text-sm);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   color: var(--color-on-surface-variant);
-  font-size: var(--text-sm);
+  font-size: var(--qm-text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
 }
 .viewer-fallback { padding: var(--space-6); color: #fff; text-align: center; }
 .viewer-fallback p { margin: 0 0 var(--space-2); }
-.viewer-fallback p:first-child { font-size: var(--text-lg); font-weight: 700; }
+.viewer-fallback p:first-child { font-size: var(--qm-text-lg); font-weight: 700; }
 
 @media (max-width: 420px) {
   .photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }

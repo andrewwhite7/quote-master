@@ -30,9 +30,31 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: { public: { appVersion: appVersion() } },
-  css: ['~/assets/tokens.css', '~/assets/main.css'],
+  // ui.css (Tailwind + Nuxt UI) first. The old tokens/main.css follow: their
+  // class rules stay unlayered so old screens look as before, and their
+  // element defaults sit in the base layer so Nuxt UI components aren't affected.
+  css: ['~/assets/css/ui.css', '~/assets/tokens.css', '~/assets/main.css'],
 
-  modules: ['@nuxtjs/supabase'],
+  modules: ['@nuxtjs/supabase', '@nuxt/ui'],
+
+  // Only generate CSS for the Nuxt UI components we actually use (keeps the
+  // offline download small). Add a name here if one is only used dynamically.
+  ui: { experimental: { componentDetection: true } },
+
+  // Light only until dark mode ships with the new app shell (phase 1).
+  colorMode: { preference: 'light', fallback: 'light', storageKey: 'sf-color-mode' },
+
+  // The app works offline (ssr: false), so icons must be in the bundle: by
+  // default Nuxt UI would fetch any icon not bundled from the Iconify API.
+  icon: {
+    provider: 'none',
+    clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}'] }, icons: [], sizeLimitKb: 256 },
+    serverBundle: false,
+    fallbackToApi: false,
+  },
+
+  // Inter, self-hosted so it works offline. Only the weights we use.
+  fonts: { defaults: { weights: [400, 500, 600, 700], styles: ['normal'], subsets: ['latin'] }, families: [{ name: 'Inter', provider: 'google', global: true }] },
 
   // Keys come from the Vercel ↔ Supabase integration (SUPABASE_URL,
   // SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY). The secret key is server-only.

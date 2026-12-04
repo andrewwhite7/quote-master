@@ -195,7 +195,7 @@ needs 4.5:1):
 
 | Swatch | Scale | Light button | White text | Dark button | Text on it | As text on dark bg |
 |---|---|---|---|---|---|---|
-| Navy (True Safe) | custom, anchored on #1B3A5C | #1b3a5c | 11.6 | navy-400 #80a4cb | 7.8 | 6.9 |
+| Navy (True Safe) | custom, anchored on #1B3A5C | 900 #1b3a5c | 11.6 | 400 #7ba2cf | 7.6 | 6.7 |
 | Blue | blue | 600 #155dfc | 5.3 | 400 #51a2ff | 7.6 | 6.8 |
 | Sky | sky | 700 #0069a8 | 5.9 | 400 #00bcff | 9.3 | 8.2 |
 | Teal | teal | 700 #00786f | 5.4 | 400 #00d5be | 10.8 | 9.6 |
@@ -204,12 +204,44 @@ needs 4.5:1):
 | Orange | orange | 700 #ca3500 | 5.2 | 400 #ff8904 | 8.5 | 7.5 |
 | Violet | violet | 600 #7f22fe | 5.9 | 400 #a684ff | 7.1 | 6.3 |
 | Charcoal | slate | 800 #1d293d | 14.6 | 300 #cad5e2 | 13.6 | 12.0 |
-| Evergreen (SquatchFlow) | custom, from green | #397a5a | 5.1 | #73d2a2 | 11.0 | 9.8 |
+| Evergreen (SquatchFlow) | custom | 800 #2f6b4f | 6.3 | 400 #5fdaa2 | 11.6 | 10.2 |
 
 Soft tints (selected tab, "In progress" badge, secondary buttons) use the
 100 shade with 800 text in light mode and the 950 shade with 300 text in dark
-mode; all pass AA. In phase 0 this check becomes a script plus a unit test,
-so a new swatch can't be added without passing it.
+mode; all pass AA. `tests/unit/brand.test.ts` enforces every number in this
+table, so a swatch can't be added or changed without passing it.
+
+#### Color research (Dec 3, 2026)
+
+What the palette above is based on, beyond the Apple/Google guidance:
+
+- **Competitors stay neutral.** Jobber's app is described as a neutral palette
+  with color used for meaning; Housecall Pro uses color functionally
+  (color-coded calendar blocks). None of Jobber, Housecall Pro or
+  ServiceTitan publishes an app palette. Takeaway: a calm neutral app where
+  color means something (brand = action, status = state) is the norm, and
+  being visibly cleaner than these is the bar.
+- **Garage-door brands are mostly blue/navy, then red/orange.** Blue and navy
+  read as trust and authority (Norm's Door #047DB7, Wayne Dalton blue/navy/barn
+  red, Martin teal/navy); red and orange are used by 24/7 emergency-repair
+  brands. That's why the swatch list covers navy, blue, sky, teal, red and
+  orange, plus green and charcoal. These are marketing conventions, not
+  research findings.
+- **Sunlight has no standard target.** There's no published outdoor contrast
+  ratio; WCAG's 4.5:1 is an indoor baseline. A 2026 Graphics Interface study
+  found that bright surroundings hurt *subtle distinctions between light
+  colors* most, and that the lightness of what's shown matters more than glare
+  on the screen. Rules that follow:
+  - Never signal anything with a pale tint alone. Statuses keep icon + word,
+    and badge text uses the 700 shade (light) / 400 (dark), well above AA.
+  - Primary actions are solid, darker fills (navy-900, x-700), not pastels.
+  - Light mode is the default for techs; dark mode is a choice, not automatic
+    outdoors.
+- **Evergreen sets SquatchFlow apart.** No major field-service competitor or
+  common garage-door brand uses forest green, and it doesn't collide with
+  `success` because SquatchFlow's own green appears only on SquatchFlow
+  surfaces (login, footer, marketing), never next to status badges in a
+  company's app.
 
 Later, if companies ask: an "accent" second color, or a free hex picker that
 snaps to the nearest safe shade. Neither is in scope now.
@@ -402,6 +434,46 @@ Each phase is its own branch → dev → Muse QA → Andrew OK → main, as usua
 Before/after screenshots for every phase go in `design/` (iPhone and iPad), as
 in the token sweep.
 
+### Phase 0: what was built (Dec 4, 2026, branch `redesign/phase-0-foundation`)
+
+- **Installed:** `@nuxt/ui` 4.13, `tailwindcss` 4.3, `@iconify-json/lucide`.
+  Nuxt UI brings `@nuxt/icon`, `@nuxt/fonts` and color mode.
+- **Theme:** `app/assets/css/ui.css` (Tailwind + Nuxt UI, navy/evergreen
+  scales, type scale, 8px base radius, status text shades) and `app/app.config.ts`
+  (semantic color aliases). Colors are output with `theme(static)` because the
+  company brand is picked at runtime.
+- **Brand swatches:** `app/utils/brand.ts`. `plugins/brand.client.ts` applies
+  one (`$setBrand`), navy for now. `tests/unit/brand.test.ts` checks every
+  swatch and status color for AA contrast in both modes, using Tailwind's real
+  color values. **To add a swatch:** add it to `BRAND_SWATCHES` (and its scale
+  to `ui.css` if Tailwind lacks it), and the test must pass.
+- **Status system:** `app/utils/status.ts` (label, color, icon for every quote,
+  job and invoice status).
+- **Icons:** Lucide, bundled at build time (`icon.clientBundle.scan`), with
+  `provider: 'none'` and no API fallback. They render as CSS-masked spans.
+  e2e checks they draw offline and that nothing calls the Iconify API. An icon
+  name built at runtime (not written literally in a `.vue`/`.ts` file) won't be
+  bundled: add it to `icon.clientBundle.icons`.
+- **Font:** Inter, self-hosted by `@nuxt/fonts` (one 47 KB woff2, precached).
+- **Style guide:** `/design-system` (signed in, not linked from the app).
+  Every component, status badge and swatch, in light and dark side by side.
+- **Old screens unchanged:** verified by comparing full-page screenshots of 20
+  screens/states (iPhone + iPad: Today, Jobs, Create Job, Customers, Pricebook,
+  Settings, Team, quote builder, Present, job, invoice) against the previous
+  build. What it took:
+  - Tailwind's preflight reset is on; `main.css` puts its element rules in
+    `@layer base` and restores the browser defaults the old screens relied on
+    (heading sizes, paragraph/list margins). Delete those with `main.css`.
+  - 14 old CSS variables clashed with Tailwind's names (`--radius-*`,
+    `--shadow*`, `--text-xs…3xl`). They're renamed `--qm-*` in the old CSS.
+  - Our `useToast()` clashed with Nuxt UI's: renamed `useAppToast()`. Phase 1
+    replaces it with Nuxt UI toasts.
+- **Color mode** is locked to light (`colorMode.preference`) until phase 1.
+- **Offline download (precache):** 82 files / 810 KB (≈286 KB compressed)
+  before; 90 files / 1,191 KB (≈422 KB compressed) after. Most of it is Nuxt
+  UI's core JS and the theme CSS. `ui.experimental.componentDetection` keeps
+  CSS to the components we use (it was 237 KB of CSS without it, 108 KB with).
+
 ---
 
 ## 9. Decisions (Dec 3, 2026)
@@ -427,4 +499,11 @@ designer for the final mark.
 - Apple, Adopting Liquid Glass: https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass
 - Apple, Liquid Glass overview: https://developer.apple.com/documentation/technologyoverviews/liquid-glass
 - Google, Material 3 Expressive research: https://design.google/library/expressive-material-design-google-research
+- Jobber look and feel (third-party review): https://connecteam.com/reviews/jobber/
+- Housecall Pro vs Jobber (color-coded calendar): https://www.housecallpro.com/housecall-pro-vs-jobber/
+- Garage-door branding colors: https://ciwebgroup.com/blog/garage-door-branding
+- Norm's Door brand palette: https://brandfetch.com/normsdoor.com
+- Wayne Dalton palette (unofficial summary): https://madegooddesigns.com/wayne-dalton-brand-guidelines/
+- Martin Garage Doors logo: https://whatthelogo.com/logo/martin-garage-doors/6317
+- Situational visual impairment and surround light (GI 2026): https://cs.uwaterloo.ca/~dvogel/gi2026/papers/1075b.pdf
 - npm registry versions checked Dec 3, 2026: @nuxt/ui 4.13.1, vuetify 4.3.6, tailwindcss 4.3.5, reka-ui 2.12.0

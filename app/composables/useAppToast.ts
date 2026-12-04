@@ -5,7 +5,7 @@ import { reactive } from 'vue'
 const toast = reactive<{ text: string, action?: { label: string, run: () => void }, id: number }>({ text: '', id: 0 })
 let timer: ReturnType<typeof setTimeout> | undefined
 
-export function useToast() {
+export function useAppToast() {
   function show(text: string, action?: { label: string, run: () => void }, ms = action ? 6000 : 2400) {
     clearTimeout(timer)
     toast.text = text

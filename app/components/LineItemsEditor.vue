@@ -48,8 +48,8 @@ const remove = (i: number) => items.value.splice(i, 1)
 .li-price { flex: 0 0 100px; }
 .li-qty .input, .li-price .input { text-align: right; padding-left: 8px; padding-right: 8px; }
 .li-total { flex: 0 0 84px; text-align: right; font-weight: 700; }
-.li-x { flex: 0 0 44px; padding: 0; font-size: var(--text-2xl); color: var(--color-text-muted); }
-.li.total { background: var(--bg); font-size: var(--text-lg); padding: 14px 12px; }
+.li-x { flex: 0 0 44px; padding: 0; font-size: var(--qm-text-2xl); color: var(--color-text-muted); }
+.li.total { background: var(--bg); font-size: var(--qm-text-lg); padding: 14px 12px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (max-width: 560px) {
   .li { flex-wrap: wrap; }

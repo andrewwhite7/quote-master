@@ -12,7 +12,7 @@ const router = useRouter()
 const { state, invoiceJob, deleteJob } = useStore()
 const { can } = useSession()
 const { sendConfirmation } = useJobs()
-const toast = useToast()
+const toast = useAppToast()
 
 const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
 const invoice = computed(() => job.value?.invoiceId ? state.invoices.find((i) => i.id === job.value!.invoiceId) : undefined)
@@ -203,22 +203,22 @@ async function confirmAgain() {
 .chip { text-transform: none; }
 .big-chip { height: 32px; font-size: var(--text-body); padding: 0 14px; }
 .steps { display: flex; gap: 4px; list-style: none; padding: 0; margin: 14px 0; }
-.steps li { flex: 1; text-align: center; font-size: var(--text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
+.steps li { flex: 1; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
 .steps li.done { color: var(--green); border-color: var(--green); }
 .steps li.now { color: var(--color-primary); border-color: var(--color-primary); }
 .steps li.now.paid { color: var(--color-success); border-color: var(--color-success); }
-.next { min-height: 68px; font-size: var(--text-xl); font-weight: 800; border-radius: var(--radius-lg); }
-.paid-banner { min-height: 68px; display: grid; place-items: center; border-radius: var(--radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--text-xl); font-weight: 800; }
+.next { min-height: 68px; font-size: var(--qm-text-xl); font-weight: 800; border-radius: var(--qm-radius-lg); }
+.paid-banner { min-height: 68px; display: grid; place-items: center; border-radius: var(--qm-radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--qm-text-xl); font-weight: 800; }
 .info { padding: 16px; margin-top: 12px; }
 .when { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.when-day { font-size: var(--text-2xl); font-weight: 800; color: var(--color-primary); }
-.when-day.none { color: var(--ink-3); font-size: var(--text-lg); }
-.when-win { font-size: var(--text-xl); font-weight: 700; color: var(--color-secondary); }
-.addr { font-size: var(--text-lg); margin-top: 8px; }
+.when-day { font-size: var(--qm-text-2xl); font-weight: 800; color: var(--color-primary); }
+.when-day.none { color: var(--ink-3); font-size: var(--qm-text-lg); }
+.when-win { font-size: var(--qm-text-xl); font-weight: 700; color: var(--color-secondary); }
+.addr { font-size: var(--qm-text-lg); margin-top: 8px; }
 .assignee { margin-top: 6px; color: var(--ink-2); }
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 14px; }
-.act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--bg); border-radius: var(--radius-lg); font-size: var(--text-sm); font-weight: 700; color: var(--blue); }
-.act span { font-size: var(--text-xl); }
-.total-row { background: var(--bg); font-size: var(--text-lg); }
+.act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--bg); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
+.act span { font-size: var(--qm-text-xl); }
+.total-row { background: var(--bg); font-size: var(--qm-text-lg); }
 .list-row:disabled { opacity: .45; }
 </style>

@@ -1,6 +1,6 @@
 # Redesign: status and start conditions
 
-Status: **not started**, and that's on purpose. Written Dec 3, 2026.
+Status: **phase 0 (foundation) built** on `redesign/phase-0-foundation`, Dec 4, 2026. Both start conditions below are met: Muse passed the calendar fix (c6511c66), and Andrew chose Nuxt UI + Lucide.
 
 ## When it starts
 
