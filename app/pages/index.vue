@@ -6,7 +6,7 @@ import { byWindow, dayKey, jobTotal } from '~/utils/jobs'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
 
-const { state } = useStore()
+const { state, confirmed } = useStore()
 const { can, session } = useSession()
 
 // Money comes from paid invoices only (not approved quotes): every payment
@@ -87,18 +87,18 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
       <div class="tiles">
         <NuxtLink to="/quotes?status=sent" class="tile">
           <span class="t-ico info"><UIcon name="i-lucide-send" class="size-5" /></span>
-          <span class="t-n tabular">{{ stats.waiting }}</span>
+          <span class="t-n tabular">{{ confirmed ? stats.waiting : '…' }}</span>
           <span class="t-l">Waiting on customer</span>
         </NuxtLink>
         <NuxtLink to="/jobs" class="tile">
           <span class="t-ico good"><UIcon name="i-lucide-banknote" class="size-5" /></span>
-          <span class="t-n tabular" data-testid="paid-this-month">{{ money(stats.paid.total) }}</span>
-          <span class="t-l">Paid this month · {{ plural(stats.paid.count, 'payment', 'payments') }}</span>
+          <span class="t-n tabular" data-testid="paid-this-month">{{ confirmed ? money(stats.paid.total) : '…' }}</span>
+          <span class="t-l">{{ confirmed ? `Paid this month · ${plural(stats.paid.count, 'payment', 'payments')}` : 'Paid this month · updating…' }}</span>
         </NuxtLink>
         <NuxtLink to="/jobs" class="tile">
           <span class="t-ico warn"><UIcon name="i-lucide-receipt" class="size-5" /></span>
-          <span class="t-n tabular">{{ money(stats.unpaid.total) }}</span>
-          <span class="t-l">Still owed · {{ plural(stats.unpaid.count, 'invoice', 'invoices') }}</span>
+          <span class="t-n tabular">{{ confirmed ? money(stats.unpaid.total) : '…' }}</span>
+          <span class="t-l">{{ confirmed ? `Still owed · ${plural(stats.unpaid.count, 'invoice', 'invoices')}` : 'Still owed · updating…' }}</span>
         </NuxtLink>
       </div>
     </section>

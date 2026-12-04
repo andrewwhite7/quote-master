@@ -1,4 +1,4 @@
-import { reactive, watch, toRaw } from 'vue'
+import { reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal } from '~/utils/helpers'
@@ -49,6 +49,14 @@ function read<T>(key: string): T | null {
   }
 }
 
+/**
+ * False while this device's copy was last synced for someone else (another
+ * person, or the same person in another role) and hasn't synced since: e.g.
+ * a tech's copy has no invoices, so an owner signing in on that phone would
+ * briefly see wrong money totals. Screens that show money wait for it.
+ */
+const confirmed = ref(true)
+
 /** Set up (or switch to) the local store and sync for a company. Called after sign-in. */
 export function initStore(m: Membership) {
   if (state && currentOrg === m.orgId && currentRole === m.role) return
@@ -57,6 +65,8 @@ export function initStore(m: Membership) {
   currentOrg = m.orgId
   currentRole = m.role
   const k = (c: string) => keyFor(m.orgId, c)
+  const who = `${m.userId}:${m.role}`
+  confirmed.value = localStorage.getItem(k('syncedFor')) === who
 
   // Data made on this device before sign-in moves into the first company.
   if (!localStorage.getItem(k('quotes')) && localStorage.getItem(LEGACY.quotes) !== null) {
@@ -91,6 +101,12 @@ export function initStore(m: Membership) {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
   }, saveAll)
+  const syncer = sync
+  stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
+    if (!at || at === before) return
+    confirmed.value = true
+    localStorage.setItem(k('syncedFor'), who)
+  }))
 
   for (const c of COLLECTIONS) {
     let t: ReturnType<typeof setTimeout> | undefined
@@ -647,6 +663,8 @@ export function useStore() {
   return {
     state: s,
     sync: syncer,
+    /** This device's copy is confirmed for the signed-in person and role (see `confirmed`). */
+    confirmed: readonly(confirmed),
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
     blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,

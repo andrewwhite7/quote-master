@@ -23,3 +23,19 @@ test('a device whose sign-in has ended still goes to sign-in, even with a rememb
   await page.goto('/customers')
   await expect(page).toHaveURL(/\/login/, { timeout: 10_000 })
 })
+
+test('after someone else (or another role) used this device, Today’s money waits for the first sync', async ({ page, team }) => {
+  await page.goto('/')
+  await expect(page.getByTestId('paid-this-month')).toHaveText(/\$/)
+  // This device's copy was last synced for a tech, and the server is slow to answer.
+  await page.evaluate((org) => localStorage.setItem(`qm.${org}.syncedFor`, 'someone-else:tech'), team.orgId)
+  let release!: () => void
+  const gate = new Promise<void>((ok) => { release = ok })
+  await page.route('**/rest/v1/**', async (r) => { await gate; await r.continue().catch(() => {}) })
+  await page.reload()
+  await expect(page.getByTestId('paid-this-month')).toHaveText('…')
+  await expect(page.getByText('Still owed · updating…')).toBeVisible()
+  release()
+  await expect(page.getByTestId('paid-this-month')).toHaveText(/\$/, { timeout: 15_000 })
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
