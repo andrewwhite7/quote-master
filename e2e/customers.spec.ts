@@ -96,7 +96,7 @@ test('customer page: their quotes, edits flow to drafts, new quote is pre-filled
 test('+ Customer: leaving it blank leaves nothing; filling it in saves', async ({ page, team }) => {
   const before = (await live(team.orgId)).length
   await page.goto('/customers')
-  await page.getByRole('button', { name: '+ Customer' }).click()
+  await page.getByRole('button', { name: 'Customer', exact: true }).click()
   await expect(page).toHaveURL(/\/customers\/.+/)
   await page.getByRole('link', { name: '‹ Customers' }).click()
   await expect(page).toHaveURL('/customers')
@@ -104,7 +104,7 @@ test('+ Customer: leaving it blank leaves nothing; filling it in saves', async (
   expect((await live(team.orgId)).length).toBe(before)
 
   const name = unique('Manual')
-  await page.getByRole('button', { name: '+ Customer' }).click()
+  await page.getByRole('button', { name: 'Customer', exact: true }).click()
   await page.getByPlaceholder('Jane Smith').fill(name)
   await expect.poll(async () => (await live(team.orgId)).some((c) => c.data.name === name)).toBe(true)
 })

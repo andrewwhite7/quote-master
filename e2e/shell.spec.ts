@@ -36,7 +36,7 @@ test('tabs: Today · Quotes · Jobs · Customers · More, and More holds the res
   await page.goto('/')
   await page.getByRole('link', { name: /Waiting on customer/ }).click()
   await expect(page).toHaveURL('/quotes?status=sent')
-  await expect(page.locator('.pills button.on')).toHaveText('sent')
+  await expect(page.locator('.pills button.on .f-label')).toHaveText('sent')
   // Picking All updates the address too.
   await page.locator('.pills').getByRole('button', { name: 'all' }).click()
   await expect(page).toHaveURL('/quotes')
@@ -91,7 +91,7 @@ test('dark mode is per device; customer pages and Present stay light', async ({ 
 test('Settings › Brand recolors the app for the whole company', async ({ page, team }) => {
   const navy = 'rgb(27, 58, 92)'
   const brand = async () => (await admin.from('organizations').select('settings').eq('id', team.orgId).single()).data?.settings?.brand
-  const newQuoteButton = '.btn.primary.new-job' // Today's "+ New quote"
+  const newQuoteButton = 'a.act[href="/quotes?new=1"]' // Today's "New quote"
   await page.goto('/')
   await expect.poll(() => bg(page, newQuoteButton)).toBe(navy)
   try {

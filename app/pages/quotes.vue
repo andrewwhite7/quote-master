@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { Quote, QuoteStatus } from '~/utils/types'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
+import { isExpired } from '~/utils/expiry'
+import { QUOTE_STATUS } from '~/utils/status'
 
 const { state, newQuote, deleteQuote } = useStore()
 const { can } = useSession()
@@ -45,6 +47,14 @@ function range(q: Quote) {
   const lo = Math.min(...t), hi = Math.max(...t)
   return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
 }
+// Sent or draft past its valid-until date shows as Expired (same rule as the editor).
+const badge = (q: Quote) => !q.approval && (q.status === 'draft' || q.status === 'sent') && isExpired(q.createdAt, state.settings.validDays)
+  ? QUOTE_STATUS.expired : QUOTE_STATUS[q.status]
+const counts = computed(() => {
+  const c: Record<string, number> = { all: state.quotes.length }
+  for (const q of state.quotes) c[q.status] = (c[q.status] ?? 0) + 1
+  return c
+})
 const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
 
 // Nothing is created until "Create quote": tapping a template and then
@@ -65,21 +75,21 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
     <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
       <div class="row">
         <h1 class="large-title" style="flex:1">Quotes</h1>
-        <button class="btn primary new" @click="choosing = true">+ New quote</button>
+        <UButton size="xl" icon="i-lucide-plus" class="new" @click="choosing = true">New quote</UButton>
       </div>
 
-      <input v-model="search" class="input" type="search" placeholder="Search name, address or quote #">
-      <div class="pills" style="margin:12px 0 14px">
-        <button v-for="f in FILTERS" :key="f" :class="{ on: filter === f }" @click="filter = f">{{ f }}</button>
+      <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, address or quote #" class="w-full" />
+      <div class="pills" style="margin:12px 0 14px" role="group" aria-label="Show">
+        <button v-for="f in FILTERS" :key="f" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">
+          <span class="f-label">{{ f }}</span><span class="f-n tabular">{{ counts[f] ?? 0 }}</span>
+        </button>
       </div>
 
-      <div v-if="!state.quotes.length" class="card empty">
-        <div class="hero-ico">＋</div>
-        <h2>Write your first quote</h2>
-        <p class="muted" style="margin:0 0 18px">Pick a template and your good / better / best options load in one tap.</p>
-        <button class="btn primary" @click="choosing = true">New quote</button>
-      </div>
-      <div v-else-if="!quotes.length" class="muted" style="text-align:center;padding:30px">No quotes match.</div>
+      <EmptyState v-if="!state.quotes.length" icon="i-lucide-file-text" title="Write your first quote">
+        Pick a template and your good / better / best options load in one tap.
+        <template #action><UButton size="xl" icon="i-lucide-plus" @click="choosing = true">New quote</UButton></template>
+      </EmptyState>
+      <div v-else-if="!quotes.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No quotes match.</div>
 
       <template v-else>
         <div class="row list-head">
@@ -98,15 +108,15 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
               </span>
               <span style="text-align:right">
                 <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
-                <span v-if="q.status === 'sent' && state.activity[q.id]?.views" class="chip sent" style="margin-top:4px">👁 Viewed {{ state.activity[q.id]!.views }}×</span>
-                <span v-else class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
+                <UBadge v-if="q.status === 'sent' && state.activity[q.id]?.views" color="info" variant="subtle" size="md" icon="i-lucide-eye" class="mt-1 whitespace-nowrap">Viewed {{ state.activity[q.id]!.views }}×</UBadge>
+                <StatusBadge v-else :status="badge(q)" class="mt-1" />
               </span>
             </SwipeRow>
           </div>
         </div>
       </template>
 
-      <NuxtLink to="/deleted" class="btn ghost block" style="margin-top:14px">Recently deleted</NuxtLink>
+      <NuxtLink to="/deleted" class="btn ghost block" style="margin-top:14px"><UIcon name="i-lucide-trash-2" class="size-5" /> Recently deleted</NuxtLink>
     </div>
 
     <div v-if="pendingDelete" class="sheet-backdrop" @click.self="pendingDelete = null">
@@ -149,7 +159,9 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
 
 
 <style scoped>
-.new { border-radius: var(--qm-radius-xl); }
+.new { flex: 0 0 auto; }
+.f-n { margin-left: 6px; font-size: var(--qm-text-xs); opacity: .75; }
+.no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; }
 .list-head { margin: -4px 2px 6px; }
 .qline { display: flex; align-items: stretch; background: var(--color-surface); border-bottom: 1px solid var(--line-2); }
 .qline:last-child { border-bottom: 0; }

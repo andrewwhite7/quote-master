@@ -112,7 +112,7 @@ export { expect }
 /** Start a quote from the first template. Returns its id. */
 export async function newQuote(page: Page) {
   await page.goto('/quotes')
-  await page.getByRole('button', { name: '+ New quote' }).click()
+  await page.getByRole('button', { name: 'New quote', exact: true }).first().click()
   await page.locator('.tpl', { hasText: 'Spring Replacement' }).click()
   await page.getByRole('button', { name: 'Create quote' }).click()
   await expect(page).toHaveURL(/\/q\/.+/)

@@ -504,6 +504,25 @@ in the token sweep.
 - **Toasts:** Nuxt UI toasts behind the same `useAppToast().show(text, action)`;
   they sit above whichever bottom bar is showing. `AppToast.vue` is gone.
 
+### Phase 2: what was built (Dec 4, 2026, branch `redesign/phase-2-lists`)
+
+- **Startup:** a device that has signed in before opens straight away with
+  the membership it last confirmed and checks with the server in the
+  background (it used to sit blank up to ~10s on direct links). Signed out or
+  removed still goes to sign-in. `e2e/startup.spec.ts`.
+- **Today:** date, "Today", a greeting; New quote / New job buttons (full
+  width on phones); the "needs scheduling" alert as a tappable row; Schedule
+  (today's jobs with status badges); This month tiles (Waiting on customer,
+  Paid, Still owed) for owners/admins.
+- **Lists (Quotes, Jobs, Customers):** search fields with an icon; Quotes
+  filters show counts; status as `StatusBadge` (color + icon + word, from
+  `utils/status.ts`), including Expired and "Viewed 3×" with an eye icon;
+  icons instead of emoji; `EmptyState` (icon, purpose, one action) for empty
+  lists and a "no match" state for searches. Jobs without an arrival window
+  no longer reserve an empty time column.
+- **Kept on purpose:** swipe-to-delete rows, Edit mode, and the sheets; the
+  quote builder, job and invoice screens are phases 3–4.
+
 ---
 
 ## 9. Decisions (Dec 3, 2026)

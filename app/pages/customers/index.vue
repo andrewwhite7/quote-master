@@ -53,16 +53,15 @@ const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0
     <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
       <div class="row">
         <h1 class="large-title" style="flex:1">Customers</h1>
-        <button class="btn primary" style="border-radius:22px" @click="add">+ Customer</button>
+        <UButton size="xl" icon="i-lucide-user-plus" style="flex:0 0 auto" @click="add">Customer</UButton>
       </div>
-      <input v-model="search" class="input" type="search" placeholder="Search name, phone, address">
+      <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, phone, address" class="w-full" />
 
-      <div v-if="!state.customers.length" class="card empty" style="margin-top:14px">
-        <h2>No customers yet</h2>
-        <p class="muted" style="margin:0 0 16px">Customers save automatically when you type them on a quote. You can also add one here.</p>
-        <button class="btn primary" @click="add">Add customer</button>
-      </div>
-      <div v-else-if="!list.length" class="muted" style="text-align:center;padding:30px">No customers match.</div>
+      <EmptyState v-if="!state.customers.length" icon="i-lucide-contact" title="No customers yet">
+        Customers save automatically when you type them on a quote. You can also add one here.
+        <template #action><UButton size="xl" icon="i-lucide-user-plus" @click="add">Add customer</UButton></template>
+      </EmptyState>
+      <div v-else-if="!list.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No customers match.</div>
       <div v-else class="list" style="margin-top:14px">
         <SwipeRow v-for="c in list" :key="c.id" :to="`/customers/${c.id}`" class="cline" @action="remove(c)">
           <span class="avatar">{{ initials(c.name) }}</span>
@@ -74,7 +73,7 @@ const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0
             <div class="muted" style="font-size:13px">{{ stats.get(c.id)!.quotes }} quote{{ stats.get(c.id)!.quotes > 1 ? 's' : '' }}</div>
             <div v-if="stats.get(c.id)!.won" class="tabular" style="font-weight:700;color:var(--green);font-size:14px">{{ money(stats.get(c.id)!.won) }}</div>
           </span>
-          <span class="chev">›</span>
+          <UIcon name="i-lucide-chevron-right" class="chev size-5" />
         </SwipeRow>
       </div>
       <p v-if="state.customers.length" class="muted" style="font-size:13px;text-align:center;margin-top:12px">Swipe left on a customer to delete. Their quotes are kept.</p>
@@ -92,6 +91,8 @@ const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0
 </template>
 
 <style scoped>
+.no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; }
+.chev { flex: 0 0 auto; color: var(--ink-3); }
 .cline { border-bottom: 1px solid var(--line-2); }
 .cline:last-child { border-bottom: 0; }
 .avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: var(--text-body); background: var(--navy-soft); color: var(--navy); }
