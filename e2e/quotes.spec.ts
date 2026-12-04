@@ -26,6 +26,33 @@ test.describe('editing', () => {
     await expect(page.locator('.opt h3', { hasText: 'Second Rename' })).toBeVisible()
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.options.map((o: { name: string }) => o.name)).toContain('Second Rename')
   })
+
+  test('option removal uses an in-app confirmation and actually removes it', async ({ page, team }) => {
+    const id = await newQuote(page)
+    await expect(page.locator('.opt-ed')).toHaveCount(3)
+    await page.locator('.opt-ed .summary').first().click()
+    await page.locator('.opt-ed').first().getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByRole('alertdialog', { name: 'Remove this option?' })).toBeVisible()
+    await page.getByRole('button', { name: 'Remove option' }).click()
+    await expect(page.locator('.opt-ed')).toHaveCount(2)
+    await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.options.length).toBe(2)
+  })
+
+  test('junk quote pricing is blocked while a named zero-dollar item is allowed', async ({ page }) => {
+    await newQuote(page)
+    await page.locator('.opt-ed .summary').first().click()
+    const first = page.locator('.opt-ed').first()
+    const price = first.locator('.nums .mini').nth(1).locator('input')
+    await price.fill('-100')
+    await expect(page.getByRole('alert').filter({ hasText: "Negative prices aren't allowed" })).toBeVisible()
+    await page.getByRole('button', { name: 'Send' }).click()
+    await expect(page.getByRole('heading', { name: 'Send quote' })).toHaveCount(0)
+
+    await price.fill('0')
+    await expect(page.getByRole('alert').filter({ hasText: "Negative prices aren't allowed" })).toHaveCount(0)
+    await first.getByRole('button', { name: 'Remove item' }).first().click()
+    await expect(page.getByRole('alert').filter({ hasText: 'Add at least one line item' })).toBeVisible()
+  })
 })
 
 test.describe('deleting', () => {
@@ -43,6 +70,8 @@ test.describe('deleting', () => {
   test('swipe all the way deletes; a sync right after does not bring it back', async ({ page, team }) => {
     const id = await quoteNamed(page, team.orgId, 'Swipe Full')
     await swipeLeft(page, row(page, 'Swipe Full').locator('.swipe'), 0.8)
+    await expect(page.getByRole('alertdialog', { name: /Delete quote/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Delete quote', exact: true }).click()
     await expect(row(page, 'Swipe Full')).toHaveCount(0)
     await expect(page.locator('.app-toast')).toContainText('deleted')
     await expect(page).toHaveURL('/') // the swipe didn't open the quote
@@ -58,6 +87,8 @@ test.describe('deleting', () => {
     await swipeLeft(page, row(page, 'Swipe Short').locator('.swipe'), 0.25)
     await expect(row(page, 'Swipe Short')).toHaveCount(1)
     await row(page, 'Swipe Short').locator('.action').click()
+    await expect(page.getByRole('alertdialog', { name: /Delete quote/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Delete quote', exact: true }).click()
     await expect(row(page, 'Swipe Short')).toHaveCount(0)
     await page.locator('.app-toast').getByRole('button', { name: 'Undo' }).click()
     await expect(row(page, 'Swipe Short')).toHaveCount(1)
@@ -68,6 +99,7 @@ test.describe('deleting', () => {
     const id = await quoteNamed(page, team.orgId, 'Edit Mode')
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await row(page, 'Edit Mode').getByRole('button', { name: /Delete quote/ }).click()
+    await page.getByRole('button', { name: 'Delete quote', exact: true }).click()
     await expect(row(page, 'Edit Mode')).toHaveCount(0)
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
   })
@@ -78,6 +110,8 @@ test.describe('deleting', () => {
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('From Editor')
     await page.getByRole('button', { name: 'More' }).click()
     await page.getByRole('button', { name: /Delete quote/ }).click()
+    await expect(page.getByRole('alertdialog', { name: /Delete quote/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Delete quote', exact: true }).click()
     await expect(page).toHaveURL('/')
     await expect(row(page, 'From Editor')).toHaveCount(0)
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
@@ -88,6 +122,7 @@ test.describe('deleting', () => {
     const id = await quoteNamed(page, team.orgId, 'Restore Me')
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await row(page, 'Restore Me').getByRole('button', { name: /Delete quote/ }).click()
+    await page.getByRole('button', { name: 'Delete quote', exact: true }).click()
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.deleted).toBe(true)
     await page.getByRole('link', { name: 'Recently deleted' }).click()
     const item = page.locator('.list-row', { hasText: 'Restore Me' })
@@ -120,6 +155,15 @@ test('Save uploads the quote and its new customer right away', async ({ page, te
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Save Button Person')
   // The customer was saved now, without leaving the quote.
   await expect.poll(async () => (await admin.from('customers').select('data').eq('org_id', team.orgId).eq('id', `c_${id}`).maybeSingle()).data?.data.name).toBe('Save Button Person')
+})
+
+test('customer names have a visible 120-character limit and save without hidden truncation', async ({ page, team }) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('A'.repeat(130))
+  await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('A'.repeat(120))
+  await expect(page.getByText('120/120 characters')).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.name.length).toBe(120)
 })
 
 test('address field still works when suggestions are unavailable', async ({ page }) => {

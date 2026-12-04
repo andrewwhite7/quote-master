@@ -2,7 +2,7 @@
 import type { CatalogItem } from '~/utils/types'
 import { money, catalogPrice } from '~/utils/helpers'
 
-const props = defineProps<{ title?: string }>()
+const props = withDefaults(defineProps<{ title?: string, showPrices?: boolean }>(), { showPrices: true })
 const emit = defineEmits<{ pick: [item: CatalogItem | null, variantId?: string], close: [] }>()
 const { state } = useStore()
 
@@ -39,7 +39,7 @@ function tap(c: CatalogItem) {
       <div class="list">
         <button class="list-row custom" @click="emit('pick', null)">
           <span class="plus">+</span>
-          <span class="grow"><strong>Custom item</strong><div class="sub">Type your own name and price</div></span>
+          <span class="grow"><strong>Custom item</strong><div class="sub">{{ showPrices ? 'Type your own name and price' : 'Type your own item' }}</div></span>
         </button>
         <template v-for="c in list" :key="c.id">
           <button class="list-row" @click="tap(c)">
@@ -47,13 +47,13 @@ function tap(c: CatalogItem) {
               <strong>{{ c.name }}</strong>
               <div class="sub">{{ c.category }}<template v-if="c.variants?.length"> · {{ c.variants.length }} options</template></div>
             </span>
-            <span class="tabular price">{{ catalogPrice(c) }}</span>
+            <span v-if="showPrices" class="tabular price">{{ catalogPrice(c) }}</span>
             <span v-if="c.variants?.length" class="chev" :class="{ flip: open === c.id }">⌄</span>
           </button>
           <div v-if="open === c.id" class="variants">
             <button v-for="v in c.variants" :key="v.id" class="variant" @click="emit('pick', c, v.id)">
               <span>{{ v.name }}</span>
-              <span class="tabular">{{ money(v.price) }}</span>
+              <span v-if="showPrices" class="tabular">{{ money(v.price) }}</span>
             </button>
           </div>
         </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
-const tabs = [
+const { can } = useSession()
+const allTabs = [
   { to: '/', label: 'Quotes', match: (p: string) => p === '/' || p.startsWith('/q/'),
     icon: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5M9 13h7M9 17h5' },
   { to: '/jobs', label: 'Jobs', match: (p: string) => p.startsWith('/jobs') || p.startsWith('/invoices'),
@@ -12,6 +13,7 @@ const tabs = [
   { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') || p.startsWith('/team'),
     icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2-1.2L14.5 3h-5l-.4 2.6a7.5 7.5 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2 1.2l.4 2.6h5l.4-2.6a7.5 7.5 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z' },
 ]
+const tabs = computed(() => allTabs.filter((tab) => tab.to !== '/pricebook' || can.manage))
 </script>
 
 <template>

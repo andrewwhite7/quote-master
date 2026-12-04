@@ -148,6 +148,10 @@ test('first photo save reopens an IndexedDB connection that is closing', async (
 })
 
 test('techs see their jobs and equipment but no revenue, and cannot read invoices', async ({ page, browser, team }, info) => {
+  const quoteId = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill(`Tech Quote ${rand()}`)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await admin.from('quotes').select('id').eq('org_id', team.orgId).eq('id', quoteId).maybeSingle()).data?.id).toBe(quoteId)
   const tech = await createUser(team, 'tech', `tech-ff-${info.workerIndex}`)
   const jobId = await directJob(page, `Tech Job ${rand()}`)
   // Give the job an invoice so there is revenue to protect.
@@ -163,20 +167,74 @@ test('techs see their jobs and equipment but no revenue, and cannot read invoice
   await expect(tp).toHaveURL('/')
   await expect(tp.getByText('Paid this month')).toHaveCount(0)
   await expect(tp.getByText('Still owed')).toHaveCount(0)
+  await tp.goto(`/q/${quoteId}`)
+  await expect(tp.locator('.opt-ed .total').first()).toHaveText('$799')
+  await tp.locator('.opt-ed .summary').first().click()
+  await expect(tp.getByText(/GM|gross margin/i)).toHaveCount(0)
+  await expect(tp.getByText('Cost', { exact: true })).toHaveCount(0)
   await tp.goto(`/jobs/${jobId}`)
   await expect(tp.getByTestId('job-status')).toBeVisible()
   await expect(tp.getByTestId('job-total')).toHaveCount(0)
+  await expect(tp.getByRole('button', { name: /Record payment/ })).toHaveCount(0)
   await expect(tp.getByRole('link', { name: /Invoice INV-/ })).toHaveCount(0)
   await tp.goto(`/invoices/${invoiceId}`)
   await expect(tp.getByText('Invoice not found')).toBeVisible()
 
-  // Data-level: the API returns no invoices to a tech, even by direct request.
+  // Data-level: raw cost/revenue-bearing rows are denied. Sanitized RPCs
+  // still let a tech quote and update assigned field work without erasing
+  // owner-only prices or costs.
   const { data: link } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
   const { createClient } = await import('@supabase/supabase-js')
   const techClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
   const { error: authErr } = await techClient.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: 'magiclink' })
   expect(authErr).toBeNull()
   expect((await techClient.from('invoices').select('id')).data).toEqual([])
-  expect((await techClient.from('jobs').select('id').eq('id', jobId)).data).toHaveLength(1)
+  expect((await techClient.from('quotes').select('data')).data).toEqual([])
+  expect((await techClient.from('jobs').select('data')).data).toEqual([])
+  const accessToken = (await techClient.auth.getSession()).data.session!.access_token
+  const linkAttempt = await tp.request.post('/api/invoices/link', { headers: { Authorization: `Bearer ${accessToken}` }, data: { orgId: team.orgId, invoiceId } })
+  const emailAttempt = await tp.request.post('/api/invoices/email', { headers: { Authorization: `Bearer ${accessToken}` }, data: { orgId: team.orgId, invoiceId } })
+  expect(linkAttempt.status()).toBe(403)
+  expect(emailAttempt.status()).toBe(403)
+
+  const safeQuotes = (await techClient.rpc('tech_quote_rows', { p_org_id: team.orgId, p_since: null })).data!
+  const safeJobs = (await techClient.rpc('tech_job_rows', { p_org_id: team.orgId, p_since: null })).data!
+  const safeQuote = safeQuotes.find((row: { id: string }) => row.id === quoteId)!
+  const safeJob = safeJobs.find((row: { id: string }) => row.id === jobId)!
+  expect(JSON.stringify(safeQuote.data)).not.toContain('"cost"')
+  expect(safeQuote.data.options[0].items[0].price).toBeGreaterThan(0) // customer-facing quote price
+  expect(JSON.stringify(safeJob.data)).not.toContain('"cost"')
+  expect(safeJob.data.items.every((item: { price: number }) => item.price === 0)).toBe(true)
+  expect(safeJob.data.invoiceId).toBeUndefined()
+
+  safeQuote.data.note = 'Tech-safe quote edit'
+  safeJob.data.description = 'Tech-safe job edit'
+  expect((await techClient.rpc('tech_upsert_quote', { p_org_id: team.orgId, p_id: quoteId, p_number: safeQuote.number, p_data: safeQuote.data })).error).toBeNull()
+  expect((await techClient.rpc('tech_upsert_job', { p_org_id: team.orgId, p_id: jobId, p_data: safeJob.data })).error).toBeNull()
+  const ownerQuote = (await admin.from('quotes').select('data').eq('org_id', team.orgId).eq('id', quoteId).single()).data!.data
+  const ownerJob = (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).single()).data!.data
+  expect(ownerQuote.note).toBe('Tech-safe quote edit')
+  expect(JSON.stringify(ownerQuote)).toContain('"cost"')
+  expect(ownerJob.description).toBe('Tech-safe job edit')
+  expect(ownerJob.items[0].price).toBe(1149)
   await ctx.close()
+})
+
+test('downgrading an owner to Tech clears cached invoices before rendering', async ({ page, team }) => {
+  await directJob(page, `Downgrade ${rand()}`)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  const invoiceId = page.url().split('/invoices/')[1]!
+  await expect.poll(async () => (await admin.from('invoices').select('id').eq('org_id', team.orgId).eq('id', invoiceId).maybeSingle()).data?.id).toBe(invoiceId)
+  await expect(page.getByRole('heading', { name: /Invoice INV-/ })).toBeVisible()
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')))
+  expect(await page.evaluate((orgId) => JSON.parse(localStorage.getItem(`qm.${orgId}.invoices`) || '[]').length, team.orgId)).toBeGreaterThan(0)
+
+  await admin.from('members').update({ role: 'tech' }).eq('org_id', team.orgId).eq('user_id', team.owner.id)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.getByText('Invoice not found')).toBeVisible({ timeout: 15_000 })
+  await expect.poll(() => page.evaluate((orgId) => JSON.parse(localStorage.getItem(`qm.${orgId}.invoices`) || '[]').length, team.orgId)).toBe(0)
+  await admin.from('members').update({ role: 'owner' }).eq('org_id', team.orgId).eq('user_id', team.owner.id)
 })

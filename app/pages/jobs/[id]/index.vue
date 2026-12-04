@@ -42,7 +42,7 @@ const next = computed<{ label: string, run: () => void, tone: string } | null>((
       ? { label: '✓  Complete & invoice', tone: 'green', run: completeAndInvoice }
       : { label: '✓  Mark completed', tone: 'green', run: () => setStatus('completed') }
     case 'completed': return can.revenue ? { label: 'Create invoice', tone: 'green', run: completeAndInvoice } : null
-    case 'invoiced': return { label: `Record payment · ${money(invoice.value ? balanceOf(invoice.value) : total.value)} due`, tone: 'green', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) }
+    case 'invoiced': return can.revenue ? { label: `Record payment · ${money(invoice.value ? balanceOf(invoice.value) : total.value)} due`, tone: 'green', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) } : null
     case 'cancelled': return { label: 'Reopen job', tone: 'blue', run: () => setStatus('scheduled') }
     default: return null
   }
@@ -64,10 +64,10 @@ const canConfirm = computed(() => !!job.value?.scheduledDate && /^[^\s@]+@[^\s@]
 // Paid: ask first, in the app (browser pop-ups can be blocked, and then the
 // tap silently did nothing).
 const confirmingDelete = ref(false)
+const deleteTitle = computed(() => invoice.value?.status === 'paid' ? 'Delete a paid job?' : invoice.value ? 'Delete this job and invoice?' : 'Delete this job?')
 function remove() {
   more.value = false
-  if (invoice.value?.status === 'paid') { confirmingDelete.value = true; return }
-  doRemove()
+  confirmingDelete.value = true
 }
 function doRemove() {
   confirmingDelete.value = false
@@ -168,12 +168,16 @@ async function confirmAgain() {
         <p class="muted" style="margin:10px 4px 0;font-size:14px">Invoiced and Paid are set by the invoice.</p>
       </div>
     </div>
-    <div v-if="confirmingDelete && invoice" class="sheet-backdrop" @click.self="confirmingDelete = false">
+    <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
       <div class="sheet" role="alertdialog" aria-labelledby="del-h">
         <div class="grab" />
-        <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">Delete a paid job?</h2>
-        <p style="margin:0 0 16px;color:var(--ink-2)">Its invoice {{ invoiceLabel(invoice.number) }} was paid {{ money(invoice.payment?.amount ?? invoice.total) }}{{ invoice.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month.{{ invoice.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</p>
-        <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete job and invoice</button>
+        <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">{{ deleteTitle }}</h2>
+        <p style="margin:0 0 16px;color:var(--ink-2)">
+          <template v-if="invoice?.status === 'paid'">Its invoice {{ invoiceLabel(invoice.number) }} was paid {{ money(invoice.payment?.amount ?? invoice.total) }}{{ invoice.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month.{{ invoice.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</template>
+          <template v-else-if="invoice">The job and invoice {{ invoiceLabel(invoice.number) }} will be removed from active records. You can undo immediately afterward.</template>
+          <template v-else>This job will be removed from active records. You can undo immediately afterward.</template>
+        </p>
+        <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete job{{ invoice ? ' and invoice' : '' }}</button>
         <button class="btn block" style="margin-top:8px;min-height:54px" @click="confirmingDelete = false">Keep it</button>
       </div>
     </div>

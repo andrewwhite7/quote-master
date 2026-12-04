@@ -39,6 +39,8 @@ export async function upsertLink(event: H3Event, orgId: string, quoteId: string,
   if (JSON.stringify(rawSnapshot ?? '').length > 300_000) throw createError({ statusCode: 413, statusMessage: 'Quote is too large to send' })
   const snapshot = stripPrivate(rawSnapshot)
   if (!isSnapshot(snapshot)) throw createError({ statusCode: 400, statusMessage: 'Bad quote' })
+  const problem = snapshotProblem(snapshot)
+  if (problem) throw createError({ statusCode: 400, statusMessage: problem })
   const db = adminClient()
 
   const { data: quote } = await db.from('quotes').select('id, data').eq('org_id', orgId).eq('id', quoteId).eq('deleted', false).maybeSingle()
@@ -50,12 +52,24 @@ export async function upsertLink(event: H3Event, orgId: string, quoteId: string,
 
   const hash = sha256(stableStringify(snapshot))
   const token = (existing?.token as string | undefined) ?? newToken()
+  const sentAt = new Date().toISOString()
   const { error } = await db.from('quote_links').upsert({
     token, org_id: orgId, quote_id: quoteId, snapshot, snapshot_hash: hash,
     expires_at: expiresAt((snapshot as unknown as { d: string }).d, (snapshot as unknown as { b: { validDays?: number } }).b?.validDays ?? 30),
-    created_by: userId, updated_at: new Date().toISOString(), revoked: false,
+    created_by: userId, updated_at: sentAt, revoked: false,
   }, { onConflict: 'token' })
   if (error) throw createError({ statusCode: 500, statusMessage: error.message })
+  const quoteData = quote.data as Record<string, unknown> & { approval?: unknown }
+  if (!quoteData.approval) {
+    const { error: quoteError } = await db.from('quotes').update({ data: { ...quoteData, status: 'sent', declinedAt: null, lastSentAt: sentAt, updatedAt: sentAt } }).eq('org_id', orgId).eq('id', quoteId)
+    if (quoteError) throw createError({ statusCode: 500, statusMessage: quoteError.message })
+  }
+  // quote_updated_at is the server-owned revision boundary. Capture the
+  // quote row after its Sent update so later row updates make this link stale.
+  const { data: revision, error: revisionReadError } = await db.from('quotes').select('updated_at').eq('org_id', orgId).eq('id', quoteId).single()
+  if (revisionReadError) throw createError({ statusCode: 500, statusMessage: revisionReadError.message })
+  const { error: revisionError } = await db.from('quote_links').update({ updated_at: new Date().toISOString(), quote_updated_at: revision.updated_at }).eq('token', token)
+  if (revisionError) throw createError({ statusCode: 500, statusMessage: revisionError.message })
   await db.from('quote_events').insert({ org_id: orgId, quote_id: quoteId, token, type: 'sent', detail: { by: userId, hash } })
   return { token, url: `${appOrigin(event)}/s/${token}`, quote }
 }

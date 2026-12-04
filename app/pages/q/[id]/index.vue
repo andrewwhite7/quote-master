@@ -6,6 +6,7 @@ import { cloneOption, customerQuoteTitle, money, optionTotal, uid } from '~/util
 import { encodeQuote, toShared } from '~/utils/share'
 import { JOB_STATUS_LABEL } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
+import { quoteContentProblem } from '~/utils/quoteValidation'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -20,8 +21,13 @@ const { session } = useSession()
 const api = useApi()
 const appToast = useToast()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
+const quoteProblem = computed(() => q.value ? quoteContentProblem(q.value) : null)
+const needsResend = computed(() => {
+  if (!q.value || q.value.status !== 'sent' || !q.value.lastSentAt) return false
+  return Date.parse(q.value.updatedAt) > Date.parse(q.value.lastSentAt)
+})
 
-watch(() => q.value && JSON.stringify([q.value.customer, q.value.options, q.value.addOns, q.value.title, q.value.note]), (n, o) => {
+watch(() => q.value && JSON.stringify([q.value.customer, q.value.options, q.value.addOns, q.value.title, q.value.note, q.value.showItems]), (n, o) => {
   if (q.value && o) q.value.updatedAt = new Date().toISOString()
 })
 // "Jane Smith's quote" while the title is still automatic. Typing your own
@@ -39,6 +45,7 @@ const addingOption = ref(false)
 const addingExtra = ref(false)
 const sending = ref(false)
 const more = ref(false)
+const confirmingDelete = ref(false)
 const toast = ref('')
 let toastT: ReturnType<typeof setTimeout>
 const say = (m: string) => { toast.value = m; clearTimeout(toastT); toastT = setTimeout(() => (toast.value = ''), 2200) }
@@ -89,6 +96,14 @@ const linkUrl = ref('')
 const linkState = ref<'idle' | 'making' | 'ready' | 'offline' | 'error'>('idle')
 const linkErr = ref('')
 
+function openSend() {
+  if (quoteProblem.value) {
+    say(quoteProblem.value)
+    return
+  }
+  sending.value = true
+}
+
 async function prepareLink() {
   linkUrl.value = ''
   linkErr.value = ''
@@ -123,9 +138,11 @@ watch(sending, (open) => { if (open) prepareLink() })
 
 const firstName = () => q.value!.customer.name.trim().split(/\s+/)[0]
 const markSent = () => {
-  if (q.value!.status !== 'draft') return
-  q.value!.status = 'sent'
-  q.value!.updatedAt = new Date().toISOString()
+  const now = new Date().toISOString()
+  if (q.value!.status !== 'approved') q.value!.status = 'sent'
+  if (q.value!.declinedAt) q.value!.declinedAt = null
+  q.value!.lastSentAt = now
+  q.value!.updatedAt = now
   void sync.run()
 }
 const greeting = () => `Hi${firstName() ? ' ' + firstName() : ''}`
@@ -197,9 +214,13 @@ function saveTemplate() {
 // No "are you sure?" box: delete, go back to the list, and offer Undo there.
 // (It can also be restored later from Recently deleted.)
 function remove() {
+  more.value = false
+  confirmingDelete.value = true
+}
+function confirmRemove() {
+  confirmingDelete.value = false
   const n = q.value!.number
   const undo = deleteQuote(q.value!.id)
-  more.value = false
   router.replace('/')
   appToast.show(`Quote #${n} deleted`, { label: 'Undo', run: undo })
 }
@@ -296,6 +317,15 @@ async function resendPdf() {
 }
 
 const statuses: QuoteStatus[] = ['draft', 'sent', 'approved', 'declined']
+function setStatus(status: QuoteStatus) {
+  if (!q.value) return
+  if (q.value.approval) status = 'approved'
+  const wasDeclined = q.value.status === 'declined'
+  q.value.status = status
+  q.value.updatedAt = new Date().toISOString()
+  if (status === 'declined') q.value.declinedAt = q.value.updatedAt
+  else if (wasDeclined) q.value.declinedAt = null
+}
 const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.value?.approval?.optionId))
 const customerEquipment = computed(() => q.value?.customerId ? state.equipment.filter((e) => e.customerId === q.value!.customerId) : [])
 </script>
@@ -314,12 +344,17 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 120px)">
       <div class="status-row">
         <div class="seg">
-          <button v-for="s in statuses" :key="s" :class="{ on: q.status === s }" style="text-transform:capitalize" @click="q.status = s">{{ s }}</button>
+          <button v-for="s in statuses" :key="s" :class="{ on: q.status === s }" :disabled="!!q.approval && s !== 'approved'" style="text-transform:capitalize" @click="setStatus(s)">{{ s }}</button>
         </div>
       </div>
       <p class="valid-line" :class="{ expired }" data-testid="valid-until">
         {{ expired ? 'Expired' : 'Valid until' }} {{ validUntil }}<template v-if="expired"> · customers can’t approve this version</template>
       </p>
+      <div v-if="needsResend" class="warn-box resend-warning" role="status">
+        <span aria-hidden="true">⚠️</span>
+        <span class="grow"><strong>The customer link has an older version.</strong><br><span class="resend-sub">Send again before they approve so they see these changes.</span></span>
+        <button type="button" class="btn soft" @click="openSend">Update link</button>
+      </div>
       <!-- Signed, or marked Approved by hand (said yes on the phone): either way it can become a job. -->
       <template v-if="q.approval || q.status === 'approved'">
         <NuxtLink v-if="job" :to="`/jobs/${job.id}`" class="btn primary block job-btn">View job · {{ JOB_STATUS_LABEL[job.status] }}</NuxtLink>
@@ -353,7 +388,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <div class="card pad grid2">
         <label class="field name-field">
           <span>Name</span>
-          <input v-model="q.customer.name" class="input" autocomplete="off" autocapitalize="words" placeholder="Jane Smith" @focus="nameFocused = true" @blur="blurName">
+          <input v-model="q.customer.name" class="input" autocomplete="off" autocapitalize="words" maxlength="120" placeholder="Jane Smith" @focus="nameFocused = true" @blur="blurName">
+          <small v-if="q.customer.name.length >= 100" class="name-limit" role="status">{{ q.customer.name.length }}/120 characters</small>
           <div v-if="suggestions.length" class="suggest">
             <div class="suggest-h">Saved customers</div>
             <button v-for="c in suggestions" :key="c.id" type="button" class="suggest-row" @mousedown.prevent @click="chooseCustomer(c)">
@@ -382,6 +418,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </div>
 
       <div class="section-title">Options <span class="count">{{ q.options.length }}</span></div>
+      <p v-if="quoteProblem" class="warn-box quote-problem" role="alert">{{ quoteProblem }}</p>
       <div class="opts">
         <OptionEditor
           v-for="(o, i) in q.options" :key="o.id" :option="o" :index="i" :count="q.options.length" :start-open="fresh.has(o.id)"
@@ -408,8 +445,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
           <div class="muted" style="font-size:12px;font-weight:600">{{ q.options.length }} option{{ q.options.length === 1 ? '' : 's' }}</div>
           <div class="tabular ellipsis" style="font-weight:800;font-size:17px;color:var(--navy)">{{ range }}</div>
         </div>
-        <button class="btn" :disabled="!q.options.length" @click="sending = true">Send</button>
-        <NuxtLink :to="`/q/${q.id}/present`" class="btn primary" :class="{ disabled: !q.options.length }">Present</NuxtLink>
+        <button class="btn" :disabled="!q.options.length" @click="openSend">Send</button>
+        <NuxtLink :to="`/q/${q.id}/present`" class="btn primary" :class="{ disabled: !!quoteProblem }">Present</NuxtLink>
       </div>
     </div>
 
@@ -471,13 +508,23 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </div>
     </div>
 
+    <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="delete-quote-h">
+        <div class="grab" />
+        <h2 id="delete-quote-h">Delete quote #{{ q.number }}?</h2>
+        <p>The quote will move to Recently deleted. Signed agreements and completed work are not affected.</p>
+        <button class="btn danger block" style="min-height:54px" @click="confirmRemove">Delete quote</button>
+        <button class="btn block" style="margin-top:8px" @click="confirmingDelete = false">Keep quote</button>
+      </div>
+    </div>
+
     <!-- More sheet -->
     <div v-if="more" class="sheet-backdrop" @click.self="more = false">
       <div class="sheet">
         <div class="grab" />
         <div class="sheet-head"><h2>Quote #{{ q.number }}</h2><button class="btn ghost sm" @click="more = false">Done</button></div>
         <div class="list">
-          <NuxtLink v-if="!job" :to="`/jobs/new?quote=${q.id}`" class="list-row"><span class="grow"><strong>Create job</strong><div class="sub">Customer, address, items and total come from this quote</div></span></NuxtLink>
+          <NuxtLink v-if="!job && (q.approval || q.status === 'approved')" :to="`/jobs/new?quote=${q.id}`" class="list-row"><span class="grow"><strong>Create job</strong><div class="sub">Customer, address, items and total come from this quote</div></span></NuxtLink>
           <button v-if="q.approval" class="list-row" :disabled="pdfBusy" @click="resendPdf"><span class="grow"><strong>Email signed copy again</strong><div class="sub">To the customer and the business email</div></span></button>
           <button class="list-row" @click="saveTemplate"><span class="grow"><strong>Save as template</strong><div class="sub">Reuse these options on future quotes</div></span></button>
           <button class="list-row" @click="dup"><span class="grow"><strong>Duplicate quote</strong><div class="sub">Same options, new customer</div></span></button>
@@ -504,6 +551,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .waiting { opacity: .6; }
 .saved-chip { font-size: var(--text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: var(--radius-full); padding: 4px 10px; text-transform: none; letter-spacing: 0; }
 .name-field { position: relative; }
+.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--text-xs); text-align: right; }
 .suggest { position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 15; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); overflow: hidden; }
 .suggest-h { font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); padding: 8px 12px 4px; }
 .suggest-row { display: grid; width: 100%; text-align: left; gap: 1px; padding: 10px 12px; min-height: 48px; background: none; border: 0; border-top: 1px solid var(--line-2); font-size: var(--text-body); }
@@ -538,4 +586,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .job-btn { margin-top: var(--space-2); min-height: 44px; font-size: var(--text-body); border-radius: var(--radius-md); }
 .valid-line { margin: -2px 4px 10px; font-size: var(--text-md); font-weight: 600; color: var(--color-on-surface-variant); }
 .valid-line.expired { color: var(--color-error); }
+.resend-warning { margin: 0 0 var(--space-3); align-items: center; }
+.resend-warning .grow { flex: 1; }
+.resend-sub { font-size: var(--text-sm); font-weight: 500; }
+.quote-problem { margin: 0 0 var(--space-3); }
 </style>

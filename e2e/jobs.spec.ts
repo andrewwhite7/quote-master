@@ -66,39 +66,44 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.data.approval?.total).toBeTruthy()
   const approvedTotal = (await dbQuote(team.orgId, qid))!.data.approval.total as number
 
-  // 2. Create job: customer, address, approved option and total carry over.
+  // 2. Approval created one unscheduled, unassigned job with the approved work.
+  await page.goto('/')
+  await expect(page.getByText(/job(?:s need| needs).*scheduling/)).toBeVisible()
   await page.goto(`/q/${qid}`)
-  await page.getByRole('link', { name: /Create job/ }).click()
-  await expect(page).toHaveURL(/\/jobs\/new\?quote=/)
+  await page.getByRole('link', { name: /View job/ }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  const jobId = page.url().split('/jobs/')[1]!
+  await expect(page.getByText('Not scheduled')).toBeVisible()
+  await expect(page.getByText(/Assigned to\s*Unassigned/)).toBeVisible()
+  expect(money(await page.getByTestId('job-total').innerText())).toBe(approvedTotal)
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.scheduledDate).toBe('')
+
+  // 3. Schedule and assign the job from Edit.
+  await page.getByRole('link', { name: 'Edit' }).click()
   await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Job Person')
   await expect(page.getByPlaceholder('123 Main St, Garland')).toHaveValue('12 Oak Ln, Garland')
   expect(money(await page.locator('.job-total').innerText())).toBe(approvedTotal)
-
-  // 3. Assign to a team member from the team list.
   const who = page.getByLabel('Assigned to')
   await expect(who.locator('option', { hasText: techName })).toHaveCount(1)
-  await expect(who.locator('option', { hasText: 'Unassigned' })).toHaveCount(1)
   await who.selectOption({ label: techName })
 
   // 4. Sunday: warned right away, and again before saving.
   const date = page.locator('#job-date')
   await date.fill(day(nextWeekday(0)))
   await expect(page.getByRole('alert').filter({ hasText: 'closed on Sundays' })).toBeVisible()
-  await page.getByRole('button', { name: 'Create job' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('alertdialog', { name: 'True Safe is closed Sundays' })).toBeVisible()
   await page.getByRole('button', { name: 'Pick another day' }).click()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
-  await expect(page).toHaveURL(/\/jobs\/new/) // nothing saved
   const monday = day(nextWeekday(1))
   await date.fill(monday)
-  await expect(page.getByRole('alert').filter({ hasText: 'closed on Sundays' })).toHaveCount(0)
   await page.getByRole('button', { name: '8–10 AM' }).click()
-  await expect(page.getByRole('checkbox', { name: /Send confirmation email/ })).toBeChecked() // on by default
-  await page.getByRole('button', { name: 'Create job' }).click()
-  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
-  const jobId = page.url().split('/jobs/')[1]!
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(`/jobs/${jobId}`)
 
-  // Booking confirmation: date, arrival window, address.
+  // Booking confirmation is explicit after an auto-created job is scheduled.
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'Send confirmation email' }).click()
   await expect.poll(() => mailTo(cust).filter((m) => m.subject.startsWith('You\'re booked')).length, { timeout: 15_000 }).toBe(1)
   const mail = mailTo(cust).find((m) => m.subject.startsWith('You\'re booked'))!
   const longMonday = new Date(`${monday}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
@@ -120,11 +125,21 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   await expect(page.getByTestId('invoice-status')).toHaveText('Unpaid')
   expect(money(await page.getByTestId('invoice-total').innerText())).toBe(approvedTotal) // invoice total = quote total
 
-  // 6. Full payment only.
-  await pay(page, 'Cash', approvedTotal + 1)
-  await expect(page.getByRole('alert')).toContainText('more than the') // can't overpay
-  await page.getByRole('spinbutton', { name: 'Amount' }).fill(String(approvedTotal))
-  await page.getByRole('button', { name: /^Record \$/ }).click()
+  // 6. Invalid attempts update immediately; a valid correction clears stale errors.
+  await page.getByRole('button', { name: /Record payment/ }).click()
+  await page.getByRole('radio', { name: 'Cash' }).click()
+  const amountField = page.getByRole('spinbutton', { name: 'Amount' })
+  const record = page.getByRole('button', { name: /^Record \$/ })
+  await amountField.fill(String(approvedTotal + 1))
+  await expect(page.getByRole('alert')).toContainText('more than the')
+  await expect(record).toBeDisabled()
+  await amountField.fill('')
+  await expect(page.getByRole('alert')).toContainText('Enter the amount paid')
+  await expect(record).toBeDisabled()
+  await amountField.fill(String(approvedTotal))
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(record).toBeEnabled()
+  await record.click()
   await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
   await expect(page.locator('.paid-banner')).toContainText('by Cash')
 
@@ -252,12 +267,11 @@ test('new job form can pick a quote, which fills in customer, items and total', 
   const qid = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Picker Person')
   await page.getByPlaceholder('123 Main St, Garland').fill('9 Elm St')
-  await page.getByRole('link', { name: 'Present' }).click()
-  await signAndApprove(page, 'Lifetime DuraMaster')
-  await expect(page.getByText('Approved by Picker Person')).toBeVisible()
+  await page.locator('.seg').getByRole('button', { name: 'approved' }).click() // phone approval, no signature
   await page.goto('/jobs/new')
   await page.getByRole('button', { name: /Choose a quote/ }).click()
   await page.locator('.sheet').getByRole('button', { name: /Picker Person/ }).click()
+  await page.getByRole('button', { name: /Lifetime DuraMaster/ }).click()
   await expect(page.getByTestId('linked-quote')).toContainText('Picker Person')
   await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Picker Person')
   await expect(page.getByPlaceholder('123 Main St, Garland')).toHaveValue('9 Elm St')
@@ -277,7 +291,7 @@ test('Present opened in a second tab: the editor tab shows the approval and does
   await tab2.close()
   // The editor tab, still open, picks it up without a reload.
   await expect(page.getByText('signed in person')).toBeVisible({ timeout: 8000 })
-  await expect(page.getByRole('link', { name: /Create job/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /View job/ })).toBeVisible()
   await page.getByPlaceholder('jane@email.com').fill('two@example.com') // keep editing in the old tab
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.email).toBe('two@example.com')
   const row = (await dbQuote(team.orgId, id))!
@@ -314,6 +328,8 @@ test('owner can delete an invoice made by mistake; the job goes back to Complete
   const invId = page.url().split('/invoices/')[1]!
   await expect.poll(async () => (await dbRow('invoices', team.orgId, invId))?.number).toBeTruthy() // uploaded
   await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Delete this invoice?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete invoice' }).last().click()
   await expect(page).toHaveURL(`/jobs/${jobId}`)
   await expect(page.getByTestId('job-status')).toHaveText('Completed')
   await expect.poll(async () => (await dbRow('invoices', team.orgId, invId))?.deleted).toBe(true)
@@ -334,7 +350,7 @@ test('techs don’t see delete for jobs or invoices', async ({ page, browser, te
 })
 
 
-test('job date: tapping opens the picker, and typed dates still work', async ({ page }) => {
+test('job date: picker and MM/DD/YYYY both populate and save reliably', async ({ page, team }) => {
   await page.addInitScript(() => {
     HTMLInputElement.prototype.showPicker = function () { (window as unknown as { __picker: boolean }).__picker = true }
   })
@@ -342,10 +358,18 @@ test('job date: tapping opens the picker, and typed dates still work', async ({ 
   const field = page.locator('#job-date')
   await field.click()
   expect(await page.evaluate(() => (window as unknown as { __picker?: boolean }).__picker)).toBe(true)
-  await field.fill('12/31/2026')
-  await field.blur()
-  await expect(field).toHaveValue('2026-12-31')
-  await expect(page.locator('.native-picker')).toHaveValue('2026-12-31')
+  await page.locator('.native-picker').fill('2026-12-30')
+  await expect(field).toHaveValue('2026-12-30')
+
+  await page.getByPlaceholder('Jane Smith').fill('Typed Date')
+  await page.getByPlaceholder(/Broken spring/).fill('Date regression')
+  await field.fill('12/04/2026')
+  // Save while the field is still focused: JobForm commits the typed text.
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  const jobId = page.url().split('/jobs/')[1]!
+  await expect(page.getByText('Tomorrow')).toBeVisible()
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.scheduledDate).toBe('2026-12-04')
 })
 
 test('deposit and partial payments: part paid, then paid in full', async ({ page, team }) => {

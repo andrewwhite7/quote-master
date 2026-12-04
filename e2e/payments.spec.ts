@@ -26,6 +26,17 @@ async function dbPaidThisMonth(orgId: string) {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() ? t + p.amount : t
   }, 0) * 100) / 100
 }
+async function dbCollectedThisMonth(orgId: string) {
+  const { data } = await admin.from('invoices').select('data').eq('org_id', orgId).eq('deleted', false)
+  const now = new Date()
+  return Math.round((data ?? []).reduce((total, row) => {
+    const payments = row.data.payments?.length ? row.data.payments : row.data.payment ? [row.data.payment] : []
+    return total + payments.reduce((sum: number, payment: { amount: number, at: string }) => {
+      const date = new Date(payment.at)
+      return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() ? sum + payment.amount : sum
+    }, 0)
+  }, 0) * 100) / 100
+}
 async function paidThisMonth(page: Page) {
   await page.goto('/')
   return money(await page.getByTestId('paid-this-month').innerText())
@@ -296,6 +307,34 @@ test('owner can delete a PAID invoice after an in-app warning (no browser pop-up
   await page.getByRole('button', { name: 'Delete invoice' }).last().click()
   await expect(page).toHaveURL(`/jobs/${jobId}`)
   await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.deleted).toBe(true)
+})
+
+test('deleting a part-paid invoice requires confirmation and removes its payment from Home', async ({ page, team }) => {
+  const before = await dbCollectedThisMonth(team.orgId)
+  await expect.poll(() => paidThisMonth(page), { timeout: 20_000 }).toBe(before)
+  const { invoiceId, jobId } = await invoiced(page, 100)
+  await page.getByRole('button', { name: /Record payment/ }).click()
+  await page.getByRole('radio', { name: 'Cash' }).click()
+  await page.getByRole('spinbutton', { name: 'Amount' }).fill('40')
+  await page.getByRole('button', { name: /^Record \$/ }).click()
+  await expect(page.getByTestId('invoice-status')).toHaveText('Part paid')
+  await expect.poll(() => dbCollectedThisMonth(team.orgId)).toBe(before + 40)
+  await expect.poll(() => paidThisMonth(page)).toBe(before + 40)
+
+  await page.goto(`/invoices/${invoiceId}`)
+  await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Delete a part-paid invoice?' })).toContainText('$40 recorded')
+  await page.getByRole('button', { name: 'Keep it' }).click()
+  await expect(page).toHaveURL(`/invoices/${invoiceId}`)
+  await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await page.getByRole('button', { name: 'Delete invoice' }).last().click()
+  await expect(page).toHaveURL(`/jobs/${jobId}`)
+  await expect.poll(() => dbCollectedThisMonth(team.orgId)).toBe(before)
+  await expect.poll(() => paidThisMonth(page)).toBe(before)
+  await expect.poll(async () => {
+    const row = await dbRow('invoices', team.orgId, invoiceId)
+    return !row || row.deleted
+  }).toBe(true)
 })
 
 test('owner can delete a PAID job after an in-app warning', async ({ page, team }) => {

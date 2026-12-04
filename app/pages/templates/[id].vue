@@ -7,6 +7,7 @@ const route = useRoute()
 const router = useRouter()
 const { state } = useStore()
 const { can } = useSession()
+if (!can.manage) await navigateTo('/')
 const t = computed(() => state.templates.find((x) => x.id === route.params.id))
 const fresh = reactive(new Set<string>())
 

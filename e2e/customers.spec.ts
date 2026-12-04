@@ -117,9 +117,36 @@ test('swipe deletes a customer; their quotes keep the details', async ({ page, t
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customerId).toBeTruthy()
   await page.goto('/customers')
   await swipeLeft(page, page.locator('.cline', { hasText: name }), 0.8)
+  await expect(page.getByRole('alertdialog', { name: `Delete ${name}?` })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete customer' }).click()
   await expect(page.locator('.cline', { hasText: name })).toHaveCount(0)
   await expect.poll(async () => (await customers(team.orgId)).find((c) => c.data.name === name)?.deleted).toBe(true)
   expect((await dbQuote(team.orgId, id))?.data.customer.name).toBe(name)
+
+  // Opening the kept quote must not recreate the intentionally deleted customer.
+  await page.goto(`/q/${id}`)
+  await page.getByRole('link', { name: '‹ Quotes' }).click()
+  await page.waitForTimeout(1800)
+  expect((await live(team.orgId)).some((c) => c.data.name === name)).toBe(false)
+})
+
+test('deleting a customer keeps job details without a dead customer link', async ({ page, team }) => {
+  const name = unique('Job Customer')
+  const customerId = await serverCustomer(page, team.orgId, { name, phone: '214-555-0198', email: '', address: '8 Job Way' })
+  await page.goto(`/jobs/new?customer=${customerId}`)
+  await page.getByPlaceholder(/Broken spring/).fill('Historical job')
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  const jobId = page.url().split('/jobs/')[1]!
+
+  await page.goto(`/customers/${customerId}`)
+  await page.getByRole('button', { name: 'Delete customer' }).click()
+  await expect(page.getByRole('alertdialog', { name: `Delete ${name}?` })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete customer' }).last().click()
+  await page.goto(`/jobs/${jobId}`)
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Customer' })).toHaveCount(0)
+  await expect.poll(async () => (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).single()).data?.data.customerId).toBeUndefined()
 })
 
 test('quotes from before Customers existed get a saved customer', async ({ page, team }) => {

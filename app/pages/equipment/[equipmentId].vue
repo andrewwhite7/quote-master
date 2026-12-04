@@ -51,7 +51,12 @@ function save() {
   toast.show(isNew ? 'Equipment added' : 'Saved')
   router.replace(`/customers/${e.customerId}`)
 }
+const confirmingDelete = ref(false)
 function remove() {
+  confirmingDelete.value = true
+}
+function confirmRemove() {
+  confirmingDelete.value = false
   const undo = deleteEquipment(e.id)
   router.replace(`/customers/${e.customerId}`)
   toast.show('Equipment removed', { label: 'Undo', run: undo })
@@ -153,6 +158,15 @@ function remove() {
           </div>
         </template>
       </template>
+    </div>
+    <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="delete-equipment-h">
+        <div class="grab" />
+        <h2 id="delete-equipment-h">Remove this {{ e.kind }}?</h2>
+        <p>Its record will be removed. Existing quotes, jobs, and invoices keep their copied history but lose this equipment link.</p>
+        <button class="btn danger block" style="min-height:54px" @click="confirmRemove">Remove equipment</button>
+        <button class="btn block" style="margin-top:8px" @click="confirmingDelete = false">Keep equipment</button>
+      </div>
     </div>
   </div>
   <div v-else class="page empty"><h2>Customer not found</h2><NuxtLink to="/customers" class="btn" style="margin-top:12px">Back to customers</NuxtLink></div>

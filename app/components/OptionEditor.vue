@@ -7,12 +7,14 @@ const props = defineProps<{ option: QuoteOption, index: number, count: number, s
 // option can be the recommendation.
 const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1], highlight: [] }>()
 const { state } = useStore()
+const { can } = useSession()
 // Always the live option object. If the quote is refreshed from the server,
 // the parent passes the new object and edits keep going to the right place.
 const o = toRef(props, 'option')
 
 const open = ref(!!props.startOpen)
 const picking = ref(false)
+const confirmingRemove = ref(false)
 const total = computed(() => optionTotal(o.value))
 const gm = computed(() => margin(o.value))
 
@@ -40,7 +42,11 @@ function toggleRecommend(on: boolean) {
   if (on) emit('highlight')
 }
 function removeOption() {
-  if (confirm(`Remove "${o.value.name || 'this option'}"?`)) emit('remove')
+  confirmingRemove.value = true
+}
+function confirmRemove() {
+  confirmingRemove.value = false
+  emit('remove')
 }
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 </script>
@@ -54,7 +60,7 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
         <strong class="ellipsis" style="display:block">{{ o.name || 'Untitled option' }}</strong>
         <span v-if="o.warranty" class="w ellipsis">🛡 {{ o.warranty }}</span>
       </span>
-      <span v-if="state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
+      <span v-if="can.manage && state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
       <strong class="tabular total">{{ money(total) }}</strong>
       <span class="chev" :class="{ flip: open }">⌄</span>
     </button>
@@ -79,7 +85,7 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
           <div class="nums">
             <label class="mini"><span>Qty</span><input :value="it.qty" class="input qty tabular" inputmode="decimal" @input="it.qty = num(($event.target as HTMLInputElement).value)"></label>
             <label class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
-            <label v-if="state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
+            <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
             <button class="btn ghost icon danger" aria-label="Remove item" @click="o.items.splice(i, 1)">✕</button>
           </div>
         </div>
@@ -109,6 +115,15 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
     </div>
 
     <CatalogPicker v-if="picking" @pick="addItem" @close="picking = false" />
+    <div v-if="confirmingRemove" class="sheet-backdrop" @click.self="confirmingRemove = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="remove-option-h">
+        <div class="grab" />
+        <h2 id="remove-option-h">Remove this option?</h2>
+        <p>“{{ o.name || 'Untitled option' }}” and its line items will be removed from this quote.</p>
+        <button type="button" class="btn danger block" style="min-height:54px" @click="confirmRemove">Remove option</button>
+        <button type="button" class="btn block" style="margin-top:8px" @click="confirmingRemove = false">Keep option</button>
+      </div>
+    </div>
   </div>
 </template>
 

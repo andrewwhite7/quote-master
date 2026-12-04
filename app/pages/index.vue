@@ -9,9 +9,15 @@ const { can } = useSession()
 const router = useRouter()
 const { show } = useToast()
 const editing = ref(false)
+const pendingDelete = ref<Quote | null>(null)
 
-/** Delete right away with Undo, instead of an "are you sure?" box. */
 function remove(q: Quote) {
+  pendingDelete.value = q
+}
+function confirmRemove() {
+  const q = pendingDelete.value
+  if (!q) return
+  pendingDelete.value = null
   const undo = deleteQuote(q.id)
   show(`Quote #${q.number} deleted`, { label: 'Undo', run: undo })
   if (!state.quotes.length) editing.value = false
@@ -39,6 +45,7 @@ const stats = computed(() => ({
 // Today's work, at the top of the app.
 const today = dayKey()
 const todaysJobs = computed(() => state.jobs.filter((j) => j.scheduledDate === today && j.status !== 'cancelled').sort(byWindow))
+const unscheduledJobs = computed(() => state.jobs.filter((j) => !j.scheduledDate && !['paid', 'cancelled'].includes(j.status)))
 
 function range(q: Quote) {
   if (q.approval) return money(q.approval.total)
@@ -87,6 +94,11 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
         </div>
         <NuxtLink to="/jobs" class="btn ghost block" style="margin-top:6px">All jobs ›</NuxtLink>
       </section>
+
+      <NuxtLink v-if="unscheduledJobs.length" to="/jobs#unscheduled" class="warn-box unscheduled-alert" role="status">
+        <span aria-hidden="true">⚠️</span>
+        <span><strong>{{ unscheduledJobs.length }} job{{ unscheduledJobs.length === 1 ? '' : 's' }} need{{ unscheduledJobs.length === 1 ? 's' : '' }} scheduling</strong><br><span class="alert-sub">Add a date and assignee so the work doesn’t fall through the cracks.</span></span>
+      </NuxtLink>
 
       <div v-if="can.revenue" class="stats">
         <button class="stat" @click="filter = 'sent'">
@@ -149,6 +161,16 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
       <NuxtLink to="/deleted" class="btn ghost block" style="margin-top:14px">Recently deleted</NuxtLink>
     </div>
 
+    <div v-if="pendingDelete" class="sheet-backdrop" @click.self="pendingDelete = null">
+      <div class="sheet" role="alertdialog" aria-labelledby="delete-quote-list-h">
+        <div class="grab" />
+        <h2 id="delete-quote-list-h">Delete quote #{{ pendingDelete.number }}?</h2>
+        <p>The quote will move to Recently deleted. Signed agreements and completed work are not affected.</p>
+        <button class="btn danger block" style="min-height:54px" @click="confirmRemove">Delete quote</button>
+        <button class="btn block" style="margin-top:8px" @click="pendingDelete = null">Keep quote</button>
+      </div>
+    </div>
+
     <div v-if="choosing" class="sheet-backdrop" @click.self="choosing = false">
       <div class="sheet">
         <div class="grab" />
@@ -171,7 +193,7 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
           <button class="btn primary" @click="startPicked">Create quote</button>
         </div>
         <p v-else class="muted" style="margin:12px 4px 0;font-size:14px">Pick a template, then Create quote. Nothing is saved until then.</p>
-        <NuxtLink to="/pricebook?tab=templates" class="btn ghost block" style="margin-top:8px">Manage templates</NuxtLink>
+        <NuxtLink v-if="can.manage" to="/pricebook?tab=templates" class="btn ghost block" style="margin-top:8px">Manage templates</NuxtLink>
       </div>
     </div>
   </div>
@@ -183,6 +205,8 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
 @media (max-width: 560px) { .stats { grid-template-columns: 1fr 1fr; } .stats > :first-child { grid-column: 1 / -1; } }
 .stat-n.gold { color: var(--gold-ink); }
 .today-date { margin: 0 4px 10px; font-weight: 600; }
+.unscheduled-alert { margin: var(--space-4) 0; text-decoration: none; }
+.alert-sub { font-size: var(--text-sm); font-weight: 500; }
 .new-job { border-radius: var(--radius-xl); }
 .tjob .when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--text-sm); color: var(--color-primary); }
 .quotes-h { font-size: var(--text-2xl); font-weight: 800; letter-spacing: -.02em; margin: 6px 4px 10px; }

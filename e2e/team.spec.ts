@@ -23,13 +23,27 @@ test('owner adds a tech; the tech can quote but not change the pricebook or sett
   await tech.locator('input[autocomplete="one-time-code"]').fill(data.properties.email_otp)
   await expect(tech).toHaveURL('/')
 
+  await expect(tech.getByRole('navigation').getByRole('link', { name: 'Pricebook' })).toHaveCount(0)
   await tech.goto('/pricebook')
-  await expect(tech.locator('.list-row').first()).toBeVisible()
-  await expect(tech.getByRole('button', { name: '+ Item' })).toHaveCount(0)
+  await expect(tech).toHaveURL('/')
+  await expect(tech.getByText(/GM|gross margin/i)).toHaveCount(0)
   await tech.goto('/settings')
   await expect(tech.getByText('managed by your owner or admin')).toBeVisible()
   await expect(tech.getByRole('textbox', { name: 'Business name' })).toBeDisabled()
   await expect(tech.getByRole('textbox', { name: 'Terms' })).toBeDisabled()
+
+  // Data-level: raw cost-bearing tables are denied; sanitized quote data remains available.
+  const { data: authLink } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
+  const { createClient } = await import('@supabase/supabase-js')
+  const techClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
+  await techClient.auth.verifyOtp({ token_hash: authLink.properties.hashed_token, type: 'magiclink' })
+  expect((await techClient.from('catalog_items').select('data')).data).toEqual([])
+  expect((await techClient.from('templates').select('data')).data).toEqual([])
+  const safeCatalog = (await techClient.rpc('tech_catalog_rows', { p_org_id: team.orgId, p_since: null })).data
+  const safeTemplates = (await techClient.rpc('tech_template_rows', { p_org_id: team.orgId, p_since: null })).data
+  expect(safeCatalog?.length).toBeGreaterThan(0)
+  expect(safeTemplates?.length).toBeGreaterThan(0)
+  expect(JSON.stringify([safeCatalog, safeTemplates])).not.toContain('"cost"')
 
   // Removing access
   await page.goto('/team')

@@ -14,6 +14,7 @@ const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }]
 const j = reactive<Job>(structuredClone(toRaw(props.job)))
 const { members, refresh } = useTeam()
 const { equipmentFor } = useStore()
+const { can } = useSession()
 const customerEquipment = computed(() => j.customerId ? equipmentFor(j.customerId) : [])
 watch(() => j.customerId, () => { if (j.equipmentId && !customerEquipment.value.some((e) => e.id === j.equipmentId)) j.equipmentId = undefined })
 onMounted(refresh)
@@ -51,6 +52,7 @@ const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) =
 // ---- schedule
 // A text date plus a native picker (see DateField). Stored as YYYY-MM-DD.
 const dateInvalid = ref(false)
+const dateField = ref<{ commit: () => boolean }>()
 const sunday = computed(() => isSunday(j.scheduledDate))
 const dateChanged = computed(() => j.scheduledDate !== props.job.scheduledDate || j.arrivalWindow !== props.job.arrivalWindow)
 
@@ -64,6 +66,7 @@ const error = ref('')
 const askSunday = ref(false)
 function trySave() {
   error.value = ''
+  if (dateField.value && !dateField.value.commit()) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
   if (dateInvalid.value) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
   if (!j.customer.name.trim()) { error.value = 'Add the customer’s name.'; return }
   if (!j.description.trim() && !j.items.length) { error.value = 'Add a description or at least one line item.'; return }
@@ -90,7 +93,7 @@ function pickAnotherDay() {
       <button type="button" class="btn ghost sm" style="text-transform:none;letter-spacing:0" @click="picking = true">{{ j.customerId ? 'Change' : 'Choose saved' }}</button>
     </div>
     <div class="card pad grid2">
-      <label class="field"><span>Name</span><input v-model="j.customer.name" class="input" autocapitalize="words" placeholder="Jane Smith"></label>
+      <label class="field"><span>Name</span><input v-model="j.customer.name" class="input" autocapitalize="words" maxlength="120" placeholder="Jane Smith"><small v-if="j.customer.name.length >= 100" class="name-limit" role="status">{{ j.customer.name.length }}/120 characters</small></label>
       <label class="field"><span>Mobile</span><input v-model="j.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
       <label class="field"><span>Email</span><input v-model="j.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
       <label class="field"><span>Service address</span><AddressInput v-model="j.serviceAddress" @update:model-value="touchAddr" /></label>
@@ -105,7 +108,7 @@ function pickAnotherDay() {
     <div class="section-title">Schedule</div>
     <div class="card pad sched">
       <div class="grid2">
-        <label class="field"><span>Date</span><DateField id="job-date" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></label>
+        <label class="field"><span>Date</span><DateField id="job-date" ref="dateField" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></label>
         <label class="field">
           <span>Assigned to</span>
           <select v-model="assignee" class="input">
@@ -144,7 +147,7 @@ function pickAnotherDay() {
 
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <div class="form-foot">
-      <span class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
+      <span v-if="can.revenue" class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
       <span class="spacer" />
       <button type="button" class="btn" @click="emit('cancel')">Cancel</button>
       <button type="button" class="btn primary big-btn" @click="trySave">{{ mode === 'create' ? 'Create job' : 'Save' }}</button>
@@ -165,6 +168,7 @@ function pickAnotherDay() {
 
 <style scoped>
 .pad { padding: var(--space-4); }
+.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--text-xs); text-align: right; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }

@@ -4,6 +4,7 @@ import { money, optionTotal, catalogPrice, uid } from '~/utils/helpers'
 
 const { state } = useStore()
 const { can } = useSession()
+if (!can.manage) await navigateTo('/')
 const route = useRoute()
 const router = useRouter()
 

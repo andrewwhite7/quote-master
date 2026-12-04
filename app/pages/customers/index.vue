@@ -7,6 +7,7 @@ const { state, newCustomer, deleteCustomer } = useStore()
 const router = useRouter()
 const { show } = useToast()
 const search = ref('')
+const pendingDelete = ref<SavedCustomer | null>(null)
 
 const list = computed(() => {
   const s = search.value.trim().toLowerCase()
@@ -34,6 +35,12 @@ function add() {
   router.push(`/customers/${c.id}`)
 }
 function remove(c: SavedCustomer) {
+  pendingDelete.value = c
+}
+function confirmRemove() {
+  const c = pendingDelete.value
+  if (!c) return
+  pendingDelete.value = null
   const n = quotesForCustomer(state.quotes, c.id).length
   const undo = deleteCustomer(c.id)
   show(`${c.name || 'Customer'} deleted${n ? `; their ${n} quote${n > 1 ? 's' : ''} kept` : ''}`, { label: 'Undo', run: undo })
@@ -71,6 +78,15 @@ const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0
         </SwipeRow>
       </div>
       <p v-if="state.customers.length" class="muted" style="font-size:13px;text-align:center;margin-top:12px">Swipe left on a customer to delete. Their quotes are kept.</p>
+    </div>
+    <div v-if="pendingDelete" class="sheet-backdrop" @click.self="pendingDelete = null">
+      <div class="sheet" role="alertdialog" aria-labelledby="delete-customer-list-h">
+        <div class="grab" />
+        <h2 id="delete-customer-list-h">Delete {{ pendingDelete.name || 'this customer' }}?</h2>
+        <p>Their saved customer and equipment records will be removed. Quotes and work history stay.</p>
+        <button class="btn danger block" style="min-height:54px" @click="confirmRemove">Delete customer</button>
+        <button class="btn block" style="margin-top:8px" @click="pendingDelete = null">Keep customer</button>
+      </div>
     </div>
   </div>
 </template>

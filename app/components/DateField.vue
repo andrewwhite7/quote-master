@@ -40,13 +40,14 @@ function onInput() {
   emit('invalid', bad)
   if (!bad) model.value = iso ?? ''
 }
-function normalize() {
+function normalize(): boolean {
   const iso = parseDate(text.value)
-  if (iso === null) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; emit('invalid', true); return }
+  if (iso === null) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; emit('invalid', true); return false }
   error.value = ''
   emit('invalid', false)
   model.value = iso
   text.value = iso
+  return true
 }
 function openPicker() {
   const el = nativePicker.value
@@ -69,6 +70,7 @@ function onPicked(e: Event) {
   error.value = ''
   emit('invalid', false)
 }
+defineExpose({ commit: normalize })
 </script>
 
 <template>
@@ -81,7 +83,7 @@ function onPicked(e: Event) {
     <button type="button" class="date-picker-btn" aria-label="Open calendar" @click="openPicker">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </button>
-    <input ref="nativePicker" class="native-picker" type="date" tabindex="-1" aria-hidden="true" :value="model" @change="onPicked">
+    <input ref="nativePicker" class="native-picker" type="date" tabindex="-1" aria-hidden="true" :value="model" @input="onPicked" @change="onPicked">
     <span v-if="error" class="date-err" role="alert">{{ error }}</span>
   </span>
 </template>

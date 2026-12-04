@@ -140,6 +140,28 @@ const fp = (s: string) => {
   return (h >>> 0).toString(36) + s.length.toString(36)
 }
 
+function stripCosts(value: unknown) {
+  if (Array.isArray(value)) { for (const item of value) stripCosts(item); return }
+  if (!value || typeof value !== 'object') return
+  const record = value as Record<string, unknown>
+  delete record.cost
+  for (const child of Object.values(record)) stripCosts(child)
+}
+
+export function sanitizeTechState(s: SyncState) {
+  for (const item of [...s.catalog, ...s.templates, ...s.quotes]) stripCosts(item)
+  // A role downgrade must remove previously cached office-only invoices before
+  // any route can render them, even while offline.
+  s.invoices.splice(0, s.invoices.length)
+  for (const job of s.jobs) {
+    delete job.invoiceId
+    for (const item of job.items) {
+      delete item.cost
+      item.price = 0
+    }
+  }
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
   private meta: Meta
@@ -159,6 +181,12 @@ export class Sync {
     private flush: () => void = () => {},
   ) {
     this.meta = this.readMeta()
+    if (!this.canManage) {
+      sanitizeTechState(this.s)
+      // Devices that previously received raw rows must replace them with the
+      // sanitized RPC copies even if no server record changed.
+      for (const table of ['quotes', 'jobs', 'catalog_items', 'templates'] as const) delete this.meta.lastPull[table]
+    }
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
     for (const table of ALL) this.remember(table)
@@ -292,10 +320,32 @@ export class Sync {
     let emptyPricebook = true
     for (const table of ORDER) {
       const since = first ? null : this.meta.lastPull[table]
-      let q = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(limit())
-      // 5s overlap: a transaction that committed late can't slip past us.
-      if (since) q = q.gte('updated_at', new Date(Date.parse(since) - 5000).toISOString())
-      const { data: rows, error } = await q
+      const overlap = since ? new Date(Date.parse(since) - 5000).toISOString() : null
+      let rows: Array<{ id: string, data: Item, deleted: boolean, updated_at: string, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null }>
+      let error: { message?: string } | null
+      if (!this.canManage && table === 'quotes') {
+        const result = await this.db.rpc('tech_quote_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'jobs') {
+        const result = await this.db.rpc('tech_job_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'catalog_items') {
+        const result = await this.db.rpc('tech_catalog_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'templates') {
+        const result = await this.db.rpc('tech_template_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else {
+        let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(limit())
+        if (overlap) query = query.gte('updated_at', overlap)
+        const result = await query
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      }
       if (error) throw error
       if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
       this.merge(table, rows, first)
@@ -396,10 +446,32 @@ export class Sync {
           deleted: false,
           ...(numbered(table) ? { number: (x as Quote | Invoice).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
-        const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
-          .select(table === 'quotes' || table === 'invoices' ? 'id, number, data' : 'id')
+        let data: Array<{ id: string, number?: number, data?: Quote & Invoice }> = []
+        let error: { message?: string } | null = null
+        if (!this.canManage && table === 'quotes') {
+          for (const row of rows) {
+            const result = await this.db.rpc('tech_upsert_quote', {
+              p_org_id: this.orgId, p_id: row.id, p_number: (row as { number?: number }).number ?? null, p_data: row.data,
+            }).abortSignal(limit())
+            if (result.error) { error = result.error; break }
+            data.push(...((result.data ?? []) as typeof data))
+          }
+        } else if (!this.canManage && table === 'jobs') {
+          for (const row of rows) {
+            const result = await this.db.rpc('tech_upsert_job', {
+              p_org_id: this.orgId, p_id: row.id, p_data: row.data,
+            }).abortSignal(limit())
+            if (result.error) { error = result.error; break }
+            data.push(...((result.data ?? []) as typeof data))
+          }
+        } else {
+          const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
+            .select(table === 'quotes' || table === 'invoices' ? 'id, number, data' : 'id')
+          data = (result.data ?? []) as unknown as typeof data
+          error = result.error
+        }
         if (error) throw error
-        for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number, data?: Quote & Invoice }>) {
+        for (const r of data) {
           const local = list.find((x) => x.id === r.id)
           const sent = rows.find((row) => row.id === r.id)!.data
           if (!local) {
@@ -432,7 +504,14 @@ export class Sync {
       }
 
       if (removed.length) {
-        const { error } = await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())
+        let error: { message?: string } | null = null
+        if (!this.canManage && table === 'quotes') {
+          error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
+        } else if (!this.canManage && table === 'jobs') {
+          error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
+        } else {
+          error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())).error
+        }
         if (error) throw error
         const t = this.tombs(table)
         for (const id of removed) {

@@ -48,11 +48,16 @@ function startQuote() {
   router.push(`/q/${q.id}`)
 }
 watch(choosing, (open) => { if (!open) picked.value = undefined })
+const confirmingDelete = ref(false)
 function remove() {
+  confirmingDelete.value = true
+}
+function doRemove() {
+  confirmingDelete.value = false
   const name = c.value!.name || 'Customer'
   const undo = deleteCustomer(c.value!.id)
   router.replace('/customers')
-  show(`${name} deleted; their quotes are kept`, { label: 'Undo', run: undo })
+  show(`${name} deleted; their quotes and work history are kept`, { label: 'Undo', run: undo })
 }
 const range = (q: Quote) => {
   if (q.approval) return money(q.approval.total)
@@ -94,7 +99,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
       <div class="section-title">Details</div>
       <div class="card pad grid2">
-        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" placeholder="Jane Smith" :autofocus="!c.name"></label>
+        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" maxlength="120" placeholder="Jane Smith" :autofocus="!c.name"><small v-if="c.name.length >= 100" class="name-limit" role="status">{{ c.name.length }}/120 characters</small></label>
         <label class="field"><span>Mobile</span><input v-model="c.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="c.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><AddressInput v-model="c.address" /></label>
@@ -173,6 +178,15 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <button class="btn danger block" style="margin-top:28px" @click="remove">Delete customer</button>
     </div>
 
+    <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="delete-customer-h">
+        <div class="grab" />
+        <h2 id="delete-customer-h">Delete {{ c.name || 'this customer' }}?</h2>
+        <p>Their saved customer and equipment records will be removed. Quotes, jobs, invoices, and their copied contact details stay in history.</p>
+        <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete customer</button>
+        <button class="btn block" style="margin-top:8px" @click="confirmingDelete = false">Keep customer</button>
+      </div>
+    </div>
     <div v-if="choosing" class="sheet-backdrop" @click.self="choosing = false">
       <div class="sheet">
         <div class="grab" />
@@ -199,6 +213,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--radius-lg); font-size: var(--text-sm); font-weight: 700; color: var(--blue); }
 .act span { font-size: var(--text-xl); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--text-xs); letter-spacing: 0; }
+.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--text-xs); text-align: right; }
 .list-row:disabled { opacity: .45; }
 .list-row.picked { background: var(--blue-soft); }
 </style>

@@ -32,12 +32,16 @@ const props = defineProps<{
   approved?: { optionId: string, signedName: string, at: string, total: number } | null
   /** Past its valid-for date: show the quote, but no signing. */
   expired?: boolean
+  /** The customer or owner declined this quote. */
+  declined?: boolean
+  /** The owner edited the quote after this link version was sent. */
+  superseded?: boolean
   /** Link mode: the parent is sending the approval (shows a spinner / error). */
   busy?: boolean
   error?: string
 }>()
 
-const emit = defineEmits<{ approve: [payload: ApprovePayload] }>()
+const emit = defineEmits<{ approve: [payload: ApprovePayload], decline: [] }>()
 
 const q = computed(() => props.quote)
 
@@ -136,17 +140,19 @@ function onScroll() {
   inView.value = best
 }
 function choose(id: string) {
-  if (!props.approved && !props.expired) selectedId.value = id
+  if (!props.approved && !props.expired && !props.declined && !props.superseded) selectedId.value = id
 }
 
 // ---------------- approval ----------------
 const showSign = ref(false)
+const confirmingDecline = ref(false)
 const signedName = ref(q.value.c.name)
 const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty: boolean }>()
 const consented = ref(false)
 const canConfirm = computed(() => signedName.value.trim().length > 1 && consented.value && !!pad.value && !pad.value.empty && !props.busy)
 // Link mode: the sheet stays open until the server confirms (or shows why not).
 watch(() => props.approved, (a) => { if (a) showSign.value = false })
+watch(() => props.declined, (value) => { if (value) confirmingDecline.value = false })
 
 function confirm() {
   if (!selected.value || !canConfirm.value) return
@@ -260,7 +266,19 @@ function confirm() {
         </div>
       </div>
 
-      <div v-if="expired && !approved" class="expired-banner" role="status">
+      <div v-if="declined && !approved" class="declined-banner" role="status">
+        <strong>This quote was declined.</strong>
+        <p>It can no longer be approved. Contact {{ q.b.businessName }} if you’d like a new version.</p>
+        <a class="btn" :href="updateHref">Contact us</a>
+      </div>
+
+      <div v-if="superseded && !approved && !declined" class="expired-banner" role="status">
+        <strong>This quote was updated.</strong>
+        <p>This link shows an older version and can’t be approved. Ask us to send the latest quote.</p>
+        <a class="btn primary" :href="updateHref">Request the latest quote</a>
+      </div>
+
+      <div v-if="expired && !approved && !declined && !superseded" class="expired-banner" role="status">
         <strong>This quote has expired.</strong>
         <p>It was valid until {{ validUntil }}. Ask us for an updated quote and we'll send a new one.</p>
         <a class="btn primary" :href="updateHref">Request an updated quote</a>
@@ -274,7 +292,7 @@ function confirm() {
       <div v-if="q.o.length > 1" class="row step-row">
         <h2 class="step"><span>1</span>{{ approved ? 'Your choice' : 'Choose your option' }}</h2>
         <span class="spacer" />
-        <button v-if="!approved && !expired" class="btn ghost sm no-print" @click="walk">One at a time</button>
+        <button v-if="!approved && !expired && !declined && !superseded" class="btn ghost sm no-print" @click="walk">One at a time</button>
       </div>
 
       <div ref="track" class="options" :class="[`n${Math.min(q.o.length, 5)}`, { single: q.o.length === 1 }]" @scroll.passive="onScroll">
@@ -306,7 +324,7 @@ function confirm() {
               </tr>
             </table>
           </div>
-          <div v-if="!approved && !expired" class="pick">
+          <div v-if="!approved && !expired && !declined && !superseded" class="pick">
             <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose this' }}
           </div>
           <div v-else-if="o.id === approved?.optionId" class="pick approved-pick">✓ Approved</div>
@@ -336,7 +354,7 @@ function confirm() {
       </section>
     </main>
 
-    <div v-if="view === 'all' && !approved && !expired" class="bar no-print">
+    <div v-if="view === 'all' && !approved && !expired && !declined && !superseded" class="bar no-print">
       <div class="wrap bar-inner">
         <div class="bar-text">
           <template v-if="selected">
@@ -345,10 +363,22 @@ function confirm() {
           </template>
           <div v-else class="bar-label">Tap the option you want</div>
         </div>
+        <button v-if="mode === 'link'" class="btn bar-decline" @click="confirmingDecline = true">Decline</button>
         <a v-if="mode === 'link'" :href="tel" class="btn bar-call" aria-label="Call">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z" fill="currentColor" /></svg>
         </a>
         <button class="btn green bar-cta" :disabled="!selected" @click="showSign = true">{{ selected ? `Approve ${money(total)}` : 'Choose an option' }}</button>
+      </div>
+    </div>
+
+    <div v-if="confirmingDecline" class="sheet-backdrop" @click.self="confirmingDecline = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="decline-h">
+        <div class="grab" />
+        <h2 id="decline-h">Decline this quote?</h2>
+        <p>You won’t be able to approve this version afterward. You can contact {{ q.b.businessName }} for a new quote.</p>
+        <p v-if="error" class="sign-err">{{ error }}</p>
+        <button class="btn danger block" style="min-height:54px" :disabled="busy" @click="emit('decline')">{{ busy ? 'Saving…' : 'Decline quote' }}</button>
+        <button class="btn block" style="margin-top:8px" :disabled="busy" @click="confirmingDecline = false">Keep quote</button>
       </div>
     </div>
 
@@ -492,6 +522,8 @@ function confirm() {
 .body { padding: 26px 16px calc(var(--safe-bottom) + 130px); }
 .expired-banner { margin: 0 0 20px; padding: 18px; border-radius: var(--radius-lg); background: var(--gold-soft); color: var(--gold-ink); }
 .expired-banner p { margin: 6px 0 12px; }
+.declined-banner { margin: 0 0 20px; padding: 18px; border-radius: var(--radius-lg); background: var(--red-soft); color: var(--red); }
+.declined-banner p { margin: 6px 0 12px; }
 .note { background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 22px; line-height: 1.55; color: var(--ink-2); white-space: pre-line; }
 .note-from { font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin-bottom: 4px; white-space: normal; }
 .step-row { margin: 4px 0 6px; }
@@ -643,7 +675,9 @@ function confirm() {
 .bar-total { font-size: var(--text-2xl); font-weight: 800; letter-spacing: -.02em; color: var(--navy); }
 .bar-cta { min-height: 54px; padding: 0 24px; font-size: var(--text-lg); border-radius: var(--radius-lg); }
 .bar-call { min-height: 54px; width: 54px; padding: 0; border-radius: var(--radius-lg); color: var(--navy); }
-@media (max-width: 380px) { .bar-total { font-size: var(--text-xl); } .bar-cta { padding: 0 16px; } }
+.bar-decline { min-height: 54px; color: var(--red); }
+@media (max-width: 560px) { .bar-call { display: none; } }
+@media (max-width: 380px) { .bar-total { font-size: var(--text-xl); } .bar-cta { padding: 0 16px; } .bar-decline { padding: 0 10px; } }
 
 .consent { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; font-size: var(--text-sm); line-height: 1.45; color: var(--ink-2); cursor: pointer; }
 .consent input { flex: 0 0 22px; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--green); }

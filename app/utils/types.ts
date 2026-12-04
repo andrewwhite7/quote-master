@@ -135,6 +135,10 @@ export interface Quote {
   addOns: AddOn[]
   /** Show each option's line-item breakdown to the customer. */
   showItems: boolean
+  /** When the customer link was last refreshed with this version. */
+  lastSentAt?: string
+  /** Customer or owner declined this quote; null means it was explicitly reopened. */
+  declinedAt?: string | null
   approval?: Approval
 }
 

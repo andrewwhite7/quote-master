@@ -17,7 +17,7 @@ const { session } = useSession()
 const { members } = useTeam()
 const toast = useToast()
 
-const inv = computed(() => state.invoices.find((i) => i.id === route.params.id))
+const inv = computed(() => can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined)
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
 const equipment = computed(() => inv.value?.equipmentId ? state.equipment.find((e) => e.id === inv.value!.equipmentId) : undefined)
 const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -43,9 +43,11 @@ onMounted(() => { updateOnline(); addEventListener('online', updateOnline); addE
 onBeforeUnmount(() => { removeEventListener('online', updateOnline); removeEventListener('offline', updateOnline) })
 const paying = ref(route.query.pay === '1' && inv.value?.status !== 'paid')
 const method = ref<PaymentMethod | ''>('')
-const canRecord = computed(() => !!method.value && (method.value !== 'card' || online.value))
 const amount = ref<number | string>(inv.value ? balanceOf(inv.value) : 0)
+const amountProblem = computed(() => inv.value ? paymentProblem(inv.value, Number(amount.value)) : 'Invoice unavailable.')
+const canRecord = computed(() => !!method.value && !amountProblem.value && (method.value !== 'card' || online.value))
 const error = ref('')
+watch([method, amount], () => { error.value = '' })
 watch(paying, (open) => {
   if (!open || !inv.value) return
   error.value = ''
@@ -104,9 +106,9 @@ const hasEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inv.value?.cus
 // Paid: ask first, in the app (browser pop-ups can be blocked, and then the
 // tap silently did nothing).
 const confirmingDelete = ref(false)
+const deleteTitle = computed(() => inv.value?.status === 'paid' ? 'Delete a paid invoice?' : inv.value?.status === 'partial' ? 'Delete a part-paid invoice?' : 'Delete this invoice?')
 function remove() {
-  if (inv.value?.status === 'paid') { confirmingDelete.value = true; return }
-  doRemove()
+  confirmingDelete.value = true
 }
 function doRemove() {
   confirmingDelete.value = false
@@ -211,8 +213,12 @@ function pay() {
     <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
       <div class="sheet" role="alertdialog" aria-labelledby="del-h">
         <div class="grab" />
-        <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">Delete a paid invoice?</h2>
-        <p style="margin:0 0 16px;color:var(--ink-2)">{{ invoiceLabel(inv.number) }} was paid {{ money(paid) }}{{ inv.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month and puts the job back to Completed.{{ inv.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</p>
+        <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">{{ deleteTitle }}</h2>
+        <p style="margin:0 0 16px;color:var(--ink-2)">
+          <template v-if="inv.status === 'paid'">{{ invoiceLabel(inv.number) }} was paid {{ money(paid) }}{{ inv.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month and puts the job back to Completed.{{ inv.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</template>
+          <template v-else-if="inv.status === 'partial'">{{ invoiceLabel(inv.number) }} has {{ money(paid) }} recorded and {{ money(balance) }} still due. Deleting removes those payments from reports and puts the job back to Completed.</template>
+          <template v-else>{{ invoiceLabel(inv.number) }} will be removed and its job will return to Completed.</template>
+        </p>
         <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete invoice</button>
         <button class="btn block" style="margin-top:8px;min-height:54px" @click="confirmingDelete = false">Keep it</button>
       </div>
@@ -248,7 +254,7 @@ function pay() {
         <label class="field" style="margin-top:14px"><span>Amount (balance {{ money(balance) }})</span><input v-model="amount" class="input amount-in tabular" type="number" inputmode="decimal" step="0.01" min="0" :max="balance" aria-label="Amount"></label>
         <p class="muted" style="font-size:14px;margin:6px 2px 0">Deposits and part payments are fine. The invoice is Paid once the balance reaches zero.</p>
         <p v-if="!online" class="warn-box" role="status" style="margin-top:10px">Card payments need a connection. Cash and checks can be recorded offline and will sync.</p>
-        <p v-if="error" class="err" role="alert">{{ error }}</p>
+        <p v-if="error || amountProblem" class="err" role="alert">{{ error || amountProblem }}</p>
         <button class="btn green block next" style="margin-top:16px" :disabled="!canRecord" @click="pay">Record {{ money(Number(amount) || 0) }}</button>
       </div>
     </div>
