@@ -12,6 +12,15 @@ const update = () => ($applyUpdate as () => Promise<void>)()
 const bar = ref<HTMLElement>()
 const shown = computed(() => updateReady.value && !hidden.value)
 useBarHeight(bar, '--update-h')
+
+// The banner's own padding holds the notch. Tell every top bar to drop
+// its copy of that inset, or a dead gap opens between the two.
+function markBanner(on: boolean) {
+  if (!import.meta.client) return
+  document.documentElement.classList.toggle('update-shown', on)
+}
+watch(shown, markBanner, { immediate: true })
+onBeforeUnmount(() => markBanner(false))
 </script>
 
 <template>
@@ -27,7 +36,8 @@ useBarHeight(bar, '--update-h')
 .upd-bar {
   position: sticky; top: 0; z-index: 40;
   display: flex; justify-content: center;
-  padding: 8px 12px 0;
+  padding: calc(var(--safe-top) + 8px) 12px 0;
+  background: var(--bg);
   box-sizing: border-box; width: 100%;
 }
 .upd {

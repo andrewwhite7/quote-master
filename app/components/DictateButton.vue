@@ -67,8 +67,10 @@ function toggle() {
   try {
     rec.start()
   } catch {
+    // start() throws InvalidStateError when recognition is already running,
+    // not because the device has no mic. A missing mic arrives as audio-capture.
     listening.value = false
-    problem.value = 'No microphone is available.'
+    problem.value = 'Dictation couldn’t start. Try again.'
   }
 }
 onBeforeUnmount(() => rec?.stop())
@@ -79,7 +81,7 @@ onBeforeUnmount(() => rec?.stop())
     <UTooltip :text="listening ? 'Stop' : 'Dictate'" :delay-duration="300">
       <UButton
         type="button" size="lg" :color="listening ? 'error' : 'neutral'" :variant="listening ? 'soft' : 'outline'"
-        :icon="listening ? 'i-lucide-square' : 'i-lucide-mic'" aria-label="Dictate" :aria-pressed="listening"
+        :icon="listening ? 'i-lucide-square' : 'i-lucide-mic'" :aria-label="listening ? 'Stop dictating' : 'Dictate'" :aria-pressed="listening"
         class="dictate-btn" @click="toggle"
       />
     </UTooltip>

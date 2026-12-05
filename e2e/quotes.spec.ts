@@ -227,7 +227,7 @@ test('a draft or sent quote past its valid-until date shows Expired in the list'
   await expect(page.locator('.qline', { hasText: 'Expiry Check Person' }).getByText('Expired')).toBeVisible({ timeout: 15_000 })
 })
 
-test('changing the warranty badge removes a disagreeing feature bullet on the customer page', async ({ page }) => {
+test('changing the warranty badge keeps a term bullet in the editor and hides it on the customer page', async ({ page }) => {
   await newQuote(page)
   await expect(page).toHaveTitle('SquatchFlow')
   const back = page.getByRole('link', { name: 'Quotes', exact: true })
@@ -242,9 +242,10 @@ test('changing the warranty badge removes a disagreeing feature bullet on the cu
   await opt.getByRole('textbox', { name: 'Feature bullet' }).last().fill('2-year warranty')
   await opt.getByRole('group', { name: 'Warranty' }).getByRole('button', { name: '5-year spring warranty' }).click()
   const bullets = await opt.getByRole('textbox', { name: 'Feature bullet' }).evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value))
-  expect(bullets).not.toContain('2-year warranty')
+  expect(bullets).toContain('2-year warranty')
+  await expect(opt.getByText('Hidden from customer: the warranty badge shows the term')).toBeVisible()
+  await expect(opt.getByRole('button', { name: 'Remove bullet' })).toBeVisible()
   await expect(opt.locator('.w')).toContainText('5-year spring warranty')
-  await expect(opt).not.toContainText('2-year warranty')
 
   await page.getByRole('link', { name: 'Present' }).click()
   await page.getByRole('button', { name: /See all/ }).click()

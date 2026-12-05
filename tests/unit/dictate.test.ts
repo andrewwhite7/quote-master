@@ -14,7 +14,10 @@ describe('dictateProblem', () => {
 
   it('stays quiet when speech recognition reports not-allowed before anyone answers the prompt', () => {
     expect(dictateProblem('not-allowed', { requested: true, permission: 'prompt', online: true })).toBe('')
-    expect(dictateProblem('not-allowed', { requested: true, permission: 'granted', online: true })).toBe('')
+  })
+
+  it('says dictation is unavailable when the mic is allowed but this page still blocks it', () => {
+    expect(dictateProblem('not-allowed', { requested: true, permission: 'granted', online: true })).toBe('Dictation isn’t available here.')
   })
 
   it('says the mic is unavailable when the device has none', () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
-import { isWarrantyFeature } from '~/utils/features'
+import { visibleFeatures } from '~/utils/features'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
@@ -63,9 +63,16 @@ const warranties = computed(() => {
   return [...seen].slice(0, 8)
 })
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
-// The badge under the price is the warranty the customer sees. A bullet that
-// restates one (often an older term from the template) is not shown beside it.
-const showFeature = (f: string) => !(o.value.warranty?.trim() && isWarrantyFeature(f))
+// The editor shows every bullet. A line visibleFeatures() will leave off the
+// customer page (and the signed PDF) stays here, with a note and a remove.
+function hiddenFromCustomer(f: string) {
+  if (!f.trim()) return false
+  return !visibleFeatures({ warranty: o.value.warranty, features: [f] }).includes(f)
+}
+function removeFeature(i: number) {
+  o.value.features.splice(i, 1)
+  nextTick(() => featureEls.value[Math.max(0, i - 1)]?.focus())
+}
 // Techs: whole quantities, and never below what the office put on the quote.
 const officeQty = new Map(o.value.items.map((i) => [i.id, i.qty]))
 const qtyFloor = (it: LineItem) => can.reduce(it) ? 1 : (officeQty.get(it.id) ?? (officeQty.set(it.id, it.qty), it.qty))
@@ -144,16 +151,20 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 
       <div class="lbl">What the customer reads <span class="muted" style="font-weight:500;font-size:var(--qm-text-sm)">· Enter adds a line</span></div>
       <div class="feats">
-        <template v-for="(f, i) in o.features" :key="i">
-          <div v-if="showFeature(f)" class="feat">
+        <div v-for="(f, i) in o.features" :key="i" class="feat-row">
+          <div class="feat">
             <UIcon name="i-lucide-check" class="dot size-4" />
             <input
               :ref="(el) => { if (el) featureEls[i] = el as HTMLInputElement }"
               v-model="o.features[i]" class="input bare" aria-label="Feature bullet" placeholder="e.g. Full safety inspection"
               @keydown.enter.prevent="addFeature(i)" @keydown.backspace="featureBackspace(i, $event)"
             >
+            <button v-if="hiddenFromCustomer(f)" type="button" class="feat-x" aria-label="Remove bullet" @click="removeFeature(i)">
+              <UIcon name="i-lucide-x" class="size-4" />
+            </button>
           </div>
-        </template>
+          <p v-if="hiddenFromCustomer(f)" class="feat-note muted">Hidden from customer: the warranty badge shows the term</p>
+        </div>
         <UButton color="primary" variant="ghost" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
       </div>
 
@@ -216,8 +227,16 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .cost .input { color: var(--ink-2); }
 .price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
 .feats { display: grid; gap: 2px; }
+.feat-row { display: grid; }
 .feat { display: flex; align-items: center; gap: 6px; }
+.feat .bare { flex: 1; min-width: 0; width: auto; }
 .dot { color: var(--color-success); flex: 0 0 18px; }
+.feat-x {
+  flex: 0 0 44px; width: 44px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md);
+  background: transparent; color: var(--ink-3); display: grid; place-items: center;
+}
+.feat-x:active { background: var(--bg); }
+.feat-note { margin: -2px 0 6px 24px; font-size: var(--qm-text-sm); font-weight: 500; line-height: 1.35; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
 @media (min-width: 700px) {
   .item { grid-template-columns: 1fr auto; align-items: end; }
