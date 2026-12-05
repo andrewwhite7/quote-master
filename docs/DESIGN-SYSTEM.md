@@ -523,6 +523,54 @@ in the token sweep.
 - **Kept on purpose:** swipe-to-delete rows, Edit mode, and the sheets; the
   quote builder, job and invoice screens are phases 3–4.
 
+### Phase 3: what was built (Dec 4, 2026, branch `redesign/phase-3-money`)
+
+- **Quote sync safety (before any restyle):** server row revisions on
+  quotes, jobs and invoices (`rev`, migration `20261208100000_row_revisions`):
+  an upload made from an older copy is refused instead of overwriting a newer
+  save. The device then combines both sides' changes (`utils/merge3.ts`) and
+  uploads again. An open quote no longer re-uploads what it just downloaded.
+  `e2e/sync.spec.ts` (two devices editing the same quote).
+- **Tech functions fail closed** (`20261208120000_tech_functions_fail_closed`):
+  someone outside the company (never a member, or a removed tech) is refused
+  by every tech sync function. `e2e/roles.spec.ts`.
+- **Logo:** Settings › Logo (owners/admins): upload, replace, remove. The file
+  is shrunk on the device (PNG, at most 512px) and kept in a public `logos`
+  bucket under the company's own folder (`20261208110000_company_logos`). The
+  server only passes on a logo from that company's folder.
+- **Customer pages wear the company's brand:** the shared quote (`/s/…`,
+  `/view`) and the pay page use the company's brand color and logo (initials
+  in a tile when there's no logo), read live from the company, so a change
+  shows on links already sent.
+- **Quote builder:**
+  - Status is shown, not a control: a status badge, the valid-until date, a
+    Draft → Sent → Approved/Declined stepper, and only the moves that make sense
+    now as buttons (Mark sent, Mark approved, Mark declined, Back to draft).
+  - Tap, don't type (Andrew's standing rule): quantity steppers; tier chips
+    (Good / Better / Best); warranty chips from the company's own templates and
+    pricebook; the customer's saved equipment as chips (hidden when there is
+    none); Choose saved customer as a button; Dictate on the note to the
+    customer (hidden where the browser has no speech recognition).
+  - Section titles in Title Case; Lucide icons instead of emoji; Nuxt UI
+    buttons for Save, More, Create job / View job, Signed copy, Send and
+    Present.
+- **Present and the customer quote:** icons instead of text glyphs (close,
+  back/next, ticks); the add-on tick uses the company's brand color. Layout
+  unchanged: it was already the design.
+- **Phone checks** (GitHub issue #3, the production gate): `e2e/phone.spec.ts`.
+- **Screenshots:** `design/before|after/{iPhone,iPad}-p3-*.png` (builder, send
+  sheet, Present, customer page).
+
+**Still needs typing (to redesign, per the field-first rule):**
+
+| Where | Why it's typed today | Idea |
+|---|---|---|
+| New customer: name, mobile, email, address | A new person has to be entered once | Contact picker (native apps), address autocomplete already helps |
+| Option name and one-line pitch | Usually come from a template | Pick from the company's templates' names |
+| "What the customer reads" bullets | Free text per option | Bullets from the pricebook item's description; Dictate |
+| Optional extra name (owners/admins) | Custom extras | Extras come from the pricebook; keep typing office-only |
+| Quote title | Automatic ("Jordan's quote") unless changed | Fine as is |
+| Prices and costs | Office only, never techs | Fine as is |
 ### Phase 4 (job + invoice detail): what was built (Dec 4, 2026, branch `redesign/phase-4-job-invoice`)
 
 Built ahead of phase 3, in parallel, off the same dev build; the two detail
