@@ -11,6 +11,13 @@ export interface LineItem {
   catalogId?: string
   variantId?: string
   /**
+   * The warranty term sold on this line, in months (null = lifetime,
+   * 0 = explicitly no warranty). Copied from the pricebook item when the
+   * line is created; undefined = no term was stated for this line. The
+   * warranty register reads this — it never invents a term.
+   */
+  warrantyMonths?: number | null
+  /**
    * Set when a tech added this. Techs can change or remove only what they
    * added; anything the office put on the quote they can't reduce.
    */
@@ -30,6 +37,14 @@ export interface QuoteOption {
   features: string[]
   /** e.g. "5-year spring warranty". Shown as a badge under the price. */
   warranty?: string
+  /**
+   * Structured warranty terms sold with this option, by part family
+   * (months; null = lifetime; 0 = explicitly no coverage). Company data —
+   * set on the template/option, never derived from the option's name.
+   * Absent family = the option states no term for it; parts then inherit
+   * the springs term unless parts is set (0 stops inheritance).
+   */
+  warrantyTerms?: WarrantyOptionTerms
   items: LineItem[]
   /**
    * Set when a tech added this. Techs can change or remove only what they
@@ -70,6 +85,13 @@ export interface CatalogItem {
   unit?: string
   /** Copied onto an option when this item is added and the option has no warranty yet. */
   warranty?: string
+  /**
+   * This item's warranty term in months (null = lifetime, 0 = explicitly
+   * no warranty). Undefined = no term stated. Copied onto line items when
+   * the item is added to a quote; the warranty register reads it from the
+   * sold line.
+   */
+  warrantyMonths?: number | null
   /** If present, you pick one when adding the item; its price replaces the base price. */
   variants?: Variant[]
 }
@@ -85,6 +107,8 @@ export interface AddOn {
   /** Pricebook item this came from (lets the server check a tech's price). */
   catalogId?: string
   variantId?: string
+  /** The pricebook item's warranty term in months (null = lifetime), carried onto the job line when chosen. */
+  warrantyMonths?: number | null
   /**
    * Set when a tech added this. Techs can change or remove only what they
    * added; anything the office put on the quote they can't reduce.
@@ -368,6 +392,16 @@ export interface Photo {
 }
 
 // ---------------------------------------------------------------- warranties
+
+/**
+ * An option's sold warranty terms, by part family. Months of coverage;
+ * null = lifetime; 0 = explicitly no coverage for that family.
+ */
+export interface WarrantyOptionTerms {
+  springs?: number | null
+  rollers?: number | null
+  parts?: number | null
+}
 
 /** Component families coverage is tracked in. */
 export type WarrantyComponentCategory =

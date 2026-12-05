@@ -2,56 +2,18 @@
 // still covered today. Pure functions only — the store (useStore.ts) owns
 // state; everything here is unit-tested in tests/unit/warranty.test.ts.
 //
-// Terms come from a map keyed by the sold option (the Dec 4, 2026 spring
-// ladder), never from template feature bullets (prose lies: the High-Cycle
-// bullets mention parts that option doesn't include). Line items decide
-// WHICH components exist; the option decides their terms.
+// Terms come from the company's OWN data — the term stated on the sold
+// line, the sold option's structured terms, or the pricebook item's stated
+// term (structured, or its warranty text parsed) — never from option names
+// and never from template feature bullets (prose lies: the High-Cycle
+// bullets mention parts that option doesn't include). A line with no
+// stated term anywhere gets NO coverage: the register is a promise to the
+// customer and may only record what was sold.
 
-import type { CatalogItem, Job, LineItem, Quote, QuoteOption, WarrantyComponent, WarrantyComponentCategory, WarrantyRecord } from './types'
+import type { CatalogItem, Job, LineItem, Quote, QuoteOption, WarrantyComponent, WarrantyComponentCategory, WarrantyOptionTerms, WarrantyRecord } from './types'
 import type { WarrantyStatusKey } from './status'
 import { dayKey, fromDayKey } from './jobs'
 import { digits } from './customers'
-
-/** Months of coverage; null = lifetime. */
-export interface OptionTerms {
-  springs: number | null
-  /** Missing = use the parts column. */
-  rollers?: number | null
-  /**
-   * Missing = same as the springs term (springs-only options: add-ons
-   * inherit the springs term — Andrew, Dec 4 2026). null = this option
-   * carries no parts term at all (Lifetime Springs Only): parts fall back
-   * to per-item terms/defaults.
-   */
-  parts?: number | null
-}
-
-const normName = (s: string) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ')
-
-/** The ladder, encoded once. Keys are normalized option names. */
-export const OPTION_TERMS: Record<string, OptionTerms> = {
-  // Production template names (Dec 4, 2026).
-  'single spring replacement': { springs: 24 },
-  'standard spring pair': { springs: 24 },
-  'high-cycle spring pair': { springs: 60 },
-  'system refresh': { springs: 60, rollers: 60, parts: 60 },
-  'premium spring renewal': { springs: null, rollers: null, parts: 60 },
-  'ultimate quiet rebuild': { springs: null, rollers: null, parts: 120 },
-  'lifetime springs only': { springs: null, parts: null },
-  // Seed template names (same ladder, shorter names).
-  'standard': { springs: 24 },
-  'high-cycle': { springs: 60 },
-  'lifetime duramaster': { springs: null, parts: null },
-}
-
-/**
- * Fallback terms for a line with no sold option (standalone or quote-less
- * jobs). A record is still created so the office can correct it; those
- * components are badged "verify" via their note.
- */
-export const CATEGORY_DEFAULTS: Partial<Record<WarrantyComponentCategory, number>> = {
-  springs: 24, rollers: 24, cables: 24, drums: 24, bearings: 24, hinges: 24, tube: 24, other: 24,
-}
 
 /** "Lifetime spring warranty" → null months; "5-year …" → 60; no match → undefined. */
 export function parseWarrantyText(text?: string): { months: number | null } | undefined {
@@ -64,14 +26,13 @@ export function parseWarrantyText(text?: string): { months: number | null } | un
   return undefined
 }
 
-/** Terms for a sold option: by name first, then its warranty text (springs term only). */
-export function termsForOption(option?: QuoteOption): OptionTerms | undefined {
-  if (!option) return undefined
-  const byName = OPTION_TERMS[normName(option.name)]
-  if (byName) return byName
-  const parsed = parseWarrantyText(option.warranty)
-  if (parsed) return { springs: parsed.months, parts: null }
-  return undefined
+/**
+ * The sold option's structured terms (company data on the option itself).
+ * Name-keyed term tables are gone: two companies can sell an option with
+ * the same name on completely different terms.
+ */
+export function termsForOption(option?: QuoteOption): WarrantyOptionTerms | undefined {
+  return option?.warrantyTerms
 }
 
 const LABOR_IDS = new Set([
@@ -183,13 +144,44 @@ export function buildComponents(input: {
   const byKey = new Map<string, WarrantyComponent>()
   const notes: string[] = []
 
-  const optionTermFor = (category: WarrantyComponentCategory): { found: boolean, months: number | null } => {
-    if (!terms) return { found: false, months: 0 }
-    if (category === 'springs') return { found: true, months: terms.springs }
-    if (category === 'rollers' && terms.rollers !== undefined) return { found: true, months: terms.rollers }
-    if (terms.parts === null) return { found: false, months: 0 }
-    if (terms.parts !== undefined) return { found: true, months: terms.parts }
-    return { found: true, months: terms.springs }
+  type Term = { found: boolean, months: number | null }
+  const NOT_FOUND: Term = { found: false, months: 0 }
+
+  /** The sold option's structured term for a part family, with inheritance. */
+  const optionTermFor = (category: WarrantyComponentCategory): Term => {
+    if (!terms) return NOT_FOUND
+    // null is a STATED term (lifetime); only undefined means "not stated".
+    const fam = category === 'springs' ? terms.springs
+      : category === 'rollers' ? (terms.rollers !== undefined ? terms.rollers : terms.parts)
+        : terms.parts
+    if (fam !== undefined) return { found: true, months: fam }
+    // Springs-only option (no parts term stated either way): add-on parts
+    // inherit the springs term (Andrew, Dec 4 2026). An explicit parts
+    // term — even 0 — stops inheritance.
+    if (terms.parts === undefined && terms.springs !== undefined) return { found: true, months: terms.springs }
+    return NOT_FOUND
+  }
+
+  /**
+   * What term was actually sold for this line, most specific first: the
+   * line's own term, the option's structured terms, the pricebook item's
+   * structured term, the item's warranty text, and (springs only) the
+   * option's warranty text. Nothing stated anywhere → not found, and the
+   * component is recorded with NO coverage.
+   */
+  const resolveTerm = (line: LineItem, category: WarrantyComponentCategory): Term => {
+    if (line.warrantyMonths !== undefined) return { found: true, months: line.warrantyMonths }
+    const fromOption = optionTermFor(category)
+    if (fromOption.found) return fromOption
+    const item = line.catalogId ? input.catalog.find((c) => c.id === line.catalogId) : undefined
+    if (item && item.warrantyMonths !== undefined) return { found: true, months: item.warrantyMonths }
+    const fromItemText = parseWarrantyText(item?.warranty)
+    if (fromItemText) return { found: true, months: fromItemText.months }
+    if (category === 'springs') {
+      const fromOptionText = parseWarrantyText(input.option?.warranty)
+      if (fromOptionText) return { found: true, months: fromOptionText.months }
+    }
+    return NOT_FOUND
   }
 
   const strength = (c: WarrantyComponent) =>
@@ -218,30 +210,23 @@ export function buildComponents(input: {
         // The maker's warranty; the register invents no dates for it.
         component = { ...base, termMonths: null, lifetime: false, expiresAt: null, coverage: 'manufacturer' }
       } else {
-        const fromOption = optionTermFor(category)
-        const item = line.catalogId ? input.catalog.find((c) => c.id === line.catalogId) : undefined
-        const fromItem = fromOption.found ? undefined : parseWarrantyText(item?.warranty)
-        let months: number | null
-        let note: string | undefined
-        if (fromOption.found) months = fromOption.months
-        else if (fromItem) months = fromItem.months
-        else if (category === 'door') {
-          // Door terms are not configured anywhere today; never invent one.
-          component = { ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none', notes: 'No warranty term set — verify' }
-          const prev = byKey.get(component.key)
-          if (!prev || strength(component) > strength(prev)) byKey.set(component.key, component)
-          continue
+        const term = resolveTerm(line, category)
+        if (!term.found) {
+          // No term was stated on the line, the option or the pricebook
+          // item. The register records the part as NOT covered rather than
+          // inventing a promise; the office can correct the record.
+          component = { ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none', notes: 'No warranty term stated — verify' }
+        } else if (term.months === 0) {
+          // Explicitly sold with no warranty.
+          component = { ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none' }
         } else {
-          months = CATEGORY_DEFAULTS[category] ?? 24
-          note = 'Term from pricebook default — verify'
-        }
-        component = {
-          ...base,
-          termMonths: months,
-          lifetime: months === null,
-          expiresAt: expiryFor(input.startDate, months),
-          coverage: 'covered',
-          ...(note ? { notes: note } : {}),
+          component = {
+            ...base,
+            termMonths: term.months,
+            lifetime: term.months === null,
+            expiresAt: expiryFor(input.startDate, term.months),
+            coverage: 'covered',
+          }
         }
       }
       const prev = byKey.get(component.key)
@@ -260,6 +245,53 @@ function soldOption(job: Job, quote?: Quote): QuoteOption | undefined {
 
 /** The deterministic record id for a job's warranty record. */
 export const warrantyIdForJob = (jobId: string) => `w_${jobId}`
+
+export interface WarrantyBackfillPlan {
+  /** The records list with any new records added (same reference when none were). */
+  records: WarrantyRecord[]
+  /** Records this pass created. */
+  created: WarrantyRecord[]
+  /**
+   * One-time completion-date stamps for pre-feature jobs (jobId →
+   * completedAt to write). A job that already has a record is never
+   * stamped, and a job that already has completedAt is never re-stamped —
+   * so planning again over the applied result always yields zero writes.
+   */
+  stamps: Array<{ jobId: string, completedAt: string }>
+}
+
+/**
+ * Plan the load-time backfill for jobs completed before the register
+ * existed (or on another device): which records to create and which jobs
+ * need their one-time completion stamp. PURE — inputs are never mutated,
+ * so the pass can run after every sync without churning: the first pass
+ * writes each stamp and record exactly once, and every later pass plans
+ * nothing. (The previous shape stamped dates inside the generation call
+ * itself, so the fixup pass kept rewriting old jobs and every device
+ * re-uploaded them — the same pattern as the stale-overwrite sync bug.)
+ */
+export function planWarrantyBackfill(
+  jobs: Job[],
+  records: WarrantyRecord[],
+  quoteForJob: (job: Job) => Quote | undefined,
+  catalog: CatalogItem[],
+  nowIso: string,
+): WarrantyBackfillPlan {
+  let next = records
+  const created: WarrantyRecord[] = []
+  const stamps: WarrantyBackfillPlan['stamps'] = []
+  for (const job of jobs) {
+    if (job.status !== 'completed' && job.status !== 'invoiced' && job.status !== 'paid') continue
+    if (next.some((r) => r.id === warrantyIdForJob(job.id))) continue
+    // Jobs finished before completedAt existed keep their last-edit date
+    // as the best available completion date; the office can correct it.
+    const effective = job.completedAt ? job : { ...job, completedAt: job.updatedAt }
+    if (!job.completedAt) stamps.push({ jobId: job.id, completedAt: job.updatedAt })
+    const res = ensureWarrantyRecord(next, effective, quoteForJob(effective), catalog, nowIso)
+    if (res.created) { next = res.records; created.push(res.record!) }
+  }
+  return { records: next, created, stamps }
+}
 
 /**
  * Build the record for a job (not yet stored). Undefined when the job
