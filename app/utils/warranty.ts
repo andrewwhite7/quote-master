@@ -324,6 +324,27 @@ export function buildWarrantyRecord(job: Job, quote: Quote | undefined, catalog:
 }
 
 /**
+ * Mark components on an older record replaced by a newer one. Same rule as
+ * `warranty_with_supersede` in the warranty migration: a component is
+ * superseded when the new record has one of the same category on the same
+ * equipment, the older component names an equipment, and it isn't already
+ * superseded. Returns the same record when nothing matches. Does not touch
+ * voided or deleted records — callers skip those.
+ */
+export function supersedeComponents(existing: WarrantyRecord, incoming: WarrantyRecord): WarrantyRecord {
+  if (!incoming.startDate) return existing
+  let changed = false
+  const components = existing.components.map((c) => {
+    if (c.supersededAt || !c.equipmentId) return c
+    const replaced = incoming.components.some((n) => n.category === c.category && n.equipmentId === c.equipmentId)
+    if (!replaced) return c
+    changed = true
+    return { ...c, supersededAt: incoming.startDate, ...(incoming.jobId ? { supersededByJobId: incoming.jobId } : {}) }
+  })
+  return changed ? { ...existing, components } : existing
+}
+
+/**
  * Idempotent generation over a records list (pure, so the store can use it
  * for both the completion hook and the reconcile pass): if a record for
  * this job already exists — even a voided one — nothing changes, so
@@ -343,15 +364,8 @@ export function ensureWarrantyRecord(
   if (!record) return { records, created: false }
   const next = records.map((r) => {
     if (r.voidedAt) return r
-    let changed = false
-    const components = r.components.map((c) => {
-      if (c.supersededAt || !c.equipmentId) return c
-      const replaced = record.components.some((n) => n.category === c.category && n.equipmentId === c.equipmentId)
-      if (!replaced) return c
-      changed = true
-      return { ...c, supersededAt: record.startDate, supersededByJobId: job.id }
-    })
-    return changed ? { ...r, components, updatedAt: nowIso } : r
+    const superseded = supersedeComponents(r, record)
+    return superseded === r ? r : { ...superseded, updatedAt: nowIso }
   })
   return { records: [record, ...next], record, created: true }
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Sync, type SyncState } from '../../app/utils/sync'
-import type { Settings, WarrantyClaim, WarrantyRecord } from '../../app/utils/types'
+import type { CatalogItem, Job, LineItem, Quote, QuoteOption, Settings, WarrantyClaim, WarrantyComponent, WarrantyRecord } from '../../app/utils/types'
+import { ensureWarrantyRecord, supersedeComponents } from '../../app/utils/warranty'
+import { seedCatalog } from '../../app/utils/seed'
 
 // Warranties carry a server revision like quotes/jobs/invoices: an upload
 // based on an older copy is refused by the server (a0_check_rev / the tech
@@ -54,6 +56,47 @@ class FakeServer {
       saved.push(next)
     }
     return saved
+  }
+
+  /**
+   * Mirrors tech_upsert_warranty: an existing record keeps the server's
+   * components (claims are appended) so a device's supersede edit is
+   * dropped; a brand-new record is stored as sent and then supersedes
+   * matching components on the other live records, bumping their rev.
+   */
+  applyTechWarrantyUpsert(args: Record<string, unknown>): { data: Array<{ id: string, rev: number }>, error: null } {
+    const id = String(args.p_id)
+    const incoming = structuredClone(args.p_data) as WarrantyRecord
+    const pRev = args.p_rev as number | null | undefined
+    const t = this.tables.get('warranties') ?? new Map<string, Row>()
+    this.tables.set('warranties', t)
+    const existing = t.get(id)
+    if (existing && pRev != null && pRev !== existing.rev) {
+      this.skipped++
+      return { data: [], error: null }
+    }
+    const clean = existing ? mergeWarrantyForTech(existing.data as WarrantyRecord, incoming) : incoming
+    const saved: Row = {
+      id,
+      data: structuredClone(clean),
+      deleted: false,
+      updated_at: this.stamp(),
+      rev: existing ? existing.rev + 1 : 0,
+    }
+    t.set(id, saved)
+    if (!existing) {
+      for (const row of t.values()) {
+        if (row.id === id || row.deleted) continue
+        const current = row.data as WarrantyRecord
+        if (current.voidedAt) continue
+        const next = supersedeComponents(current, clean)
+        if (next === current) continue
+        row.data = structuredClone(next)
+        row.rev += 1
+        row.updated_at = this.stamp()
+      }
+    }
+    return { data: [{ id: saved.id, rev: saved.rev }], error: null }
   }
 
   client(): SupabaseClient {
@@ -110,12 +153,24 @@ class FakeServer {
       from: (table: string) => makeQuery(table),
       // Supabase's rpc() returns a thenable with .abortSignal(); a plain
       // promise would throw in the tech pull branches that call it.
-      rpc: () => {
-        const result = Promise.resolve({ data: [], error: null })
+      rpc: (name: string, args?: Record<string, unknown>) => {
+        const payload = name === 'tech_upsert_warranty' && args
+          ? server.applyTechWarrantyUpsert(args)
+          : { data: [] as unknown[], error: null as null }
+        const result = Promise.resolve(payload)
         return Object.assign(result, { abortSignal: () => result })
       },
     } as unknown as SupabaseClient
   }
+}
+
+/** Claims-only merge, matching merge_warranty_for_tech. Components stay the server's. */
+function mergeWarrantyForTech(oldData: WarrantyRecord, newData: WarrantyRecord): WarrantyRecord {
+  const claims = [...oldData.claims]
+  for (const claim of newData.claims) {
+    if (!claims.some((c) => c.id === claim.id)) claims.push(structuredClone(claim))
+  }
+  return { ...oldData, claims }
 }
 
 const record = (notes: string): WarrantyRecord => ({
@@ -208,5 +263,103 @@ describe('warranty revisions in sync', () => {
     state.warranties.splice(0)
     await sync.run()
     expect(server.get('warranties', 'w_1')!.deleted).toBe(true)
+  })
+
+  it('a tech completing a job on the same equipment supersedes the older record on the server and on the next device', async () => {
+    const catalog: CatalogItem[] = seedCatalog()
+    const customer = { name: 'Test Person', phone: '469-555-0100', email: '', address: '1 Main St' }
+    const line = (name: string, extra: Partial<LineItem> = {}): LineItem => ({ id: `li-${name}`, name, qty: 1, price: 0, ...extra })
+    const option = (id: string, name: string, items: LineItem[], warrantyTerms: QuoteOption['warrantyTerms']): QuoteOption =>
+      ({ id, tier: '', name, features: [], warranty: '', items, warrantyTerms })
+    const quote = (id: string, opt: QuoteOption): Quote => ({
+      id, number: 1001, status: 'approved', createdAt: '2026-12-03T00:00:00.000Z', updatedAt: '2026-12-03T00:00:00.000Z',
+      customer, title: 'Spring Replacement', note: '', options: [opt], addOns: [], showItems: true,
+      approval: { optionId: opt.id, addOnIds: [], total: 0, signedName: 'Test Person', at: '2026-12-03T01:00:00.000Z' },
+    })
+    const job = (id: string, items: LineItem[], extra: Partial<Job>): Job => ({
+      id, createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T16:00:00.000Z',
+      status: 'completed', customer, serviceAddress: '1 Main St', description: '', items,
+      scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+      completedAt: '2026-12-04T16:00:00.000Z', ...extra,
+    })
+    const springsAndCables = option('opt-a', 'Premium Spring Renewal', [
+      line('Lifetime DuraMaster Springs', { catalogId: 'spr-3', variantId: 'pair' }),
+      line('Lift Cables (Pair)'),
+    ], { springs: null, parts: 60 })
+    const springsOnly = option('opt-b', 'Standard Spring Pair', [
+      line('Standard Springs', { catalogId: 'spr-1', variantId: 'pair' }),
+    ], { springs: 24 })
+    const jobA = job('job-a', springsAndCables.items, { quoteId: 'q-a', equipmentId: 'eq-1' })
+    const jobOther = job('job-other', springsOnly.items, { quoteId: 'q-other', equipmentId: 'eq-2', completedAt: '2026-06-01T16:00:00.000Z' })
+    const builtA = ensureWarrantyRecord([], jobA, quote('q-a', springsAndCables), catalog, '2026-12-04T17:00:00.000Z')
+    const builtOther = ensureWarrantyRecord([], jobOther, quote('q-other', springsOnly), catalog, '2026-06-01T17:00:00.000Z')
+    const recordA = builtA.record!
+    const recordOther = builtOther.record!
+    const voided: WarrantyRecord = {
+      ...structuredClone(recordA),
+      id: 'w_job-void',
+      jobId: 'job-void',
+      voidedAt: '2026-12-05T00:00:00.000Z',
+      voidReason: 'Sale unwound',
+    }
+    // A roller with no door attached must not be treated as replaced.
+    const unattached: WarrantyComponent = {
+      key: 'rollers', category: 'rollers', label: 'Rollers',
+      termMonths: 24, lifetime: false, expiresAt: '2028-12-04', coverage: 'covered',
+    }
+    recordA.components.push(unattached)
+
+    const server = new FakeServer()
+    server.put('warranties', recordA.id, recordA, 0)
+    server.put('warranties', recordOther.id, recordOther, 0)
+    server.put('warranties', voided.id, voided, 0)
+
+    const techState = emptyState()
+    const tech = new Sync(server.client(), 'org-1', false, techState, 'test-meta-tech-supersede', () => {}, () => {})
+    await tech.run()
+    expect(techState.warranties.map((r) => r.id).sort()).toEqual(['w_job-a', 'w_job-other', 'w_job-void'])
+
+    // The tech completes job B on the same door. Locally the older springs
+    // are marked replaced; that edit of the older record will not survive
+    // the claims-only merge, so the server has to apply it when w_job-b lands.
+    const jobB = job('job-b', springsOnly.items, {
+      quoteId: 'q-b', equipmentId: 'eq-1', completedAt: '2027-03-01T16:00:00.000Z',
+    })
+    const completed = ensureWarrantyRecord(techState.warranties, jobB, quote('q-b', springsOnly), catalog, '2027-03-01T17:00:00.000Z')
+    expect(completed.created).toBe(true)
+    techState.warranties = completed.records
+    await tech.run()
+
+    const springsOf = (rec: WarrantyRecord | undefined) => rec?.components.find((c) => c.category === 'springs')
+    const onServer = server.get('warranties', 'w_job-a')!
+    const serverA = onServer.data as WarrantyRecord
+    const serverB = server.get('warranties', 'w_job-b')!.data as WarrantyRecord
+    expect(springsOf(serverA)).toMatchObject({ supersededAt: serverB.startDate, supersededByJobId: 'job-b' })
+    // The older record's upload is claims-only, so the device's edit of it
+    // (including its new updatedAt) must not be what landed. The springs
+    // were replaced by the insert of w_job-b.
+    expect(serverA.updatedAt).toBe('2026-12-04T17:00:00.000Z')
+    expect(serverA.components.find((c) => c.category === 'cables')!.supersededAt).toBeUndefined()
+    expect(serverA.components.find((c) => c.category === 'rollers')!.supersededAt).toBeUndefined()
+    expect(springsOf(server.get('warranties', 'w_job-other')!.data as WarrantyRecord)!.supersededAt).toBeUndefined()
+    expect(springsOf(server.get('warranties', 'w_job-void')!.data as WarrantyRecord)!.supersededAt).toBeUndefined()
+    expect(springsOf(serverB)!.supersededAt).toBeUndefined()
+    expect(onServer.rev).toBeGreaterThan(0)
+
+    // The tech's own next pull must not bring the old springs back as covered.
+    await tech.run()
+    const techA = techState.warranties.find((r) => r.id === 'w_job-a')!
+    expect(springsOf(techA)).toMatchObject({ supersededAt: serverB.startDate, supersededByJobId: 'job-b' })
+    expect(techA.components.find((c) => c.category === 'cables')!.supersededAt).toBeUndefined()
+
+    const officeState = emptyState()
+    const office = new Sync(server.client(), 'org-1', true, officeState, 'test-meta-office-supersede', () => {}, () => {})
+    await office.run()
+    const officeA = officeState.warranties.find((r) => r.id === 'w_job-a')!
+    const officeB = officeState.warranties.find((r) => r.id === 'w_job-b')!
+    expect(springsOf(officeA)).toMatchObject({ supersededAt: officeB.startDate, supersededByJobId: 'job-b' })
+    expect(officeA.components.find((c) => c.category === 'cables')!.supersededAt).toBeUndefined()
+    expect(springsOf(officeState.warranties.find((r) => r.id === 'w_job-other'))!.supersededAt).toBeUndefined()
+    expect(springsOf(officeState.warranties.find((r) => r.id === 'w_job-void'))!.supersededAt).toBeUndefined()
   })
 })

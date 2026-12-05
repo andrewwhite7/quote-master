@@ -100,10 +100,64 @@ begin
 end
 $$;
 
--- A tech's warranty write: a brand-new record (generated on their device
--- when they complete a job) is stored as sent; an existing record goes
--- through merge_warranty_for_tech. p_rev mirrors the other tech upserts:
--- a stale base returns no row, and the device downloads and retries.
+-- Same supersede rule as ensureWarrantyRecord / supersedeComponents in
+-- the app. A component on an older record is replaced when the new record
+-- has one of the same category on the same equipment, the older component
+-- names an equipment and isn't already superseded. Returns the record
+-- unchanged when nothing matches, so the caller can skip the update —
+-- an update that changes nothing would still bump rev (check_rev).
+-- Voided and deleted rows are the caller's to skip.
+create function public.warranty_with_supersede(existing jsonb, incoming jsonb)
+returns jsonb
+language plpgsql immutable
+set search_path = public
+as $$
+declare
+  component jsonb;
+  next_components jsonb := '[]'::jsonb;
+  changed boolean := false;
+  start_date text := incoming ->> 'startDate';
+  job_id text := incoming ->> 'jobId';
+begin
+  if coalesce(start_date, '') = '' then
+    return existing;
+  end if;
+  for component in select value from jsonb_array_elements(coalesce(existing -> 'components', '[]'::jsonb)) value loop
+    if coalesce(component ->> 'supersededAt', '') = ''
+       and coalesce(component ->> 'equipmentId', '') <> ''
+       and exists (
+         select 1
+         from jsonb_array_elements(coalesce(incoming -> 'components', '[]'::jsonb)) incoming_component
+         where incoming_component.value ->> 'category' = component ->> 'category'
+           and incoming_component.value ->> 'equipmentId' = component ->> 'equipmentId'
+       )
+    then
+      component := jsonb_set(component, '{supersededAt}', to_jsonb(start_date), true);
+      if coalesce(job_id, '') <> '' then
+        component := jsonb_set(component, '{supersededByJobId}', to_jsonb(job_id), true);
+      end if;
+      changed := true;
+    end if;
+    next_components := next_components || jsonb_build_array(component);
+  end loop;
+  if not changed then
+    return existing;
+  end if;
+  return jsonb_set(existing, '{components}', next_components, true);
+end
+$$;
+
+-- A tech's warranty write. An existing record goes through
+-- merge_warranty_for_tech (claims appended; terms, void, transfer and any
+-- supersede the device wrote onto THAT record are ignored). A brand-new
+-- record — generated on their device when they complete a job — is stored
+-- as sent, and in the same transaction the older records' matching
+-- components are superseded here. That supersede used to live only on the
+-- device, and the claims-only merge threw it away, so after sync both the
+-- old springs and the new ones showed as covered. p_rev mirrors the other
+-- tech upserts: a stale base returns no row, and the device downloads and
+-- retries. The supersede update doesn't name rev, so a0_check_rev bumps it
+-- and other devices pick the replaced coverage up on their next pull.
 create function public.tech_upsert_warranty(p_org_id uuid, p_id text, p_data jsonb, p_rev bigint default null)
 returns table (id text, rev bigint)
 language plpgsql security definer
@@ -124,6 +178,23 @@ begin
   insert into public.warranties (org_id, id, data, deleted, created_by, updated_by)
     values (p_org_id, p_id, clean, false, auth.uid(), auth.uid())
   on conflict on constraint warranties_pkey do update set data = excluded.data, deleted = false, updated_by = auth.uid();
+  -- Only a newly inserted record supersedes. An update of an existing
+  -- record is claims-only and must not be able to replace coverage.
+  if old_data is null then
+    update public.warranties w
+    set data = s.next_data
+    from (
+      select id, public.warranty_with_supersede(data, clean) as next_data
+      from public.warranties
+      where org_id = p_org_id
+        and id <> p_id
+        and deleted = false
+        and coalesce(data ->> 'voidedAt', '') = ''
+    ) s
+    where w.org_id = p_org_id
+      and w.id = s.id
+      and s.next_data is distinct from w.data;
+  end if;
   return query select w.id, w.rev from public.warranties w where w.org_id = p_org_id and w.id = p_id;
 end
 $$;
@@ -134,5 +205,6 @@ $$;
 -- locally; sync forgets it there and downloads the server's copy again.
 
 revoke execute on function public.merge_warranty_for_tech(jsonb, jsonb) from public, anon, authenticated;
+revoke execute on function public.warranty_with_supersede(jsonb, jsonb) from public, anon, authenticated;
 revoke execute on function public.tech_upsert_warranty(uuid, text, jsonb, bigint) from public, anon;
 grant execute on function public.tech_upsert_warranty(uuid, text, jsonb, bigint) to authenticated;
