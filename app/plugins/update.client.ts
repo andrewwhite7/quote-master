@@ -37,15 +37,19 @@ export default defineNuxtPlugin(() => {
     return updateReady.value ? 'ready' : 'current'
   }
 
+  // `dpl=` (empty) asks Vercel for the newest deployment. Without it, Vercel's
+  // skew protection sends this browser's requests to the deployment it last
+  // loaded (a __vdpl cookie set on every page load), so an old build asking
+  // "what's deployed?" was answered by itself: "latest" (Muse's QA, Dec 4).
   async function fromHtml(): Promise<string | undefined> {
     try {
-      const r = await fetch(`/?__v=${Date.now()}`, { cache: 'no-store' })
+      const r = await fetch(`/?__v=${Date.now()}&dpl=`, { cache: 'no-store' })
       return r.ok ? (await r.text()).match(/appVersion:"([^"]+)"/)?.[1] : undefined
     } catch { return undefined }
   }
   async function fromApi(): Promise<string | undefined> {
     try {
-      const r = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store' })
+      const r = await fetch(`/api/version?t=${Date.now()}&dpl=`, { cache: 'no-store' })
       const id = r.ok ? (await r.json() as { id?: unknown })?.id : undefined
       return typeof id === 'string' && id ? id : undefined
     } catch { return undefined }
