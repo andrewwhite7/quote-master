@@ -7,7 +7,7 @@ import { balanceOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { digits } from '~/utils/customers'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, invoiceJob, deleteJob } = useStore()
