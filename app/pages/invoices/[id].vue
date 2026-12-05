@@ -164,7 +164,7 @@ function pay() {
           <div v-if="inv.customer.phone || inv.customer.email" class="muted">{{ [inv.customer.phone, inv.customer.email].filter(Boolean).join(' · ') }}</div>
         </div>
         <UButton v-if="inv.status !== 'paid'" color="success" block size="xl" icon="i-lucide-circle-dollar-sign" class="next" @click="paying = true">Record payment{{ balance ? ` · ${money(balance)} due` : '' }}</UButton>
-        <UButton v-if="inv.status !== 'paid'" color="success" block size="xl" icon="i-lucide-piggy-bank" class="next" style="margin-top:8px" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
+        <UButton v-if="inv.status !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" style="margin-top:8px" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
         <div v-else class="paid-banner">
           <UIcon name="i-lucide-badge-check" class="size-6" /> Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
           <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
