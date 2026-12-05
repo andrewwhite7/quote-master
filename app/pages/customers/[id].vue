@@ -3,6 +3,7 @@ import { money, optionTotal, quoteDate } from '~/utils/helpers'
 import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
 import { balanceOf, paymentsOf } from '~/utils/payments'
 import { quotesForCustomer, digits } from '~/utils/customers'
+import { hasOpenClaim } from '~/utils/warranty'
 import type { Quote } from '~/utils/types'
 
 definePageMeta({ layout: false })
@@ -15,6 +16,7 @@ const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
 const equipment = computed(() => c.value ? equipmentFor(c.value.id) : [])
+const warranties = computed(() => c.value ? state.warranties.filter((r) => r.customerId === c.value!.id).sort((a, b) => b.startDate.localeCompare(a.startDate)) : [])
 const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === c.value!.id).sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)) : [])
 const invoices = computed(() => c.value ? state.invoices.filter((i) => i.customerId === c.value!.id || jobs.value.some((j) => j.id === i.jobId)).sort((a, b) => b.number - a.number) : [])
 const paid = computed(() => invoices.value.reduce((s, i) => s + paymentsOf(i).reduce((t, p) => t + (Number(p.amount) || 0), 0), 0))
@@ -122,6 +124,24 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
         <div v-if="!equipment.length" class="list-row muted">No doors or openers on file yet</div>
       </div>
 
+      <div class="section-title">
+        Warranties <span class="count">{{ warranties.length }}</span>
+        <span class="spacer" />
+        <NuxtLink v-if="can.manage" :to="`/warranties/new?customer=${c.id}`" class="btn soft sm">+ Add</NuxtLink>
+      </div>
+      <div class="list">
+        <NuxtLink v-for="r in warranties" :key="r.id" :to="`/warranties/${r.id}`" class="list-row">
+          <span class="grow">
+            <strong>{{ r.optionName || 'Warranty record' }}</strong>
+            <span v-if="hasOpenClaim(r)" class="claim-flag">Claim open</span>
+            <div class="sub">Installed {{ dayLabel(r.startDate) }}</div>
+            <WarrantyChips :record="r" style="margin-top:6px" />
+          </span>
+          <span class="chev">›</span>
+        </NuxtLink>
+        <div v-if="!warranties.length" class="list-row muted">No warranty records yet — they appear when a job is completed</div>
+      </div>
+
       <div class="section-title">Photos</div>
       <PhotoGrid :customer-id="c.id" />
 
@@ -213,6 +233,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
 .act span { font-size: var(--qm-text-xl); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
+.claim-flag { font-size: 12px; font-weight: 700; color: var(--color-warning, #b45309); background: var(--yellow-soft, rgba(245, 158, 11, .15)); border-radius: var(--radius-full); padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
 .name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 .list-row:disabled { opacity: .45; }
 .list-row.picked { background: var(--blue-soft); }

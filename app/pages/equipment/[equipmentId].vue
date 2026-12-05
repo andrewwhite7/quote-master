@@ -30,6 +30,10 @@ const kinds: Array<{ id: EquipmentKind, label: string }> = [{ id: 'door', label:
 const quotes = computed(() => isNew ? [] : state.quotes
   .filter((q) => q.equipmentId === e.id)
   .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+/** Register records covering this equipment (the register is the source of truth for coverage). */
+const coverageRecords = computed(() => isNew ? [] : state.warranties
+  .filter((r) => r.equipmentId === e.id || r.components.some((c) => c.equipmentId === e.id))
+  .sort((a, b) => b.startDate.localeCompare(a.startDate)))
 const jobs = computed(() => isNew ? [] : state.jobs
   .filter((j) => j.equipmentId === e.id)
   .sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)))
@@ -109,6 +113,21 @@ function confirmRemove() {
         <label class="field"><span>Expires</span><DateField :id="`warranty-${e.id}`" v-model="e.warranty!.expiresAt" /></label>
         <label class="field" style="grid-column:1/-1"><span>Warranty notes</span><textarea v-model="e.warranty!.notes" class="input" rows="2" placeholder="What’s covered, exclusions, claim process…" /></label>
       </div>
+
+      <template v-if="!isNew">
+        <div class="section-title">Coverage from the register <span class="count">{{ coverageRecords.length }}</span></div>
+        <div class="list">
+          <NuxtLink v-for="r in coverageRecords" :key="r.id" :to="`/warranties/${r.id}`" class="list-row">
+            <span class="grow">
+              <strong>{{ r.customer.name || 'Customer' }}</strong>
+              <div class="sub">Installed {{ r.startDate }}</div>
+              <WarrantyChips :record="r" style="margin-top:6px" />
+            </span>
+            <span class="chev">›</span>
+          </NuxtLink>
+          <div v-if="!coverageRecords.length" class="list-row muted">No register coverage for this equipment yet</div>
+        </div>
+      </template>
 
       <div class="section-title">Notes</div>
       <div class="card pad"><label class="field"><span>Anything the next tech should know</span><textarea v-model="e.notes" class="input" rows="3" placeholder="Gate code, door condition, spring history, customer preferences…" /></label></div>
