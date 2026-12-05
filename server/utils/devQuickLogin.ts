@@ -39,7 +39,11 @@ const JWT_KEYS = [
   'NUXT_SUPABASE_SERVICE_KEY',
 ] as const
 
+// Index signature so process.env (NodeJS.ProcessEnv) is accepted. Without it
+// this is a weak type and TypeScript rejects ProcessEnv as having no properties
+// in common with these named keys.
 export interface DevQuickLoginEnv {
+  [key: string]: string | undefined
   VERCEL_ENV?: string
   DEV_QUICK_LOGIN_ENABLED?: string
   DEV_QUICK_LOGIN_PASSPHRASE?: string
