@@ -2,6 +2,7 @@
 import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
 import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
+import { WEEKDAY_NAMES, closedDaysOf } from '~/utils/jobs'
 import { LOGO_TYPES, removeLogo, uploadLogo } from '~/utils/logo'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
@@ -58,6 +59,13 @@ function clearLogo() {
   const old = s.logo
   s.logo = undefined
   void removeLogo(supabase, old)
+}
+
+// ---------- closed days (whole company) ----------
+const closedDaysSel = computed(() => closedDaysOf(s))
+function toggleClosedDay(d: number) {
+  const cur = closedDaysOf(s)
+  s.closedDays = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b)
 }
 
 // ---------- sync ----------
@@ -193,6 +201,18 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
           <label class="field"><span>Email</span><input v-model="s.email" class="input" type="email"></label>
           <label class="field"><span>Website</span><input v-model="s.website" class="input"></label>
           <label class="field"><span>License # (optional)</span><input v-model="s.license" class="input"></label>
+        </div>
+
+        <div class="section-title">Closed days · the whole team sees it</div>
+        <div class="card pad" style="display:grid;gap:10px">
+          <div class="pills" role="group" aria-label="Closed days">
+            <button
+              v-for="(name, d) in WEEKDAY_NAMES" :key="d" type="button"
+              :class="{ on: closedDaysSel.includes(d) }" :aria-pressed="closedDaysSel.includes(d)"
+              :aria-label="name" @click="toggleClosedDay(d)"
+            >{{ name.slice(0, 3) }}</button>
+          </div>
+          <p class="muted" style="font-size:13px;margin:0">Scheduling a job on a closed day warns right away and asks again before saving.</p>
         </div>
 
         <div class="section-title">Brand color · the whole team sees it</div>

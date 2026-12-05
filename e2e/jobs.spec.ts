@@ -75,7 +75,7 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   await page.getByRole('link', { name: /View job/ }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
-  await expect(page.getByText('Not scheduled')).toBeVisible()
+  await expect(page.getByTestId('job-status')).toHaveText('Not scheduled')
   await expect(page.getByText(/Assigned to\s*Unassigned/)).toBeVisible()
   expect(money(await page.getByTestId('job-total').innerText())).toBe(approvedTotal)
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.scheduledDate).toBe('')
@@ -94,7 +94,9 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   await date.fill(day(nextWeekday(0)))
   await expect(page.getByRole('alert').filter({ hasText: 'closed on Sundays' })).toBeVisible()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('alertdialog', { name: 'True Safe is closed Sundays' })).toBeVisible()
+  const sundayDialog = page.getByRole('alertdialog')
+  await expect(sundayDialog).toBeVisible()
+  await expect(sundayDialog).toContainText('is a Sunday. Schedule this job on a Sunday anyway?')
   await page.getByRole('button', { name: 'Pick another day' }).click()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   const monday = day(nextWeekday(1))
@@ -120,7 +122,7 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   // 5. Start → Complete & invoice.
   await expect(page.getByTestId('job-status')).toHaveText('Scheduled')
   await page.getByRole('button', { name: /Start job/ }).click()
-  await expect(page.getByTestId('job-status')).toHaveText('In Progress')
+  await expect(page.getByTestId('job-status')).toHaveText('In progress')
   await page.getByRole('button', { name: /Complete & invoice/ }).click()
   await expect(page).toHaveURL(/\/invoices\//)
   const invId = page.url().split('/invoices/')[1]!.split('?')[0]!
@@ -256,7 +258,7 @@ test('quote marked Approved by hand (no signature) makes its job with the items 
   await page.getByRole('link', { name: /View job/ }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
-  await expect(page.getByText('Not scheduled')).toBeVisible()
+  await expect(page.getByTestId('job-status')).toHaveText('Not scheduled')
   await expect(page.getByTestId('job-total')).toHaveText('$1,149')
   await expect(page.getByRole('link', { name: /Quote #/ })).toBeVisible() // linked
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.quoteId).toBe(qid)
