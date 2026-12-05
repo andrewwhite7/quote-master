@@ -45,6 +45,21 @@ function toggleRecommend(on: boolean) {
   o.value.badge = on ? 'Most popular' : ''
   if (on) emit('highlight')
 }
+// Removing a line shows "Item removed · Undo" (10s) and Undo puts it back in
+// the same spot with every field intact.
+const appToast = useAppToast()
+function removeItem(i: number) {
+  const [gone] = o.value.items.splice(i, 1)
+  if (!gone) return
+  const saved: LineItem = JSON.parse(JSON.stringify(gone))
+  appToast.show(`${saved.name.trim() || 'Item'} removed`, {
+    label: 'Undo',
+    run: () => {
+      if (o.value.items.some((x) => x.id === saved.id)) return
+      o.value.items.splice(Math.min(i, o.value.items.length), 0, saved)
+    },
+  })
+}
 function removeOption() {
   confirmingRemove.value = true
 }
@@ -132,7 +147,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
-            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="o.items.splice(i, 1)" />
+            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="removeItem(i)" />
           </div>
         </div>
         <UButton block size="lg" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
