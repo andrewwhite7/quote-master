@@ -97,8 +97,8 @@ async function confirmAgain() {
       <div class="side"><UButton to="/jobs" variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn">Jobs</UButton></div>
       <h1>{{ job.customer.name || 'Job' }}</h1>
       <div class="side end">
-        <UButton :to="`/jobs/${job.id}/edit`" variant="ghost" size="lg">Edit</UButton>
-        <UButton variant="ghost" size="lg" @click="more = true">More</UButton>
+        <UButton :to="`/jobs/${job.id}/edit`" variant="ghost" size="lg" icon="i-lucide-pencil" aria-label="Edit" class="min-h-[44px] min-w-[44px] justify-center" />
+        <UButton variant="ghost" size="lg" icon="i-lucide-ellipsis" aria-label="More" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true" />
       </div>
     </header>
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">

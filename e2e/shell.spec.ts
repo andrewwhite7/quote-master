@@ -55,6 +55,26 @@ test('iPad landscape and desktop get a sidebar instead of tabs', async ({ page }
   expect(h.x).toBeGreaterThanOrEqual(s.x + s.width)
 })
 
+test('job and quote filters have finger-sized targets in light and dark', async ({ page }) => {
+  for (const appearance of ['Light', 'Dark']) {
+    await page.goto('/settings')
+    await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: appearance }).click()
+    for (const path of ['/jobs', '/quotes']) {
+      await page.goto(path)
+      const filters = page.getByRole('group', { name: 'Show' }).getByRole('button')
+      expect(await filters.count()).toBeGreaterThan(1)
+      for (const width of [375, 768, 1280]) {
+        await page.setViewportSize({ width, height: 852 })
+        for (const filter of await filters.all()) {
+          const b = (await filter.boundingBox())!
+          expect(b.width).toBeGreaterThanOrEqual(44)
+          expect(b.height).toBeGreaterThanOrEqual(44)
+        }
+      }
+    }
+  }
+})
+
 test('nothing ends up hidden behind the tab bar or the quote editor’s Send / Present bar', async ({ page }) => {
   for (const path of ['/', '/quotes', '/more', '/settings']) {
     await page.goto(path)

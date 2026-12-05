@@ -401,8 +401,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <div class="side"><NuxtLink to="/quotes" class="btn ghost sm back"><UIcon name="i-lucide-chevron-left" class="size-5" /> Quotes</NuxtLink></div>
       <h1>Quote #{{ q.number }}</h1>
       <div class="side end">
-        <UButton size="md" :loading="saveState === 'saving'" :icon="saveState === 'saved' ? 'i-lucide-check' : undefined" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save' }}</UButton>
-        <UButton size="md" color="neutral" variant="ghost" icon="i-lucide-ellipsis" @click="more = true">More</UButton>
+        <UButton size="md" class="min-h-[48px] min-w-[44px] justify-center" :loading="saveState === 'saving'" :icon="saveState === 'saved' ? 'i-lucide-check' : undefined" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save' }}</UButton>
+        <UButton size="md" color="neutral" variant="ghost" icon="i-lucide-ellipsis" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true">More</UButton>
       </div>
     </header>
 
