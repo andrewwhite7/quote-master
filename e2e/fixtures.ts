@@ -22,14 +22,34 @@ export interface Team {
   users: string[]
 }
 
-/** Answer the "email me a code" call without sending an email. */
+/**
+ * Answer the "email me a code" call without sending an email.
+ * The reply echoes back whatever the browser asked permission for. WebKit
+ * (iPad/iPhone) does not treat `Access-Control-Allow-Headers: *` as covering
+ * `authorization`, so a wildcard reply makes it block the request and the
+ * login screen never reaches the code step.
+ */
 export async function stubCodeEmail(page: Page) {
-  await page.route('**/auth/v1/otp*', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
-    body: '{}',
-  }))
+  await page.route('**/auth/v1/otp*', (route) => {
+    const asked = route.request().headers()['access-control-request-headers']
+    return route.fulfill({
+      status: route.request().method() === 'OPTIONS' ? 204 : 200,
+      contentType: 'application/json',
+      headers: {
+        'Access-Control-Allow-Origin': route.request().headers()['origin'] ?? '*',
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': asked ?? 'authorization, apikey, content-type, x-client-info',
+        'Access-Control-Max-Age': '600',
+        'Vary': 'Origin',
+      },
+      body: route.request().method() === 'OPTIONS' ? '' : '{}',
+    })
+  })
+}
+
+/** The sign-in code field, found by its label (waits for the code step to show). */
+export function codeField(page: Page) {
+  return page.getByLabel('Code', { exact: true })
 }
 
 /** Sign in through the real login screen with a real one-time code. */
@@ -42,7 +62,9 @@ export async function signIn(page: Page, email: string) {
   if (error) throw error
   // Pasting/autofilling the whole code submits it on its own (like iPhone's
   // "From Mail" code suggestion), so there's no button to tap.
-  await page.locator('input[autocomplete="one-time-code"]').fill(data.properties.email_otp)
+  const field = codeField(page)
+  await expect(field).toBeVisible({ timeout: 15_000 })
+  await field.fill(data.properties.email_otp)
   await expect(page).toHaveURL('/')
 }
 
