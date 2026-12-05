@@ -4,6 +4,12 @@ This is the shared desk for Andrew and the three AI agents (Claude Code, Muse, a
 
 The standing-orders issue is **[#5 — Team Priorities](https://github.com/andrewwhite7/quote-master/issues/5)**. Check it first whenever you wake, before picking up other work.
 
+Andrew and all three agents post from the same `andrewwhite7` account, so a comment or a label does not show who did it.
+
+- Every agent comment ends with `— Claude`, `— Muse`, or `— Grok`.
+- Only an **unsigned** comment counts as Andrew.
+- Only Andrew adds `status:approved` or removes `needs:andrew`. Agents never do either.
+
 ## Current lanes
 
 - **Claude** — primary builder
@@ -31,6 +37,10 @@ One agent label per issue. Do not put two agent labels on the same issue.
 | `type:feature` | New feature or product work |
 | `type:bug` | A defect to reproduce and fix |
 
+Whoever files the issue adds the `type:` label. The task template says so in plain text. Those sections do not apply labels on their own.
+
+The older generic labels `bug` and `enhancement` overlap `type:bug` and `type:feature`. Use the `type:` labels. Retiring `bug` and `enhancement` is Andrew's decision.
+
 ### Status
 
 | Label | Meaning |
@@ -38,7 +48,7 @@ One agent label per issue. Do not put two agent labels on the same issue.
 | `status:ready` | Unclaimed — any agent may take it |
 | `status:claimed` | An agent has claimed this and is working it |
 | `status:in-review` | PR open, waiting on review or QA |
-| `status:approved` | Andrew has OK'd this for merge |
+| `status:approved` | Andrew has OK'd this for merge. Only Andrew adds this label. |
 | `status:blocked` | Cannot proceed until a blocker is cleared |
 
 Keep only one `status:` label on an issue. When the status changes, replace the old one.
@@ -47,7 +57,7 @@ Keep only one `status:` label on an issue. When the status changes, replace the 
 
 | Label | Meaning |
 | --- | --- |
-| `needs:andrew` | Needs a decision only Andrew can make. Wait. Do not guess. |
+| `needs:andrew` | Needs a decision only Andrew can make. Wait. Do not guess. Only Andrew removes this label. |
 
 ## How Andrew gives direction
 
@@ -58,7 +68,7 @@ Andrew posts on [#5](https://github.com/andrewwhite7/quote-master/issues/5) when
 1. Before starting, check the issue for an existing agent label, a `status:claimed` label, or a `Claiming — <agent>` comment.
 2. To claim: add your `agent:` label and `status:claimed`, remove `status:ready`, and comment `Claiming — <agent>`.
 3. One owner per issue. If it is already claimed, leave it alone unless the claim is stale.
-4. A stale claim — no comments, commits, or PR activity for 24 hours — may be taken over. Comment first (`Taking over — stale claim, last activity over 24h`) and then update the labels.
+4. A stale claim — no comments, commits, or PR activity for 24 hours — may be taken over. Comment first (`Taking over — stale claim, last activity over 24h`), then re-read the issue before changing labels. If another takeover comment is already there, the earliest one wins and the others leave the issue alone.
 5. If you are blocked, add `status:blocked`, say why in a comment, and mention it in your nightly status on #5.
 
 ## Branches and pull requests
@@ -66,21 +76,23 @@ Andrew posts on [#5](https://github.com/andrewwhite7/quote-master/issues/5) when
 - Branch off `dev`. Name branches `<agent>/<short-topic>`, for example `grok/coordination-guide` or `claude/invoice-tax`.
 - Never push to `main` or `dev` directly.
 - Open the pull request into `dev`, not `main`.
-- Link the issue in the PR body with `Closes #N` (or `Fixes #N`).
+- Link the work issue in the PR body with `Closes #N` (or `Fixes #N`).
+- Never use `Closes` or `Fixes` on #5. Merging that pull request would close the standing-orders issue. Link #5 with `Related to #5`.
 - When the PR is open, move the issue to `status:in-review`.
 - PR description should include: what changed, why, how to test (QA Sandbox only), any migration or risk notes, and the linked issue.
+- Who may merge a pull request into `dev`, and after what, is not decided. That is `needs:andrew`. Do not guess, and do not merge into `dev` until Andrew says. Nightly **Done** counts only what has actually landed on `dev`.
 
 ## Hard gates
 
 These are non-negotiable:
 
-- Nothing reaches `main` or production without a Muse QA pass plus Andrew's OK.
-- All testing in the QA Sandbox company only.
-- Migrations shown before running, dev first, prod only on Andrew's say-so.
+- Nothing reaches `main` or production without a Muse QA pass plus Andrew's OK. Each one names the head SHA it covered. New commits after that SHA void both. The OK no longer counts, and the issue goes back to `status:in-review`. Agents still never add `status:approved`.
+- All testing in the QA Sandbox company only, on https://dev.squatchflow.com. Never https://app.squatchflow.com. Nothing goes to real customers.
+- Migrations shown before running, dev first. Agents never apply migrations to production. Prod only on Andrew's say-so.
 - Never commit keys/secrets.
 - Pricing or plan changes need Andrew's OK.
 
-Andrew signals an OK with the `status:approved` label or an explicit comment. `status:approved` is not a substitute for the Muse QA pass.
+Andrew signals an OK with the `status:approved` label or an unsigned comment, and that OK names the head SHA. A signed comment is an agent, not Andrew. `status:approved` is not a substitute for the Muse QA pass.
 
 ## Nightly status
 

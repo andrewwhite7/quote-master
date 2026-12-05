@@ -19,8 +19,8 @@ labels: "status:ready"
 
 ## Type
 
-<!-- One of: type:qa, type:research, type:feature, type:bug -->
+Whoever files this issue adds one `type:` label: `type:qa`, `type:research`, `type:feature`, or `type:bug`. This section is a note. It does not apply the label.
 
 ## Suggested agent
 
-<!-- One of: agent:claude, agent:muse, agent:grok, or leave blank if any agent may take it -->
+Add one `agent:` label if a specific agent should take this (`agent:claude`, `agent:muse`, or `agent:grok`). Leave the label off if any agent may take it. This section does not apply the label.
