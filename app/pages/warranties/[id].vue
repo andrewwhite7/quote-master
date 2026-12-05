@@ -71,6 +71,14 @@ function bookVisit(claim: WarrantyClaim) {
 }
 const resolving = ref<WarrantyClaim | null>(null)
 const resolutionText = ref('')
+/** Preset claim outcomes: tap one instead of typing (it stays editable). */
+const OUTCOME_CHIPS = [
+  'Covered — repaired at no charge',
+  'Covered — part replaced under warranty',
+  'Not covered — normal wear and tear',
+  'Not covered — unrelated damage',
+  'Customer declined the repair',
+]
 function openResolve(claim: WarrantyClaim) {
   resolving.value = claim
   resolutionText.value = claim.resolution ?? ''
@@ -332,6 +340,7 @@ if (isNew) {
         <div class="grab" />
         <div class="sheet-head"><h2>Log a claim</h2><button class="btn ghost sm" @click="claiming = false">Cancel</button></div>
         <label class="field"><span>What did the customer report?</span><textarea v-model="claimNote" class="input" rows="3" placeholder="e.g. Spring snapped, door won't open" /></label>
+        <div style="margin-top:8px"><DictateButton v-model="claimNote" /></div>
         <div class="section-title" style="margin-top:14px">Parts involved</div>
         <div class="list">
           <label v-for="c in record.components" :key="c.key" class="list-row" style="cursor:pointer">
@@ -349,7 +358,11 @@ if (isNew) {
       <div class="sheet">
         <div class="grab" />
         <div class="sheet-head"><h2>Claim outcome</h2><button class="btn ghost sm" @click="resolving = null">Cancel</button></div>
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <button v-for="o in OUTCOME_CHIPS" :key="o" class="btn soft sm" @click="resolutionText = o">{{ o }}</button>
+        </div>
         <label class="field"><span>What happened on the visit?</span><textarea v-model="resolutionText" class="input" rows="3" placeholder="e.g. Replaced the spring under warranty, no charge" /></label>
+        <div style="margin-top:8px"><DictateButton v-model="resolutionText" /></div>
         <button class="btn primary block" style="margin-top:16px;min-height:54px" @click="saveResolution">Save outcome</button>
       </div>
     </div>
