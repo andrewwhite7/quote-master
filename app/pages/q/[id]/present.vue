@@ -33,7 +33,7 @@ async function approve(p: ApprovePayload) {
   <div v-if="q && shared && !problem">
     <QuoteDocument :quote="shared" mode="device" :approved="q.approval" :expired="expired" @approve="approve">
       <template #corner>
-        <NuxtLink :to="`/q/${q.id}`" class="exit no-print" aria-label="Back to editor">✕</NuxtLink>
+        <NuxtLink :to="`/q/${q.id}`" class="exit no-print" aria-label="Back to editor"><UIcon name="i-lucide-x" class="size-5" /></NuxtLink>
       </template>
     </QuoteDocument>
   </div>
@@ -47,6 +47,6 @@ async function approve(p: ApprovePayload) {
 <style scoped>
 .exit {
   width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 44px;
-  background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .7); font-size: var(--qm-text-sm);
+  background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .85);
 }
 </style>

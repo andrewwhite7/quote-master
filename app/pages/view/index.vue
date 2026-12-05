@@ -3,6 +3,7 @@
 // hash; nothing is fetched. Approving opens a pre-filled text back to you.
 import type { SharedQuote } from '~/utils/types'
 import { decodeQuote } from '~/utils/share'
+import { applyBrand } from '~/utils/brand'
 import { money } from '~/utils/helpers'
 
 definePageMeta({ layout: false, colorMode: 'light' })
@@ -15,6 +16,7 @@ const key = computed(() => quote.value && `qm.view.approved.${quote.value.n}.${q
 onMounted(async () => {
   try {
     quote.value = await decodeQuote(location.hash.slice(1))
+    applyBrand(quote.value.b.brand)
     const saved = localStorage.getItem(key.value!)
     if (saved) approved.value = JSON.parse(saved)
     useHead({ title: `Quote #${quote.value.n} · ${quote.value.b.businessName}` })

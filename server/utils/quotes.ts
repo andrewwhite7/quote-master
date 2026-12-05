@@ -10,6 +10,21 @@ export interface OrgSettings {
   terms?: string
   preparedBy?: string
   validDays?: number
+  /** Brand swatch key (app/utils/brand.ts). */
+  brand?: string
+  /** Public URL of the company logo in the 'logos' bucket. */
+  logo?: string
+}
+
+/**
+ * The company's look for its customer pages: brand swatch and logo. The logo
+ * is only passed on if it is in this company's folder of our own 'logos'
+ * bucket, so a settings value can't put any other address on those pages.
+ */
+export function orgLook(orgId: string, s: OrgSettings) {
+  const base = `${useRuntimeConfig().public.supabase.url}/storage/v1/object/public/logos/${orgId}/`
+  const logo = typeof s.logo === 'string' && s.logo.startsWith(base) && /^[\w.-]+$/.test(s.logo.slice(base.length)) ? s.logo : ''
+  return { brand: typeof s.brand === 'string' ? s.brand : '', logo }
 }
 
 export async function getOrg(orgId: string) {

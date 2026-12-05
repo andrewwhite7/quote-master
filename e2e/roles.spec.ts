@@ -36,8 +36,8 @@ async function savedQuote(page: Page, orgId: string, name: string) {
 test('owner marks a Sent quote approved: one unscheduled job, recorded as marked by the owner', async ({ page, team }) => {
   const name = `Door Yes ${rand()}`
   const qid = await savedQuote(page, team.orgId, name)
-  await page.locator('.seg').getByRole('button', { name: 'sent' }).click()
-  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
+  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
   // Several options: asks which one as part of approving.
   const sheet = page.getByRole('alertdialog', { name: /Mark quote #\d+ approved/ })
   await expect(sheet).toBeVisible()
@@ -50,7 +50,7 @@ test('owner marks a Sent quote approved: one unscheduled job, recorded as marked
   await expect(page.getByRole('link', { name: /Create job/ })).toHaveCount(0)
   await expect(page.getByTestId('approved-how')).toHaveText(`marked approved by ${team.owner.email}`)
   await expect(page.getByRole('button', { name: /Signed copy/ })).toHaveCount(0) // nobody signed
-  await expect(page.locator('.seg').getByRole('button', { name: 'sent' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Mark sent', exact: true })).toHaveCount(0)
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.data.approval?.via).toBe('owner')
   const row = (await dbQuote(team.orgId, qid))!
   expect(row.status).toBe('approved')
@@ -73,7 +73,7 @@ test('mark approved on a one-option quote needs no pick, and a later upload cann
     await page.getByRole('button', { name: 'Remove option' }).click()
   }
   await expect(page.locator('.opt-ed')).toHaveCount(1)
-  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
   const sheet = page.getByRole('alertdialog', { name: /Mark quote #\d+ approved/ })
   await expect(sheet.getByRole('radio')).toHaveCount(0)
   await sheet.getByRole('button', { name: /^Mark approved · \$/ }).click()
@@ -88,12 +88,12 @@ test('mark approved on a one-option quote needs no pick, and a later upload cann
 
 test('techs: no mark-approved, no price editing, no custom-priced lines, no backup or cost settings', async ({ page, browser, team }, info) => {
   const qid = await savedQuote(page, team.orgId, `Tech Locked ${rand()}`)
-  await page.locator('.seg').getByRole('button', { name: 'sent' }).click()
+  await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.status).toBe('sent')
   const { page: tp, ctx } = await techPage(browser, team, info)
   await tp.goto(`/q/${qid}`)
   await expect(tp.locator('.opt-ed .total').first()).toHaveText('$799')
-  await expect(tp.locator('.seg').getByRole('button', { name: 'approved' })).toBeDisabled()
+  await expect(tp.getByRole('button', { name: 'Mark approved', exact: true })).toHaveCount(0)
   await tp.locator('.opt-ed .summary').first().click()
   const opt = tp.locator('.opt-ed').first()
   await expect(opt.getByTestId('locked-price').first()).toHaveText('$799')
@@ -103,11 +103,19 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   await expect(opt.getByRole('button', { name: 'Remove item' })).toHaveCount(0)
   await expect(opt.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0)
   const officeQty = opt.locator('.item').first().locator('input.qty')
+  // Tap first: − stops at the office quantity, + adds one.
+  const firstItem = opt.locator('.item').first()
+  await expect(firstItem.getByRole('button', { name: 'Decrease quantity' })).toBeDisabled()
+  await firstItem.getByRole('button', { name: 'Increase quantity' }).click()
+  await expect(officeQty).toHaveValue('2')
+  await firstItem.getByRole('button', { name: 'Decrease quantity' }).click()
+  await expect(officeQty).toHaveValue('1')
+  await expect(firstItem.getByRole('button', { name: 'Decrease quantity' })).toBeDisabled()
   await officeQty.fill('2.5') // whole numbers only, rounded up
   await officeQty.blur()
   await expect(officeQty).toHaveValue('3')
   await expect(tp.locator('.opt-ed .total').first()).toHaveText('$2,397')
-  await opt.getByRole('button', { name: '+ Add line item' }).click()
+  await opt.getByRole('button', { name: 'Add line item' }).click()
   await expect(tp.getByRole('button', { name: /Custom item/ })).toHaveCount(0)
   // What the tech adds, they can take back off.
   await tp.getByPlaceholder('Search pricebook').fill('Safety Club')
@@ -118,7 +126,7 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   await expect(opt.locator('.item')).toHaveCount(1)
   await expect(tp.locator('.list-row.extra .money-in')).toHaveCount(0)
   await expect(tp.locator('.list-row.extra').getByRole('button', { name: 'Remove' })).toHaveCount(0)
-  await tp.getByRole('button', { name: '+ Add extra' }).click()
+  await tp.getByRole('button', { name: 'Add extra' }).click()
   await expect(tp.getByRole('button', { name: /Custom item/ })).toHaveCount(0)
   await tp.getByRole('button', { name: 'Cancel' }).click()
   await tp.goto('/settings')
@@ -207,4 +215,37 @@ test('server keeps tech uploads at office prices and refuses tech approvals with
   expect(saved.approval).toBeUndefined()
   expect(saved.status).not.toBe('approved')
   expect((await jobsFor(team.orgId, qid)).length).toBe(0)
+})
+
+test('people outside the company — never on it, or a removed tech — can’t read, save or delete its quotes and jobs', async ({ page, team }, info) => {
+  const name = `Outsider Check ${rand()}`
+  const qid = await savedQuote(page, team.orgId, name)
+  const before = (await dbQuote(team.orgId, qid))!
+  // A signed-in account on no team at all (no members row anywhere).
+  const { data: made, error: e } = await admin.auth.admin.createUser({ email: `e2e-outsider-${info.workerIndex}-${rand()}@example.com`, email_confirm: true })
+  if (e) throw e
+  team.users.push(made.user.id)
+  // A tech who was on the team and has been switched off.
+  const removed = await createUser(team, 'tech', `tech-off-${info.workerIndex}-${rand()}`)
+  await admin.from('members').update({ active: false }).eq('org_id', team.orgId).eq('user_id', removed.id)
+
+  for (const email of [made.user.email!, removed.email]) {
+    const c = await techClientFor(email)
+    const p = { p_org_id: team.orgId }
+    const calls = {
+      tech_quote_rows: c.rpc('tech_quote_rows', { ...p, p_since: null }),
+      tech_job_rows: c.rpc('tech_job_rows', { ...p, p_since: null }),
+      tech_upsert_quote: c.rpc('tech_upsert_quote', { ...p, p_id: qid, p_number: before.number, p_data: { ...before.data, note: 'outsider' } }),
+      tech_upsert_job: c.rpc('tech_upsert_job', { ...p, p_id: `outsider-${rand()}`, p_data: { id: 'x' } }),
+      tech_delete_quotes: c.rpc('tech_delete_quotes', { ...p, p_ids: [qid] }),
+      tech_delete_jobs: c.rpc('tech_delete_jobs', { ...p, p_ids: ['x'] }),
+    }
+    for (const [fn, call] of Object.entries(calls)) {
+      const r = await call
+      expect(r.error?.message, `${fn} as ${email}`).toMatch(/not authorized/i)
+    }
+  }
+  const after = (await dbQuote(team.orgId, qid))!
+  expect(after.data.note).toBe(before.data.note)
+  expect(after.deleted).toBeFalsy()
 })

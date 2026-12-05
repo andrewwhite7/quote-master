@@ -2,6 +2,8 @@
 import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
 import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
+import { WEEKDAY_NAMES, closedDaysOf } from '~/utils/jobs'
+import { LOGO_TYPES, removeLogo, uploadLogo } from '~/utils/logo'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
 const { session, can, signOut } = useSession()
@@ -34,6 +36,37 @@ const APPEARANCE = [
   { value: 'system', label: 'Match device', icon: 'i-lucide-smartphone' },
 ] as const
 const brandKey = computed(() => s.brand ?? DEFAULT_BRAND)
+const logoBusy = ref(false)
+const logoMsg = ref('')
+async function pickLogo(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  logoBusy.value = true
+  logoMsg.value = ''
+  try {
+    const old = s.logo
+    s.logo = await uploadLogo(supabase, me.orgId, file)
+    void removeLogo(supabase, old)
+  } catch (err) {
+    logoMsg.value = (err as Error).message
+  } finally {
+    logoBusy.value = false
+  }
+}
+function clearLogo() {
+  const old = s.logo
+  s.logo = undefined
+  void removeLogo(supabase, old)
+}
+
+// ---------- closed days (whole company) ----------
+const closedDaysSel = computed(() => closedDaysOf(s))
+function toggleClosedDay(d: number) {
+  const cur = closedDaysOf(s)
+  s.closedDays = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b)
+}
 
 // ---------- sync ----------
 const syncLabel = computed(() => {
@@ -170,6 +203,18 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
           <label class="field"><span>License # (optional)</span><input v-model="s.license" class="input"></label>
         </div>
 
+        <div class="section-title">Closed days · the whole team sees it</div>
+        <div class="card pad" style="display:grid;gap:10px">
+          <div class="pills" role="group" aria-label="Closed days">
+            <button
+              v-for="(name, d) in WEEKDAY_NAMES" :key="d" type="button"
+              :class="{ on: closedDaysSel.includes(d) }" :aria-pressed="closedDaysSel.includes(d)"
+              :aria-label="name" @click="toggleClosedDay(d)"
+            >{{ name.slice(0, 3) }}</button>
+          </div>
+          <p class="muted" style="font-size:13px;margin:0">Scheduling a job on a closed day warns right away and asks again before saving.</p>
+        </div>
+
         <div class="section-title">Brand color · the whole team sees it</div>
         <div class="card pad" style="display:grid;gap:10px">
           <div class="swatches" role="group" aria-label="Brand color">
@@ -185,6 +230,25 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
           </div>
           <p class="muted" style="font-size:13px;margin:0">Used for buttons, tabs and highlights. Every color here is checked to stay readable in light and dark mode.</p>
         </div>
+
+        <template v-if="can.manage">
+        <div class="section-title">Logo · on your quotes, invoices and customer pages</div>
+        <div class="card pad logo-card">
+          <div class="logo-box" :class="{ empty: !s.logo }">
+            <img v-if="s.logo" :src="s.logo" alt="Company logo" data-testid="logo-preview">
+            <UIcon v-else name="i-lucide-image" class="size-7" />
+          </div>
+          <div class="logo-actions">
+            <label class="logo-pick">
+              <UButton as="span" :loading="logoBusy" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
+              <input type="file" :accept="LOGO_TYPES.join(',')" class="sr-only" aria-label="Upload logo" :disabled="logoBusy" @change="pickLogo">
+            </label>
+            <UButton v-if="s.logo" color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="clearLogo">Remove</UButton>
+            <p class="muted" style="font-size:13px;margin:0;flex-basis:100%">PNG, JPEG or WebP. A square or wide logo on a transparent or white background looks best.</p>
+            <p v-if="logoMsg" class="err" role="alert" style="margin:0;flex-basis:100%">{{ logoMsg }}</p>
+          </div>
+        </div>
+        </template>
 
         <div class="section-title">Trust · leave blank to hide</div>
         <div class="card pad grid2">
@@ -267,6 +331,13 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 </template>
 
 <style scoped>
+.logo-card { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.logo-box { width: 88px; height: 88px; border-radius: var(--qm-radius-lg); border: 1px solid var(--line); background: #fff; display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; }
+.logo-box.empty { background: var(--bg); color: var(--ink-3); border-style: dashed; }
+.logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; padding: 8px; }
+.logo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; min-width: 220px; }
+.logo-pick { cursor: pointer; }
+.err { color: var(--color-error); font-weight: 600; font-size: 14px; }
 .avatar { flex: 0 0 40px; height: 40px; border-radius: 50%; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 700; }
 .plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .plain:disabled { opacity: .7; }

@@ -214,6 +214,10 @@ export interface Settings {
   showMargins: boolean
   /** Company brand color: a key from BRAND_SWATCHES (utils/brand.ts). Missing = navy. */
   brand?: string
+  /** Weekdays the company is closed (0 = Sunday … 6 = Saturday). Missing = Sundays. */
+  closedDays?: number[]
+  /** Public URL of the company logo (utils/logo.ts). Missing = no logo. */
+  logo?: string
   /**
    * Company policy: may a warranty be transferred to a new homeowner when
    * the house sells? Missing/false = warranties end with the original buyer
@@ -234,7 +238,7 @@ export interface SharedQuote {
   si: boolean
   o: Array<Omit<QuoteOption, 'items'> & { items: Array<Omit<LineItem, 'cost' | 'id'>> }>
   a: Array<Omit<AddOn, 'cost'>>
-  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount' | 'presentOrder'>
+  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount' | 'presentOrder' | 'brand' | 'logo'>
 }
 
 // ---------------------------------------------------------------- jobs

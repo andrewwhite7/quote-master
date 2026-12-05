@@ -523,6 +523,91 @@ in the token sweep.
 - **Kept on purpose:** swipe-to-delete rows, Edit mode, and the sheets; the
   quote builder, job and invoice screens are phases 3–4.
 
+### Phase 3: what was built (Dec 4, 2026, branch `redesign/phase-3-money`)
+
+- **Quote sync safety (before any restyle):** server row revisions on
+  quotes, jobs and invoices (`rev`, migration `20261208100000_row_revisions`):
+  an upload made from an older copy is refused instead of overwriting a newer
+  save. The device then combines both sides' changes (`utils/merge3.ts`) and
+  uploads again. An open quote no longer re-uploads what it just downloaded.
+  `e2e/sync.spec.ts` (two devices editing the same quote).
+- **Tech functions fail closed** (`20261208120000_tech_functions_fail_closed`):
+  someone outside the company (never a member, or a removed tech) is refused
+  by every tech sync function. `e2e/roles.spec.ts`.
+- **Logo:** Settings › Logo (owners/admins): upload, replace, remove. The file
+  is shrunk on the device (PNG, at most 512px) and kept in a public `logos`
+  bucket under the company's own folder (`20261208110000_company_logos`). The
+  server only passes on a logo from that company's folder.
+- **Customer pages wear the company's brand:** the shared quote (`/s/…`,
+  `/view`) and the pay page use the company's brand color and logo (initials
+  in a tile when there's no logo), read live from the company, so a change
+  shows on links already sent.
+- **Quote builder:**
+  - Status is shown, not a control: a status badge, the valid-until date, a
+    Draft → Sent → Approved/Declined stepper, and only the moves that make sense
+    now as buttons (Mark sent, Mark approved, Mark declined, Back to draft).
+  - Tap, don't type (Andrew's standing rule): quantity steppers; tier chips
+    (Good / Better / Best); warranty chips from the company's own templates and
+    pricebook; the customer's saved equipment as chips (hidden when there is
+    none); Choose saved customer as a button; Dictate on the note to the
+    customer (hidden where the browser has no speech recognition).
+  - Section titles in Title Case; Lucide icons instead of emoji; Nuxt UI
+    buttons for Save, More, Create job / View job, Signed copy, Send and
+    Present.
+- **Present and the customer quote:** icons instead of text glyphs (close,
+  back/next, ticks); the add-on tick uses the company's brand color. Layout
+  unchanged: it was already the design.
+- **Phone checks** (GitHub issue #3, the production gate): `e2e/phone.spec.ts`.
+- **Screenshots:** `design/before|after/{iPhone,iPad}-p3-*.png` (builder, send
+  sheet, Present, customer page).
+
+**Still needs typing (to redesign, per the field-first rule):**
+
+| Where | Why it's typed today | Idea |
+|---|---|---|
+| New customer: name, mobile, email, address | A new person has to be entered once | Contact picker (native apps), address autocomplete already helps |
+| Option name and one-line pitch | Usually come from a template | Pick from the company's templates' names |
+| "What the customer reads" bullets | Free text per option | Bullets from the pricebook item's description; Dictate |
+| Optional extra name (owners/admins) | Custom extras | Extras come from the pricebook; keep typing office-only |
+| Quote title | Automatic ("Jordan's quote") unless changed | Fine as is |
+| Prices and costs | Office only, never techs | Fine as is |
+### Phase 4 (job + invoice detail): what was built (Dec 4, 2026, branch `redesign/phase-4-job-invoice`)
+
+Built ahead of phase 3, in parallel, off the same dev build; the two detail
+screens Claude's phase 3 doesn't touch.
+
+- **Job detail:** status is `StatusBadge` from `utils/status.ts` (so a
+  dateless job reads "Not scheduled" here too, and the step labels come from
+  the same table — "In progress", not "In Progress"); the next-step button
+  and header actions are `UButton`s with Lucide icons; the emoji action row
+  (call / text / directions / customer), the Sunday warning and the paid
+  banner use icons; the linked invoice shows a `StatusBadge`; "Job not
+  found" is `EmptyState`. `StatusBadge` gained an optional `size` (detail
+  headers use `lg`).
+- **Invoice detail:** `StatusBadge` for status, `UButton`s for Record
+  payment / Request deposit / delete and the sheet actions, Lucide icons
+  for the send rows, the duplicate-payment and offline warnings, and the
+  payment-method radios (still tap-to-pick, now with an icon each). Amount
+  and deposit inputs keep the shared `.input` styling.
+- **Kept on purpose:** the `.sheet` pattern (still no `AppSheet`), the
+  `.topbar` full-screen-with-back-button shape, `.paid-banner` and `.next`
+  classes (tests measure them), every testid, and all button wording —
+  except the job badge label above, updated in `e2e/jobs.spec.ts` in the
+  same change. Role gates are untouched: techs still see no totals,
+  invoices or payments, and the invoice screen still reads "Invoice not
+  found" for them.
+- **Coverage:** new `e2e/detail.spec.ts` (badge icon + word, dark mode on
+  both screens, payment/deposit sheets, change-status tap list).
+- **Review fixes (Dec 4, after Claude's PR #2 review):** the job date line
+  no longer restates "Not scheduled" for a dateless job — the badge is the
+  only place status is stated, and the date line renders only when a date
+  exists (`e2e/jobs.spec.ts` now asserts the badge by testid). The invoice
+  deposit button is demoted to the neutral outline style so Record payment
+  is the one primary action (same size and `.next` class, so the measured
+  button heights are unchanged). The job screen's Sunday warning names the
+  company from `settings.businessName` instead of a hard-coded name, with
+  neutral wording when no name is set.
+
 ---
 
 ## 9. Decisions (Dec 3, 2026)
