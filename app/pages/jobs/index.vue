@@ -20,7 +20,7 @@ const groups = computed(() => {
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <div class="row">
       <h1 class="large-title" style="flex:1">Jobs</h1>
-      <NuxtLink to="/jobs/new" class="btn primary new">+ New job</NuxtLink>
+      <NuxtLink to="/jobs/new" class="btn primary new"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg> New job</NuxtLink>
     </div>
     <input v-model="search" class="input" type="search" placeholder="Search name, address, tech">
     <div class="pills" style="margin:12px 0 4px">
