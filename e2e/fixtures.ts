@@ -28,8 +28,20 @@ export interface Team {
  * (iPad/iPhone) does not treat `Access-Control-Allow-Headers: *` as covering
  * `authorization`, so a wildcard reply makes it block the request and the
  * login screen never reaches the code step.
+ *
+ * The production build registers a service worker on load. On WebKit that
+ * worker hides cross-origin fetches from page.route, so this stub never runs
+ * and the code step never appears. Skip registration here, before the caller
+ * navigates, so every OTP stub gets it. These pages only need the network.
+ * Offline, update, and QA-login tests use other pages and still need the
+ * real worker, so the suite does not block service workers globally.
  */
 export async function stubCodeEmail(page: Page) {
+  await page.addInitScript(() => {
+    const sw = navigator.serviceWorker
+    if (!sw) return
+    sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  })
   await page.route('**/auth/v1/otp**', (route) => {
     const req = route.request()
     const origin = req.headers()['origin']
@@ -56,14 +68,6 @@ export function codeField(page: Page) {
 
 /** Sign in through the real login screen with a real one-time code. */
 export async function signIn(page: Page, email: string) {
-  // The production build registers a service worker on load. On WebKit that
-  // worker hides cross-origin fetches from page.route, so the OTP stub never
-  // runs and the code step never appears. This page only needs the network.
-  await page.addInitScript(() => {
-    const sw = navigator.serviceWorker
-    if (!sw) return
-    sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
-  })
   await stubCodeEmail(page)
   await page.goto('/login')
   await page.getByPlaceholder('you@email.com').fill(email)
