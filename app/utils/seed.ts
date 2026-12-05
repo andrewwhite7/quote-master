@@ -59,9 +59,9 @@ export const seedCatalog = (): CatalogItem[] => [
   // Springs
   // Housecall Pro prices (Nov 30, 2026). Pair is the package; Single for one spring.
   // No costs: spring and new-opener costs are not confirmed yet. Enter them in Pricebook.
-  { id: 'spr-1', category: 'Springs', name: 'Standard Springs', price: 799, warranty: '2-year parts & labor warranty', variants: [{ id: 'pair', name: 'Pair', price: 799 }, { id: 'single', name: 'Single', price: 699 }] },
-  { id: 'spr-2', category: 'Springs', name: 'High-Cycle Springs', price: 1149, warranty: '5-year spring warranty', variants: [{ id: 'pair', name: 'Pair', price: 1149 }, { id: 'single', name: 'Single', price: 999 }] },
-  { id: 'spr-3', category: 'Springs', name: 'Lifetime DuraMaster Springs', price: 1399, warranty: 'Lifetime spring warranty', variants: [{ id: 'pair', name: 'Pair', price: 1399 }, { id: 'single', name: 'Single', price: 1249 }] },
+  { id: 'spr-1', category: 'Springs', name: 'Standard Springs', price: 799, warranty: '2-year parts & labor warranty', warrantyMonths: 24, variants: [{ id: 'pair', name: 'Pair', price: 799 }, { id: 'single', name: 'Single', price: 699 }] },
+  { id: 'spr-2', category: 'Springs', name: 'High-Cycle Springs', price: 1149, warranty: '5-year spring warranty', warrantyMonths: 60, variants: [{ id: 'pair', name: 'Pair', price: 1149 }, { id: 'single', name: 'Single', price: 999 }] },
+  { id: 'spr-3', category: 'Springs', name: 'Lifetime DuraMaster Springs', price: 1399, warranty: 'Lifetime spring warranty', warrantyMonths: null, variants: [{ id: 'pair', name: 'Pair', price: 1399 }, { id: 'single', name: 'Single', price: 1249 }] },
   {
     id: 'spr-heavy', category: 'Springs', name: 'Heavy Door Upcharge', price: 95, cost: 20,
     description: 'Heavier insulated, wood or oversize door that needs thicker wire springs.',
@@ -112,6 +112,7 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           'Complete safety test',
         ],
         warranty: '2-year parts & labor warranty',
+        warrantyTerms: { springs: 24 },
         items: [li(catalog, 'spr-1', 'pair')],
       },
       {
@@ -125,6 +126,7 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           'Written safety report',
         ],
         warranty: '5-year spring warranty',
+        warrantyTerms: { springs: 60 },
         items: [li(catalog, 'spr-2', 'pair')],
       },
       {
@@ -139,6 +141,7 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
           '2 free annual tune-ups + 1 year of the Safety Club',
         ],
         warranty: 'Lifetime spring warranty',
+        warrantyTerms: { springs: null, parts: 0 },
         items: [li(catalog, 'spr-3', 'pair')],
       },
     ],
