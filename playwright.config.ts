@@ -72,6 +72,8 @@ export default defineConfig({
         QA_LOGIN_ENABLED: 'true',
         QA_LOGIN_SECRET: QA_SECRET,
         QA_LOGIN_EMAIL: 'truesafegaragedoors+qa@gmail.com',
+        // Dev quick login stays off here, same as production: /dev-login is a 404.
+        DEV_QUICK_LOGIN_ENABLED: 'false',
       },
       // Always a fresh server: a leftover one can be serving an older build.
       reuseExistingServer: false,

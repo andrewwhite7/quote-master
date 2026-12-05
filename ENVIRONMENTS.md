@@ -7,6 +7,7 @@
 | Resend | production key, real recipients | dev key + `EMAIL_REDIRECT_TO` (all mail goes to one test inbox) |
 | Google Maps | shared key | shared key |
 | QA login | on, own passphrase, QA Sandbox company | on, own passphrase, QA Sandbox company |
+| Dev quick login | off — `/dev-login` returns 404 | `/dev-login`, and only when its env vars are set ([docs/DEV-QUICK-LOGIN.md](docs/DEV-QUICK-LOGIN.md)) |
 
 ## Rules
 - Schema changes: `npm run db:push:dev`, test on Preview/local, then `npm run db:push:prod` (asks before applying). Both build a **direct** connection from `POSTGRES_HOST` and refuse to run unless it matches the project ref.

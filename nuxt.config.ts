@@ -67,7 +67,7 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    prerender: { routes: ['/'] },
+    prerender: { routes: ['/'], ignore: ['/dev-login'] },
     compressPublicAssets: false,
   },
 
