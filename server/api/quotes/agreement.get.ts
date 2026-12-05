@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
   if (signed.error) {
     // Not made yet (e.g. approved in person while offline): make it now, without emailing.
     const { data: q } = await db.from('quotes').select('data').eq('org_id', orgId).eq('id', quoteId).maybeSingle()
-    if (!(q?.data as { approval?: unknown })?.approval) throw createError({ statusCode: 409, statusMessage: 'This quote hasn’t been approved yet' })
+    assertSigned((q?.data as QuoteData | undefined)?.approval)
     const org = await getOrg(orgId)
     const { data: num } = await db.from('quotes').select('number').eq('org_id', orgId).eq('id', quoteId).single()
     const pdf = await buildAgreementPdf({ business: org.business, settings: org.settings, quote: { ...(q!.data as QuoteData), number: num!.number } })

@@ -26,6 +26,17 @@ async function dbPaidThisMonth(orgId: string) {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() ? t + p.amount : t
   }, 0) * 100) / 100
 }
+async function dbCollectedThisMonth(orgId: string) {
+  const { data } = await admin.from('invoices').select('data').eq('org_id', orgId).eq('deleted', false)
+  const now = new Date()
+  return Math.round((data ?? []).reduce((total, row) => {
+    const payments = row.data.payments?.length ? row.data.payments : row.data.payment ? [row.data.payment] : []
+    return total + payments.reduce((sum: number, payment: { amount: number, at: string }) => {
+      const date = new Date(payment.at)
+      return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() ? sum + payment.amount : sum
+    }, 0)
+  }, 0) * 100) / 100
+}
 async function paidThisMonth(page: Page) {
   await page.goto('/')
   return money(await page.getByTestId('paid-this-month').innerText())
@@ -298,13 +309,42 @@ test('owner can delete a PAID invoice after an in-app warning (no browser pop-up
   await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.deleted).toBe(true)
 })
 
+test('deleting a part-paid invoice requires confirmation and removes its payment from Home', async ({ page, team }) => {
+  const before = await dbCollectedThisMonth(team.orgId)
+  await expect.poll(() => paidThisMonth(page), { timeout: 20_000 }).toBe(before)
+  const { invoiceId, jobId } = await invoiced(page, 100)
+  await page.getByRole('button', { name: /Record payment/ }).click()
+  await page.getByRole('radio', { name: 'Cash' }).click()
+  await page.getByRole('spinbutton', { name: 'Amount' }).fill('40')
+  await page.getByRole('button', { name: /^Record \$/ }).click()
+  await expect(page.getByTestId('invoice-status')).toHaveText('Part paid')
+  await expect.poll(() => dbCollectedThisMonth(team.orgId)).toBe(before + 40)
+  await expect.poll(() => paidThisMonth(page)).toBe(before + 40)
+
+  await page.goto(`/invoices/${invoiceId}`)
+  await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Delete a part-paid invoice?' })).toContainText('$40 recorded')
+  await page.getByRole('button', { name: 'Keep it' }).click()
+  await expect(page).toHaveURL(`/invoices/${invoiceId}`)
+  await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await page.getByRole('button', { name: 'Delete invoice' }).last().click()
+  await expect(page).toHaveURL(`/jobs/${jobId}`)
+  await expect.poll(() => dbCollectedThisMonth(team.orgId)).toBe(before)
+  await expect.poll(() => paidThisMonth(page)).toBe(before)
+  await expect.poll(async () => {
+    const row = await dbRow('invoices', team.orgId, invoiceId)
+    return !row || row.deleted
+  }).toBe(true)
+})
+
 test('owner can delete a PAID job after an in-app warning', async ({ page, team }) => {
   const { invoiceId, jobId } = await invoiced(page, 100)
   await page.getByRole('button', { name: 'Record payment' }).click()
   await page.getByRole('radio', { name: 'Zelle' }).click()
   await page.getByRole('button', { name: /^Record \$/ }).click()
   await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
-  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid') // uploaded
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.status).toBe('paid') // uploaded
+  await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid')
   await page.goto(`/jobs/${jobId}`)
   await page.evaluate(() => { window.confirm = () => false })
   await page.getByRole('button', { name: 'More' }).click()
@@ -352,4 +392,22 @@ test('deposit by card, then the balance: part paid in between, paid in full afte
   expect(inv.data.payment).toMatchObject({ method: 'card', amount: 1000 })
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('paid')
   expect(await dbPaidThisMonth(team.orgId)).toBe(before + 1000)
+})
+
+test('card needs a connection; cash records offline and syncs later', async ({ page, context, team }) => {
+  const { invoiceId } = await invoiced(page, 500)
+  await page.getByRole('button', { name: /Record payment ·/ }).click()
+  await context.setOffline(true)
+  await page.getByRole('radio', { name: 'Card' }).click()
+  await expect(page.getByText('Card payments need a connection')).toBeVisible()
+  const record = page.getByRole('button', { name: /^Record \$/ })
+  await expect(record).toBeDisabled()
+  await page.getByRole('radio', { name: 'Cash' }).click()
+  await expect(record).toBeEnabled()
+  await record.click()
+  await expect(page.getByTestId('invoice-status')).toHaveText('Paid') // saved locally right away
+  expect((await dbRow('invoices', team.orgId, invoiceId))?.data.status).not.toBe('paid')
+  await context.setOffline(false)
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.status, { timeout: 20_000 }).toBe('paid')
+  expect((await dbRow('invoices', team.orgId, invoiceId))!.data.payment).toMatchObject({ method: 'cash', amount: 500 })
 })

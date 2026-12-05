@@ -1,212 +1,154 @@
 <script setup lang="ts">
-import type { Quote, QuoteStatus } from '~/utils/types'
-import { money, optionTotal, quoteDate } from '~/utils/helpers'
-import { byWindow, dayKey, dayLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
+// Today: the daily home (docs/DESIGN-SYSTEM.md §5). What's on today, what
+// needs attention, and (owners/admins) the money.
+import { money } from '~/utils/helpers'
+import { byWindow, dayKey, jobTotal } from '~/utils/jobs'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
+import { jobStatus } from '~/utils/status'
 
-const { state, newQuote, deleteQuote } = useStore()
-const router = useRouter()
-const { show } = useToast()
-const editing = ref(false)
-
-/** Delete right away with Undo, instead of an "are you sure?" box. */
-function remove(q: Quote) {
-  const undo = deleteQuote(q.id)
-  show(`Quote #${q.number} deleted`, { label: 'Undo', run: undo })
-  if (!state.quotes.length) editing.value = false
-}
-
-const search = ref('')
-const filter = ref<QuoteStatus | 'all'>('all')
-const choosing = ref(false)
-
-const quotes = computed(() => {
-  const s = search.value.trim().toLowerCase()
-  return state.quotes.filter((q) =>
-    (filter.value === 'all' || q.status === filter.value)
-    && (!s || [q.customer.name, q.customer.address, q.title, String(q.number)].some((x) => x.toLowerCase().includes(s))))
-})
+const { state, confirmed } = useStore()
+const { can, session } = useSession()
 
 // Money comes from paid invoices only (not approved quotes): every payment
 // recorded this month (local time), summed. Recomputed from the data each
 // time, so a second payment always moves it.
 const stats = computed(() => ({
-  openCount: state.quotes.filter((q) => q.status === 'sent').length,
+  waiting: state.quotes.filter((q) => q.status === 'sent').length,
   paid: paidInMonth(state.invoices),
   unpaid: unpaidTotals(state.invoices),
 }))
-// Today's work, at the top of the app.
 const today = dayKey()
 const todaysJobs = computed(() => state.jobs.filter((j) => j.scheduledDate === today && j.status !== 'cancelled').sort(byWindow))
+const unscheduledJobs = computed(() => state.jobs.filter((j) => !j.scheduledDate && !['paid', 'cancelled'].includes(j.status)))
 
-function range(q: Quote) {
-  if (q.approval) return money(q.approval.total)
-  const t = q.options.map(optionTotal)
-  if (!t.length) return '-'
-  const lo = Math.min(...t), hi = Math.max(...t)
-  return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
-}
-const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
-
-// Nothing is created until "Create quote": tapping a template and then
-// changing your mind (Back / Cancel / swipe the sheet away) leaves no draft.
-const picked = ref<string | null | undefined>(undefined)
-function startPicked() {
-  if (picked.value === undefined) return
-  const q = newQuote(picked.value ?? undefined)
-  choosing.value = false
-  picked.value = undefined
-  router.push(`/q/${q.id}`)
-}
-watch(choosing, (open) => { if (!open) picked.value = undefined })
+const now = new Date()
+const dateLine = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+const greeting = computed(() => {
+  const h = now.getHours()
+  const part = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+  const first = (session.member?.displayName || '').trim().split(/\s+/)[0]
+  return first ? `${part}, ${first}` : part
+})
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 </script>
 
 <template>
-  <div>
-    <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
-      <section class="today" aria-labelledby="today-h">
-        <div class="row">
-          <h1 id="today-h" class="large-title" style="flex:1;margin-bottom:2px">Today</h1>
-          <NuxtLink to="/jobs/new" class="btn new-job">+ New job</NuxtLink>
-        </div>
-        <p class="muted today-date">{{ new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) }}</p>
-        <div class="list" data-testid="todays-jobs">
-          <NuxtLink v-for="j in todaysJobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
-            <span class="when tabular">{{ j.arrivalWindow || 'Any time' }}</span>
-            <span class="grow">
-              <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
-              <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
-            </span>
-            <span style="text-align:right">
-              <div class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
-              <span class="chip" :class="j.status" style="margin-top:4px;text-transform:none">{{ JOB_STATUS_LABEL[j.status] }}</span>
-            </span>
-          </NuxtLink>
-          <div v-if="!todaysJobs.length" class="list-row muted">No jobs scheduled {{ dayLabel(today).toLowerCase() }}.</div>
-        </div>
-        <NuxtLink to="/jobs" class="btn ghost block" style="margin-top:6px">All jobs ›</NuxtLink>
-      </section>
+  <div class="page today-page" style="padding-top:calc(var(--safe-top) + 16px)">
+    <header class="head">
+      <div class="head-text">
+        <p class="date">{{ dateLine }}</p>
+        <h1 class="large-title">Today</h1>
+        <p class="hello">{{ greeting }}</p>
+      </div>
+      <div class="actions">
+        <UButton to="/quotes?new=1" size="xl" icon="i-lucide-file-plus" class="act">New quote</UButton>
+        <UButton to="/jobs/new" size="xl" color="neutral" variant="outline" icon="i-lucide-calendar-plus" class="act">New job</UButton>
+      </div>
+    </header>
 
-      <div class="stats">
-        <button class="stat" @click="filter = 'sent'">
-          <span class="stat-n">{{ stats.openCount }}</span>
-          <span class="stat-l">Waiting on customer</span>
-        </button>
-        <NuxtLink to="/jobs" class="stat">
-          <span class="stat-n green tabular" data-testid="paid-this-month">{{ money(stats.paid.total) }}</span>
-          <span class="stat-l">Paid this month ({{ stats.paid.count }})</span>
+    <NuxtLink v-if="unscheduledJobs.length" to="/jobs#unscheduled" class="attention" role="status">
+      <span class="att-ico"><UIcon name="i-lucide-calendar-x" class="size-5" /></span>
+      <span class="grow">
+        <strong>{{ unscheduledJobs.length }} job{{ unscheduledJobs.length === 1 ? '' : 's' }} need{{ unscheduledJobs.length === 1 ? 's' : '' }} scheduling</strong>
+        <span class="att-sub">Add a date and assignee so the work doesn’t fall through the cracks.</span>
+      </span>
+      <UIcon name="i-lucide-chevron-right" class="size-5 chev" />
+    </NuxtLink>
+
+    <section aria-labelledby="sched-h">
+      <div class="sec-head">
+        <h2 id="sched-h">Schedule <span class="count">{{ todaysJobs.length }}</span></h2>
+        <NuxtLink to="/jobs" class="sec-link">All jobs ›</NuxtLink>
+      </div>
+      <div class="list" data-testid="todays-jobs">
+        <NuxtLink v-for="j in todaysJobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
+          <span class="when tabular">{{ j.arrivalWindow || 'Any time' }}</span>
+          <span class="grow">
+            <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
+            <span class="sub" style="display:block">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</span>
+          </span>
+          <span class="trail">
+            <span v-if="can.revenue" class="tabular amt">{{ money(jobTotal(j)) }}</span>
+            <StatusBadge :status="jobStatus(j)" />
+          </span>
         </NuxtLink>
-        <NuxtLink to="/jobs" class="stat">
-          <span class="stat-n gold tabular">{{ money(stats.unpaid.total) }}</span>
-          <span class="stat-l">Still owed ({{ stats.unpaid.count }})</span>
+        <div v-if="!todaysJobs.length" class="list-row none">
+          <UIcon name="i-lucide-sun" class="size-5" />
+          <span>No jobs scheduled today.</span>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="can.revenue" aria-labelledby="money-h">
+      <div class="sec-head">
+        <h2 id="money-h">This month</h2>
+        <NuxtLink to="/quotes" class="sec-link">All quotes ›</NuxtLink>
+      </div>
+      <div class="tiles">
+        <NuxtLink to="/quotes?status=sent" class="tile">
+          <span class="t-ico info"><UIcon name="i-lucide-send" class="size-5" /></span>
+          <span class="t-n tabular">{{ confirmed ? stats.waiting : '…' }}</span>
+          <span class="t-l">Waiting on customer</span>
+        </NuxtLink>
+        <NuxtLink to="/jobs" class="tile">
+          <span class="t-ico good"><UIcon name="i-lucide-banknote" class="size-5" /></span>
+          <span class="t-n tabular" data-testid="paid-this-month">{{ confirmed ? money(stats.paid.total) : '…' }}</span>
+          <span class="t-l">{{ confirmed ? `Paid this month · ${plural(stats.paid.count, 'payment', 'payments')}` : 'Paid this month · updating…' }}</span>
+        </NuxtLink>
+        <NuxtLink to="/jobs" class="tile">
+          <span class="t-ico warn"><UIcon name="i-lucide-receipt" class="size-5" /></span>
+          <span class="t-n tabular">{{ confirmed ? money(stats.unpaid.total) : '…' }}</span>
+          <span class="t-l">{{ confirmed ? `Still owed · ${plural(stats.unpaid.count, 'invoice', 'invoices')}` : 'Still owed · updating…' }}</span>
         </NuxtLink>
       </div>
-
-      <div class="row">
-        <h2 class="quotes-h" style="flex:1">Quotes</h2>
-        <button class="btn primary new" @click="choosing = true">+ New quote</button>
-      </div>
-
-      <input v-model="search" class="input" type="search" placeholder="Search name, address or quote #">
-      <div class="pills" style="margin:12px 0 14px">
-        <button v-for="f in ['all', 'draft', 'sent', 'approved', 'declined'] as const" :key="f" :class="{ on: filter === f }" @click="filter = f">{{ f }}</button>
-      </div>
-
-      <div v-if="!state.quotes.length" class="card empty">
-        <div class="hero-ico">＋</div>
-        <h2>Write your first quote</h2>
-        <p class="muted" style="margin:0 0 18px">Pick a template and your good / better / best options load in one tap.</p>
-        <button class="btn primary" @click="choosing = true">New quote</button>
-      </div>
-      <div v-else-if="!quotes.length" class="muted" style="text-align:center;padding:30px">No quotes match.</div>
-
-      <template v-else>
-        <div class="row list-head">
-          <span class="muted" style="font-size:13px">{{ editing ? 'Tap − to delete' : 'Swipe left on a quote to delete' }}</span>
-          <span class="spacer" />
-          <button class="btn ghost sm" @click="editing = !editing">{{ editing ? 'Done' : 'Edit' }}</button>
-        </div>
-        <div class="list">
-          <div v-for="q in quotes" :key="q.id" class="qline" :class="{ editing }">
-            <button v-if="editing" class="minus" :aria-label="`Delete quote ${q.number}`" @click="remove(q)">−</button>
-            <SwipeRow :to="`/q/${q.id}`" style="flex:1;min-width:0" @action="remove(q)">
-              <span class="avatar" :class="q.status">{{ initials(q.customer.name) }}</span>
-              <span class="grow">
-                <strong class="ellipsis" style="display:block">{{ q.customer.name || 'No name yet' }}</strong>
-                <div class="sub">#{{ q.number }} · {{ q.title }} · {{ quoteDate(q) }}</div>
-              </span>
-              <span style="text-align:right">
-                <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
-                <span v-if="q.status === 'sent' && state.activity[q.id]?.views" class="chip sent" style="margin-top:4px">👁 Viewed {{ state.activity[q.id]!.views }}×</span>
-                <span v-else class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
-              </span>
-            </SwipeRow>
-          </div>
-        </div>
-      </template>
-
-      <NuxtLink to="/deleted" class="btn ghost block" style="margin-top:14px">Recently deleted</NuxtLink>
-    </div>
-
-    <div v-if="choosing" class="sheet-backdrop" @click.self="choosing = false">
-      <div class="sheet">
-        <div class="grab" />
-        <div class="sheet-head"><h2>New quote</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
-        <div class="tpls">
-          <button v-for="t in state.templates" :key="t.id" class="tpl" :class="{ picked: picked === t.id }" :aria-pressed="picked === t.id" @click="picked = t.id">
-            <span class="tpl-cat">{{ t.category }}</span>
-            <strong>{{ t.name }}</strong>
-            <span class="muted">{{ t.options.length }} option{{ t.options.length === 1 ? '' : 's' }}<template v-if="t.options.length"> · from {{ money(Math.min(...t.options.map(optionTotal))) }}</template></span>
-          </button>
-          <button class="tpl blank" :class="{ picked: picked === null }" :aria-pressed="picked === null" @click="picked = null">
-            <span class="tpl-cat">Blank</span>
-            <strong>Start from scratch</strong>
-            <span class="muted">Build options from your pricebook</span>
-          </button>
-        </div>
-        <div v-if="picked !== undefined" class="pick-foot">
-          <span class="muted grow">{{ picked === null ? 'Blank quote' : state.templates.find((t) => t.id === picked)?.name }}</span>
-          <button class="btn" @click="choosing = false">Cancel</button>
-          <button class="btn primary" @click="startPicked">Create quote</button>
-        </div>
-        <p v-else class="muted" style="margin:12px 4px 0;font-size:14px">Pick a template, then Create quote. Nothing is saved until then.</p>
-        <NuxtLink to="/pricebook?tab=templates" class="btn ghost block" style="margin-top:8px">Manage templates</NuxtLink>
-      </div>
-    </div>
+    </section>
+    <NuxtLink v-else to="/quotes" class="sec-link solo">All quotes ›</NuxtLink>
   </div>
 </template>
 
 <style scoped>
-.new { border-radius: 22px; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0 14px; }
-@media (max-width: 560px) { .stats { grid-template-columns: 1fr 1fr; } .stats > :first-child { grid-column: 1 / -1; } }
-.stat-n.gold { color: var(--gold-ink); }
-.today-date { margin: 0 4px 10px; font-weight: 600; }
-.new-job { border-radius: 22px; }
-.tjob .when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: 13px; color: var(--navy); }
-.quotes-h { font-size: 24px; font-weight: 800; letter-spacing: -.02em; margin: 6px 4px 10px; }
-.stat { display: grid; gap: 2px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
-.stat-n { font-size: 24px; font-weight: 800; letter-spacing: -.02em; color: var(--navy); }
-.stat-n.green { color: var(--green); }
-.stat-l { font-size: 13px; color: var(--ink-3); font-weight: 600; }
-.list-head { margin: -4px 2px 6px; }
-.qline { display: flex; align-items: stretch; background: #fff; border-bottom: 1px solid var(--line-2); }
-.qline:last-child { border-bottom: 0; }
-.minus { flex: 0 0 52px; border: 0; background: #fff; display: grid; place-items: center; padding: 0; font-size: 0; }
-.minus::before { content: "−"; width: 26px; height: 26px; border-radius: 50%; background: var(--red); color: #fff; font-size: 22px; font-weight: 700; line-height: 25px; text-align: center; }
-.avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--navy-soft); color: var(--navy); }
-.avatar.approved { background: var(--green-soft); color: var(--green); }
-.avatar.sent { background: var(--blue-soft); color: var(--blue); }
-.avatar.declined { background: var(--red-soft); color: var(--red); }
-.hero-ico { width: 56px; height: 56px; border-radius: 16px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-size: 28px; margin: 0 auto 14px; }
-.tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-.tpl { display: grid; gap: 4px; text-align: left; padding: 16px; border-radius: 16px; border: 1px solid var(--line); background: #fff; min-height: 110px; align-content: start; }
-.tpl:active { border-color: var(--blue); background: var(--blue-soft); }
-.tpl strong { font-size: 17px; }
-.tpl .muted { font-size: 13px; }
-.tpl-cat { font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); }
-.tpl.blank { border-style: dashed; background: var(--bg); }
-.tpl.picked { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
-.pick-foot { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
-.pick-foot .grow { flex: 1; min-width: 0; font-weight: 600; }
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+.head-text { min-width: 0; }
+.date { margin: 8px 4px 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-3); }
+.head .large-title { margin: 0 4px; }
+.hello { margin: 2px 4px 0; color: var(--ink-2); font-weight: 500; }
+.actions { display: flex; gap: 10px; }
+@media (max-width: 560px) { .actions { width: 100%; } .act { flex: 1; justify-content: center; } }
+
+.attention {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 18px; border-radius: var(--qm-radius-lg);
+  background: var(--color-warning-container); color: var(--color-on-warning-container); border: 1px solid var(--color-warning-outline);
+}
+.att-ico { flex: 0 0 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--color-surface); color: var(--color-warning); }
+.attention .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.att-sub { font-size: var(--qm-text-sm); font-weight: 500; }
+.chev { flex: 0 0 auto; opacity: .7; }
+
+section { margin-bottom: 22px; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 4px 8px; }
+.sec-head h2 { font-size: var(--qm-text-xl); font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.count { background: var(--navy-soft); color: var(--ui-primary); border-radius: var(--radius-full); padding: 1px 9px; font-size: var(--qm-text-sm); font-weight: 700; }
+.sec-link { color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 44px; display: inline-flex; align-items: center; }
+.sec-link.solo { margin: 0 4px; }
+
+.tjob .when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--qm-text-sm); color: var(--color-primary); }
+.trail { display: grid; justify-items: end; gap: 4px; flex: 0 0 auto; }
+.amt { font-weight: 700; font-size: 15px; }
+.none { gap: 10px; color: var(--ink-3); }
+
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 560px) { .tiles { grid-template-columns: 1fr; } }
+.tile {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;
+  padding: 12px 14px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 1px solid var(--line); min-width: 0;
+}
+.tile .t-ico { grid-row: 1 / 3; margin: 0; }
+.tile .t-n, .tile .t-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile:active { background: var(--bg); }
+.t-ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; }
+.t-ico.info { background: var(--info-soft); color: var(--info); }
+.t-ico.good { background: var(--green-soft); color: var(--green); }
+.t-ico.warn { background: var(--gold-soft); color: var(--gold-ink); }
+.t-n { font-size: var(--qm-text-xl); line-height: 1.2; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
+.t-l { font-size: var(--qm-text-sm); color: var(--ink-3); font-weight: 600; }
 </style>

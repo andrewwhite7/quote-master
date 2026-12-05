@@ -1,0 +1,40 @@
+// The app's top-level places (docs/DESIGN-SYSTEM.md §5). Tabs on phones and
+// iPad portrait: Today · Quotes · Jobs · Customers · More. The sidebar (iPad
+// landscape, desktop) lists everything directly; "More" gathers the rest.
+
+export interface NavItem {
+  to: string
+  label: string
+  icon: string
+  /** Shown as a bottom tab. */
+  tab?: boolean
+  /** Shown in the sidebar. */
+  side?: boolean
+  /** Listed on the More screen. */
+  more?: boolean
+  /** One line under the label on the More screen. */
+  hint?: string
+  match: (path: string) => boolean
+}
+
+const starts = (...prefixes: string[]) => (p: string) => prefixes.some((x) => p === x || p.startsWith(`${x}/`) || p.startsWith(`${x}?`))
+
+/** Places the person can open, given their role. */
+export function navItems(can: { manage: boolean }): NavItem[] {
+  const more: NavItem[] = [
+    ...(can.manage ? [
+      { to: '/pricebook', label: 'Pricebook', icon: 'i-lucide-book-open', side: true, more: true, hint: 'Items, prices and templates', match: starts('/pricebook', '/templates') },
+    ] : []),
+    { to: '/team', label: 'Team', icon: 'i-lucide-users-round', side: true, more: true, hint: can.manage ? 'Add techs, change roles' : 'Who is on the team', match: starts('/team') },
+    { to: '/settings', label: 'Settings', icon: 'i-lucide-settings', side: true, more: true, hint: 'Business, brand, appearance, sync', match: starts('/settings') },
+    { to: '/deleted', label: 'Recently deleted', icon: 'i-lucide-trash-2', side: true, more: true, hint: 'Bring back a quote', match: starts('/deleted') },
+  ]
+  return [
+    { to: '/', label: 'Today', icon: 'i-lucide-house', tab: true, side: true, match: (p) => p === '/' },
+    { to: '/quotes', label: 'Quotes', icon: 'i-lucide-file-text', tab: true, side: true, match: starts('/quotes', '/q') },
+    { to: '/jobs', label: 'Jobs', icon: 'i-lucide-calendar', tab: true, side: true, match: starts('/jobs', '/invoices') },
+    { to: '/customers', label: 'Customers', icon: 'i-lucide-contact', tab: true, side: true, match: starts('/customers', '/equipment') },
+    { to: '/more', label: 'More', icon: 'i-lucide-ellipsis', tab: true, match: (p) => p === '/more' || more.some((m) => m.match(p)) },
+    ...more,
+  ]
+}

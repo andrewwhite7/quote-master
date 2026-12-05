@@ -10,6 +10,11 @@ export interface LineItem {
   /** Pricebook item this came from, so pricebook edits can be pushed to it. */
   catalogId?: string
   variantId?: string
+  /**
+   * Set when a tech added this. Techs can change or remove only what they
+   * added; anything the office put on the quote they can't reduce.
+   */
+  addedBy?: string
 }
 
 export interface QuoteOption {
@@ -26,6 +31,11 @@ export interface QuoteOption {
   /** e.g. "5-year spring warranty". Shown as a badge under the price. */
   warranty?: string
   items: LineItem[]
+  /**
+   * Set when a tech added this. Techs can change or remove only what they
+   * added; anything the office put on the quote they can't reduce.
+   */
+  addedBy?: string
 }
 
 /** A template is a ready-made set of options, e.g. the three spring packages. */
@@ -72,6 +82,14 @@ export interface AddOn {
   cost?: number
   /** Customer ticked it (or you pre-ticked it). */
   selected: boolean
+  /** Pricebook item this came from (lets the server check a tech's price). */
+  catalogId?: string
+  variantId?: string
+  /**
+   * Set when a tech added this. Techs can change or remove only what they
+   * added; anything the office put on the quote they can't reduce.
+   */
+  addedBy?: string
 }
 
 export type QuoteStatus = 'draft' | 'sent' | 'approved' | 'declined'
@@ -98,8 +116,14 @@ export interface Approval {
   signedName: string
   signature?: string // PNG data URL
   at: string
-  /** 'device' = signed on your iPad/phone; 'link' = signed from the customer's link. */
-  via?: 'device' | 'link'
+  /**
+   * 'device' = signed on your iPad/phone; 'link' = signed from the customer's link;
+   * 'owner' = an owner/admin marked it approved (the customer said yes, no signature).
+   */
+  via?: 'device' | 'link' | 'owner'
+  /** 'owner' approvals: who marked it approved. */
+  markedBy?: string
+  markedById?: string
   /** E-signature record: consent wording agreed to, and SHA-256 of the version signed. */
   consent?: string
   hash?: string
@@ -122,6 +146,8 @@ export interface Quote {
   customer: Customer
   /** Saved customer this quote belongs to, if any. */
   customerId?: string
+  /** Door/opener this quote is about, if the customer has equipment records. */
+  equipmentId?: string
   title: string
   /**
    * Set while the title is still automatic (nobody typed their own). Holds the
@@ -133,6 +159,10 @@ export interface Quote {
   addOns: AddOn[]
   /** Show each option's line-item breakdown to the customer. */
   showItems: boolean
+  /** When the customer link was last refreshed with this version. */
+  lastSentAt?: string
+  /** Customer or owner declined this quote; null means it was explicitly reopened. */
+  declinedAt?: string | null
   approval?: Approval
 }
 
@@ -158,6 +188,12 @@ export interface Settings {
   /** Next invoice number this device will propose (the server has the final say). */
   nextInvoiceNumber: number
   showMargins: boolean
+  /** Company brand color: a key from BRAND_SWATCHES (utils/brand.ts). Missing = navy. */
+  brand?: string
+  /** Weekdays the company is closed (0 = Sunday … 6 = Saturday). Missing = Sundays. */
+  closedDays?: number[]
+  /** Public URL of the company logo (utils/logo.ts). Missing = no logo. */
+  logo?: string
 }
 
 /** What a shared link carries. Costs and internal fields are stripped. */
@@ -171,7 +207,7 @@ export interface SharedQuote {
   si: boolean
   o: Array<Omit<QuoteOption, 'items'> & { items: Array<Omit<LineItem, 'cost' | 'id'>> }>
   a: Array<Omit<AddOn, 'cost'>>
-  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount' | 'presentOrder'>
+  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount' | 'presentOrder' | 'brand' | 'logo'>
 }
 
 // ---------------------------------------------------------------- jobs
@@ -201,6 +237,8 @@ export interface Job {
   assigneeName: string
   /** The approved quote this job came from. */
   quoteId?: string
+  /** Door/opener being worked on. */
+  equipmentId?: string
   invoiceId?: string
   /** Booking confirmation email. */
   confirmation?: { to: string, at: string }
@@ -239,6 +277,7 @@ export interface Invoice {
   status: 'unpaid' | 'partial' | 'paid'
   jobId: string
   quoteId?: string
+  equipmentId?: string
   customer: Customer
   customerId?: string
   serviceAddress: string
@@ -255,4 +294,67 @@ export interface Invoice {
   stripe?: { sessionId: string, paymentIntentId: string | null, eventId: string }
   /** Card payments that came in after it was already paid (refund one in Stripe). */
   stripeDuplicates?: Array<{ sessionId: string, paymentIntentId: string | null, amount: number, at: string }>
+}
+
+// ---------------------------------------------------------------- equipment
+
+export type EquipmentKind = 'door' | 'opener'
+
+/** Spring details, for a door or a spring-only record. */
+export interface SpringSpecs {
+  wireSize?: string
+  length?: string
+  insideDiameter?: string
+  wind?: 'left' | 'right' | ''
+  cycleLife?: string
+}
+
+/** Warranty terms for the installed item. The register (phase 5) reads these. */
+export interface EquipmentWarranty {
+  /** e.g. "Lifetime spring", "5-year parts", "1-year labor". */
+  tier: string
+  partsMonths?: number
+  laborMonths?: number
+  /** Set directly, or worked out from install date + months. */
+  expiresAt?: string
+  notes?: string
+}
+
+/** A door or opener at a customer's address. */
+export interface Equipment {
+  id: string
+  customerId: string
+  kind: EquipmentKind
+  brand: string
+  model: string
+  /** Door size, e.g. 16x7. Blank for openers. */
+  size: string
+  springSpecs?: SpringSpecs
+  /** YYYY-MM-DD, or '' if unknown. */
+  installDate: string
+  warranty?: EquipmentWarranty
+  notes: string
+  createdAt: string
+  updatedAt: string
+}
+
+// ---------------------------------------------------------------- photos
+
+/** A job photo. The original full-resolution file is in storage; its path is here. */
+export interface Photo {
+  id: string
+  jobId: string
+  customerId?: string
+  /** Which door/opener it shows, if known. */
+  equipmentId?: string
+  /** Storage path in the private job-photos bucket. */
+  path: string
+  contentType: string
+  /** Bytes, for showing size before/after upload. */
+  size: number
+  width?: number
+  height?: number
+  caption?: string
+  takenAt: string
+  createdAt: string
 }

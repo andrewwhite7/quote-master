@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { dayKey, groupJobs, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
+import { dayKey, groupJobs, jobTotal } from '~/utils/jobs'
+import { jobStatus } from '~/utils/status'
 import { money } from '~/utils/helpers'
 
 const { state } = useStore()
+const { can } = useSession()
 const show = ref<'open' | 'all'>('open')
 const search = ref('')
 const today = dayKey()
+const unscheduledCount = computed(() => state.jobs.filter((j) => !j.scheduledDate && !['paid', 'cancelled'].includes(j.status)).length)
 
 const groups = computed(() => {
   const s = search.value.trim().toLowerCase()
@@ -20,31 +23,34 @@ const groups = computed(() => {
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <div class="row">
       <h1 class="large-title" style="flex:1">Jobs</h1>
-      <NuxtLink to="/jobs/new" class="btn primary new">+ New job</NuxtLink>
+      <UButton to="/jobs/new" size="xl" icon="i-lucide-plus" class="new">New job</UButton>
     </div>
-    <input v-model="search" class="input" type="search" placeholder="Search name, address, tech">
-    <div class="pills" style="margin:12px 0 4px">
-      <button :class="{ on: show === 'open' }" @click="show = 'open'">Open</button>
-      <button :class="{ on: show === 'all' }" @click="show = 'all'">All</button>
+    <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, address, tech" class="w-full" />
+    <div class="pills" style="margin:12px 0 4px" role="group" aria-label="Show">
+      <button :class="{ on: show === 'open' }" :aria-pressed="show === 'open'" @click="show = 'open'">Open</button>
+      <button :class="{ on: show === 'all' }" :aria-pressed="show === 'all'" @click="show = 'all'">All</button>
     </div>
-    <div v-if="!state.jobs.length" class="card empty" style="margin-top:12px">
-      <h2>No jobs yet</h2>
-      <p class="muted" style="margin:0 0 18px">Create one from an approved quote, or start a service call here.</p>
-      <NuxtLink to="/jobs/new" class="btn primary">New job</NuxtLink>
+    <div v-if="unscheduledCount" class="warn-box unscheduled-alert" role="status">
+      <UIcon name="i-lucide-calendar-x" class="size-5 shrink-0" />
+      <span><strong>{{ unscheduledCount }} job{{ unscheduledCount === 1 ? '' : 's' }} need{{ unscheduledCount === 1 ? 's' : '' }} scheduling</strong><br><span class="alert-sub">Add a date and assignee before dispatch.</span></span>
     </div>
-    <p v-else-if="!groups.length" class="muted" style="text-align:center;padding:30px">No jobs match.</p>
-    <section v-for="g in groups" :key="g.key" class="day" :data-day="g.key">
+    <EmptyState v-if="!state.jobs.length" icon="i-lucide-calendar" title="No jobs yet">
+      Create one from an approved quote, or start a service call here.
+      <template #action><UButton to="/jobs/new" size="xl" icon="i-lucide-plus">New job</UButton></template>
+    </EmptyState>
+    <p v-else-if="!groups.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No jobs match.</p>
+    <section v-for="g in groups" :id="g.key === 'none' ? 'unscheduled' : undefined" :key="g.key" class="day" :data-day="g.key">
       <div class="section-title" :class="{ today: g.key === today }">{{ g.label }} <span class="count">{{ g.jobs.length }}</span></div>
       <div class="list">
         <NuxtLink v-for="j in g.jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row jline">
-          <span class="when tabular">{{ j.arrivalWindow || '—' }}</span>
+          <span v-if="j.arrivalWindow" class="when tabular">{{ j.arrivalWindow }}</span>
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
             <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
           </span>
           <span style="text-align:right">
-            <div class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
-            <span class="chip" :class="j.status" style="margin-top:4px">{{ JOB_STATUS_LABEL[j.status] }}</span>
+            <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
+            <StatusBadge :status="jobStatus(j)" class="mt-1" />
           </span>
         </NuxtLink>
       </div>
@@ -53,9 +59,11 @@ const groups = computed(() => {
 </template>
 
 <style scoped>
-.new { border-radius: 22px; }
-.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.new { flex: 0 0 auto; }
+.no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; margin: 0; }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .section-title.today { color: var(--blue); }
-.when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: 13px; color: var(--navy); }
-.chip { text-transform: none; }
+.unscheduled-alert { margin: var(--space-3) 0; }
+.alert-sub { font-size: var(--qm-text-sm); font-weight: 500; }
+.when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--qm-text-sm); color: var(--color-primary); }
 </style>
