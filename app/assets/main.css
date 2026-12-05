@@ -94,7 +94,7 @@ body {
 
 .card { background: var(--color-surface); border-radius: var(--qm-radius-lg); border: 1px solid var(--line); box-shadow: var(--qm-shadow-sm); }
 .pad { padding: var(--space-4); }
-.section-title { font-size: var(--qm-text-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: var(--space-6) var(--space-1) var(--space-2); display: flex; align-items: center; gap: var(--space-2); }
+.section-title { font-size: var(--qm-text-section); font-weight: 600; line-height: 1.2; color: var(--ink); margin: var(--space-6) var(--space-1) var(--space-2); display: flex; align-items: center; gap: var(--space-2); }
 
 /* iOS-style grouped list */
 .list { background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); overflow: hidden; }
