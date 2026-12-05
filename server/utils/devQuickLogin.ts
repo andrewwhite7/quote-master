@@ -75,10 +75,27 @@ export interface MemberRow {
   email?: string | null
 }
 
+export type MembershipFlag = { role: string | null, active: boolean | null }
+
+/** Server logs only. The HTTP body stays "Sign-in failed." for every one of these. */
+export type FailureReason =
+  | { reason: 'bad_passphrase' }
+  | { reason: 'email_not_allowlisted' }
+  | { reason: 'rate_limited' }
+  | { reason: 'members_lookup_failed', error: string }
+  | { reason: 'not_active_owner_or_admin', memberships: MembershipFlag[] }
+  | { reason: 'generate_link_failed', error?: string }
+  | { reason: 'sign_in_timeout' }
+
+export type SignInOutcome =
+  | { ok: true, tokenHash: string }
+  | ({ ok: false } & FailureReason)
+
 export interface DevLoginLog {
   level: 'info' | 'warn' | 'error'
   event: 'denied' | 'signed-in' | 'no-token'
   email?: string
+  failure?: FailureReason
 }
 
 export type DevLoginResult =
@@ -98,18 +115,29 @@ export interface DevLoginInput {
   ip: string
   now: number
   buckets: FailureBuckets
-  signIn: (email: string) => Promise<string | null>
+  signIn: (email: string) => Promise<SignInOutcome>
 }
 
 export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase().slice(0, 254)
 }
 
+/** One matching quote on each end, then the email is normalized. `'a@b.co'` and `"a@b.co"` both count. */
+function unwrapQuote(part: string): string {
+  const trimmed = part.trim()
+  if (trimmed.length >= 2) {
+    const open = trimmed[0]
+    const close = trimmed[trimmed.length - 1]
+    if ((open === "'" && close === "'") || (open === '"' && close === '"')) return trimmed.slice(1, -1)
+  }
+  return trimmed
+}
+
 export function parseAllowlist(raw: string | undefined): string[] {
   if (!raw) return []
   const out: string[] = []
   for (const part of raw.split(',')) {
-    const email = normalizeEmail(part)
+    const email = normalizeEmail(unwrapQuote(part))
     if (!EMAIL_RE.test(email) || out.includes(email)) continue
     out.push(email)
     if (out.length >= 50) break
@@ -117,10 +145,10 @@ export function parseAllowlist(raw: string | undefined): string[] {
   return out
 }
 
-/** SHA-256 then a constant-time compare, so length differences don't throw or exit early. */
+/** Trim both sides, then SHA-256 and a constant-time compare. */
 export function passphraseMatches(given: string, expected: string): boolean {
-  const a = createHash('sha256').update(given.slice(0, 1024)).digest()
-  const b = createHash('sha256').update(expected).digest()
+  const a = createHash('sha256').update(given.trim().slice(0, 1024)).digest()
+  const b = createHash('sha256').update(expected.trim()).digest()
   return timingSafeEqual(a, b)
 }
 
@@ -170,39 +198,32 @@ export function devQuickLoginEnabled(env: DevQuickLoginEnv): boolean {
   return true
 }
 
-export function isActiveOwner(rows: readonly MemberRow[]): boolean {
-  return rows.some((row) => row.active === true && row.role === 'owner')
+export function membershipFlags(rows: readonly MemberRow[]): MembershipFlag[] {
+  return rows.map((row) => ({ role: row.role ?? null, active: row.active ?? null }))
 }
 
-/** Page through auth users until the email matches. Stops when a page is short or an error is thrown by the caller. */
-export async function findAuthUserId(
-  email: string,
-  listPage: (page: number) => Promise<{ users: ReadonlyArray<{ id: string, email?: string | null }>, error?: string }>,
-): Promise<string | null> {
-  for (let page = 1; page <= 20; page++) {
-    const { users, error } = await listPage(page)
-    if (error) throw new Error(error)
-    const hit = users.find((user) => user.email?.trim().toLowerCase() === email)
-    if (hit) return hit.id
-    if (users.length < 200) return null
-  }
-  return null
+/** Active owner or admin, and only rows whose email matches exactly after lower-casing. An owner row wins over an admin row. */
+export function chosenStaff(rows: readonly MemberRow[], email: string): MemberRow | null {
+  const mine = rows.filter((row) => String(row.email ?? '').trim().toLowerCase() === email && row.active === true)
+  return mine.find((row) => row.role === 'owner') ?? mine.find((row) => row.role === 'admin') ?? null
 }
 
 /**
- * Mint a magic-link token only for an active owner whose email matches exactly.
- * Lookup errors and non-owners return null; they must look like any other failure.
+ * Mint a magic-link token for an allowlisted active owner or admin.
+ * The HTTP caller must keep the failure reason in the server log only.
  */
 export async function tokenForOwner(
   email: string,
   lookup: (email: string) => Promise<{ rows: readonly MemberRow[], error?: string }>,
-  createToken: (email: string) => Promise<string | null>,
-): Promise<string | null> {
+  createToken: (email: string) => Promise<{ tokenHash: string } | { error?: string }>,
+): Promise<SignInOutcome> {
   const found = await lookup(email)
-  if (found.error) return null
+  if (found.error) return { ok: false, reason: 'members_lookup_failed', error: found.error }
   const mine = found.rows.filter((row) => String(row.email ?? '').trim().toLowerCase() === email)
-  if (!isActiveOwner(mine)) return null
-  return createToken(email)
+  if (!chosenStaff(mine, email)) return { ok: false, reason: 'not_active_owner_or_admin', memberships: membershipFlags(mine) }
+  const minted = await createToken(email)
+  if (!('tokenHash' in minted) || !minted.tokenHash) return { ok: false, reason: 'generate_link_failed', error: 'error' in minted ? minted.error : undefined }
+  return { ok: true, tokenHash: minted.tokenHash }
 }
 
 function ipKey(ip: string): string {
@@ -255,14 +276,20 @@ export function devLoginForm(error = ''): string {
   const alert = error ? `<p class="err" role="alert">${escapeHtml(error)}</p>` : ''
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Dev sign-in</title>
 <style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:380px;margin:12vh auto;padding:0 18px;color:#0f172a}h1{font-size:20px}input,button{width:100%;box-sizing:border-box;font-size:17px;padding:13px;border-radius:12px}input{border:1px solid #d0d5dd;margin:8px 0 12px}button{border:0;background:#1b3a5c;color:#fff;font-weight:700}.err{color:#d92d20;font-weight:600}.m{color:#667085;font-size:14px}</style></head><body>
-<h1>Dev sign-in</h1><p class="m">Signs in an allowlisted owner on this dev environment. No email code.</p>
+<h1>Dev sign-in</h1><p class="m">Signs in an allowlisted owner or admin on this dev environment. No email code.</p>
 ${alert}
 <form method="post" action="/dev-login"><label>Email<input name="email" type="email" autocomplete="username" required autofocus></label><label>Passphrase<input name="passphrase" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>
 </body></html>`
 }
 
-function denied(status: 401 | 429, delayMs: number): DevLoginResult {
-  return { type: 'form', status, error: FAILURE_MESSAGE, delayMs, log: { level: 'warn', event: 'denied' } }
+function denied(status: 401 | 429, delayMs: number, failure: FailureReason, email?: string): DevLoginResult {
+  return {
+    type: 'form',
+    status,
+    error: FAILURE_MESSAGE,
+    delayMs,
+    log: { level: 'warn', event: 'denied', failure, ...(email ? { email } : {}) },
+  }
 }
 
 /**
@@ -281,27 +308,49 @@ export async function handleDevQuickLogin(input: DevLoginInput): Promise<DevLogi
   if (method !== 'POST') return { type: 'method-not-allowed', status: 405 }
 
   const email = normalizeEmail(input.body.email ?? '')
-  const passphrase = String(input.body.passphrase ?? '').trim().slice(0, 1024)
+  const passphrase = String(input.body.passphrase ?? '')
   // Hash even when the email is not on the list, so those cases take the same path.
-  const passOk = passphraseMatches(passphrase, (input.env.DEV_QUICK_LOGIN_PASSPHRASE ?? '').trim())
+  const passOk = passphraseMatches(passphrase, input.env.DEV_QUICK_LOGIN_PASSPHRASE ?? '')
   const emailOk = parseAllowlist(input.env.DEV_QUICK_LOGIN_EMAILS).includes(email)
   const limited = isRateLimited(input.buckets, input.ip, input.now)
 
   if (limited || !passOk || !emailOk) {
     const { delayMs } = recordFailure(input.buckets, input.ip, input.now)
-    return denied(limited ? 429 : 401, delayMs)
+    const failure: FailureReason = limited
+      ? { reason: 'rate_limited' }
+      : !passOk
+        ? { reason: 'bad_passphrase' }
+        : { reason: 'email_not_allowlisted' }
+    return denied(limited ? 429 : 401, delayMs, failure, passOk ? email : undefined)
   }
 
-  let tokenHash: string | null = null
+  let outcome: SignInOutcome
   try {
-    tokenHash = await input.signIn(email)
-  } catch {
-    tokenHash = null
+    outcome = await input.signIn(email)
+  } catch (err) {
+    outcome = { ok: false, reason: 'members_lookup_failed', error: err instanceof Error ? err.message : 'failed' }
   }
-  const to = tokenHash ? confirmRedirect(tokenHash) : null
+  if (!outcome.ok) {
+    const { delayMs } = recordFailure(input.buckets, input.ip, input.now)
+    const { ok: _ok, ...failure } = outcome
+    return {
+      type: 'form',
+      status: 401,
+      error: FAILURE_MESSAGE,
+      delayMs,
+      log: { level: 'error', event: 'no-token', email, failure },
+    }
+  }
+  const to = confirmRedirect(outcome.tokenHash)
   if (!to) {
     const { delayMs } = recordFailure(input.buckets, input.ip, input.now)
-    return { type: 'form', status: 401, error: FAILURE_MESSAGE, delayMs, log: { level: 'error', event: 'no-token', email } }
+    return {
+      type: 'form',
+      status: 401,
+      error: FAILURE_MESSAGE,
+      delayMs,
+      log: { level: 'error', event: 'no-token', email, failure: { reason: 'generate_link_failed' } },
+    }
   }
 
   clearFailures(input.buckets, input.ip)

@@ -14,7 +14,7 @@ In the Vercel project → Settings → Environment Variables, add these for **Pr
 | `DEV_QUICK_LOGIN_PASSPHRASE` | `<24+ character secret>` |
 | `DEV_QUICK_LOGIN_EMAILS` | `owner@example.com` |
 
-`DEV_QUICK_LOGIN_EMAILS` is a comma-separated allowlist. Use the owner’s real address; `owner@example.com` is a placeholder. Only an **active owner** on that list can sign in. A wrong passphrase, an email that is not on the list, and an email that is not an owner all get the same “Sign-in failed.” response.
+`DEV_QUICK_LOGIN_EMAILS` is a comma-separated allowlist. Use the person’s real address; `owner@example.com` is a placeholder. An **active owner or admin** on that list can sign in. If the address has several memberships, an owner row is used before an admin row. A wrong passphrase, an email that is not on the list, and an email that is not an active owner or admin all get the same “Sign-in failed.” response. The specific reason is written to the server log only.
 
 `DEV_QUICK_LOGIN_PASSPHRASE` is server-only. Shorter than 24 characters is treated as missing, and the page stays 404. The placeholder above is not a passphrase — pick a random string and do not commit it.
 

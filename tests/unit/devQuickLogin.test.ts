@@ -10,14 +10,15 @@ import {
   PROD_SUPABASE_REF,
   confirmRedirect,
   devLoginForm,
+  chosenStaff,
   devQuickLoginEnabled,
-  findAuthUserId,
   handleDevQuickLogin,
-  isActiveOwner,
   passphraseMatches,
+  parseAllowlist,
   remainingDelay,
   runtimeSupabaseAllowed,
   tokenForOwner,
+  type SignInOutcome,
   type DevLoginInput,
   type DevLoginResult,
   type DevQuickLoginEnv,
@@ -40,6 +41,8 @@ const enabledEnv: DevQuickLoginEnv = {
   SUPABASE_URL: DEV_URL,
 }
 
+const minted = (tokenHash = 'token-hash'): SignInOutcome => ({ ok: true, tokenHash })
+
 function posted(over: Partial<DevLoginInput> = {}): DevLoginInput {
   return {
     path: '/dev-login',
@@ -50,7 +53,7 @@ function posted(over: Partial<DevLoginInput> = {}): DevLoginInput {
     ip: '203.0.113.5',
     now: 1_700_000_000_000,
     buckets: new Map(),
-    signIn: async () => 'token-hash',
+    signIn: async () => minted(),
     ...over,
   }
 }
@@ -76,6 +79,13 @@ describe('dev quick login gate', () => {
     expect(devQuickLoginEnabled({ ...enabledEnv, DEV_QUICK_LOGIN_ENABLED: ' true' })).toBe(false)
     expect(devQuickLoginEnabled({ ...enabledEnv, DEV_QUICK_LOGIN_PASSPHRASE: undefined })).toBe(false)
     expect(devQuickLoginEnabled({ ...enabledEnv, DEV_QUICK_LOGIN_PASSPHRASE: 'x'.repeat(23) })).toBe(false)
+    expect(devQuickLoginEnabled({ ...enabledEnv, DEV_QUICK_LOGIN_PASSPHRASE: ` ${'x'.repeat(23)} ` })).toBe(false)
+    expect(devQuickLoginEnabled({ ...enabledEnv, DEV_QUICK_LOGIN_PASSPHRASE: ` ${PASS}\n` })).toBe(true)
+    expect(devQuickLoginEnabled({ ...enabledEnv, DEV_QUICK_LOGIN_EMAILS: "'owner@example.com'" })).toBe(true)
+    expect(parseAllowlist(`'owner@example.com', "second.owner@example.com", 'not an email'`)).toEqual([
+      'owner@example.com',
+      'second.owner@example.com',
+    ])
     expect(devQuickLoginEnabled({ ...enabledEnv, DEV_QUICK_LOGIN_EMAILS: undefined })).toBe(false)
     expect(devQuickLoginEnabled({ ...enabledEnv, DEV_QUICK_LOGIN_EMAILS: 'not-an-email, ,' })).toBe(false)
     expect(devQuickLoginEnabled({ ...enabledEnv, SUPABASE_URL: undefined })).toBe(false)
@@ -136,7 +146,7 @@ describe('dev quick login gate', () => {
 
 describe('dev quick login attempts', () => {
   it('returns 404 for production and does not mint a session', async () => {
-    const signIn = vi.fn(async () => 'token-hash')
+    const signIn = vi.fn(async () => minted())
     const result = await handleDevQuickLogin(posted({
       env: { ...enabledEnv, VERCEL_ENV: 'production' },
       signIn,
@@ -146,7 +156,7 @@ describe('dev quick login attempts', () => {
   })
 
   it('returns 404 when the runtime config URL is the production project or missing', async () => {
-    const signIn = vi.fn(async () => 'token-hash')
+    const signIn = vi.fn(async () => minted())
     const prod = await handleDevQuickLogin(posted({ runtimeSupabaseUrl: PROD_URL, signIn }))
     const missing = await handleDevQuickLogin(posted({ runtimeSupabaseUrl: undefined, signIn }))
     const blank = await handleDevQuickLogin(posted({ runtimeSupabaseUrl: '  ', signIn }))
@@ -159,7 +169,7 @@ describe('dev quick login attempts', () => {
   })
 
   it('returns 404 for a production Supabase URL on a preview deployment', async () => {
-    const signIn = vi.fn(async () => 'token-hash')
+    const signIn = vi.fn(async () => minted())
     const result = await handleDevQuickLogin(posted({
       env: { ...enabledEnv, SUPABASE_URL: PROD_URL },
       signIn,
@@ -169,7 +179,7 @@ describe('dev quick login attempts', () => {
   })
 
   it('returns 404 for POST when the flag is missing', async () => {
-    const signIn = vi.fn(async () => 'token-hash')
+    const signIn = vi.fn(async () => minted())
     const result = await handleDevQuickLogin(posted({
       env: { ...enabledEnv, DEV_QUICK_LOGIN_ENABLED: undefined },
       signIn,
@@ -179,7 +189,7 @@ describe('dev quick login attempts', () => {
   })
 
   it('shows the form on GET and ignores other paths', async () => {
-    const signIn = vi.fn(async () => 'token-hash')
+    const signIn = vi.fn(async () => minted())
     expect(await handleDevQuickLogin(posted({ method: 'GET', signIn }))).toEqual({
       type: 'form', status: 200, error: '', delayMs: 0,
     })
@@ -190,8 +200,12 @@ describe('dev quick login attempts', () => {
     expect(signIn).not.toHaveBeenCalled()
   })
 
-  it('gives the same response for a bad passphrase, an unknown email, and a non-owner', async () => {
-    const signIn = vi.fn(async () => null)
+  it('gives the same page for every failure and logs a different reason', async () => {
+    const signIn = vi.fn(async (): Promise<SignInOutcome> => ({
+      ok: false,
+      reason: 'not_active_owner_or_admin',
+      memberships: [{ role: 'tech', active: true }],
+    }))
     const wrongPass = await handleDevQuickLogin(posted({
       body: { email: 'owner@example.com', passphrase: 'not-the-passphrase' },
       signIn,
@@ -200,7 +214,7 @@ describe('dev quick login attempts', () => {
       body: { email: 'someone-else@example.com', passphrase: PASS },
       signIn,
     }))
-    const notOwner = await handleDevQuickLogin(posted({
+    const notStaff = await handleDevQuickLogin(posted({
       body: { email: 'second.owner@example.com', passphrase: PASS },
       signIn,
     }))
@@ -208,24 +222,37 @@ describe('dev quick login attempts', () => {
     const thrown = await handleDevQuickLogin(posted({
       signIn: async () => { throw new Error('connection refused to supabase') },
     }))
+    const linkFailed = await handleDevQuickLogin(posted({
+      signIn: async () => ({ ok: false, reason: 'generate_link_failed', error: 'smtp down' }),
+    }))
+    const timedOut = await handleDevQuickLogin(posted({
+      signIn: async () => ({ ok: false, reason: 'sign_in_timeout' }),
+    }))
+    const lookupFailed = await handleDevQuickLogin(posted({
+      signIn: async () => ({ ok: false, reason: 'members_lookup_failed', error: 'permission denied' }),
+    }))
 
     const expected = { type: 'form', status: 401, error: FAILURE_MESSAGE, delayMs: FAILURE_DELAY_MS }
-    expect(httpOf(wrongPass)).toEqual(expected)
-    expect(httpOf(unknownEmail)).toEqual(expected)
-    expect(httpOf(notOwner)).toEqual(expected)
-    expect(httpOf(empty)).toEqual(expected)
-    expect(httpOf(thrown)).toEqual(expected)
-
-    expect(wrongPass).toMatchObject({ log: { event: 'denied' } })
-    expect(unknownEmail).toMatchObject({ log: { event: 'denied' } })
-    expect(JSON.stringify(wrongPass)).not.toContain('@')
-    expect(JSON.stringify(unknownEmail)).not.toContain('@')
+    for (const result of [wrongPass, unknownEmail, notStaff, empty, thrown, linkFailed, timedOut, lookupFailed]) {
+      expect(httpOf(result)).toEqual(expected)
+      expect(JSON.stringify(httpOf(result))).not.toMatch(/bad_passphrase|email_not_allowlisted|not_active_owner_or_admin|generate_link_failed|members_lookup_failed|sign_in_timeout/)
+    }
+    expect(wrongPass.log?.failure).toEqual({ reason: 'bad_passphrase' })
+    expect(wrongPass.log?.email).toBeUndefined()
+    expect(empty.log?.failure).toEqual({ reason: 'bad_passphrase' })
+    expect(unknownEmail.log?.failure).toEqual({ reason: 'email_not_allowlisted' })
+    expect(unknownEmail.log?.email).toBe('someone-else@example.com')
+    expect(notStaff.log?.failure).toEqual({ reason: 'not_active_owner_or_admin', memberships: [{ role: 'tech', active: true }] })
+    expect(thrown.log?.failure).toEqual({ reason: 'members_lookup_failed', error: 'connection refused to supabase' })
+    expect(linkFailed.log?.failure).toEqual({ reason: 'generate_link_failed', error: 'smtp down' })
+    expect(timedOut.log?.failure).toEqual({ reason: 'sign_in_timeout' })
+    expect(lookupFailed.log?.failure).toEqual({ reason: 'members_lookup_failed', error: 'permission denied' })
     expect(signIn).toHaveBeenCalledTimes(1)
     expect(signIn).toHaveBeenCalledWith('second.owner@example.com')
   })
 
   it('treats surrounding whitespace on the passphrase as the same secret', async () => {
-    const signIn = vi.fn(async () => 'token-hash')
+    const signIn = vi.fn(async () => minted())
     const result = await handleDevQuickLogin(posted({
       env: { ...enabledEnv, DEV_QUICK_LOGIN_PASSPHRASE: `  ${PASS}\n` },
       body: { email: 'owner@example.com', passphrase: ` ${PASS} ` },
@@ -237,7 +264,7 @@ describe('dev quick login attempts', () => {
 
   it('signs in an allowlisted owner and clears the failure count', async () => {
     const buckets = new Map()
-    const signIn = vi.fn(async () => 'hashed/token?x=1')
+    const signIn = vi.fn(async () => minted('hashed/token?x=1'))
     for (let i = 0; i < FAILURE_LIMIT - 1; i++) {
       await handleDevQuickLogin(posted({
         body: { email: 'owner@example.com', passphrase: 'nope' },
@@ -262,7 +289,7 @@ describe('dev quick login attempts', () => {
 
   it('rate limits an address without revealing which field was wrong', async () => {
     const buckets = new Map()
-    const signIn = vi.fn(async () => 'token-hash')
+    const signIn = vi.fn(async () => minted())
     for (let i = 0; i < FAILURE_LIMIT; i++) {
       const attempt = await handleDevQuickLogin(posted({
         body: { email: `nobody-${i}@example.com`, passphrase: 'nope' },
@@ -277,8 +304,8 @@ describe('dev quick login attempts', () => {
     expect(httpOf(blocked)).toEqual({
       type: 'form', status: 429, error: FAILURE_MESSAGE, delayMs: LIMITED_DELAY_MS,
     })
-    expect(blocked).toMatchObject({ log: { event: 'denied' } })
-    expect(JSON.stringify(blocked)).not.toContain('owner@example.com')
+    expect(blocked.log?.failure).toEqual({ reason: 'rate_limited' })
+    expect(JSON.stringify(httpOf(blocked))).not.toContain('owner@example.com')
     expect(signIn).not.toHaveBeenCalled()
 
     const otherIp = await handleDevQuickLogin(posted({
@@ -306,42 +333,55 @@ describe('dev quick login helpers', () => {
     expect(passphraseMatches(`${PASS}extra`, PASS)).toBe(false)
   })
 
-  it('only treats an active owner as allowed', () => {
-    expect(isActiveOwner([])).toBe(false)
-    expect(isActiveOwner([{ role: 'owner', active: false }])).toBe(false)
-    expect(isActiveOwner([{ role: 'admin', active: true }])).toBe(false)
-    expect(isActiveOwner([{ role: 'tech', active: true }, { role: 'owner', active: true }])).toBe(true)
+  it('accepts an active admin and prefers an owner when both exist', () => {
+    const email = 'person@example.com'
+    expect(chosenStaff([], email)).toBeNull()
+    expect(chosenStaff([{ email, role: 'owner', active: false }], email)).toBeNull()
+    expect(chosenStaff([{ email, role: 'tech', active: true }], email)).toBeNull()
+    expect(chosenStaff([{ email, role: 'admin', active: true }], email)?.role).toBe('admin')
+    expect(chosenStaff([
+      { email, role: 'admin', active: true },
+      { email, role: 'owner', active: true },
+    ], email)?.role).toBe('owner')
+    expect(chosenStaff([{ email: 'axb@example.com', role: 'owner', active: true }], 'a_b@example.com')).toBeNull()
   })
 
-  it('finds an auth user by email without scanning past the matching page', async () => {
-    const listPage = vi.fn(async (page: number) => page === 1
-      ? { users: [{ id: 'other', email: 'someone@example.com' }, { id: 'owner-id', email: 'Owner@Example.com' }] }
-      : { users: [{ id: 'later', email: 'later@example.com' }] })
-    expect(await findAuthUserId('owner@example.com', listPage)).toBe('owner-id')
-    expect(listPage).toHaveBeenCalledTimes(1)
-    await expect(findAuthUserId('missing@example.com', async () => ({ users: [], error: 'down' }))).rejects.toThrow('down')
-  })
-
-  it('mints a token only for the exact active owner email', async () => {
-    const create = vi.fn(async () => 'hash')
+  it('mints a token for an exact active owner or admin email', async () => {
+    const create = vi.fn(async () => ({ tokenHash: 'hash' }))
     const lookalike = await tokenForOwner('a_b@example.com', async () => ({
       rows: [
         { email: 'axb@example.com', role: 'owner', active: true },
-        { email: 'A_B@example.com', role: 'admin', active: true },
+        { email: 'A_B@example.com', role: 'tech', active: true },
       ],
     }), create)
-    expect(lookalike).toBeNull()
+    expect(lookalike).toEqual({
+      ok: false,
+      reason: 'not_active_owner_or_admin',
+      memberships: [{ role: 'tech', active: true }],
+    })
     expect(create).not.toHaveBeenCalled()
 
-    const owner = await tokenForOwner('a_b@example.com', async () => ({
-      rows: [{ email: 'A_B@example.com', role: 'owner', active: true }],
+    const admin = await tokenForOwner('a_b@example.com', async () => ({
+      rows: [{ email: 'A_B@example.com', role: 'admin', active: true }],
     }), create)
-    expect(owner).toBe('hash')
-    expect(create).toHaveBeenCalledWith('a_b@example.com')
+    expect(admin).toEqual({ ok: true, tokenHash: 'hash' })
 
-    const broken = await tokenForOwner('a_b@example.com', async () => ({ rows: [], error: 'down' }), create)
-    expect(broken).toBeNull()
-    expect(create).toHaveBeenCalledTimes(1)
+    const owner = await tokenForOwner('a_b@example.com', async () => ({
+      rows: [
+        { email: 'A_B@example.com', role: 'admin', active: true },
+        { email: 'a_b@example.com', role: 'owner', active: true },
+      ],
+    }), create)
+    expect(owner).toEqual({ ok: true, tokenHash: 'hash' })
+
+    const broken = await tokenForOwner('a_b@example.com', async () => ({ rows: [], error: 'permission denied' }), create)
+    expect(broken).toEqual({ ok: false, reason: 'members_lookup_failed', error: 'permission denied' })
+
+    const noLink = await tokenForOwner('a_b@example.com', async () => ({
+      rows: [{ email: 'a_b@example.com', role: 'admin', active: true }],
+    }), async () => ({ error: 'smtp down' }))
+    expect(noLink).toEqual({ ok: false, reason: 'generate_link_failed', error: 'smtp down' })
+    expect(create).toHaveBeenCalledTimes(2)
   })
 
   it('pads failures to the same delay and escapes the form', () => {

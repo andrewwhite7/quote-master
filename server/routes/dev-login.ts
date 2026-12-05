@@ -4,13 +4,13 @@ import type { H3Event } from 'h3'
 import {
   devLoginForm,
   devQuickLoginEnabled,
-  findAuthUserId,
   handleDevQuickLogin,
   remainingDelay,
   runtimeSupabaseAllowed,
   tokenForOwner,
   type FailureBuckets,
   type MemberRow,
+  type SignInOutcome,
 } from '../utils/devQuickLogin'
 
 // Dev sign-in for allowlisted owners on Preview and Development only.
@@ -18,13 +18,13 @@ import {
 // token handed to /confirm. No email is sent.
 //
 //   GET  /dev-login   email + passphrase form
-//   POST /dev-login   passphrase and allowlisted owner → /confirm
+//   POST /dev-login   passphrase and allowlisted owner or admin → /confirm
 //
 // The page is a real 404 unless every gate passes. A missing variable is 404.
 // Env (Vercel Preview and Development only — never Production):
 //   DEV_QUICK_LOGIN_ENABLED     "true" to turn on. Anything else = 404.
 //   DEV_QUICK_LOGIN_PASSPHRASE  the passphrase (24+ characters)
-//   DEV_QUICK_LOGIN_EMAILS      comma-separated owner emails
+//   DEV_QUICK_LOGIN_EMAILS      comma-separated owner or admin emails
 // VERCEL_ENV must be set and must not be "production". SUPABASE_URL must be
 // set and must not be the production project.
 
@@ -60,52 +60,32 @@ function fields(body: unknown): { email: string, passphrase: string } {
   return { email: '', passphrase: '' }
 }
 
-async function signInOwner(email: string): Promise<string | null> {
+async function signInOwner(email: string): Promise<SignInOutcome> {
   // Refuse before adminClient() caches a client. A missing URL fails closed.
-  if (!runtimeSupabaseAllowed(resolvedSupabaseUrl())) return null
+  if (!runtimeSupabaseAllowed(resolvedSupabaseUrl())) return { ok: false, reason: 'members_lookup_failed', error: 'supabase url refused' }
   try {
     return await Promise.race([
       tokenForOwner(
         email,
         async (addr) => {
           const db = adminClient()
-          // Exact email first. `_` is a wildcard in ilike, so that is not used.
-          const direct = await db.from('members').select('role, active, email').eq('email', addr)
-          if (direct.error) return { rows: [], error: direct.error.message }
-          const directRows = (direct.data ?? []) as MemberRow[]
-          if (directRows.length > 0) return { rows: directRows }
-          // members.email can differ in case from auth.users. The auth email is the allowlist key.
-          let userId: string | null
-          try {
-            userId = await findAuthUserId(addr, async (page) => {
-              const { data, error } = await db.auth.admin.listUsers({ page, perPage: 200 })
-              if (error) return { users: [], error: error.message }
-              return { users: data.users.map((user) => ({ id: user.id, email: user.email })) }
-            })
-          } catch (err) {
-            return { rows: [], error: err instanceof Error ? err.message : 'lookup failed' }
-          }
-          if (!userId) return { rows: [] }
-          const byUser = await db.from('members').select('role, active, email').eq('user_id', userId)
-          if (byUser.error) return { rows: [], error: byUser.error.message }
-          return { rows: ((byUser.data ?? []) as MemberRow[]).map((row) => ({ ...row, email: addr })) }
+          // Exact match on the lower-cased email. ilike would treat "_" as a wildcard.
+          const { data, error } = await db.from('members').select('role, active, email').eq('email', addr)
+          if (error) return { rows: [], error: error.message }
+          return { rows: (data ?? []) as MemberRow[] }
         },
         async (addr) => {
           const db = adminClient()
           const { data, error } = await db.auth.admin.generateLink({ type: 'magiclink', email: addr })
           const tokenHash = data?.properties?.hashed_token
-          if (error || !tokenHash) {
-            console.error('[dev-login] could not make a sign-in token', { email: addr, message: error?.message })
-            return null
-          }
-          return tokenHash
+          if (error || !tokenHash) return { error: error?.message }
+          return { tokenHash }
         },
       ),
-      sleep(SIGN_IN_BUDGET_MS).then(() => null),
+      sleep(SIGN_IN_BUDGET_MS).then((): SignInOutcome => ({ ok: false, reason: 'sign_in_timeout' })),
     ])
   } catch (err) {
-    console.error('[dev-login] sign-in error', { email, message: err instanceof Error ? err.message : 'failed' })
-    return null
+    return { ok: false, reason: 'members_lookup_failed', error: err instanceof Error ? err.message : 'failed' }
   }
 }
 
@@ -158,8 +138,9 @@ export default defineEventHandler(async (event) => {
     return sendRedirect(event, result.to, result.status)
   }
 
-  if (result.log?.event === 'denied') console.warn('[dev-login] denied', { ip: info.ip })
-  else if (result.log?.event === 'no-token') console.error('[dev-login] could not sign in', { email: result.log.email, ip: info.ip })
+  if (result.log?.failure) {
+    console.warn('[dev-login]', { ip: info.ip, email: result.log.email, ...result.log.failure })
+  }
 
   const wait = remainingDelay(result.delayMs, Date.now() - started)
   if (wait > 0) await sleep(wait)
