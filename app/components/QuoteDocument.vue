@@ -69,6 +69,8 @@ const total = computed(() => (selected.value ? itemsTotal(selected.value.items) 
 const fmtDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 const validUntil = computed(() => expiryLabel(q.value.d, q.value.b.validDays || 30))
 const issued = computed(() => fmtDate(new Date(q.value.d)))
+/** No logo: the business's initials on the same tile. */
+const initials = computed(() => (q.value.b.businessName || '').split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '★')
 const tel = computed(() => 'tel:' + q.value.b.phone.replace(/[^\d+]/g, ''))
 const updateHref = computed(() => {
   const subject = `Please update quote #${q.value.n}`
@@ -173,7 +175,10 @@ function confirm() {
     <header class="hero" :class="{ compact: view === 'walk' }">
       <div class="wrap top">
         <div class="brand">
-          <img src="/icon.svg" alt="" width="42" height="42">
+          <span class="logo-tile" :class="{ mono: !q.b.logo }">
+            <img v-if="q.b.logo" :src="q.b.logo" :alt="`${q.b.businessName} logo`" data-testid="doc-logo">
+            <span v-else aria-hidden="true">{{ initials }}</span>
+          </span>
           <div>
             <div class="brand-name">{{ q.b.businessName }}</div>
             <div class="brand-sub">{{ q.b.website }}<template v-if="q.b.license"> · Lic. {{ q.b.license }}</template></div>
@@ -246,11 +251,11 @@ function confirm() {
       </div>
 
       <div class="wrap walk-nav no-print">
-        <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)">‹ Back</button>
+        <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)"><UIcon name="i-lucide-chevron-left" class="size-5" />Back</button>
         <div class="steps">
           <button v-for="(o, i) in opts" :key="o.id" :class="{ on: i === slide }" :aria-label="o.name" @click="goSlide(i)" />
         </div>
-        <button v-if="slide < opts.length - 1" class="btn primary nav" @click="goSlide(slide + 1)">Next ›</button>
+        <button v-if="slide < opts.length - 1" class="btn primary nav" @click="goSlide(slide + 1)">Next<UIcon name="i-lucide-chevron-right" class="size-5" /></button>
         <button v-else class="btn primary nav" @click="showAll">Compare all</button>
       </div>
     </section>
@@ -258,7 +263,7 @@ function confirm() {
     <!-- ================= OVERVIEW: all options side by side ================= -->
     <main v-else class="wrap body">
       <div v-if="approved" class="approved-banner">
-        <div class="tick">✓</div>
+        <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
         <div>
           <strong>Approved by {{ approved.signedName }}</strong>
           <div class="muted">{{ q.o.find(o => o.id === approved!.optionId)?.name }} · {{ money(approved.total) }} ·
@@ -327,7 +332,7 @@ function confirm() {
           <div v-if="!approved && !expired && !declined && !superseded" class="pick">
             <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose this' }}
           </div>
-          <div v-else-if="o.id === approved?.optionId" class="pick approved-pick">✓ Approved</div>
+          <div v-else-if="o.id === approved?.optionId" class="pick approved-pick"><UIcon name="i-lucide-circle-check" class="size-5" />Approved</div>
         </article>
       </div>
       <div v-if="q.o.length > 1" class="dots no-print">
@@ -338,7 +343,7 @@ function confirm() {
         <h2 class="step"><span>2</span>Add anything else?</h2>
         <label v-for="a in q.a" :key="a.id" class="addon" :class="{ on: addOnSel[a.id] }">
           <input v-model="addOnSel[a.id]" type="checkbox" :disabled="!!approved">
-          <span class="box">✓</span>
+          <span class="box"><UIcon name="i-lucide-check" class="size-4" /></span>
           <span class="addon-text">
             <strong>{{ a.name }}</strong>
             <span v-if="a.description">{{ a.description }}</span>
@@ -431,7 +436,9 @@ function confirm() {
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand > div { min-width: 0; }
-.brand img { border-radius: var(--qm-radius-md); box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); flex: 0 0 42px; }
+.logo-tile { flex: 0 0 auto; height: 48px; min-width: 48px; max-width: 132px; padding: 5px; border-radius: var(--qm-radius-md); background: #fff; display: grid; place-items: center; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+.logo-tile img { max-height: 38px; max-width: 122px; object-fit: contain; display: block; }
+.logo-tile.mono { width: 48px; color: var(--navy); font-weight: 800; font-size: 18px; letter-spacing: -.02em; }
 .brand-name { font-weight: 700; font-size: var(--text-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-sub { font-size: var(--qm-text-sm); opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top > .row { flex: 0 0 auto; }
@@ -589,7 +596,7 @@ function confirm() {
 }
 .opt.dim { opacity: .4; }
 /* The customer's current choice: inverted navy, lifted */
-.opt.sel { background: linear-gradient(170deg, #21456c 0%, var(--navy-ink) 100%); color: var(--color-on-primary); border-color: transparent; box-shadow: var(--qm-shadow-lg); }
+.opt.sel { background: linear-gradient(170deg, var(--navy) 0%, var(--navy-ink) 100%); color: var(--color-on-primary); border-color: transparent; box-shadow: var(--qm-shadow-lg); }
 @media (min-width: 721px) { .opt.sel { transform: translateY(-6px); } }
 
 .ribbon {
@@ -650,7 +657,7 @@ function confirm() {
 .addon.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .addon input { position: absolute; opacity: 0; pointer-events: none; }
 .box { flex: 0 0 26px; height: 26px; border-radius: 8px; border: 2px solid #c4ccd8; color: transparent; display: grid; place-items: center; font-weight: 900; font-size: var(--text-body); transition: all .15s; }
-.addon.on .box { background: var(--blue); border-color: var(--blue); color: var(--color-on-primary); }
+.addon.on .box { background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); }
 .addon-text { flex: 1; display: grid; gap: 2px; font-size: var(--text-body); }
 .addon-text span { font-size: var(--text-md); color: var(--ink-3); }
 .addon-price { font-weight: 700; color: var(--navy); }
