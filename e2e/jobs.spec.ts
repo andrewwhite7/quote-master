@@ -249,7 +249,7 @@ test('a device with an old copy can’t erase a recorded payment', async ({ page
 test('quote marked Approved by hand (no signature) makes its job with the items and total', async ({ page, team }) => {
   const qid = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Phone Yes')
-  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
   // Several options and no signature: asks which one while approving.
   await page.getByRole('radio', { name: /High-Cycle/ }).click()
   await page.getByRole('button', { name: 'Mark approved · $1,149' }).click()

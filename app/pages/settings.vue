@@ -211,6 +211,7 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
           <p class="muted" style="font-size:13px;margin:0">Used for buttons, tabs and highlights. Every color here is checked to stay readable in light and dark mode.</p>
         </div>
 
+        <template v-if="can.manage">
         <div class="section-title">Logo · on your quotes, invoices and customer pages</div>
         <div class="card pad logo-card">
           <div class="logo-box" :class="{ empty: !s.logo }">
@@ -227,6 +228,7 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
             <p v-if="logoMsg" class="err" role="alert" style="margin:0;flex-basis:100%">{{ logoMsg }}</p>
           </div>
         </div>
+        </template>
 
         <div class="section-title">Trust · leave blank to hide</div>
         <div class="card pad grid2">

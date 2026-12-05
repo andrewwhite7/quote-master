@@ -7,6 +7,7 @@ import { encodeQuote, toShared } from '~/utils/share'
 import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
+import { QUOTE_STATUS } from '~/utils/status'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -328,7 +329,12 @@ async function resendPdf() {
   } catch (e) { say((e as Error).message) } finally { pdfBusy.value = false }
 }
 
-const statuses: QuoteStatus[] = ['draft', 'sent', 'approved', 'declined']
+const MOVES: Array<{ status: QuoteStatus, label: string, icon: string }> = [
+  { status: 'sent', label: 'Mark sent', icon: 'i-lucide-send' },
+  { status: 'approved', label: 'Mark approved', icon: 'i-lucide-circle-check' },
+  { status: 'declined', label: 'Mark declined', icon: 'i-lucide-circle-x' },
+  { status: 'draft', label: 'Back to draft', icon: 'i-lucide-undo-2' },
+]
 // Tapping Approved (no signature yet) is the owner/admin override for a
 // customer who said yes in person or on the phone. It's a real approval: it
 // records who marked it and creates the job, the same as a signature does.
@@ -338,6 +344,10 @@ const myName = computed(() => session.member?.displayName || session.member?.ema
 const statusDisabled = (s: QuoteStatus) => !!q.value?.approval
   ? s !== 'approved'
   : s === 'approved' && !can.manage && q.value?.status !== 'approved'
+const statusMoves = computed(() => q.value ? MOVES.filter((m) => m.status !== q.value!.status && !statusDisabled(m.status)) : [])
+const statusStyle = computed(() => QUOTE_STATUS[expired.value && (q.value?.status === 'draft' || q.value?.status === 'sent') ? 'expired' : q.value?.status ?? 'draft'])
+const steps = computed(() => [{ label: 'Draft', bad: false }, { label: 'Sent', bad: false }, q.value?.status === 'declined' ? { label: 'Declined', bad: true } : { label: 'Approved', bad: false }])
+const stepAt = computed(() => ({ draft: 0, sent: 1, approved: 2, declined: 2 })[q.value?.status ?? 'draft'])
 function setStatus(status: QuoteStatus) {
   if (!q.value) return
   if (q.value.approval) status = 'approved'
@@ -386,20 +396,31 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <div class="side"><NuxtLink to="/quotes" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
       <h1>Quote #{{ q.number }}</h1>
       <div class="side end">
-        <button class="btn primary sm" :disabled="saveState === 'saving'" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : 'Save' }}</button>
-        <button class="btn ghost sm" @click="more = true">More</button>
+        <UButton size="md" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : 'Save' }}</UButton>
+        <UButton size="md" color="neutral" variant="ghost" icon="i-lucide-ellipsis" @click="more = true">More</UButton>
       </div>
     </header>
 
     <div class="page" style="padding-bottom:calc(var(--actionbar-h, calc(var(--safe-bottom) + 96px)) + 24px)">
-      <div class="status-row">
-        <div class="seg">
-          <button v-for="s in statuses" :key="s" :class="{ on: q.status === s }" :disabled="statusDisabled(s)" style="text-transform:capitalize" @click="setStatus(s)">{{ s }}</button>
+      <!-- Status is shown, not a control: the stepper says where the quote is,
+           and only the moves that make sense now are offered as buttons. -->
+      <section class="status-card" aria-label="Quote status">
+        <div class="st-head">
+          <StatusBadge :status="statusStyle" data-testid="quote-status" />
+          <p class="valid-line" :class="{ expired }" data-testid="valid-until">
+            {{ expired ? 'Expired' : 'Valid until' }} {{ validUntil }}<template v-if="expired"> · customers can’t approve this version</template>
+          </p>
         </div>
-      </div>
-      <p class="valid-line" :class="{ expired }" data-testid="valid-until">
-        {{ expired ? 'Expired' : 'Valid until' }} {{ validUntil }}<template v-if="expired"> · customers can’t approve this version</template>
-      </p>
+        <ol class="stepper">
+          <li v-for="(st, i) in steps" :key="st.label" :class="{ done: i < stepAt || (q.status === 'approved' && i === 2), now: i === stepAt && q.status !== 'approved', bad: st.bad }" :aria-current="i === stepAt ? 'step' : undefined">
+            <span class="dot"><UIcon v-if="i < stepAt || (q.status === 'approved' && i === 2)" name="i-lucide-check" class="size-3.5" /><UIcon v-else-if="st.bad" name="i-lucide-x" class="size-3.5" /></span>
+            <span class="st-label">{{ st.label }}</span>
+          </li>
+        </ol>
+        <div v-if="statusMoves.length" class="st-actions">
+          <UButton v-for="m in statusMoves" :key="m.status" size="sm" color="neutral" variant="outline" :icon="m.icon" @click="setStatus(m.status)">{{ m.label }}</UButton>
+        </div>
+      </section>
       <div v-if="needsResend" class="warn-box resend-warning" role="status">
         <span aria-hidden="true">⚠️</span>
         <span class="grow"><strong>The customer link has an older version.</strong><br><span class="resend-sub">Send again before they approve so they see these changes.</span></span>
@@ -612,7 +633,20 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 </template>
 
 <style scoped>
-.status-row { position: sticky; top: calc(var(--safe-top) + 56px); z-index: 15; margin-top: 0; padding: 6px 0 8px; background: var(--color-surface-variant); }
+.status-card { margin: 4px 0 14px; padding: 14px 16px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 1px solid var(--line); display: grid; gap: 12px; }
+.st-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.st-head .valid-line { margin: 0; }
+.stepper { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; }
+.stepper li { display: flex; align-items: center; gap: 8px; flex: 1; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-3); }
+.stepper li:not(:last-child)::after { content: ''; flex: 1; height: 2px; margin: 0 8px; border-radius: 2px; background: var(--line); }
+.stepper li.done:not(:last-child)::after { background: var(--ui-primary); }
+.stepper .dot { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); background: var(--color-surface); color: #fff; }
+.stepper li.done .dot { background: var(--ui-primary); border-color: var(--ui-primary); color: var(--ui-text-inverted); }
+.stepper li.done, .stepper li.now { color: var(--ink); }
+.stepper li.now .dot { border-color: var(--ui-primary); box-shadow: inset 0 0 0 4px var(--color-surface); background: var(--ui-primary); }
+.stepper li.bad { color: var(--color-error); }
+.stepper li.bad .dot { background: var(--color-error); border-color: var(--color-error); box-shadow: none; }
+.st-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .viewed { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--qm-radius); background: var(--blue-soft); color: var(--blue); font-size: var(--text-body); }
 .eye { font-size: var(--qm-text-lg); }
 .link-state { font-size: var(--text-md); line-height: 1.45; margin: 0 2px 12px; padding: 10px 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); }

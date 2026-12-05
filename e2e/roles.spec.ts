@@ -36,8 +36,8 @@ async function savedQuote(page: Page, orgId: string, name: string) {
 test('owner marks a Sent quote approved: one unscheduled job, recorded as marked by the owner', async ({ page, team }) => {
   const name = `Door Yes ${rand()}`
   const qid = await savedQuote(page, team.orgId, name)
-  await page.locator('.seg').getByRole('button', { name: 'sent' }).click()
-  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
+  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
   // Several options: asks which one as part of approving.
   const sheet = page.getByRole('alertdialog', { name: /Mark quote #\d+ approved/ })
   await expect(sheet).toBeVisible()
@@ -50,7 +50,7 @@ test('owner marks a Sent quote approved: one unscheduled job, recorded as marked
   await expect(page.getByRole('link', { name: /Create job/ })).toHaveCount(0)
   await expect(page.getByTestId('approved-how')).toHaveText(`marked approved by ${team.owner.email}`)
   await expect(page.getByRole('button', { name: /Signed copy/ })).toHaveCount(0) // nobody signed
-  await expect(page.locator('.seg').getByRole('button', { name: 'sent' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Mark sent', exact: true })).toHaveCount(0)
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.data.approval?.via).toBe('owner')
   const row = (await dbQuote(team.orgId, qid))!
   expect(row.status).toBe('approved')
@@ -73,7 +73,7 @@ test('mark approved on a one-option quote needs no pick, and a later upload cann
     await page.getByRole('button', { name: 'Remove option' }).click()
   }
   await expect(page.locator('.opt-ed')).toHaveCount(1)
-  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
   const sheet = page.getByRole('alertdialog', { name: /Mark quote #\d+ approved/ })
   await expect(sheet.getByRole('radio')).toHaveCount(0)
   await sheet.getByRole('button', { name: /^Mark approved · \$/ }).click()
@@ -88,12 +88,12 @@ test('mark approved on a one-option quote needs no pick, and a later upload cann
 
 test('techs: no mark-approved, no price editing, no custom-priced lines, no backup or cost settings', async ({ page, browser, team }, info) => {
   const qid = await savedQuote(page, team.orgId, `Tech Locked ${rand()}`)
-  await page.locator('.seg').getByRole('button', { name: 'sent' }).click()
+  await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.status).toBe('sent')
   const { page: tp, ctx } = await techPage(browser, team, info)
   await tp.goto(`/q/${qid}`)
   await expect(tp.locator('.opt-ed .total').first()).toHaveText('$799')
-  await expect(tp.locator('.seg').getByRole('button', { name: 'approved' })).toBeDisabled()
+  await expect(tp.getByRole('button', { name: 'Mark approved', exact: true })).toHaveCount(0)
   await tp.locator('.opt-ed .summary').first().click()
   const opt = tp.locator('.opt-ed').first()
   await expect(opt.getByTestId('locked-price').first()).toHaveText('$799')

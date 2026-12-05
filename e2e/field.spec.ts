@@ -55,7 +55,7 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
   await expect(page.getByLabel('Equipment')).toHaveValue(equipmentId)
 
   // The quote offers that equipment; the job and invoice inherit it.
-  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
   await page.getByRole('radio', { name: /High-Cycle/ }).click()
   await page.getByRole('button', { name: /^Mark approved · \$/ }).click()
   await page.getByRole('link', { name: /View job/ }).click()
