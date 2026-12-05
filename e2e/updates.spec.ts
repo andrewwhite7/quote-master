@@ -56,6 +56,11 @@ test('the update check asks the server, which never lets a cache answer', async 
   const r = await request.get('/api/version')
   expect(r.headers()['cache-control']).toContain('no-store')
   expect((await r.json()).id).toBeTruthy()
+  // HttpOnly skew cookie. Clearing it is what lets a parked session's service
+  // worker fetch the newest deploy instead of the one it is pinned to.
+  const cookie = r.headers()['set-cookie'] ?? ''
+  expect(cookie).toContain('__vdpl=')
+  expect(cookie.toLowerCase()).toContain('max-age=0')
 })
 
 test('Check for updates on an old build drops the cached app and reloads', async ({ page }) => {
@@ -65,12 +70,15 @@ test('Check for updates on an old build drops the cached app and reloads', async
   await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer123"}' }))
   await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
   await Promise.all([
-    page.waitForEvent('load'),
+    page.waitForURL((url) => url.searchParams.has('_v')),
     page.getByRole('button', { name: 'Check for updates' }).click(),
   ])
   expect(await page.evaluate(() => (window as unknown as { __old?: boolean }).__old)).toBeUndefined()
-  // The old pre-cache is gone; only what this load fetched is cached again.
-  expect(await cachedEntries(page)).toBeLessThan(before)
+  // The reload is a real page load (cache-busted), not the worker re-serving
+  // the shell it already had. The old pre-cache is gone; the new one may
+  // already have been rebuilt, so the count must not grow.
+  expect(new URL(page.url()).searchParams.has('_v')).toBe(true)
+  expect(await cachedEntries(page)).toBeLessThanOrEqual(before)
 })
 
 // Vercel's skew protection pins a browser to the deployment it last loaded
