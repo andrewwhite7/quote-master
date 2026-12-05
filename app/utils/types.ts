@@ -190,6 +190,13 @@ export interface Settings {
   showMargins: boolean
   /** Company brand color: a key from BRAND_SWATCHES (utils/brand.ts). Missing = navy. */
   brand?: string
+  /**
+   * Company policy: may a warranty be transferred to a new homeowner when
+   * the house sells? Missing/false = warranties end with the original buyer
+   * (the register never promises transferability). Office can flip it in
+   * Settings; the transfer action only appears when it's on.
+   */
+  warrantyTransferable?: boolean
 }
 
 /** What a shared link carries. Costs and internal fields are stripped. */
@@ -236,6 +243,11 @@ export interface Job {
   /** Door/opener being worked on. */
   equipmentId?: string
   invoiceId?: string
+  /**
+   * ISO timestamp of the first entry into completed/invoiced/paid. Lives in
+   * the job's data (no SQL column); warranty coverage counts from this date.
+   */
+  completedAt?: string
   /** Booking confirmation email. */
   confirmation?: { to: string, at: string }
 }
@@ -353,4 +365,89 @@ export interface Photo {
   caption?: string
   takenAt: string
   createdAt: string
+}
+
+// ---------------------------------------------------------------- warranties
+
+/** Component families coverage is tracked in. */
+export type WarrantyComponentCategory =
+  | 'springs' | 'rollers' | 'cables' | 'drums' | 'bearings'
+  | 'hinges' | 'tube' | 'strut' | 'door' | 'opener' | 'other'
+
+export interface WarrantyComponent {
+  /** Stable within the record: the category, or category + equipmentId when a job covers two doors. */
+  key: string
+  category: WarrantyComponentCategory
+  /** Display name, e.g. "Springs (pair)", copied from the sold line. */
+  label: string
+  /** Pricebook item this came from, when known. */
+  catalogId?: string
+  /** Door/opener this component belongs to, when known. */
+  equipmentId?: string
+  /** Months of coverage from the record's startDate. null = lifetime. */
+  termMonths: number | null
+  /** True when termMonths is null because the term is lifetime (vs. unknown). */
+  lifetime: boolean
+  /** YYYY-MM-DD. null when lifetime. */
+  expiresAt: string | null
+  /**
+   * 'none' = sold with explicitly no warranty (e.g. strut). Such rows are
+   * kept so the register can answer "not covered" instead of "no record".
+   * 'manufacturer' = the maker's warranty (openers); no dates are invented.
+   */
+  coverage: 'covered' | 'none' | 'manufacturer'
+  /** Set when a later job replaced this component on the same equipment. */
+  supersededAt?: string
+  supersededByJobId?: string
+  notes?: string
+}
+
+export interface WarrantyClaim {
+  id: string
+  /** ISO timestamp logged. */
+  at: string
+  byUserId: string
+  byName: string
+  /** What the customer reported. */
+  note: string
+  /** Component keys the claim is about. */
+  componentKeys: string[]
+  /** The service job booked for the claim visit, once created. */
+  visitJobId?: string
+  /** Free-text outcome, filled in after the visit. */
+  resolution?: string
+  resolvedAt?: string
+}
+
+/**
+ * One warranty record per job (or per manually entered past job). Component
+ * names and dates only — never prices, costs or totals, so techs can read
+ * coverage without seeing money.
+ */
+export interface WarrantyRecord {
+  id: string
+  source: 'job' | 'manual' | 'housecall'
+  jobId?: string
+  quoteId?: string
+  invoiceId?: string
+  customerId?: string
+  /** Snapshot at install time (same shape as Job.customer). */
+  customer: Customer
+  serviceAddress: string
+  equipmentId?: string
+  /** Name of the sold option, e.g. "Premium Spring Renewal". Blank for manual records until set. */
+  optionName?: string
+  /** Coverage starts: the job's completion date, YYYY-MM-DD. */
+  startDate: string
+  components: WarrantyComponent[]
+  claims: WarrantyClaim[]
+  /** Office notes, including transfer history when a record changes hands. */
+  notes?: string
+  /** Record-level kill switch: coverage denied/voided (mistake, fraud, job deleted). */
+  voidedAt?: string
+  voidReason?: string
+  /** True when any term was hand-edited away from the generated default. */
+  edited?: boolean
+  createdAt: string
+  updatedAt: string
 }
