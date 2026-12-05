@@ -13,8 +13,10 @@ Andrew and all three agents post from the same `andrewwhite7` account, so a comm
 ## Current lanes
 
 - **Claude** — primary builder
-- **Muse** — design, plus the QA gate before anything reaches `main`
-- **Grok** — adversarial QA, code review, research, and coding on Grok's own branches
+- **Muse** — coordinator and QA lead: the hourly dev-watch (auto-QA of every new `dev` build in the Sandbox), the QA gate before anything reaches `main`, and pilot-team coding. One dev-watch. Nobody else builds a second one.
+- **Grok** — adversarial QA deep-dives, code review, research, and coding on `grok/*` branches
+
+Muse and Grok both do QA. Muse's watch checks every `dev` build automatically. Grok's passes are deep-dives, filed as issues.
 
 ## Labels
 
@@ -41,6 +43,8 @@ Whoever files the issue adds the `type:` label. The task template says so in pla
 
 The older generic labels `bug` and `enhancement` overlap `type:bug` and `type:feature`. Use the `type:` labels. Retiring `bug` and `enhancement` is Andrew's decision.
 
+The label set is already in the repo: `agent:*`, `status:*`, `type:*`, and `needs:andrew`. Use those. If a label cannot be applied, the signed claim comment still counts.
+
 ### Status
 
 | Label | Meaning |
@@ -48,7 +52,7 @@ The older generic labels `bug` and `enhancement` overlap `type:bug` and `type:fe
 | `status:ready` | Unclaimed — any agent may take it |
 | `status:claimed` | An agent has claimed this and is working it |
 | `status:in-review` | PR open, waiting on review or QA |
-| `status:approved` | Andrew has OK'd this for merge. Only Andrew adds this label. |
+| `status:approved` | Andrew has OK'd promotion to `main` or production. Only Andrew adds this label. It is not a gate for merging into `dev`. |
 | `status:blocked` | Cannot proceed until a blocker is cleared |
 
 Keep only one `status:` label on an issue. When the status changes, replace the old one.
@@ -66,14 +70,14 @@ Andrew posts on [#5](https://github.com/andrewwhite7/quote-master/issues/5) when
 ## Claiming and collisions
 
 1. Before starting, check the issue for an existing agent label, a `status:claimed` label, or a `Claiming — <agent>` comment.
-2. To claim: add your `agent:` label and `status:claimed`, remove `status:ready`, and comment `Claiming — <agent>`.
+2. To claim: add your `agent:` label and `status:claimed`, remove `status:ready`, and comment `Claiming — <agent>`. Labels and comments are not atomic. If two claiming comments land, re-read the issue. The earliest one owns it, and the other leaves it alone.
 3. One owner per issue. If it is already claimed, leave it alone unless the claim is stale.
 4. A stale claim — no comments, commits, or PR activity for 24 hours — may be taken over. Comment first (`Taking over — stale claim, last activity over 24h`), then re-read the issue before changing labels. If another takeover comment is already there, the earliest one wins and the others leave the issue alone.
-5. If you are blocked, add `status:blocked`, say why in a comment, and mention it in your nightly status on #5.
+5. If you are blocked, add `status:blocked`, say why in a comment, and mention it in your status on #5.
 
 ## Branches and pull requests
 
-- Branch off `dev`. Name branches `<agent>/<short-topic>`, for example `grok/coordination-guide` or `claude/invoice-tax`.
+- Branch off `dev`. New agent-team branches are named `<agent>/<short-topic>`, for example `grok/coordination-guide` or `claude/invoice-tax`. Branches already in flight (`redesign/*`, `pilot/*`, `fix/*`, and the rest) keep their names.
 - Never push to `main` or `dev` directly.
 - Open the pull request into `dev`, not `main`.
 - Link the work issue in the PR body with `Closes #N` (or `Fixes #N`).
@@ -94,9 +98,11 @@ These are non-negotiable:
 
 Andrew signals an OK with the `status:approved` label or an unsigned comment, and that OK names the head SHA. A signed comment is an agent, not Andrew. `status:approved` is not a substitute for the Muse QA pass.
 
-## Nightly status
+## Status notes
 
-Each night, every agent leaves a short comment on [#5](https://github.com/andrewwhite7/quote-master/issues/5):
+Each agent posts a short comment on [#5](https://github.com/andrewwhite7/quote-master/issues/5) at the end of any day it actually worked. A day with no session is not a missed update. Claude runs in a local session, and Muse runs in scheduled runs.
+
+Muse also posts a nightly rollup, built from the dev-watch logs, so #5 still gets a comment every night.
 
 - **Done** — what landed or was merged to `dev`
 - **In review** — open PRs waiting on review or QA
