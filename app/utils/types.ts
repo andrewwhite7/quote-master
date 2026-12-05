@@ -11,6 +11,13 @@ export interface LineItem {
   catalogId?: string
   variantId?: string
   /**
+   * The warranty term sold on this line, in months (null = lifetime,
+   * 0 = explicitly no warranty). Copied from the pricebook item when the
+   * line is created; undefined = no term was stated for this line. The
+   * warranty register reads this — it never invents a term.
+   */
+  warrantyMonths?: number | null
+  /**
    * Set when a tech added this. Techs can change or remove only what they
    * added; anything the office put on the quote they can't reduce.
    */
@@ -30,6 +37,14 @@ export interface QuoteOption {
   features: string[]
   /** e.g. "5-year spring warranty". Shown as a badge under the price. */
   warranty?: string
+  /**
+   * Structured warranty terms sold with this option, by part family
+   * (months; null = lifetime; 0 = explicitly no coverage). Company data —
+   * set on the template/option, never derived from the option's name.
+   * Absent family = the option states no term for it; parts then inherit
+   * the springs term unless parts is set (0 stops inheritance).
+   */
+  warrantyTerms?: WarrantyOptionTerms
   items: LineItem[]
   /**
    * Set when a tech added this. Techs can change or remove only what they
@@ -70,6 +85,13 @@ export interface CatalogItem {
   unit?: string
   /** Copied onto an option when this item is added and the option has no warranty yet. */
   warranty?: string
+  /**
+   * This item's warranty term in months (null = lifetime, 0 = explicitly
+   * no warranty). Undefined = no term stated. Copied onto line items when
+   * the item is added to a quote; the warranty register reads it from the
+   * sold line.
+   */
+  warrantyMonths?: number | null
   /** If present, you pick one when adding the item; its price replaces the base price. */
   variants?: Variant[]
 }
@@ -85,6 +107,8 @@ export interface AddOn {
   /** Pricebook item this came from (lets the server check a tech's price). */
   catalogId?: string
   variantId?: string
+  /** The pricebook item's warranty term in months (null = lifetime), carried onto the job line when chosen. */
+  warrantyMonths?: number | null
   /**
    * Set when a tech added this. Techs can change or remove only what they
    * added; anything the office put on the quote they can't reduce.
@@ -194,6 +218,13 @@ export interface Settings {
   closedDays?: number[]
   /** Public URL of the company logo (utils/logo.ts). Missing = no logo. */
   logo?: string
+  /**
+   * Company policy: may a warranty be transferred to a new homeowner when
+   * the house sells? Missing/false = warranties end with the original buyer
+   * (the register never promises transferability). Office can flip it in
+   * Settings; the transfer action only appears when it's on.
+   */
+  warrantyTransferable?: boolean
 }
 
 /** What a shared link carries. Costs and internal fields are stripped. */
@@ -240,6 +271,11 @@ export interface Job {
   /** Door/opener being worked on. */
   equipmentId?: string
   invoiceId?: string
+  /**
+   * ISO timestamp of the first entry into completed/invoiced/paid. Lives in
+   * the job's data (no SQL column); warranty coverage counts from this date.
+   */
+  completedAt?: string
   /** Booking confirmation email. */
   confirmation?: { to: string, at: string }
 }
@@ -357,4 +393,99 @@ export interface Photo {
   caption?: string
   takenAt: string
   createdAt: string
+}
+
+// ---------------------------------------------------------------- warranties
+
+/**
+ * An option's sold warranty terms, by part family. Months of coverage;
+ * null = lifetime; 0 = explicitly no coverage for that family.
+ */
+export interface WarrantyOptionTerms {
+  springs?: number | null
+  rollers?: number | null
+  parts?: number | null
+}
+
+/** Component families coverage is tracked in. */
+export type WarrantyComponentCategory =
+  | 'springs' | 'rollers' | 'cables' | 'drums' | 'bearings'
+  | 'hinges' | 'tube' | 'strut' | 'door' | 'opener' | 'other'
+
+export interface WarrantyComponent {
+  /** Stable within the record: the category, or category + equipmentId when a job covers two doors. */
+  key: string
+  category: WarrantyComponentCategory
+  /** Display name, e.g. "Springs (pair)", copied from the sold line. */
+  label: string
+  /** Pricebook item this came from, when known. */
+  catalogId?: string
+  /** Door/opener this component belongs to, when known. */
+  equipmentId?: string
+  /** Months of coverage from the record's startDate. null = lifetime. */
+  termMonths: number | null
+  /** True when termMonths is null because the term is lifetime (vs. unknown). */
+  lifetime: boolean
+  /** YYYY-MM-DD. null when lifetime. */
+  expiresAt: string | null
+  /**
+   * 'none' = sold with explicitly no warranty (e.g. strut). Such rows are
+   * kept so the register can answer "not covered" instead of "no record".
+   * 'manufacturer' = the maker's warranty (openers); no dates are invented.
+   */
+  coverage: 'covered' | 'none' | 'manufacturer'
+  /** Set when a later job replaced this component on the same equipment. */
+  supersededAt?: string
+  supersededByJobId?: string
+  notes?: string
+}
+
+export interface WarrantyClaim {
+  id: string
+  /** ISO timestamp logged. */
+  at: string
+  byUserId: string
+  byName: string
+  /** What the customer reported. */
+  note: string
+  /** Component keys the claim is about. */
+  componentKeys: string[]
+  /** The service job booked for the claim visit, once created. */
+  visitJobId?: string
+  /** Free-text outcome, filled in after the visit. */
+  resolution?: string
+  resolvedAt?: string
+}
+
+/**
+ * One warranty record per job (or per manually entered past job). Component
+ * names and dates only — never prices, costs or totals, so techs can read
+ * coverage without seeing money.
+ */
+export interface WarrantyRecord {
+  id: string
+  source: 'job' | 'manual' | 'housecall'
+  jobId?: string
+  quoteId?: string
+  invoiceId?: string
+  customerId?: string
+  /** Snapshot at install time (same shape as Job.customer). */
+  customer: Customer
+  serviceAddress: string
+  equipmentId?: string
+  /** Name of the sold option, e.g. "Premium Spring Renewal". Blank for manual records until set. */
+  optionName?: string
+  /** Coverage starts: the job's completion date, YYYY-MM-DD. */
+  startDate: string
+  components: WarrantyComponent[]
+  claims: WarrantyClaim[]
+  /** Office notes, including transfer history when a record changes hands. */
+  notes?: string
+  /** Record-level kill switch: coverage denied/voided (mistake, fraud, job deleted). */
+  voidedAt?: string
+  voidReason?: string
+  /** True when any term was hand-edited away from the generated default. */
+  edited?: boolean
+  createdAt: string
+  updatedAt: string
 }

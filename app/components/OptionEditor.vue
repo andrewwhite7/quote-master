@@ -46,6 +46,20 @@ function toggleRecommend(on: boolean) {
   o.value.badge = on ? 'Most popular' : ''
   if (on) emit('highlight')
 }
+
+/** Structured warranty terms sold with this option (what the register records). */
+const TERM_CHOICES = [['', 'Not stated'], ['0', 'No warranty'], ['12', '1 year'], ['24', '2 years'], ['36', '3 years'], ['60', '5 years'], ['120', '10 years'], ['lifetime', 'Lifetime']] as const
+const TERM_FAMILIES = [['springs', 'Springs'], ['rollers', 'Rollers'], ['parts', 'Other parts']] as const
+const termOf = (fam: 'springs' | 'rollers' | 'parts') => {
+  const v = o.value.warrantyTerms?.[fam]
+  return v === undefined ? '' : v === null ? 'lifetime' : String(v)
+}
+const setTerm = (fam: 'springs' | 'rollers' | 'parts', v: string) => {
+  const terms = { ...(o.value.warrantyTerms ?? {}) }
+  if (v === '') delete terms[fam]
+  else terms[fam] = v === 'lifetime' ? null : Number(v)
+  o.value.warrantyTerms = Object.keys(terms).length ? terms : undefined
+}
 function removeOption() {
   confirmingRemove.value = true
 }
@@ -122,6 +136,16 @@ function onQty(it: LineItem, e: Event, done: boolean) {
         </div>
         <input :id="`warranty-${o.id}`" v-model="o.warranty" class="input" placeholder="e.g. 5-year spring warranty">
       </div>
+      <template v-if="can.manage">
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+          <label v-for="[fam, label] in TERM_FAMILIES" :key="fam" class="field"><span>{{ label }} term</span>
+            <select class="input" :value="termOf(fam)" @change="setTerm(fam, ($event.target as HTMLSelectElement).value)">
+              <option v-for="[v, l] in TERM_CHOICES" :key="v" :value="v">{{ l }}</option>
+            </select>
+          </label>
+        </div>
+        <div class="muted" style="font-size:12px;margin-top:-6px">Register terms for this option. “Not stated” falls back to each part's own pricebook term — and records no coverage when a part has none.</div>
+      </template>
       <label class="toggle">
         <input type="checkbox" :checked="!!o.badge" @change="toggleRecommend(($event.target as HTMLInputElement).checked)">
         Recommend this option (only one per quote)

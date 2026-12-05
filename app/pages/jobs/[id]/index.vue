@@ -6,11 +6,12 @@ import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
 import { balanceOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { digits } from '~/utils/customers'
+import { currentCoverageForEquipment, warrantyIdForJob } from '~/utils/warranty'
 
 definePageMeta({ layout: false })
 const route = useRoute()
 const router = useRouter()
-const { state, invoiceJob, deleteJob } = useStore()
+const { state, invoiceJob, deleteJob, ensureWarrantiesForJob } = useStore()
 const { can } = useSession()
 const { sendConfirmation } = useJobs()
 const toast = useAppToast()
@@ -21,6 +22,14 @@ const equipment = computed(() => job.value?.equipmentId ? state.equipment.find((
 const quote = computed(() => job.value?.quoteId ? state.quotes.find((q) => q.id === job.value!.quoteId) : undefined)
 const total = computed(() => job.value ? jobTotal(job.value) : 0)
 const tel = computed(() => job.value && digits(job.value.customer.phone))
+/** This job's own warranty record, once the work is completed. */
+const warrantyRecord = computed(() => job.value ? state.warranties.find((r) => r.id === warrantyIdForJob(job.value!.id)) : undefined)
+/** Coverage from earlier jobs on this same door — what a tech in the driveway needs before charging for a part. */
+const existingCoverage = computed(() => {
+  const j = job.value
+  if (!j?.equipmentId || (j.status !== 'scheduled' && j.status !== 'in_progress')) return []
+  return currentCoverageForEquipment(state.warranties.filter((r) => r.jobId !== j.id), j.equipmentId)
+})
 const mapUrl = computed(() => job.value?.serviceAddress ? `https://maps.apple.com/?q=${encodeURIComponent(job.value.serviceAddress)}` : '')
 /** Closed-day warning, in the company's own name (settings), never a hard-coded one. */
 const onClosedDay = computed(() => !!job.value && isClosedDay(job.value.scheduledDate, closedDaysOf(state.settings)))
@@ -34,6 +43,7 @@ function setStatus(s: JobStatus) {
   if (!job.value) return
   job.value.status = s
   job.value.updatedAt = new Date().toISOString()
+  if (s === 'completed') ensureWarrantiesForJob(job.value)
 }
 function completeAndInvoice() {
   const inv = invoiceJob(job.value!)
@@ -137,6 +147,20 @@ async function confirmAgain() {
           <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
       </div>
+
+      <template v-if="warrantyRecord || existingCoverage.length">
+        <div class="section-title">Warranty</div>
+        <div class="list">
+          <NuxtLink v-if="warrantyRecord" :to="`/warranties/${warrantyRecord.id}`" class="list-row">
+            <span class="grow"><strong>Coverage from this job</strong><div style="margin-top:6px"><WarrantyChips :record="warrantyRecord" /></div></span>
+            <span class="chev">›</span>
+          </NuxtLink>
+          <NuxtLink v-for="cov in existingCoverage" :key="cov.component.key + cov.record.id" :to="`/warranties/${cov.record.id}`" class="list-row">
+            <span class="grow"><strong>Existing coverage on this door</strong><div class="sub">From an earlier job — don't charge for a covered part</div><div style="margin-top:6px"><WarrantyChips :record="cov.record" /></div></span>
+            <span class="chev">›</span>
+          </NuxtLink>
+        </div>
+      </template>
 
       <div class="section-title">Work</div>
       <div class="list">

@@ -1,11 +1,13 @@
 import { reactive, readonly, ref, watch, toRaw } from 'vue'
-import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
+import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal } from '~/utils/helpers'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
+import { ensureWarrantyRecord, planWarrantyBackfill } from '~/utils/warranty'
+import { dayKey } from '~/utils/jobs'
 import type { Membership } from './useSession'
 
 // The app reads and writes a local copy of the company's data (localStorage,
@@ -22,12 +24,13 @@ interface State {
   invoices: Invoice[]
   equipment: Equipment[]
   photos: Photo[]
+  warranties: WarrantyRecord[]
   settings: Settings
 }
 
-const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos', 'settings'] as const
+const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos', 'warranties', 'settings'] as const
 /** Keys used before sign-in existed. Adopted by the first company signed into on this device. */
-const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', jobs: 'qm.jobs', invoices: 'qm.invoices', equipment: 'qm.equipment', photos: 'qm.photos', settings: 'qm.settings' }
+const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', jobs: 'qm.jobs', invoices: 'qm.invoices', equipment: 'qm.equipment', photos: 'qm.photos', warranties: 'qm.warranties', settings: 'qm.settings' }
 
 let state: State | null = null
 let sync: Sync | null = null
@@ -87,6 +90,7 @@ export function initStore(m: Membership) {
     invoices: read<Invoice[]>(k('invoices')) ?? [],
     equipment: read<Equipment[]>(k('equipment')) ?? [],
     photos: read<Photo[]>(k('photos')) ?? [],
+    warranties: read<WarrantyRecord[]>(k('warranties')) ?? [],
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
   })
   state = s
@@ -162,7 +166,7 @@ export function initStore(m: Membership) {
   })
   // Quotes written before Customers existed (or on a device that hasn't seen
   // the customer yet) get linked to a saved customer. Runs after every sync.
-  const link = () => { linkUnsavedCustomers(s); settleJobs(s) }
+  const link = () => { linkUnsavedCustomers(s); settleJobs(s); reconcileWarranties(s) }
   stops.push(watch(() => sync?.status.lastSynced, link))
   sync.run().then(link)
 
@@ -174,7 +178,7 @@ export function initStore(m: Membership) {
 export function closeStore(wipe = false) {
   stops.splice(0).forEach((f) => f())
   if (wipe && state) {
-    for (const collection of ['quotes', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos'] as const) state[collection].splice(0)
+    for (const collection of ['quotes', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos', 'warranties'] as const) state[collection].splice(0)
     for (const id of Object.keys(state.activity)) delete state.activity[id]
   }
   if (wipe && currentOrg) {
@@ -251,6 +255,40 @@ function settleJobs(s: State) {
   }
 }
 
+/**
+ * Generate a completed job's warranty record (utils/warranty.ts does the
+ * work; this owns the state change). Idempotent: a job that already has a
+ * record — even a voided one — is never regenerated, so voiding sticks.
+ * Never stamps the job: completion dates are written by the completion
+ * paths (ensureWarrantiesForJob) and the one-time backfill plan, not by
+ * a pass that runs after every sync.
+ */
+function generateForJob(s: State, j: Job): WarrantyRecord | undefined {
+  const quote = j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined
+  const res = ensureWarrantyRecord(s.warranties, j, quote, s.catalog, new Date().toISOString())
+  if (res.created) s.warranties = res.records
+  return res.record
+}
+
+/**
+ * Jobs completed before the register existed, or completed on another
+ * device, get their record here. Runs alongside the other load-time
+ * fixups, after every sync — the plan is pure and one-time, so repeat
+ * runs write nothing (no re-stamped jobs, no re-upload churn).
+ */
+function reconcileWarranties(s: State) {
+  const plan = planWarrantyBackfill(
+    s.jobs, s.warranties,
+    (j) => (j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined),
+    s.catalog, new Date().toISOString(),
+  )
+  for (const stamp of plan.stamps) {
+    const j = s.jobs.find((x) => x.id === stamp.jobId)
+    if (j && !j.completedAt) j.completedAt = stamp.completedAt
+  }
+  if (plan.created.length) s.warranties = plan.records
+}
+
 /** One-time cleanup for data made before options had a warranty field. */
 function migrateWarranties(s: State) {
   const editable = [...s.templates.flatMap((t) => t.options), ...s.quotes.filter((q) => q.status === 'draft').flatMap((q) => q.options)]
@@ -265,8 +303,8 @@ function migrateWarranties(s: State) {
 }
 
 const addOnFromCatalog = (c: CatalogItem, variantId?: string): AddOn => {
-  const { name, description, price, cost, catalogId, variantId: v } = lineFromCatalog(c, variantId)
-  return { id: uid(), name, description, price, cost, selected: false, catalogId, variantId: v }
+  const { name, description, price, cost, catalogId, variantId: v, warrantyMonths } = lineFromCatalog(c, variantId)
+  return { id: uid(), name, description, price, cost, selected: false, catalogId, variantId: v, ...(warrantyMonths !== undefined ? { warrantyMonths } : {}) }
 }
 
 export function useStore() {
@@ -336,13 +374,18 @@ export function useStore() {
     // keep the copied customer details.
     const jobs = s.jobs.filter((j) => j.customerId === id)
     const invoices = s.invoices.filter((invoice) => invoice.customerId === id)
+    const warranties = s.warranties.filter((r) => r.customerId === id)
     for (const job of jobs) job.customerId = undefined
     for (const invoice of invoices) invoice.customerId = undefined
+    // Warranty records keep their customer snapshot, so the register still
+    // answers when that customer calls; only the live link is dropped.
+    for (const r of warranties) r.customerId = undefined
     const equipmentUndos = s.equipment.filter((item) => item.customerId === id).map((item) => deleteEquipment(item.id))
     return () => {
       if (!s.customers.some((c) => c.id === id)) s.customers.splice(Math.min(i, s.customers.length), 0, removed!)
       for (const job of jobs) job.customerId = id
       for (const invoice of invoices) invoice.customerId = id
+      for (const r of warranties) r.customerId = id
       for (const undo of equipmentUndos.reverse()) undo()
     }
   }
@@ -450,7 +493,7 @@ export function useStore() {
     const extras = q.approval ? q.addOns.filter((x) => q.approval!.addOnIds.includes(x.id)) : q.addOns.filter((x) => x.selected)
     const items: LineItem[] = [
       ...(opt?.items ?? []).map((i) => ({ ...structuredClone(toRaw(i)), id: uid() })),
-      ...extras.map((x) => ({ id: uid(), name: x.name, description: x.description, qty: 1, price: x.price, cost: x.cost })),
+      ...extras.map((x) => ({ id: uid(), name: x.name, description: x.description, qty: 1, price: x.price, cost: x.cost, ...(x.warrantyMonths !== undefined ? { warrantyMonths: x.warrantyMonths } : {}) })),
     ]
     const description = [q.title, opt && [opt.tier, opt.name].filter(Boolean).join(' · ')].filter(Boolean).join(': ')
     return { items, description }
@@ -522,7 +565,7 @@ export function useStore() {
   /** Make the invoice for a job (once). Marks the job Invoiced. */
   function invoiceJob(j: Job): Invoice {
     const existing = j.invoiceId ? s.invoices.find((i) => i.id === j.invoiceId) : undefined
-    if (existing) return existing
+    if (existing) { ensureWarrantiesForJob(j); return existing }
     const now = new Date().toISOString()
     const items = j.items.map((i) => ({ ...structuredClone(toRaw(i)), id: uid() }))
     const inv: Invoice = {
@@ -536,7 +579,49 @@ export function useStore() {
     j.invoiceId = inv.id
     j.status = 'invoiced'
     j.updatedAt = now
+    ensureWarrantiesForJob(j)
     return s.invoices[0]!
+  }
+  // ---------------------------------------------------------- warranties
+  /**
+   * A job reached completed work: stamp when, and generate its warranty
+   * record. Safe to call on every completion path — generation is
+   * idempotent and a job that installed nothing warrantable gets no record.
+   */
+  function ensureWarrantiesForJob(j: Job): WarrantyRecord | undefined {
+    if (!j.completedAt) j.completedAt = new Date().toISOString()
+    return generateForJob(s, j)
+  }
+  /** Insert or replace a warranty record (manual create, backfill, office edits). */
+  function saveWarrantyRecord(rec: WarrantyRecord): WarrantyRecord {
+    rec.updatedAt = new Date().toISOString()
+    const i = s.warranties.findIndex((r) => r.id === rec.id)
+    if (i >= 0) s.warranties.splice(i, 1, rec)
+    else s.warranties.unshift(rec)
+    return rec
+  }
+  function addWarrantyClaim(rec: WarrantyRecord, claim: WarrantyClaim): WarrantyClaim {
+    rec.claims.push(claim)
+    rec.updatedAt = new Date().toISOString()
+    return claim
+  }
+  /** Void a record (office only in the UI): coverage denied, history kept. */
+  function voidWarranty(rec: WarrantyRecord, reason: string) {
+    rec.voidedAt = new Date().toISOString()
+    rec.voidReason = reason
+    rec.updatedAt = rec.voidedAt
+  }
+  /**
+   * Hand a record to a new homeowner when the house sells. Only offered in
+   * the UI when the company policy setting allows transfers; the service
+   * address stays — the door didn't move.
+   */
+  function transferWarranty(rec: WarrantyRecord, c: SavedCustomer) {
+    const note = `Transferred from ${rec.customer.name || 'the original buyer'} on ${dayKey()}`
+    rec.customerId = c.id
+    rec.customer = pickDetails(c)
+    rec.notes = [rec.notes, note].filter(Boolean).join('\n')
+    rec.updatedAt = new Date().toISOString()
   }
   // ---------------------------------------------------------- equipment
   const equipmentFor = (customerId: string) => s.equipment.filter((e) => e.customerId === customerId)
@@ -650,6 +735,7 @@ export function useStore() {
     mergeIn(s.quotes, d.quotes)
     mergeIn(s.templates, d.templates)
     mergeIn(s.catalog, d.catalog)
+    mergeIn(s.warranties, d.warranties)
     // Assign in place: pages hold a reference to the settings object.
     const { nextNumber: _n, ...rest } = d.settings ?? {}
     Object.assign(s.settings, rest)
@@ -668,6 +754,7 @@ export function useStore() {
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
     blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
+    ensureWarrantiesForJob, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }

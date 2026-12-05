@@ -26,6 +26,7 @@ export function navItems(can: { manage: boolean }): NavItem[] {
       { to: '/pricebook', label: 'Pricebook', icon: 'i-lucide-book-open', side: true, more: true, hint: 'Items, prices and templates', match: starts('/pricebook', '/templates') },
     ] : []),
     { to: '/team', label: 'Team', icon: 'i-lucide-users-round', side: true, more: true, hint: can.manage ? 'Add techs, change roles' : 'Who is on the team', match: starts('/team') },
+    { to: '/warranties', label: 'Warranties', icon: 'i-lucide-shield-check', side: true, more: true, hint: 'Coverage lookup and claims', match: starts('/warranties') },
     { to: '/settings', label: 'Settings', icon: 'i-lucide-settings', side: true, more: true, hint: 'Business, brand, appearance, sync', match: starts('/settings') },
     { to: '/deleted', label: 'Recently deleted', icon: 'i-lucide-trash-2', side: true, more: true, hint: 'Bring back a quote', match: starts('/deleted') },
   ]
