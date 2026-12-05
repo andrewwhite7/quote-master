@@ -23,11 +23,11 @@
 
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
+import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template, WarrantyRecord } from './types'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
 
-type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices' | 'equipment' | 'photos'
+type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices' | 'equipment' | 'photos' | 'warranties'
 /** Tables whose rows get a number from the server (proposed by the device). */
 const numbered = (t: Table) => t === 'quotes' || t === 'invoices'
 /** Only owners/admins upload these; everyone uploads quotes and customers. */
@@ -48,6 +48,7 @@ export interface SyncState {
   invoices: Invoice[]
   equipment: Equipment[]
   photos: Photo[]
+  warranties: WarrantyRecord[]
   settings: Settings
 }
 
@@ -65,9 +66,9 @@ interface Meta {
   rev?: Partial<Record<Table, Record<string, number>>>
 }
 
-const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos']
+const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos', 'warranties']
 /** Pull/push order: what others refer to goes first. */
-const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'equipment', 'quotes', 'jobs', 'invoices', 'photos']
+const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'equipment', 'quotes', 'jobs', 'warranties', 'invoices', 'photos']
 
 /**
  * Every database call gives up after 20s. Bad signal can leave a request
@@ -613,6 +614,7 @@ export class Sync {
     if (table === 'invoices') return this.s.invoices
     if (table === 'equipment') return this.s.equipment
     if (table === 'photos') return this.s.photos
+    if (table === 'warranties') return this.s.warranties
     return table === 'quotes' ? this.s.quotes : table === 'catalog_items' ? this.s.catalog : this.s.templates
   }
 
@@ -658,14 +660,14 @@ export class Sync {
         // Devices that synced before customers existed: start customers fresh.
         if (!m.synced.customers) { m.synced.customers = {}; delete m.lastPull.customers }
         // Devices that synced before these existed: start them fresh.
-        for (const t of ['jobs', 'invoices', 'equipment', 'photos'] as const) if (!m.synced[t]) { m.synced[t] = {}; delete m.lastPull[t] }
+        for (const t of ['jobs', 'invoices', 'equipment', 'photos', 'warranties'] as const) if (!m.synced[t]) { m.synced[t] = {}; delete m.lastPull[t] }
         // Devices that synced before revisions: download quotes, jobs and
         // invoices once more to learn each one's revision.
         if (!m.rev) { m.rev = {}; for (const t of REV) delete m.lastPull[t] }
         return m
       }
     } catch { /* fall through */ }
-    return { first: true, lastPull: {}, rev: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }, settings: '' }
+    return { first: true, lastPull: {}, rev: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {}, warranties: {} }, settings: '' }
   }
 
   private saveMeta() {
