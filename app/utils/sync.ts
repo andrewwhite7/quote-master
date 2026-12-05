@@ -10,12 +10,12 @@
 // here and is marked deleted in the database (never hard-deleted).
 //
 // Conflicts (same record edited on two devices before either synced): quotes,
-// jobs and invoices carry a revision the server bumps on every change, and an
-// upload names the revision its copy is based on. If someone else saved since,
-// the server skips it; this device downloads the newer copy, puts its own
-// changes on top (merge3: both sides' changes kept, this device wins where
-// both changed the same value) and uploads again. Other tables: the device
-// that uploads last wins.
+// jobs, invoices and warranties carry a revision the server bumps on every
+// change, and an upload names the revision its copy is based on. If someone
+// else saved since, the server skips it; this device downloads the newer
+// copy, puts its own changes on top (merge3: both sides' changes kept, this
+// device wins where both changed the same value) and uploads again. Other
+// tables: the device that uploads last wins.
 //
 // First sync of a device: records that exist in the database replace the
 // local copy; records only on this device (e.g. quotes made before sign-in)
@@ -34,7 +34,7 @@ const numbered = (t: Table) => t === 'quotes' || t === 'invoices'
 const managerOnly = (t: Table) => t === 'catalog_items' || t === 'templates'
 type Item = { id: string }
 /** Tables with server revisions (see the comment at the top). */
-const REV: Table[] = ['quotes', 'jobs', 'invoices']
+const REV: Table[] = ['quotes', 'jobs', 'invoices', 'warranties']
 const hasRev = (t: Table) => REV.includes(t)
 
 export interface SyncState {
@@ -517,6 +517,17 @@ export class Sync {
             if (result.error) { error = result.error; break }
             data.push(...((result.data ?? []) as typeof data))
           }
+        } else if (!this.canManage && table === 'warranties') {
+          // Techs write warranties only through the claims-only merge
+          // function: terms, voids and transfers are office-only at the
+          // database level, not just hidden in their screens.
+          for (const row of rows) {
+            const result = await this.db.rpc('tech_upsert_warranty', {
+              p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+            }).abortSignal(limit())
+            if (result.error) { error = result.error; break }
+            data.push(...((result.data ?? []) as typeof data))
+          }
         } else {
           const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
             .select(table === 'quotes' || table === 'invoices' ? 'id, number, data, rev' : hasRev(table) ? 'id, rev' : 'id')
@@ -578,6 +589,8 @@ export class Sync {
           error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
         } else if (!this.canManage && table === 'jobs') {
           error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
+        } else if (!this.canManage && table === 'warranties') {
+          error = (await this.db.rpc('tech_delete_warranties', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
         } else {
           error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())).error
         }
@@ -664,6 +677,9 @@ export class Sync {
         // Devices that synced before revisions: download quotes, jobs and
         // invoices once more to learn each one's revision.
         if (!m.rev) { m.rev = {}; for (const t of REV) delete m.lastPull[t] }
+        // Devices that synced warranties before warranties had revisions:
+        // download them once more to learn each one's revision.
+        if (m.rev && !('warranties' in m.rev)) { m.rev.warranties = {}; delete m.lastPull.warranties }
         return m
       }
     } catch { /* fall through */ }

@@ -6,7 +6,7 @@ import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
-import { ensureWarrantyRecord, warrantyIdForJob } from '~/utils/warranty'
+import { ensureWarrantyRecord, planWarrantyBackfill } from '~/utils/warranty'
 import { dayKey } from '~/utils/jobs'
 import type { Membership } from './useSession'
 
@@ -259,11 +259,11 @@ function settleJobs(s: State) {
  * Generate a completed job's warranty record (utils/warranty.ts does the
  * work; this owns the state change). Idempotent: a job that already has a
  * record — even a voided one — is never regenerated, so voiding sticks.
+ * Never stamps the job: completion dates are written by the completion
+ * paths (ensureWarrantiesForJob) and the one-time backfill plan, not by
+ * a pass that runs after every sync.
  */
 function generateForJob(s: State, j: Job): WarrantyRecord | undefined {
-  // Jobs finished before completedAt existed keep their last-edit date as
-  // the best available completion date; the office can correct the record.
-  if (!j.completedAt && (j.status === 'completed' || j.status === 'invoiced' || j.status === 'paid')) j.completedAt = j.updatedAt
   const quote = j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined
   const res = ensureWarrantyRecord(s.warranties, j, quote, s.catalog, new Date().toISOString())
   if (res.created) s.warranties = res.records
@@ -273,14 +273,20 @@ function generateForJob(s: State, j: Job): WarrantyRecord | undefined {
 /**
  * Jobs completed before the register existed, or completed on another
  * device, get their record here. Runs alongside the other load-time
- * fixups, after every sync.
+ * fixups, after every sync — the plan is pure and one-time, so repeat
+ * runs write nothing (no re-stamped jobs, no re-upload churn).
  */
 function reconcileWarranties(s: State) {
-  for (const j of s.jobs) {
-    if (j.status !== 'completed' && j.status !== 'invoiced' && j.status !== 'paid') continue
-    if (s.warranties.some((r) => r.id === warrantyIdForJob(j.id))) continue
-    generateForJob(s, j)
+  const plan = planWarrantyBackfill(
+    s.jobs, s.warranties,
+    (j) => (j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined),
+    s.catalog, new Date().toISOString(),
+  )
+  for (const stamp of plan.stamps) {
+    const j = s.jobs.find((x) => x.id === stamp.jobId)
+    if (j && !j.completedAt) j.completedAt = stamp.completedAt
   }
+  if (plan.created.length) s.warranties = plan.records
 }
 
 /** One-time cleanup for data made before options had a warranty field. */
@@ -297,8 +303,8 @@ function migrateWarranties(s: State) {
 }
 
 const addOnFromCatalog = (c: CatalogItem, variantId?: string): AddOn => {
-  const { name, description, price, cost, catalogId, variantId: v } = lineFromCatalog(c, variantId)
-  return { id: uid(), name, description, price, cost, selected: false, catalogId, variantId: v }
+  const { name, description, price, cost, catalogId, variantId: v, warrantyMonths } = lineFromCatalog(c, variantId)
+  return { id: uid(), name, description, price, cost, selected: false, catalogId, variantId: v, ...(warrantyMonths !== undefined ? { warrantyMonths } : {}) }
 }
 
 export function useStore() {
@@ -487,7 +493,7 @@ export function useStore() {
     const extras = q.approval ? q.addOns.filter((x) => q.approval!.addOnIds.includes(x.id)) : q.addOns.filter((x) => x.selected)
     const items: LineItem[] = [
       ...(opt?.items ?? []).map((i) => ({ ...structuredClone(toRaw(i)), id: uid() })),
-      ...extras.map((x) => ({ id: uid(), name: x.name, description: x.description, qty: 1, price: x.price, cost: x.cost })),
+      ...extras.map((x) => ({ id: uid(), name: x.name, description: x.description, qty: 1, price: x.price, cost: x.cost, ...(x.warrantyMonths !== undefined ? { warrantyMonths: x.warrantyMonths } : {}) })),
     ]
     const description = [q.title, opt && [opt.tier, opt.name].filter(Boolean).join(' · ')].filter(Boolean).join(': ')
     return { items, description }
