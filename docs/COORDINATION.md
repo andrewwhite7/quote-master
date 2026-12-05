@@ -110,6 +110,25 @@ Andrew posts on [#5](https://github.com/andrewwhite7/quote-master/issues/5) when
 - PR description should include: what changed, why, how to test (QA Sandbox only), any migration or risk notes, and the linked issue.
 - Anyone — Andrew or any agent — may merge a pull request into `dev`. There is no extra gate on `dev`. Copilot and Codex do not merge; the coordinator merges their pull requests after review and QA. Nightly **Done** counts what has landed on `dev`.
 
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request into `dev` and on every push to `dev`. It installs dependencies, typechecks, runs unit tests, builds, and runs Playwright on Chromium and WebKit.
+
+QA starts only once CI is green. A red check, or a workflow that is still running, is not ready for QA.
+
+Playwright uses the dev Supabase project only (`cotooydvktvngmtwahmg`). Each worker creates a throwaway company and deletes it. The QA sign-in spec uses the QA Sandbox company. The production project (`jsmzrhfyskidhjndpmzv`) is refused. Until the secrets below exist, the Playwright jobs finish green and post a notice that the browser suite did not run. That notice is not a QA pass for the browser suite. Once the secrets are set, a green Playwright job is part of CI being green.
+
+Copy the values from the dev project only (Supabase dashboard → quote-master-dev → Project Settings → API Keys, or the project's Connect dialog). There is no separate Settings → API page. Never use the production project, and never paste a value into the repo, a pull request, or a comment.
+
+| Secret | Where to copy it |
+| --- | --- |
+| `SUPABASE_URL` | Project URL on the dev project's API Keys / Connect screen. It must contain `cotooydvktvngmtwahmg`. |
+| `SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_...`) on that same screen. This is the public key the app embeds. |
+| `SUPABASE_ANON_KEY` | Legacy anon key on the same screen, if it is still listed. The e2e suite sends it as `apikey`. If the dev project has no legacy anon key, use the publishable key for this secret too. |
+| `SUPABASE_SECRET_KEY` | Secret key (`sb_secret_...`) on that same screen. Server-only. Dev project only. |
+
+Add them under the repo's Settings → Secrets and variables → Actions. The same names are already in the Vercel development environment. Do not copy them from production.
+
 ## Hard gates
 
 These are non-negotiable:

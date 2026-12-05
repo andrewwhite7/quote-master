@@ -24,5 +24,6 @@ The shared process lives in [docs/COORDINATION.md](docs/COORDINATION.md). Follow
 ## Before you open the pull request
 
 - Run unit tests (`npm run test:unit`) and typecheck (`npx nuxi typecheck`). Run lint too when this repo has a lint script. Describe what you tested.
+- QA starts only once CI is green. CI is the GitHub Actions workflow on the pull request (typecheck, unit tests, build, Playwright).
 - Sign every pull request description and every comment with `— Copilot` or `— Codex`, matching who you are.
 - Never write an at-mention of Claude (an @ sign immediately followed by the word claude). That mention starts a paid Claude run.
