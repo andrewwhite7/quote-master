@@ -142,3 +142,54 @@ test('an open quote doesn’t re-upload what it just downloaded', async ({ page,
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Echo Check 2')
   expect((await dbQuote(team.orgId, id))!.data.note).toBe('Changed on another device')
 })
+
+// Quotes carry a server revision: an upload based on an out-of-date copy is
+// skipped, and the device puts its changes on top of the newer copy instead
+// of replacing it. Changes to different fields from two devices both stay.
+test('two devices editing the same quote keep both edits', async ({ page, browser, team }, info) => {
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Two Edits')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Two Edits')
+
+  const other = await newDevice(browser, team.statePath, use)
+  await other.goto(`/q/${id}`)
+  await expect(other.getByPlaceholder('Jane Smith')).toHaveValue('Two Edits')
+  // The other device edits the phone with no signal...
+  await other.context().setOffline(true)
+  await other.getByPlaceholder('469-555-0100').fill('214-555-0199')
+  // ...while this one saves a note.
+  await page.getByPlaceholder(/What I found today/).fill('Note from the office')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note).toBe('Note from the office')
+  // Signal back: its upload must not wipe the note.
+  await other.context().setOffline(false)
+  await other.evaluate(() => dispatchEvent(new Event('online')))
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.phone, { timeout: 20_000 }).toBe('214-555-0199')
+  expect((await dbQuote(team.orgId, id))!.data.note).toBe('Note from the office')
+  await expect(other.getByPlaceholder(/What I found today/)).toHaveValue('Note from the office')
+  await pull(page)
+  await expect(page.getByPlaceholder('469-555-0100')).toHaveValue('214-555-0199')
+})
+
+test('a save that lands during this device’s upload isn’t overwritten', async ({ page, team }) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Race Check')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Race Check')
+  await page.waitForTimeout(2500)
+  // The next upload of this quote waits until another device has saved a
+  // change to it, then goes out based on the copy from before that change.
+  let raced = false
+  await page.route(/rest\/v1\/quotes/, async (route) => {
+    if (!raced && route.request().method() === 'POST' && (route.request().postData() ?? '').includes(id)) {
+      raced = true
+      const row = (await dbQuote(team.orgId, id))!
+      await admin.from('quotes').update({ data: { ...row.data, note: 'Saved on the other device' } } as never).eq('org_id', team.orgId).eq('id', id)
+    }
+    await route.continue()
+  })
+  await page.getByPlaceholder('469-555-0100').fill('972-555-0111')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.phone, { timeout: 20_000 }).toBe('972-555-0111')
+  expect(raced).toBe(true)
+  expect((await dbQuote(team.orgId, id))!.data.note).toBe('Saved on the other device')
+  await expect(page.getByPlaceholder(/What I found today/)).toHaveValue('Saved on the other device')
+})
