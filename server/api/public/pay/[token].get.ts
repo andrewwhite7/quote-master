@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   const org = await getOrg(link.org_id)
   return {
     invoice: publicInvoice(row.number, row.data),
-    business: { name: org.business, phone: org.settings.phone ?? '', email: org.settings.email ?? '', website: org.settings.website ?? '' },
+    business: { name: org.business, phone: org.settings.phone ?? '', email: org.settings.email ?? '', website: org.settings.website ?? '', ...orgLook(link.org_id, org.settings) },
     canPayOnline: stripeEnabled(),
     testMode: stripeTestMode(),
   }
