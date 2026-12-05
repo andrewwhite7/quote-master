@@ -72,3 +72,15 @@ test('Check for updates on an old build drops the cached app and reloads', async
   // The old pre-cache is gone; only what this load fetched is cached again.
   expect(await cachedEntries(page)).toBeLessThan(before)
 })
+
+// Vercel's skew protection pins a browser to the deployment it last loaded
+// (a __vdpl cookie), so an old build asking "what's deployed?" was answered
+// by itself. Both version requests must ask for the newest deployment.
+test('the update check asks for the newest deployment, not the one this browser is pinned to', async ({ page }) => {
+  await page.goto('/settings')
+  const seen: string[] = []
+  page.on('request', (r) => { if (/\/api\/version\?|\/\?__v=/.test(r.url())) seen.push(r.url()) })
+  await page.getByRole('button', { name: 'Check for updates' }).click()
+  await expect.poll(() => seen.length).toBeGreaterThanOrEqual(2)
+  for (const u of seen) expect(new URL(u).searchParams.has('dpl')).toBe(true)
+})
