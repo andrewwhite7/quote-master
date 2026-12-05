@@ -30,20 +30,22 @@ export interface Team {
  * login screen never reaches the code step.
  */
 export async function stubCodeEmail(page: Page) {
-  await page.route('**/auth/v1/otp*', (route) => {
-    const asked = route.request().headers()['access-control-request-headers']
-    return route.fulfill({
-      status: route.request().method() === 'OPTIONS' ? 204 : 200,
-      contentType: 'application/json',
-      headers: {
-        'Access-Control-Allow-Origin': route.request().headers()['origin'] ?? '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': asked ?? 'authorization, apikey, content-type, x-client-info',
-        'Access-Control-Max-Age': '600',
-        'Vary': 'Origin',
-      },
-      body: route.request().method() === 'OPTIONS' ? '' : '{}',
-    })
+  await page.route('**/auth/v1/otp**', (route) => {
+    const req = route.request()
+    const origin = req.headers()['origin']
+    // Name the headers Supabase actually sends (including its API version).
+    // A fulfilled 204 drops those CORS headers on WebKit, so the preflight is 200.
+    const asked = req.headers()['access-control-request-headers']
+    const headers: Record<string, string> = {
+      'Access-Control-Allow-Origin': origin || '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': asked || 'authorization, apikey, content-type, x-client-info, x-supabase-api-version',
+      'Access-Control-Max-Age': '600',
+      'Vary': 'Origin',
+    }
+    if (origin) headers['Access-Control-Allow-Credentials'] = 'true'
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers, body: '' })
+    return route.fulfill({ status: 200, contentType: 'application/json', headers, body: '{}' })
   })
 }
 
@@ -54,6 +56,14 @@ export function codeField(page: Page) {
 
 /** Sign in through the real login screen with a real one-time code. */
 export async function signIn(page: Page, email: string) {
+  // The production build registers a service worker on load. On WebKit that
+  // worker hides cross-origin fetches from page.route, so the OTP stub never
+  // runs and the code step never appears. This page only needs the network.
+  await page.addInitScript(() => {
+    const sw = navigator.serviceWorker
+    if (!sw) return
+    sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  })
   await stubCodeEmail(page)
   await page.goto('/login')
   await page.getByPlaceholder('you@email.com').fill(email)
