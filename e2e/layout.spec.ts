@@ -74,3 +74,30 @@ test('main buttons are at least 40px for fingers', async ({ page }) => {
     .map(({ e, r }) => `${(e.textContent || '').trim().slice(0, 20)} ${Math.round(r.width)}x${Math.round(r.height)}`))
   expect(small).toEqual([])
 })
+
+test('invoice balance stays clear of a right-edge floating button', async ({ page }) => {
+  await page.goto('/jobs/new')
+  await page.getByPlaceholder('Jane Smith').fill('Layout Customer')
+  await page.getByPlaceholder(/Broken spring/).fill('Spring replacement')
+  await page.getByRole('button', { name: '+ Add item' }).click()
+  await page.getByRole('button', { name: /Custom item/ }).click()
+  await page.getByRole('textbox', { name: 'Item name' }).last().fill('Spring')
+  await page.getByRole('spinbutton', { name: 'Price' }).last().fill('1249')
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page.getByTestId('balance-row')).toHaveText('$1,249')
+
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    const balance = page.getByTestId('balance-row')
+    await balance.evaluate((el) => {
+      window.scrollBy(0, el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - (innerHeight - 48))
+    })
+    const box = (await balance.boundingBox())!
+    expect(box.x + box.width, `${width}px balance reaches the floating button`).toBeLessThanOrEqual(width - 80)
+    const o = await overflow(page)
+    expect(o.sideways, `${width}px scrolls sideways by ${o.sideways}px`).toBeLessThanOrEqual(1)
+    expect(o.off).toEqual([])
+  }
+})
