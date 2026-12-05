@@ -266,7 +266,7 @@ function settleJobs(s: State) {
  */
 function generateForJob(s: State, j: Job): WarrantyRecord | undefined {
   const quote = j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined
-  const res = ensureWarrantyRecord(s.warranties, j, quote, s.catalog, new Date().toISOString())
+  const res = ensureWarrantyRecord(s.warranties, j, quote, s.catalog, new Date().toISOString(), sync?.refusedWarrantyIds())
   if (res.created) s.warranties = res.records
   return res.record
 }
@@ -282,6 +282,7 @@ function reconcileWarranties(s: State) {
     s.jobs, s.warranties,
     (j) => (j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined),
     s.catalog, new Date().toISOString(),
+    sync?.refusedWarrantyIds(),
   )
   for (const stamp of plan.stamps) {
     const j = s.jobs.find((x) => x.id === stamp.jobId)

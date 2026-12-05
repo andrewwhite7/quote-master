@@ -23,7 +23,8 @@
 
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template, WarrantyRecord } from './types'
+import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from './types'
+import { warrantyIdForJob } from './warranty'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
 
@@ -64,6 +65,11 @@ interface Meta {
   tomb?: Partial<Record<Table, string[]>>
   /** The server revision each quote/job/invoice copy here is based on. */
   rev?: Partial<Record<Table, Record<string, number>>>
+  /**
+   * New warranty ids the server refused (42501). Survives reload. Cleared
+   * when that job is edited, or when a pull brings the row back.
+   */
+  refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean }>
 }
 
 const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos', 'warranties']
@@ -102,6 +108,15 @@ export function reconcile(target: Record<string, unknown>, source: Record<string
     else if (cur !== v) target[k] = v
   }
 }
+/** A claim the server has not seen yet, without the fields a tech may not set. */
+function claimTechMayRetry(c: WarrantyClaim): WarrantyClaim {
+  const copy: WarrantyClaim = { ...c }
+  delete copy.visitJobId
+  delete copy.resolution
+  delete copy.resolvedAt
+  return copy
+}
+
 function reconcileArray(target: unknown[], source: unknown[]) {
   const byId = new Map(target.filter((x) => isObj(x) && typeof x.id === 'string').map((x) => [(x as { id: string }).id, x as Record<string, unknown>]))
   const next = source.map((v, i) => {
@@ -188,6 +203,10 @@ export class Sync {
    */
   private bases = new Map<string, string>()
   private timer: ReturnType<typeof setTimeout> | undefined
+  /** Warranty ids the server refused during the table being uploaded now. */
+  private refusedThisPush = new Set<string>()
+  /** Existing-record refusals already told to the user, this session. */
+  private toldExistingRefusal = new Set<string>()
 
   constructor(
     private db: SupabaseClient,
@@ -419,6 +438,7 @@ export class Sync {
       const i = list.findIndex((x) => x.id === row.id)
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
+      if (table === 'warranties') delete this.meta.refusedWarranties?.[row.id]
       if (row.deleted) {
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
@@ -480,6 +500,7 @@ export class Sync {
 
   private async push() {
     for (const table of ORDER) {
+      this.refusedThisPush = new Set()
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
@@ -529,32 +550,23 @@ export class Sync {
           // supersedes older coverage on the job's equipment. The
           // local supersede on the older record does not survive the
           // claims-only merge, so the server has to apply it.
-          const refused: string[] = []
+          const refused = new Set<string>()
           for (const row of rows) {
+            if (this.warrantyStillRefused(row.id)) { refused.add(row.id); await this.holdRefusedWarranty(row.id); continue }
             const result = await this.db.rpc('tech_upsert_warranty', {
               p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
             }).abortSignal(limit())
-            // A refused warranty must not stop invoices and photos. Drop the
-            // local copy of that one row and download the office's again.
+            // A refused warranty must not stop invoices and photos.
             if (result.error) {
-              if (result.error.code === '42501') { refused.push(row.id); continue }
+              if (result.error.code === '42501') { refused.add(row.id); await this.holdRefusedWarranty(row.id); continue }
               error = result.error
               break
             }
+            delete this.meta.refusedWarranties?.[row.id]
+            this.toldExistingRefusal.delete(row.id)
             data.push(...((result.data ?? []) as typeof data))
           }
-          if (refused.length) {
-            for (const id of refused) {
-              const i = list.findIndex((x) => x.id === id)
-              if (i >= 0) list.splice(i, 1)
-              delete synced[id]
-              this.forgetRev(table, id)
-              this.bases.delete(`${table}:${id}`)
-            }
-            delete this.meta.lastPull[table]
-            this.again = true
-            this.notice('A warranty change was not saved. The office copy will download again.')
-          }
+          this.refusedThisPush = refused
         } else {
           const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
             .select(table === 'quotes' || table === 'invoices' ? 'id, number, data, rev' : hasRev(table) ? 'id, rev' : 'id')
@@ -566,7 +578,7 @@ export class Sync {
         // based on. Download again (rewinding the pull a little so the newer
         // copy is surely included), combine, and upload in the same run.
         const saved = new Set(data.map((r) => r.id))
-        const skipped = hasRev(table) ? rows.filter((row) => !saved.has(row.id)) : []
+        const skipped = hasRev(table) ? rows.filter((row) => !saved.has(row.id) && !this.refusedThisPush.has(row.id)) : []
         if (skipped.length && this.staleRetries < 3) {
           this.staleRetries++
           this.again = true
@@ -679,6 +691,110 @@ export class Sync {
 
   private isDirty(table: Table, x: Item) {
     return this.meta.synced[table][x.id] !== this.fpOf(x)
+  }
+
+  /**
+   * Warranty ids the server refused on a new record, while the job is still
+   * the version that was refused. A later edit (completed, reassigned) drops
+   * the mark so a valid record can be created.
+   */
+  refusedWarrantyIds(): Set<string> {
+    const book = this.meta.refusedWarranties
+    const out = new Set<string>()
+    if (!book) return out
+    let changed = false
+    for (const id of Object.keys(book)) {
+      if (this.warrantyStillRefused(id)) out.add(id)
+      else changed = true
+    }
+    if (changed) this.saveMeta()
+    return out
+  }
+
+  /** True while this id is still the refused version of its job. */
+  private warrantyStillRefused(id: string): boolean {
+    const mark = this.meta.refusedWarranties?.[id]
+    if (!mark) return false
+    const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+    if (job && job.updatedAt !== mark.jobUpdatedAt) {
+      delete this.meta.refusedWarranties![id]
+      return false
+    }
+    return true
+  }
+
+  private tellExistingRefusal(id: string, notes: Array<string | undefined>) {
+    if (this.toldExistingRefusal.has(id)) return
+    this.toldExistingRefusal.add(id)
+    const kept = notes.filter(Boolean)
+    this.notice(kept.length
+      ? `A warranty change was not saved. Your claim note will upload again: ${kept.join('; ')}`
+      : 'A warranty change was not saved.')
+  }
+
+  private rememberRefused(id: string, jobId: string) {
+    const job = this.s.jobs.find((j) => j.id === jobId) ?? this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+    const jobUpdatedAt = job?.updatedAt ?? ''
+    const book = (this.meta.refusedWarranties ??= {})
+    const prev = book[id]
+    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt) return
+    book[id] = { jobUpdatedAt, noticed: true }
+    this.notice('A warranty change was not saved. It will be tried again if that job is updated.')
+  }
+
+  /** The office's row for one warranty, or nothing if the server has no row. */
+  private async pullOneWarranty(id: string): Promise<WarrantyRecord | undefined> {
+    const limit = AbortSignal.timeout(20000)
+    const result = await this.db.from('warranties').select('*').eq('org_id', this.orgId).eq('id', id).abortSignal(limit)
+    if (result.error) return undefined
+    const row = ((result.data ?? []) as { id: string, deleted?: boolean, data?: WarrantyRecord, rev?: number }[])
+      .find((r) => r.id === id && !r.deleted && r.data)
+    if (!row?.data) return undefined
+    if (row.rev != null) this.revs('warranties')[id] = row.rev
+    const copy = { ...row.data, id } as WarrantyRecord
+    this.bases.set(`warranties:${id}`, JSON.stringify(copy))
+    return copy
+  }
+
+  /**
+   * A tech write the server refused. An existing record keeps the office
+   * copy plus any claim the tech just wrote (visit and outcome stripped,
+   * so they upload next). A new record is dropped and not rebuilt until
+   * the job changes. The rest of the warranties table is not re-downloaded.
+   */
+  private async holdRefusedWarranty(id: string) {
+    const list = this.s.warranties
+    const local = list.find((w) => w.id === id)
+    const known = this.bases.has(`warranties:${id}`) || this.meta.synced.warranties[id] !== undefined
+    if (known && local) {
+      const office = await this.pullOneWarranty(id)
+        ?? (this.bases.has(`warranties:${id}`)
+          ? { ...JSON.parse(this.bases.get(`warranties:${id}`)!) as WarrantyRecord, id }
+          : undefined)
+      if (office) {
+        const have = new Set((office.claims ?? []).map((c) => c.id))
+        const extra = (local.claims ?? [])
+          .filter((c) => c.id && !have.has(c.id))
+          .map(claimTechMayRetry)
+        const next: WarrantyRecord = { ...office, id, claims: [...(office.claims ?? []), ...extra] }
+        reconcile(local as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>)
+        if (!extra.length) this.meta.synced.warranties[id] = this.fpOf(local)
+        this.tellExistingRefusal(id, extra.map((c) => c.note))
+        return
+      }
+      // The row exists on the server but this refresh missed it. Don't drop
+      // it, and don't rebuild it as a new record. The note is in the toast.
+      this.meta.synced.warranties[id] = this.fpOf(local)
+      this.tellExistingRefusal(id, [])
+      return
+    }
+    const jobId = local?.jobId ?? ''
+    const i = list.findIndex((w) => w.id === id)
+    if (i >= 0) list.splice(i, 1)
+    delete this.meta.synced.warranties[id]
+    this.forgetRev('warranties', id)
+    this.bases.delete(`warranties:${id}`)
+    this.rememberRefused(id, jobId)
   }
 
   private countDirty() {

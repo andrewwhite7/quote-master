@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import type { CatalogItem, Job, LineItem, Quote, QuoteOption, Settings, WarrantyClaim, WarrantyComponent, WarrantyRecord } from '../../app/utils/types'
-import { ensureWarrantyRecord, supersedeComponents } from '../../app/utils/warranty'
+import { ensureWarrantyRecord, planWarrantyBackfill, supersedeComponents } from '../../app/utils/warranty'
 import { seedCatalog } from '../../app/utils/seed'
 
 // Warranties carry a server revision like quotes/jobs/invoices: an upload
@@ -27,6 +27,10 @@ class FakeServer {
   tables = new Map<string, Map<string, Row>>()
   skipped = 0
   upserts = 0
+  /** New warranty inserts come back 42501, the way a permanent server refusal does. */
+  refuseInserts = false
+  /** Each warranties select: a full table, an incremental pull, or one row. */
+  warrantyPulls: Array<'full' | 'since' | 'one'> = []
   /** Fires once, just before the next upsert is processed (a save landing between pull and push). */
   beforeUpsert: (() => void) | null = null
   private tick = 0
@@ -66,13 +70,16 @@ class FakeServer {
    * An existing record appends claims, fills a missing visit link, and
    * refuses a claim outcome instead of dropping it.
    */
-  applyTechWarrantyUpsert(args: Record<string, unknown>): { data: Array<{ id: string, rev: number }>, error: { message: string } | null } {
+  applyTechWarrantyUpsert(args: Record<string, unknown>): { data: Array<{ id: string, rev: number }>, error: { message: string, code?: string } | null } {
     const id = String(args.p_id)
     const incoming = structuredClone(args.p_data) as WarrantyRecord
     const pRev = args.p_rev as number | null | undefined
     const t = this.tables.get('warranties') ?? new Map<string, Row>()
     this.tables.set('warranties', t)
     const existing = t.get(id)
+    if (!existing && this.refuseInserts) {
+      return { data: [], error: { code: '42501', message: 'not assigned to this job' } }
+    }
     if (existing && pRev != null && pRev !== existing.rev) {
       this.skipped++
       return { data: [], error: null }
@@ -112,6 +119,7 @@ class FakeServer {
       let mode: 'select' | 'upsert' | 'update' = 'select'
       let upsertRows: Array<{ id: string, data: unknown, rev?: number }> = []
       let gteValue: string | null = null
+      let idEq: string | null = null
       let updatePayload: Record<string, unknown> | null = null
       let inIds: string[] | null = null
       const exec = () => {
@@ -135,7 +143,11 @@ class FakeServer {
           }
           return { data: null, error: null }
         }
+        if (table === 'warranties' && mode === 'select') {
+          server.warrantyPulls.push(idEq ? 'one' : gteValue ? 'since' : 'full')
+        }
         const rows = [...(server.tables.get(table)?.values() ?? [])]
+          .filter((r) => !idEq || r.id === idEq)
           .filter((r) => !gteValue || r.updated_at >= gteValue)
           .sort((a, b) => a.updated_at.localeCompare(b.updated_at))
           .map((r) => ({ org_id: 'org-1', id: r.id, data: structuredClone(r.data), deleted: r.deleted, updated_at: r.updated_at, rev: r.rev }))
@@ -143,7 +155,7 @@ class FakeServer {
       }
       const q: Record<string, unknown> = {
         select: () => q,
-        eq: () => q,
+        eq: (col: string, v: string) => { if (col === 'id') idEq = v; return q },
         gte: (_col: string, v: string) => { gteValue = v; return q },
         order: () => q,
         limit: () => q,
@@ -433,5 +445,106 @@ describe('warranty revisions in sync', () => {
       vi.clearAllTimers()
       vi.useRealTimers()
     }
+  })
+
+  it('keeps a new claim note when the server refuses the rest of the edit', async () => {
+    const server = new FakeServer()
+    const withClaim = record('original')
+    withClaim.claims = [{ ...claim }]
+    server.put('warranties', 'w_1', withClaim, 0)
+    const state = emptyState()
+    const notices: string[] = []
+    const sync = new Sync(server.client(), 'org-1', false, state, 'test-meta-keep-claim', () => {}, () => {}, (t) => notices.push(t))
+    await sync.run()
+    const local = state.warranties[0]!
+    local.claims[0]!.resolution = 'Covered — repaired at no charge'
+    local.claims.push({
+      id: 'cl-2', at: '2026-12-05T13:00:00.000Z', byUserId: 'u-tech', byName: 'Tech',
+      note: 'Cable frayed', componentKeys: ['cables'], visitJobId: 'job-visit',
+      resolution: 'Replaced', resolvedAt: '2026-12-05T14:00:00.000Z',
+    })
+    await sync.run()
+
+    expect(state.warranties[0]!.claims.map((c) => c.id)).toEqual(['cl-1', 'cl-2'])
+    expect(state.warranties[0]!.claims[0]!.resolution).toBeUndefined()
+    const kept = state.warranties[0]!.claims[1]!
+    expect(kept.note).toBe('Cable frayed')
+    expect(kept.visitJobId).toBeUndefined()
+    expect(kept.resolution).toBeUndefined()
+    expect(notices).toEqual(['A warranty change was not saved. Your claim note will upload again: Cable frayed'])
+
+    await sync.run()
+    const saved = server.get('warranties', 'w_1')!.data as WarrantyRecord
+    expect(saved.claims.map((c) => c.id)).toEqual(['cl-1', 'cl-2'])
+    expect(saved.claims[1]).toMatchObject({ note: 'Cable frayed' })
+    expect(saved.claims[1]!.visitJobId).toBeUndefined()
+    expect(saved.claims[1]!.resolution).toBeUndefined()
+    expect(notices).toHaveLength(1)
+    expect(server.warrantyPulls.filter((p) => p === 'full')).toEqual(['full'])
+  })
+
+  it('does not rebuild or re-upload a new warranty the server keeps refusing', async () => {
+    const server = new FakeServer()
+    server.refuseInserts = true
+    server.put('warranties', 'w_other', record('already there'), 0)
+    const notices: string[] = []
+    const state = emptyState()
+    const job: Job = {
+      id: 'job-1', createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T16:00:00.000Z',
+      status: 'completed',
+      customer: { name: 'Test Person', phone: '', email: '', address: '1 Main St' },
+      serviceAddress: '1 Main St', description: '',
+      items: [{ id: 'li-springs', name: 'Springs', qty: 1, price: 0, warrantyMonths: 24 }],
+      scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+      completedAt: '2026-12-04T16:00:00.000Z',
+    }
+    state.jobs = [job]
+    const built = ensureWarrantyRecord([], job, undefined, [], '2026-12-04T17:00:00.000Z')
+    expect(built.created).toBe(true)
+    state.warranties = built.records
+
+    let warrantyRpcs = 0
+    const client = server.client()
+    const rawRpc = (client as unknown as { rpc: (name: string, args?: Record<string, unknown>) => unknown }).rpc
+    ;(client as unknown as { rpc: (name: string, args?: Record<string, unknown>) => unknown }).rpc = (name: string, args?: Record<string, unknown>) => {
+      if (name === 'tech_upsert_warranty') warrantyRpcs++
+      if (name === 'tech_upsert_job') {
+        const result = Promise.resolve({ data: [{ id: String(args?.p_id), rev: 1 }], error: null })
+        return Object.assign(result, { abortSignal: () => result })
+      }
+      return rawRpc(name, args)
+    }
+    const sync = new Sync(client, 'org-1', false, state, 'test-meta-refuse-loop', () => {}, () => {}, (t) => notices.push(t))
+    const backfill = (engine: Sync) => {
+      const plan = planWarrantyBackfill(
+        state.jobs, state.warranties, () => undefined, [], '2026-12-04T17:00:00.000Z', engine.refusedWarrantyIds(),
+      )
+      state.warranties = plan.records
+      return plan
+    }
+
+    await sync.run()
+    const first = backfill(sync)
+    await sync.run()
+    const second = backfill(sync)
+    await sync.run()
+
+    expect(warrantyRpcs).toBe(1)
+    expect(notices).toEqual(['A warranty change was not saved. It will be tried again if that job is updated.'])
+    expect(first.created).toEqual([])
+    expect(second.created).toEqual([])
+    expect(state.warranties.map((r) => r.id)).toEqual(['w_other'])
+    expect(server.get('warranties', 'w_job-1')).toBeUndefined()
+    expect(server.warrantyPulls.filter((p) => p === 'full')).toEqual(['full'])
+    expect(sync.status.state).toBe('idle')
+    expect(sync.status.error).toBe('')
+
+    const reloaded = new Sync(client, 'org-1', false, state, 'test-meta-refuse-loop', () => {}, () => {}, (t) => notices.push(t))
+    expect(reloaded.refusedWarrantyIds().has('w_job-1')).toBe(true)
+    expect(backfill(reloaded).created).toEqual([])
+
+    state.jobs[0]!.updatedAt = '2026-12-05T00:00:00.000Z'
+    expect(reloaded.refusedWarrantyIds().has('w_job-1')).toBe(false)
+    expect(backfill(reloaded).created.map((r) => r.id)).toEqual(['w_job-1'])
   })
 })

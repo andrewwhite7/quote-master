@@ -276,18 +276,21 @@ export function planWarrantyBackfill(
   quoteForJob: (job: Job) => Quote | undefined,
   catalog: CatalogItem[],
   nowIso: string,
+  /** Record ids the server refused. Not rebuilt until the job changes. */
+  skipIds?: ReadonlySet<string>,
 ): WarrantyBackfillPlan {
   let next = records
   const created: WarrantyRecord[] = []
   const stamps: WarrantyBackfillPlan['stamps'] = []
   for (const job of jobs) {
     if (job.status !== 'completed' && job.status !== 'invoiced' && job.status !== 'paid') continue
+    if (skipIds?.has(warrantyIdForJob(job.id))) continue
     if (next.some((r) => r.id === warrantyIdForJob(job.id))) continue
     // Jobs finished before completedAt existed keep their last-edit date
     // as the best available completion date; the office can correct it.
     const effective = job.completedAt ? job : { ...job, completedAt: job.updatedAt }
     if (!job.completedAt) stamps.push({ jobId: job.id, completedAt: job.updatedAt })
-    const res = ensureWarrantyRecord(next, effective, quoteForJob(effective), catalog, nowIso)
+    const res = ensureWarrantyRecord(next, effective, quoteForJob(effective), catalog, nowIso, skipIds)
     if (res.created) { next = res.records; created.push(res.record!) }
   }
   return { records: next, created, stamps }
@@ -357,9 +360,13 @@ export function ensureWarrantyRecord(
   quote: Quote | undefined,
   catalog: CatalogItem[],
   nowIso: string,
+  /** Record ids the server refused. Not created again until the job changes. */
+  skipIds?: ReadonlySet<string>,
 ): { records: WarrantyRecord[], record?: WarrantyRecord, created: boolean } {
-  const existing = records.find((r) => r.id === warrantyIdForJob(job.id))
+  const id = warrantyIdForJob(job.id)
+  const existing = records.find((r) => r.id === id)
   if (existing) return { records, record: existing, created: false }
+  if (skipIds?.has(id)) return { records, created: false }
   const record = buildWarrantyRecord(job, quote, catalog, nowIso)
   if (!record) return { records, created: false }
   const next = records.map((r) => {
