@@ -55,6 +55,7 @@ self.addEventListener('fetch', (e) => {
       // Forward the navigation itself. fetch("/") is a subresource, and Vercel
       // skew protection answers it from the __vdpl deployment, so a reload
       // stayed on the build already open. A document request is not pinned.
+      // redirect:'manual' on a navigate request: a redirect is an opaqueredirect (not ok) and falls back to the cached shell.
       const fresh = fetch(req)
         .then((r) => {
           if (r.ok) cache.put(SHELL, r.clone()).catch(() => {})

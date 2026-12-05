@@ -56,9 +56,16 @@ test('the update check asks the server, which never lets a cache answer', async 
   const r = await request.get('/api/version')
   expect(r.headers()['cache-control']).toContain('no-store')
   expect((await r.json()).id).toBeTruthy()
-  // HttpOnly skew cookie. Clearing it is what lets a parked session's service
-  // worker fetch the newest deploy instead of the one it is pinned to.
-  const cookie = r.headers()['set-cookie'] ?? ''
+  // A plain check must not unpin the session. Clearing __vdpl while the old
+  // build is still on screen would send its chunks to the new deploy.
+  expect(r.headers()['set-cookie'] ?? '').not.toMatch(/__vdpl/i)
+})
+
+test('the skew cookie is cleared only when an update is applied', async ({ request }) => {
+  const plain = await request.get('/api/version?t=1&dpl=')
+  expect(plain.headers()['set-cookie'] ?? '').not.toMatch(/__vdpl/i)
+  const unpin = await request.get('/api/version?t=1&dpl=&unpin=1')
+  const cookie = unpin.headers()['set-cookie'] ?? ''
   expect(cookie).toContain('__vdpl=')
   expect(cookie.toLowerCase()).toContain('max-age=0')
 })
@@ -68,6 +75,8 @@ test('Check for updates on an old build drops the cached app and reloads', async
   const before = await cachedEntries(page)
   expect(before).toBeGreaterThan(5) // the pre-cached app
   await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer123"}' }))
+  const versionUrls: string[] = []
+  page.on('request', (r) => { if (r.url().includes('/api/version')) versionUrls.push(r.url()) })
   await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
   await Promise.all([
     page.waitForURL((url) => url.searchParams.has('_v')),
@@ -77,6 +86,7 @@ test('Check for updates on an old build drops the cached app and reloads', async
   // The reload is a real page load (cache-busted), not the worker re-serving
   // the shell it already had. The old pre-cache is gone; the new one may
   // already have been rebuilt, so the count must not grow.
+  expect(versionUrls.some((u) => new URL(u).searchParams.get('unpin') === '1')).toBe(true)
   expect(new URL(page.url()).searchParams.has('_v')).toBe(true)
   expect(await cachedEntries(page)).toBeLessThanOrEqual(before)
 })

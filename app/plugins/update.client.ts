@@ -57,13 +57,15 @@ export default defineNuxtPlugin(() => {
   }
 
   async function applyUpdate() {
-    // Leave the pinned deployment. /api/version is not handled by the service
-    // worker, and its response clears the HttpOnly __vdpl cookie, so a worker
-    // that still answers the next load cannot be sent back to this build.
+    // Leave the pinned deployment. unpin=1 is sent only here, not on a plain
+    // check: clearing __vdpl while the old build is still on screen would send
+    // its chunk requests to the new deploy. /api/ is not handled by the worker,
+    // so the response can clear the HttpOnly cookie. A worker that still answers
+    // the next load then cannot be sent back to this build.
     // Unregistering makes that load a real document navigation, which Vercel
     // does not pin. The query avoids a cached copy of this page.
     try {
-      await fetch(`/api/version?t=${Date.now()}&dpl=`, { cache: 'no-store' }).catch(() => {})
+      await fetch(`/api/version?t=${Date.now()}&dpl=&unpin=1`, { cache: 'no-store' }).catch(() => {})
       const regs = (await navigator.serviceWorker?.getRegistrations()) ?? []
       await Promise.all(regs.map((r) => r.unregister().catch(() => false)))
       if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k)
