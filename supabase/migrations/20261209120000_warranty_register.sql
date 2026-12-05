@@ -114,7 +114,10 @@ declare
   old_rev bigint;
   clean jsonb;
 begin
-  if public.my_role(p_org_id) <> 'tech' then raise exception 'not authorized' using errcode = '42501'; end if;
+  -- Fail closed: my_role() is NULL for anyone who isn't an active member
+  -- of the company, and NULL is distinct from 'tech' — a plain <> check
+  -- would never fire for them (same fix as 20261208120000).
+  if public.my_role(p_org_id) is distinct from 'tech' then raise exception 'not authorized' using errcode = '42501'; end if;
   select w.data, w.rev into old_data, old_rev from public.warranties w where w.org_id = p_org_id and w.id = p_id for update;
   if old_data is not null and p_rev is not null and p_rev <> old_rev then return; end if;
   clean := case when old_data is null then p_data else public.merge_warranty_for_tech(old_data, p_data) end;
@@ -125,22 +128,11 @@ begin
 end
 $$;
 
--- Sync protocol only (the app voids records; it never deletes them): a
--- record that vanished on a tech's device is marked deleted server-side.
-create function public.tech_delete_warranties(p_org_id uuid, p_ids text[])
-returns void
-language plpgsql security definer
-set search_path = public
-as $$
-begin
-  if public.my_role(p_org_id) <> 'tech' then raise exception 'not authorized' using errcode = '42501'; end if;
-  update public.warranties set deleted = true
-    where org_id = p_org_id and id = any(p_ids);
-end
-$$;
+-- There is deliberately no tech delete function: the app never deletes
+-- warranty records (it voids them, and voiding is office-only), so techs
+-- need no delete path. A record that vanishes on a tech's device was lost
+-- locally; sync forgets it there and downloads the server's copy again.
 
 revoke execute on function public.merge_warranty_for_tech(jsonb, jsonb) from public, anon, authenticated;
 revoke execute on function public.tech_upsert_warranty(uuid, text, jsonb, bigint) from public, anon;
-revoke execute on function public.tech_delete_warranties(uuid, text[]) from public, anon;
 grant execute on function public.tech_upsert_warranty(uuid, text, jsonb, bigint) to authenticated;
-grant execute on function public.tech_delete_warranties(uuid, text[]) to authenticated;

@@ -62,6 +62,8 @@ class FakeServer {
       let mode: 'select' | 'upsert' | 'update' = 'select'
       let upsertRows: Array<{ id: string, data: unknown, rev?: number }> = []
       let gteValue: string | null = null
+      let updatePayload: Record<string, unknown> | null = null
+      let inIds: string[] | null = null
       const exec = () => {
         if (table === 'organizations') {
           return { data: mode === 'select' ? { settings: {}, next_quote_number: 1001, next_invoice_number: 1001 } : null, error: null }
@@ -70,7 +72,19 @@ class FakeServer {
           const saved = server.applyUpsert(table, upsertRows)
           return { data: saved.map((r) => ({ id: r.id, rev: r.rev })), error: null }
         }
-        if (mode === 'update') return { data: null, error: null }
+        if (mode === 'update') {
+          // A direct table update (the office soft-delete path): apply the
+          // payload to the rows the .in() named, like the real update would.
+          const t = server.tables.get(table)
+          if (t && updatePayload) {
+            for (const row of t.values()) {
+              if (inIds && !inIds.includes(row.id)) continue
+              Object.assign(row, updatePayload)
+              row.updated_at = server.stamp()
+            }
+          }
+          return { data: null, error: null }
+        }
         const rows = [...(server.tables.get(table)?.values() ?? [])]
           .filter((r) => !gteValue || r.updated_at >= gteValue)
           .sort((a, b) => a.updated_at.localeCompare(b.updated_at))
@@ -83,10 +97,10 @@ class FakeServer {
         gte: (_col: string, v: string) => { gteValue = v; return q },
         order: () => q,
         limit: () => q,
-        in: () => q,
+        in: (_col: string, ids: string[]) => { inIds = ids; return q },
         abortSignal: () => q,
         upsert: (rows: Array<{ id: string, data: unknown, rev?: number }>) => { mode = 'upsert'; upsertRows = rows; return q },
-        update: () => { mode = 'update'; return q },
+        update: (payload: Record<string, unknown>) => { mode = 'update'; updatePayload = payload; return q },
         single: async () => exec(),
         then: (onF: (v: unknown) => unknown, onR: (e: unknown) => unknown) => Promise.resolve(exec()).then(onF, onR),
       }
@@ -94,7 +108,12 @@ class FakeServer {
     }
     return {
       from: (table: string) => makeQuery(table),
-      rpc: async () => ({ data: [], error: null }),
+      // Supabase's rpc() returns a thenable with .abortSignal(); a plain
+      // promise would throw in the tech pull branches that call it.
+      rpc: () => {
+        const result = Promise.resolve({ data: [], error: null })
+        return Object.assign(result, { abortSignal: () => result })
+      },
     } as unknown as SupabaseClient
   }
 }
@@ -151,5 +170,43 @@ describe('warranty revisions in sync', () => {
     await sync.run()
     expect(server.upserts).toBe(afterFirst)
     expect(server.skipped).toBe(0)
+  })
+
+  it('a tech device that loses a record sends no deletion and downloads it again', async () => {
+    const server = new FakeServer()
+    server.put('warranties', 'w_1', record('original'), 0)
+    const state = emptyState()
+    const client = server.client()
+    const rpcNames: string[] = []
+    const rawRpc = (client as unknown as { rpc: (name: string) => unknown }).rpc
+    ;(client as unknown as { rpc: (name: string) => unknown }).rpc = (name: string) => {
+      rpcNames.push(name)
+      return rawRpc(name)
+    }
+    const sync = new Sync(client, 'org-1', false, state, 'test-meta-tech-loss', () => {}, () => {})
+    await sync.run()
+    expect(state.warranties).toHaveLength(1)
+
+    // The record vanishes locally (lost device data — the app gives techs
+    // no way to delete a warranty record, and voiding is office-only).
+    state.warranties.splice(0)
+    await sync.run()
+
+    expect(rpcNames).not.toContain('tech_delete_warranties') // no delete path exists any more
+    expect(server.get('warranties', 'w_1')!.deleted).toBe(false) // server copy untouched
+    expect(state.warranties).toHaveLength(1) // downloaded again on the same run
+    expect(state.warranties[0]!.notes).toBe('original')
+  })
+
+  it('an office device still soft-deletes a removed record on the server', async () => {
+    const server = new FakeServer()
+    server.put('warranties', 'w_1', record('original'), 0)
+    const state = emptyState()
+    const sync = new Sync(server.client(), 'org-1', true, state, 'test-meta-office-del', () => {}, () => {})
+    await sync.run()
+    expect(state.warranties).toHaveLength(1)
+    state.warranties.splice(0)
+    await sync.run()
+    expect(server.get('warranties', 'w_1')!.deleted).toBe(true)
   })
 })

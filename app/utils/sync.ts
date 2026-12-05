@@ -590,7 +590,13 @@ export class Sync {
         } else if (!this.canManage && table === 'jobs') {
           error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
         } else if (!this.canManage && table === 'warranties') {
-          error = (await this.db.rpc('tech_delete_warranties', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
+          // Techs have no warranty delete path: voiding is office-only and
+          // the app never deletes these records, so one missing here was
+          // lost on this device, not deleted. Send nothing — the cleanup
+          // below forgets it, and the next pull (rewound to a full one)
+          // downloads the server's copy again, as the pricebook does.
+          this.again = true
+          delete this.meta.lastPull[table]
         } else {
           error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())).error
         }
