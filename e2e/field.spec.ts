@@ -23,7 +23,7 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
   await page.getByPlaceholder('Jane Smith').fill('Equipment Person')
   await page.getByPlaceholder('123 Main St, Garland').fill('12 Oak Ln, Garland')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Saved ✓' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible()
   const customerId = `c_${qid}`
 
   await page.goto(`/customers/${customerId}`)

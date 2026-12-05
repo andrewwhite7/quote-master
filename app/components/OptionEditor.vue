@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
+import { isWarrantyFeature } from '~/utils/features'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
@@ -62,6 +63,9 @@ const warranties = computed(() => {
   return [...seen].slice(0, 8)
 })
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
+// The badge under the price is the warranty the customer sees. A bullet that
+// restates one (often an older term from the template) is not shown beside it.
+const showFeature = (f: string) => !(o.value.warranty?.trim() && isWarrantyFeature(f))
 // Techs: whole quantities, and never below what the office put on the quote.
 const officeQty = new Map(o.value.items.map((i) => [i.id, i.qty]))
 const qtyFloor = (it: LineItem) => can.reduce(it) ? 1 : (officeQty.get(it.id) ?? (officeQty.set(it.id, it.qty), it.qty))
@@ -140,14 +144,16 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 
       <div class="lbl">What the customer reads <span class="muted" style="font-weight:500;font-size:var(--qm-text-sm)">· Enter adds a line</span></div>
       <div class="feats">
-        <div v-for="(f, i) in o.features" :key="i" class="feat">
-          <UIcon name="i-lucide-check" class="dot size-4" />
-          <input
-            :ref="(el) => { if (el) featureEls[i] = el as HTMLInputElement }"
-            v-model="o.features[i]" class="input bare" aria-label="Feature bullet" placeholder="e.g. Full safety inspection"
-            @keydown.enter.prevent="addFeature(i)" @keydown.backspace="featureBackspace(i, $event)"
-          >
-        </div>
+        <template v-for="(f, i) in o.features" :key="i">
+          <div v-if="showFeature(f)" class="feat">
+            <UIcon name="i-lucide-check" class="dot size-4" />
+            <input
+              :ref="(el) => { if (el) featureEls[i] = el as HTMLInputElement }"
+              v-model="o.features[i]" class="input bare" aria-label="Feature bullet" placeholder="e.g. Full safety inspection"
+              @keydown.enter.prevent="addFeature(i)" @keydown.backspace="featureBackspace(i, $event)"
+            >
+          </div>
+        </template>
         <UButton color="primary" variant="ghost" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
       </div>
 

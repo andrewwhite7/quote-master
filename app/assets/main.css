@@ -50,7 +50,7 @@ body {
 
 /* ---------- App shell (tech side) ---------- */
 .topbar {
-  position: sticky; top: 0; z-index: 20;
+  position: sticky; top: var(--update-h, 0px); z-index: 20;
   padding: calc(var(--safe-top) + var(--space-1) + 2px) var(--space-3) 6px;
   min-height: calc(var(--safe-top) + 56px);
   background: var(--color-topbar);

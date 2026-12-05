@@ -30,7 +30,7 @@ const list = computed(() => {
             <strong>{{ c.name }}</strong>
             <div class="sub">{{ [c.address, c.phone].filter(Boolean).join(' · ') || c.email }}</div>
           </span>
-          <span class="chev">›</span>
+          <UIcon name="i-lucide-chevron-right" class="chev size-5" />
         </button>
       </div>
       <p v-if="!list.length" class="muted" style="text-align:center;padding:16px 0">{{ state.customers.length ? 'No match.' : 'No saved customers yet.' }}</p>

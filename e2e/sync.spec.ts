@@ -4,7 +4,7 @@ test('a quote made on one device shows on another, and edits go both ways', asyn
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Two Devices')
   // Leave the quote in the app and let everything (customer link included) upload.
-  await page.getByRole('link', { name: '‹ Quotes' }).click()
+  await page.getByRole('link', { name: 'Quotes', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customerId).toBeTruthy()
 
   const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
@@ -29,7 +29,7 @@ test('works offline and uploads when signal comes back', async ({ page, context,
 
   await context.setOffline(true)
   await page.getByPlaceholder('Jane Smith').fill('Typed In A Garage')
-  await page.getByRole('link', { name: '‹ Quotes' }).click()
+  await page.getByRole('link', { name: 'Quotes', exact: true }).click()
   await expect(page.locator('.qline', { hasText: 'Typed In A Garage' })).toBeVisible()
   await page.waitForTimeout(2000)
   expect((await dbQuote(team.orgId, id))?.customer_name).toBe('Before Offline') // nothing could upload

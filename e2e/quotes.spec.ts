@@ -160,7 +160,13 @@ test('Save uploads the quote and its new customer right away', async ({ page, te
   await page.getByPlaceholder('Jane Smith').fill('Save Button Person')
   await page.getByPlaceholder('469-555-0100').first().fill('214-555-0177')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Saved ✓' })).toBeVisible()
+  const saved = page.getByRole('button', { name: 'Saved', exact: true })
+  await expect(saved).toBeVisible()
+  // The check is an icon, and it draws from the offline bundle.
+  expect(await saved.locator('.iconify').evaluate((el) => {
+    const s = getComputedStyle(el)
+    return (s.maskImage || s.webkitMaskImage) !== 'none' && el.getBoundingClientRect().width > 0
+  })).toBe(true)
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Save Button Person')
   // The customer was saved now, without leaving the quote.
   await expect.poll(async () => (await admin.from('customers').select('data').eq('org_id', team.orgId).eq('id', `c_${id}`).maybeSingle()).data?.data.name).toBe('Save Button Person')
@@ -219,4 +225,30 @@ test('a draft or sent quote past its valid-until date shows Expired in the list'
   await admin.from('quotes').update({ data: { ...row.data, createdAt: new Date(Date.now() - 60 * 864e5).toISOString(), updatedAt: at }, updated_at: at } as never).eq('org_id', team.orgId).eq('id', id)
   await pull(page)
   await expect(page.locator('.qline', { hasText: 'Expiry Check Person' }).getByText('Expired')).toBeVisible({ timeout: 15_000 })
+})
+
+test('changing the warranty badge removes a disagreeing feature bullet on the customer page', async ({ page }) => {
+  await newQuote(page)
+  await expect(page).toHaveTitle('SquatchFlow')
+  const back = page.getByRole('link', { name: 'Quotes', exact: true })
+  expect(await back.locator('.iconify').evaluate((el) => {
+    const s = getComputedStyle(el)
+    return (s.maskImage || s.webkitMaskImage) !== 'none' && el.getBoundingClientRect().width > 0
+  })).toBe(true)
+
+  const opt = page.locator('.opt-ed').first()
+  await opt.locator('.summary').click()
+  await opt.getByRole('button', { name: 'Add bullet' }).click()
+  await opt.getByRole('textbox', { name: 'Feature bullet' }).last().fill('2-year warranty')
+  await opt.getByRole('group', { name: 'Warranty' }).getByRole('button', { name: '5-year spring warranty' }).click()
+  const bullets = await opt.getByRole('textbox', { name: 'Feature bullet' }).evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value))
+  expect(bullets).not.toContain('2-year warranty')
+  await expect(opt.locator('.w')).toContainText('5-year spring warranty')
+  await expect(opt).not.toContainText('2-year warranty')
+
+  await page.getByRole('link', { name: 'Present' }).click()
+  await page.getByRole('button', { name: /See all/ }).click()
+  const standard = page.locator('article.opt', { has: page.getByRole('heading', { name: 'Standard', exact: true }) })
+  await expect(standard).toContainText('5-year spring warranty')
+  await expect(standard).not.toContainText('2-year warranty')
 })

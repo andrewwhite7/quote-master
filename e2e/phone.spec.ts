@@ -193,3 +193,87 @@ test('6. “New version ready” shows at phone width when a newer build deploys
   await page.screenshot({ path: 'test-results/phone-update-banner.png' })
   await Promise.all([page.waitForEvent('load'), banner.click()])
 })
+
+const overlaps = (a: { x: number, y: number, width: number, height: number }, b: { x: number, y: number, width: number, height: number }) =>
+  a.x < b.x + b.width - 1 && a.x + a.width > b.x + 1 && a.y < b.y + b.height - 1 && a.y + a.height > b.y + 1
+
+/** Nothing drawn outside the viewport, and the update pill doesn't cover the title. */
+async function phoneLayout(page: Page, widths: number[]) {
+  const banner = page.getByRole('button', { name: /New version ready/ })
+  const title = page.locator('h1').first()
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 852 })
+    await expect(banner).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const vw = page.viewportSize()!.width
+    const bb = (await banner.boundingBox())!
+    const tb = (await title.boundingBox())!
+    expect(overlaps(bb, tb), `update pill covers the title at ${width}`).toBe(false)
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `title clipped at ${width}`).toBe(true)
+    expect(bb.x, `pill off the left at ${width}`).toBeGreaterThanOrEqual(0)
+    expect(bb.x + bb.width, `pill off the right at ${width}`).toBeLessThanOrEqual(vw)
+    const off = await page.evaluate(() => {
+      const W = innerWidth
+      const inScroller = (el: Element) => {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const s = getComputedStyle(p)
+          if (/(auto|scroll)/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1) return true
+        }
+        return false
+      }
+      return [...document.querySelectorAll('body *')]
+        .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > W + 1 && r.left < W && !inScroller(el) })
+        .slice(0, 5)
+        .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)}`)
+    })
+    expect(off, `overflow at ${width}`).toEqual([])
+  }
+}
+
+test('7. update pill, Present and option controls don’t overlap at 375, 393, 768 and 1280', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer-overlap"}' }))
+  const quoteId = await newQuote(page)
+  await page.goto('/jobs/new')
+  await page.getByPlaceholder('Jane Smith').fill('Overlap Job')
+  await page.getByPlaceholder(/Broken spring/).fill('Spring replacement')
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/(?!new)/)
+  const jobUrl = page.url()
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invoiceUrl = page.url()
+
+  const widths = [375, 393, 768, 1280]
+  await page.goto(`/q/${quoteId}`)
+  await expect(page.getByRole('button', { name: /New version ready/ })).toBeVisible({ timeout: 12_000 })
+  await phoneLayout(page, widths)
+  // Back to the phone width the bug was reported at, and check the builder controls.
+  await page.setViewportSize({ width: 393, height: 852 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const banner = (await page.getByRole('button', { name: /New version ready/ }).boundingBox())!
+  const save = (await page.getByRole('button', { name: 'Save', exact: true }).boundingBox())!
+  expect(overlaps(banner, save)).toBe(false)
+  const present = page.getByRole('link', { name: 'Present' })
+  const pb = (await present.boundingBox())!
+  expect(393 - (pb.x + pb.width)).toBeGreaterThanOrEqual(12)
+  await page.locator('.opt-ed').first().scrollIntoViewIfNeeded()
+  for (const chev of await page.locator('.opt-ed .chev').all()) {
+    const cb = await chev.boundingBox()
+    if (!cb) continue
+    expect(overlaps(banner, cb)).toBe(false)
+    expect(overlaps(pb, cb)).toBe(false)
+    expect(cb.x + cb.width).toBeLessThanOrEqual(393)
+  }
+  await page.screenshot({ path: 'test-results/phone-overlap-quote.png' })
+
+  await page.goto(jobUrl)
+  await expect(page.getByRole('button', { name: /New version ready/ })).toBeVisible({ timeout: 12_000 })
+  await phoneLayout(page, widths)
+  await page.screenshot({ path: 'test-results/phone-overlap-job.png' })
+
+  await page.goto(invoiceUrl)
+  await expect(page.getByRole('button', { name: /New version ready/ })).toBeVisible({ timeout: 12_000 })
+  await phoneLayout(page, widths)
+  await page.screenshot({ path: 'test-results/phone-overlap-invoice.png' })
+})
