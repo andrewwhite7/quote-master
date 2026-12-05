@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The job screen. Made for a driveway: the next step is one big button.
 import type { JobStatus } from '~/utils/types'
-import { dayLabel, invoiceLabel, isSunday, JOB_FLOW, jobTotal } from '~/utils/jobs'
+import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobTotal, weekdayName } from '~/utils/jobs'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
 import { balanceOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
@@ -22,10 +22,12 @@ const quote = computed(() => job.value?.quoteId ? state.quotes.find((q) => q.id 
 const total = computed(() => job.value ? jobTotal(job.value) : 0)
 const tel = computed(() => job.value && digits(job.value.customer.phone))
 const mapUrl = computed(() => job.value?.serviceAddress ? `https://maps.apple.com/?q=${encodeURIComponent(job.value.serviceAddress)}` : '')
-/** Sunday warning, in the company's own name (settings), never a hard-coded one. */
-const sundayNote = computed(() => {
+/** Closed-day warning, in the company's own name (settings), never a hard-coded one. */
+const onClosedDay = computed(() => !!job.value && isClosedDay(job.value.scheduledDate, closedDaysOf(state.settings)))
+const closedNote = computed(() => {
+  const day = job.value ? weekdayName(job.value.scheduledDate) : ''
   const name = state.settings.businessName
-  return name ? `This is a Sunday. ${name} is closed on Sundays.` : 'This is a Sunday. We are closed on Sundays.'
+  return name ? `This is a ${day}. ${name} is closed on ${day}s.` : `This is a ${day}. We are closed on ${day}s.`
 })
 
 function setStatus(s: JobStatus) {
@@ -122,7 +124,7 @@ async function confirmAgain() {
           <div v-if="job.scheduledDate" class="when-day">{{ dayLabel(job.scheduledDate) }}</div>
           <div v-if="job.arrivalWindow" class="when-win tabular">{{ job.arrivalWindow }}</div>
         </div>
-        <p v-if="isSunday(job.scheduledDate)" class="warn-box" style="margin:10px 0 0"><UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" /><span>{{ sundayNote }}</span></p>
+        <p v-if="onClosedDay" class="warn-box" style="margin:10px 0 0"><UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" /><span>{{ closedNote }}</span></p>
         <div v-if="job.serviceAddress" class="addr">{{ job.serviceAddress }}</div>
         <NuxtLink v-if="equipment" :to="`/equipment/${equipment.id}`" class="assignee" style="display:block">
           Equipment: <strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}</strong>
