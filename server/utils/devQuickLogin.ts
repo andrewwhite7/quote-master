@@ -18,7 +18,6 @@ export const FAILURE_DELAY_MS = 1500
 export const LIMITED_DELAY_MS = 5000
 export const FAILURE_LIMIT = 8
 export const FAILURE_WINDOW_MS = 10 * 60 * 1000
-export const AUTH_USER_PAGE_SIZE = 200
 
 const EMAIL_RE = /^[^\s@%\\]+@[^\s@%\\]+\.[^\s@%\\]+$/
 const URL_KEYS = ['SUPABASE_URL', 'NUXT_PUBLIC_SUPABASE_URL'] as const
@@ -74,6 +73,7 @@ export interface MemberRow {
   role?: string | null
   active?: boolean | null
   email?: string | null
+  user_id?: string | null
 }
 
 export type MembershipFlag = { role: string | null, active: boolean | null }
@@ -85,6 +85,7 @@ export type FailureReason =
   | { reason: 'rate_limited' }
   | { reason: 'members_lookup_failed', error: string }
   | { reason: 'not_active_owner_or_admin', memberships: MembershipFlag[] }
+  | { reason: 'auth_user_lookup_failed', error: string }
   | { reason: 'generate_link_failed', error?: string }
   | { reason: 'sign_in_timeout' }
 
@@ -203,44 +204,9 @@ export function membershipFlags(rows: readonly MemberRow[]): MembershipFlag[] {
   return rows.map((row) => ({ role: row.role ?? null, active: row.active ?? null }))
 }
 
-export async function findAuthUserId(
-  email: string,
-  listPage: (page: number, perPage: number) => Promise<{ users: ReadonlyArray<{ id: string, email?: string | null }>, error?: string }>,
-  perPage = AUTH_USER_PAGE_SIZE,
-): Promise<string | null> {
-  for (let page = 1; page <= 20; page++) {
-    const { users, error } = await listPage(page, perPage)
-    if (error) throw new Error(error)
-    const hit = users.find((user) => user.email?.trim().toLowerCase() === email)
-    if (hit) return hit.id
-    if (users.length < perPage) return null
-  }
-  return null
-}
-
-/**
- * Rows for this allowlisted email. Prefer the auth user id, because members.email
- * is plain text and may differ in case or be stale. Fall back to an exact
- * lower-cased email match. `_` is never used as a wildcard.
- */
-export async function staffRowsForEmail(
-  email: string,
-  db: {
-    byExactEmail: (email: string) => Promise<{ rows: readonly MemberRow[], error?: string }>
-    findUserId: (email: string) => Promise<{ id: string | null, error?: string }>
-    byUserId: (userId: string) => Promise<{ rows: readonly MemberRow[], error?: string }>
-  },
-): Promise<{ rows: MemberRow[], error?: string }> {
-  const user = await db.findUserId(email)
-  if (user.error) return { rows: [], error: user.error }
-  if (user.id) {
-    const byId = await db.byUserId(user.id)
-    if (byId.error) return { rows: [], error: byId.error }
-    return { rows: byId.rows.map((row) => ({ ...row, email })) }
-  }
-  const direct = await db.byExactEmail(email)
-  if (direct.error) return { rows: [], error: direct.error }
-  return { rows: direct.rows.filter((row) => String(row.email ?? '').trim().toLowerCase() === email) }
+/** Escape ILIKE metacharacters so "_" and "%" are literal. The filter is then an exact case-insensitive match. */
+export function exactEmailPattern(email: string): string {
+  return email.replace(/[\\%_]/g, (ch) => `\\${ch}`)
 }
 
 /** Active owner or admin, and only rows whose email matches exactly after lower-casing. An owner row wins over an admin row. */
@@ -250,19 +216,25 @@ export function chosenStaff(rows: readonly MemberRow[], email: string): MemberRo
 }
 
 /**
- * Mint a magic-link token for an allowlisted active owner or admin.
+ * Mint a magic-link token only for the auth user on the chosen membership.
+ * Lookup rows must already be limited to this email. The token uses that
+ * user's own email from getUserById, never a different or newly created account.
  * The HTTP caller must keep the failure reason in the server log only.
  */
 export async function tokenForOwner(
   email: string,
   lookup: (email: string) => Promise<{ rows: readonly MemberRow[], error?: string }>,
-  createToken: (email: string) => Promise<{ tokenHash: string } | { error?: string }>,
+  getUser: (userId: string) => Promise<{ email?: string | null, error?: string }>,
+  createToken: (authEmail: string) => Promise<{ tokenHash: string } | { error?: string }>,
 ): Promise<SignInOutcome> {
   const found = await lookup(email)
   if (found.error) return { ok: false, reason: 'members_lookup_failed', error: found.error }
   const mine = found.rows.filter((row) => String(row.email ?? '').trim().toLowerCase() === email)
-  if (!chosenStaff(mine, email)) return { ok: false, reason: 'not_active_owner_or_admin', memberships: membershipFlags(mine) }
-  const minted = await createToken(email)
+  const chosen = chosenStaff(mine, email)
+  if (!chosen?.user_id) return { ok: false, reason: 'not_active_owner_or_admin', memberships: membershipFlags(mine) }
+  const user = await getUser(chosen.user_id)
+  if (user.error || !user.email) return { ok: false, reason: 'auth_user_lookup_failed', error: user.error ?? 'auth user has no email' }
+  const minted = await createToken(user.email)
   if (!('tokenHash' in minted) || !minted.tokenHash) return { ok: false, reason: 'generate_link_failed', error: 'error' in minted ? minted.error : undefined }
   return { ok: true, tokenHash: minted.tokenHash }
 }

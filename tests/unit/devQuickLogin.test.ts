@@ -12,8 +12,7 @@ import {
   devLoginForm,
   chosenStaff,
   devQuickLoginEnabled,
-  findAuthUserId,
-  staffRowsForEmail,
+  exactEmailPattern,
   handleDevQuickLogin,
   passphraseMatches,
   parseAllowlist,
@@ -348,79 +347,58 @@ describe('dev quick login helpers', () => {
     expect(chosenStaff([{ email: 'axb@example.com', role: 'owner', active: true }], 'a_b@example.com')).toBeNull()
   })
 
-  it('loads an active admin by auth user id when members.email does not match', async () => {
-    const rows = await staffRowsForEmail('owner@example.com', {
-      findUserId: async () => ({ id: 'user-1' }),
-      byUserId: async (userId) => ({
-        rows: userId === 'user-1'
-          ? [{ email: 'Old.Name@Example.com', role: 'admin', active: true }]
-          : [],
-      }),
-      byExactEmail: async () => ({ rows: [{ email: 'a_b@example.com', role: 'owner', active: true }] }),
-    })
-    expect(rows.error).toBeUndefined()
-    expect(chosenStaff(rows.rows, 'owner@example.com')?.role).toBe('admin')
-    const minted = await tokenForOwner('owner@example.com', async () => rows, async () => ({ tokenHash: 'hash' }))
-    expect(minted).toEqual({ ok: true, tokenHash: 'hash' })
+  it('escapes wildcard characters in the email filter', () => {
+    expect(exactEmailPattern('a_b%@x.com')).toBe('a\\_b\\%@x.com')
+    expect(exactEmailPattern('owner@example.com')).toBe('owner@example.com')
   })
 
-  it('does not treat an underscore lookalike as the same email', async () => {
-    const rows = await staffRowsForEmail('a_b@example.com', {
-      findUserId: async () => ({ id: null }),
-      byUserId: async () => ({ rows: [] }),
-      byExactEmail: async () => ({ rows: [{ email: 'axb@example.com', role: 'owner', active: true }] }),
-    })
-    expect(rows.rows).toEqual([])
-    expect(chosenStaff(rows.rows, 'a_b@example.com')).toBeNull()
-  })
+  it('mints a token only for the auth user on the chosen membership', async () => {
+    const getUser = vi.fn(async (id: string) => ({ email: id === 'owner-user' ? 'auth-owner@example.com' : 'auth-admin@example.com' }))
+    const create = vi.fn(async (authEmail: string) => ({ tokenHash: `hash-${authEmail}` }))
+    const same = async (id: string) => ({ email: id === 'owner-user' ? 'auth-owner@example.com' : 'auth-admin@example.com' })
 
-  it('stops the auth-user scan on a short page', async () => {
-    const listPage = vi.fn(async (page: number, perPage: number) => {
-      expect(perPage).toBe(2)
-      return page === 1
-        ? { users: [{ id: 'other', email: 'someone@example.com' }, { id: 'owner-id', email: 'Owner@Example.com' }] }
-        : { users: [] }
-    })
-    expect(await findAuthUserId('owner@example.com', listPage, 2)).toBe('owner-id')
-    expect(listPage).toHaveBeenCalledTimes(1)
-  })
-
-  it('mints a token for an exact active owner or admin email', async () => {
-    const create = vi.fn(async () => ({ tokenHash: 'hash' }))
     const lookalike = await tokenForOwner('a_b@example.com', async () => ({
       rows: [
-        { email: 'axb@example.com', role: 'owner', active: true },
-        { email: 'A_B@example.com', role: 'tech', active: true },
+        { email: 'axb@example.com', role: 'owner', active: true, user_id: 'other-user' },
+        { email: 'A_B@example.com', role: 'tech', active: true, user_id: 'tech-user' },
       ],
-    }), create)
+    }), getUser, create)
     expect(lookalike).toEqual({
       ok: false,
       reason: 'not_active_owner_or_admin',
       memberships: [{ role: 'tech', active: true }],
     })
+    expect(getUser).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
 
     const admin = await tokenForOwner('a_b@example.com', async () => ({
-      rows: [{ email: 'A_B@example.com', role: 'admin', active: true }],
-    }), create)
-    expect(admin).toEqual({ ok: true, tokenHash: 'hash' })
+      rows: [{ email: 'A_B@example.com', role: 'admin', active: true, user_id: 'admin-user' }],
+    }), getUser, create)
+    expect(admin).toEqual({ ok: true, tokenHash: 'hash-auth-admin@example.com' })
+    expect(getUser).toHaveBeenCalledWith('admin-user')
+    expect(create).toHaveBeenCalledWith('auth-admin@example.com')
 
-    const owner = await tokenForOwner('a_b@example.com', async () => ({
+    const owner = await tokenForOwner('person@example.com', async () => ({
       rows: [
-        { email: 'A_B@example.com', role: 'admin', active: true },
-        { email: 'a_b@example.com', role: 'owner', active: true },
+        { email: 'Person@Example.com', role: 'admin', active: true, user_id: 'admin-user' },
+        { email: 'person@example.com', role: 'owner', active: true, user_id: 'owner-user' },
       ],
-    }), create)
-    expect(owner).toEqual({ ok: true, tokenHash: 'hash' })
+    }), same, create)
+    expect(owner).toEqual({ ok: true, tokenHash: 'hash-auth-owner@example.com' })
+    expect(create).toHaveBeenLastCalledWith('auth-owner@example.com')
 
-    const broken = await tokenForOwner('a_b@example.com', async () => ({ rows: [], error: 'permission denied' }), create)
+    const missingUser = await tokenForOwner('a_b@example.com', async () => ({
+      rows: [{ email: 'a_b@example.com', role: 'admin', active: true, user_id: 'gone' }],
+    }), async () => ({ error: 'user not found' }), create)
+    expect(missingUser).toEqual({ ok: false, reason: 'auth_user_lookup_failed', error: 'user not found' })
+
+    const broken = await tokenForOwner('a_b@example.com', async () => ({ rows: [], error: 'permission denied' }), getUser, create)
     expect(broken).toEqual({ ok: false, reason: 'members_lookup_failed', error: 'permission denied' })
 
     const noLink = await tokenForOwner('a_b@example.com', async () => ({
-      rows: [{ email: 'a_b@example.com', role: 'admin', active: true }],
-    }), async () => ({ error: 'smtp down' }))
+      rows: [{ email: 'a_b@example.com', role: 'admin', active: true, user_id: 'admin-user' }],
+    }), async () => ({ email: 'auth-admin@example.com' }), async () => ({ error: 'smtp down' }))
     expect(noLink).toEqual({ ok: false, reason: 'generate_link_failed', error: 'smtp down' })
-    expect(create).toHaveBeenCalledTimes(2)
   })
 
   it('pads failures to the same delay and escapes the form', () => {

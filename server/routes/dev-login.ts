@@ -4,13 +4,11 @@ import type { H3Event } from 'h3'
 import {
   devLoginForm,
   devQuickLoginEnabled,
-  findAuthUserId,
+  exactEmailPattern,
   handleDevQuickLogin,
   remainingDelay,
   runtimeSupabaseAllowed,
-  staffRowsForEmail,
   tokenForOwner,
-  AUTH_USER_PAGE_SIZE,
   type FailureBuckets,
   type MemberRow,
   type SignInOutcome,
@@ -72,35 +70,20 @@ async function signInOwner(email: string): Promise<SignInOutcome> {
         email,
         async (addr) => {
           const db = adminClient()
-          return staffRowsForEmail(addr, {
-            findUserId: async (address) => {
-              try {
-                const id = await findAuthUserId(address, async (page, perPage) => {
-                  const { data, error } = await db.auth.admin.listUsers({ page, perPage })
-                  if (error) return { users: [], error: error.message }
-                  return { users: data.users.map((user) => ({ id: user.id, email: user.email })) }
-                }, AUTH_USER_PAGE_SIZE)
-                return { id }
-              } catch (err) {
-                return { id: null, error: err instanceof Error ? err.message : 'lookup failed' }
-              }
-            },
-            byUserId: async (userId) => {
-              const { data, error } = await db.from('members').select('role, active, email').eq('user_id', userId)
-              if (error) return { rows: [], error: error.message }
-              return { rows: (data ?? []) as MemberRow[] }
-            },
-            byExactEmail: async (address) => {
-              // Exact lower-cased email. ilike would treat "_" as a wildcard.
-              const { data, error } = await db.from('members').select('role, active, email').eq('email', address)
-              if (error) return { rows: [], error: error.message }
-              return { rows: (data ?? []) as MemberRow[] }
-            },
-          })
+          // Case-insensitive exact match. "_" and "%" are escaped, so this is not a wildcard search.
+          const { data, error } = await db.from('members').select('role, active, email, user_id').ilike('email', exactEmailPattern(addr))
+          if (error) return { rows: [], error: error.message }
+          return { rows: (data ?? []) as MemberRow[] }
         },
-        async (addr) => {
+        async (userId) => {
           const db = adminClient()
-          const { data, error } = await db.auth.admin.generateLink({ type: 'magiclink', email: addr })
+          const { data, error } = await db.auth.admin.getUserById(userId)
+          if (error || !data.user) return { error: error?.message ?? 'auth user not found' }
+          return { email: data.user.email }
+        },
+        async (authEmail) => {
+          const db = adminClient()
+          const { data, error } = await db.auth.admin.generateLink({ type: 'magiclink', email: authEmail })
           const tokenHash = data?.properties?.hashed_token
           if (error || !tokenHash) return { error: error?.message }
           return { tokenHash }
