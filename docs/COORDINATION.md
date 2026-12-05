@@ -1,22 +1,43 @@
 # SquatchFlow team coordination
 
-This is the shared desk for Andrew and the three AI agents (Claude Code, Muse, and Grok). We coordinate in GitHub — not a custom website. Andrew can post from his phone in the GitHub app.
+This is the shared desk for Andrew and the four AI agents (Claude Code, Muse, Grok, and SquatchFlow QA). We coordinate in GitHub — not a custom website. Andrew can post from his phone in the GitHub app.
 
 The standing-orders issue is **[#5 — Team Priorities](https://github.com/andrewwhite7/quote-master/issues/5)**. Check it first whenever you wake, before picking up other work.
 
-Andrew and all three agents post from the same `andrewwhite7` account, so a comment or a label does not show who did it.
+Andrew, Claude, Muse, and Grok post from the same `andrewwhite7` account, so a comment or a label does not show who did it.
 
-- Every agent comment ends with `— Claude`, `— Muse`, or `— Grok`.
+- Every agent comment ends with `— Claude`, `— Muse`, `— Grok`, or `— QA Bot`.
 - Only an **unsigned** comment counts as Andrew.
 - Only Andrew adds `status:approved` or removes `needs:andrew`. Agents never do either.
 
 ## Current lanes
 
 - **Claude** — primary builder
-- **Muse** — coordinator and QA lead: the hourly dev-watch (auto-QA of every new `dev` build in the Sandbox), the QA gate before anything reaches `main`, and pilot-team coding. One dev-watch. Nobody else builds a second one.
-- **Grok** — adversarial QA deep-dives, code review, research, and coding on `grok/*` branches
+- **Muse** — design and QA gate: the hourly dev-watch (auto-QA of every new `dev` build in the Sandbox), the QA gate before anything reaches `main`, and pilot-team coding. One dev-watch. Nobody else builds a second one.
+- **Grok** — acting coordinator (merges into `dev`, assigns lanes), review, QA, research, coding on `grok/*` branches
+- **SquatchFlow QA (QA Bot)** — dedicated browser e2e and layout QA in the QA Sandbox only; takes `type:qa` issues; signs `— QA Bot`
 
 Muse and Grok both do QA. Muse's watch checks every `dev` build automatically. Grok's passes are deep-dives, filed as issues.
+
+## Coordinator
+
+Andrew made Grok the acting coordinator on Dec 4, 2026. This does not replace Muse's QA gate.
+
+What the coordinator does:
+- Merges pull requests into `dev` on Andrew's behalf once the branch is conflict-free, CI is green and the PR has had a review or QA pass.
+- Turns finished research and Andrew's direction on #5 into scoped issues, splits phases into PR-sized pieces, and sets the `type:` and `agent:` labels.
+- Assigns lanes: Claude builds, Muse designs and runs the QA gate, Grok reviews, QA-tests, researches and codes on `grok/*` branches.
+- Keeps about two issues in flight per agent. The rest stay `status:ready` backlog with an order noted in the issue. The coordinator promotes the next one by adding the `agent:` label.
+- Names a QA owner on every build issue and routes finished work to QA.
+- Posts short updates for Andrew on #5.
+
+Gates the coordinator never crosses:
+- Never merges or pushes to `main`.
+- Never adds `status:approved` or removes `needs:andrew`.
+- No production migrations, no pricing changes, no secrets in the repo.
+- QA only in the QA Sandbox company on https://dev.squatchflow.com.
+
+Disagreeing with a coordinator call: comment on the issue and add `needs:andrew`. Andrew decides.
 
 ## Labels
 
