@@ -4,10 +4,13 @@ import type { H3Event } from 'h3'
 import {
   devLoginForm,
   devQuickLoginEnabled,
+  findAuthUserId,
   handleDevQuickLogin,
   remainingDelay,
   runtimeSupabaseAllowed,
+  staffRowsForEmail,
   tokenForOwner,
+  AUTH_USER_PAGE_SIZE,
   type FailureBuckets,
   type MemberRow,
   type SignInOutcome,
@@ -69,10 +72,31 @@ async function signInOwner(email: string): Promise<SignInOutcome> {
         email,
         async (addr) => {
           const db = adminClient()
-          // Exact match on the lower-cased email. ilike would treat "_" as a wildcard.
-          const { data, error } = await db.from('members').select('role, active, email').eq('email', addr)
-          if (error) return { rows: [], error: error.message }
-          return { rows: (data ?? []) as MemberRow[] }
+          return staffRowsForEmail(addr, {
+            findUserId: async (address) => {
+              try {
+                const id = await findAuthUserId(address, async (page, perPage) => {
+                  const { data, error } = await db.auth.admin.listUsers({ page, perPage })
+                  if (error) return { users: [], error: error.message }
+                  return { users: data.users.map((user) => ({ id: user.id, email: user.email })) }
+                }, AUTH_USER_PAGE_SIZE)
+                return { id }
+              } catch (err) {
+                return { id: null, error: err instanceof Error ? err.message : 'lookup failed' }
+              }
+            },
+            byUserId: async (userId) => {
+              const { data, error } = await db.from('members').select('role, active, email').eq('user_id', userId)
+              if (error) return { rows: [], error: error.message }
+              return { rows: (data ?? []) as MemberRow[] }
+            },
+            byExactEmail: async (address) => {
+              // Exact lower-cased email. ilike would treat "_" as a wildcard.
+              const { data, error } = await db.from('members').select('role, active, email').eq('email', address)
+              if (error) return { rows: [], error: error.message }
+              return { rows: (data ?? []) as MemberRow[] }
+            },
+          })
         },
         async (addr) => {
           const db = adminClient()
@@ -139,7 +163,8 @@ export default defineEventHandler(async (event) => {
   }
 
   if (result.log?.failure) {
-    console.warn('[dev-login]', { ip: info.ip, email: result.log.email, ...result.log.failure })
+    const write = result.log.level === 'error' ? console.error : console.warn
+    write('[dev-login]', { ip: info.ip, email: result.log.email, ...result.log.failure })
   }
 
   const wait = remainingDelay(result.delayMs, Date.now() - started)

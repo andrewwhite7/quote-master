@@ -12,6 +12,8 @@ import {
   devLoginForm,
   chosenStaff,
   devQuickLoginEnabled,
+  findAuthUserId,
+  staffRowsForEmail,
   handleDevQuickLogin,
   passphraseMatches,
   parseAllowlist,
@@ -344,6 +346,43 @@ describe('dev quick login helpers', () => {
       { email, role: 'owner', active: true },
     ], email)?.role).toBe('owner')
     expect(chosenStaff([{ email: 'axb@example.com', role: 'owner', active: true }], 'a_b@example.com')).toBeNull()
+  })
+
+  it('loads an active admin by auth user id when members.email does not match', async () => {
+    const rows = await staffRowsForEmail('owner@example.com', {
+      findUserId: async () => ({ id: 'user-1' }),
+      byUserId: async (userId) => ({
+        rows: userId === 'user-1'
+          ? [{ email: 'Old.Name@Example.com', role: 'admin', active: true }]
+          : [],
+      }),
+      byExactEmail: async () => ({ rows: [{ email: 'a_b@example.com', role: 'owner', active: true }] }),
+    })
+    expect(rows.error).toBeUndefined()
+    expect(chosenStaff(rows.rows, 'owner@example.com')?.role).toBe('admin')
+    const minted = await tokenForOwner('owner@example.com', async () => rows, async () => ({ tokenHash: 'hash' }))
+    expect(minted).toEqual({ ok: true, tokenHash: 'hash' })
+  })
+
+  it('does not treat an underscore lookalike as the same email', async () => {
+    const rows = await staffRowsForEmail('a_b@example.com', {
+      findUserId: async () => ({ id: null }),
+      byUserId: async () => ({ rows: [] }),
+      byExactEmail: async () => ({ rows: [{ email: 'axb@example.com', role: 'owner', active: true }] }),
+    })
+    expect(rows.rows).toEqual([])
+    expect(chosenStaff(rows.rows, 'a_b@example.com')).toBeNull()
+  })
+
+  it('stops the auth-user scan on a short page', async () => {
+    const listPage = vi.fn(async (page: number, perPage: number) => {
+      expect(perPage).toBe(2)
+      return page === 1
+        ? { users: [{ id: 'other', email: 'someone@example.com' }, { id: 'owner-id', email: 'Owner@Example.com' }] }
+        : { users: [] }
+    })
+    expect(await findAuthUserId('owner@example.com', listPage, 2)).toBe('owner-id')
+    expect(listPage).toHaveBeenCalledTimes(1)
   })
 
   it('mints a token for an exact active owner or admin email', async () => {

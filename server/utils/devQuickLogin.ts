@@ -18,6 +18,7 @@ export const FAILURE_DELAY_MS = 1500
 export const LIMITED_DELAY_MS = 5000
 export const FAILURE_LIMIT = 8
 export const FAILURE_WINDOW_MS = 10 * 60 * 1000
+export const AUTH_USER_PAGE_SIZE = 200
 
 const EMAIL_RE = /^[^\s@%\\]+@[^\s@%\\]+\.[^\s@%\\]+$/
 const URL_KEYS = ['SUPABASE_URL', 'NUXT_PUBLIC_SUPABASE_URL'] as const
@@ -200,6 +201,46 @@ export function devQuickLoginEnabled(env: DevQuickLoginEnv): boolean {
 
 export function membershipFlags(rows: readonly MemberRow[]): MembershipFlag[] {
   return rows.map((row) => ({ role: row.role ?? null, active: row.active ?? null }))
+}
+
+export async function findAuthUserId(
+  email: string,
+  listPage: (page: number, perPage: number) => Promise<{ users: ReadonlyArray<{ id: string, email?: string | null }>, error?: string }>,
+  perPage = AUTH_USER_PAGE_SIZE,
+): Promise<string | null> {
+  for (let page = 1; page <= 20; page++) {
+    const { users, error } = await listPage(page, perPage)
+    if (error) throw new Error(error)
+    const hit = users.find((user) => user.email?.trim().toLowerCase() === email)
+    if (hit) return hit.id
+    if (users.length < perPage) return null
+  }
+  return null
+}
+
+/**
+ * Rows for this allowlisted email. Prefer the auth user id, because members.email
+ * is plain text and may differ in case or be stale. Fall back to an exact
+ * lower-cased email match. `_` is never used as a wildcard.
+ */
+export async function staffRowsForEmail(
+  email: string,
+  db: {
+    byExactEmail: (email: string) => Promise<{ rows: readonly MemberRow[], error?: string }>
+    findUserId: (email: string) => Promise<{ id: string | null, error?: string }>
+    byUserId: (userId: string) => Promise<{ rows: readonly MemberRow[], error?: string }>
+  },
+): Promise<{ rows: MemberRow[], error?: string }> {
+  const user = await db.findUserId(email)
+  if (user.error) return { rows: [], error: user.error }
+  if (user.id) {
+    const byId = await db.byUserId(user.id)
+    if (byId.error) return { rows: [], error: byId.error }
+    return { rows: byId.rows.map((row) => ({ ...row, email })) }
+  }
+  const direct = await db.byExactEmail(email)
+  if (direct.error) return { rows: [], error: direct.error }
+  return { rows: direct.rows.filter((row) => String(row.email ?? '').trim().toLowerCase() === email) }
 }
 
 /** Active owner or admin, and only rows whose email matches exactly after lower-casing. An owner row wins over an admin row. */
