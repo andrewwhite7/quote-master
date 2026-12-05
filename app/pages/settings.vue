@@ -204,6 +204,12 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
           </div>
         </div>
 
+        <div class="section-title">Warranties</div>
+        <div class="card pad" style="display:grid;gap:10px">
+          <label class="toggle"><input v-model="s.warrantyTransferable" type="checkbox">Warranties can transfer to a new homeowner</label>
+          <p class="muted" style="font-size:13px;margin:0">Off (the default): coverage ends with the customer who bought the work, and nothing in the app promises otherwise. On: the office can transfer a warranty record when a house sells.</p>
+        </div>
+
         <div class="section-title">Presenting</div>
         <div class="card pad" style="display:grid;gap:10px">
           <div class="field">
