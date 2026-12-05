@@ -75,7 +75,7 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   await page.getByRole('link', { name: /View job/ }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
-  await expect(page.getByText('Not scheduled')).toBeVisible()
+  await expect(page.getByTestId('job-status')).toHaveText('Not scheduled')
   await expect(page.getByText(/Assigned to\s*Unassigned/)).toBeVisible()
   expect(money(await page.getByTestId('job-total').innerText())).toBe(approvedTotal)
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.scheduledDate).toBe('')
@@ -256,7 +256,7 @@ test('quote marked Approved by hand (no signature) makes its job with the items 
   await page.getByRole('link', { name: /View job/ }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
-  await expect(page.getByText('Not scheduled')).toBeVisible()
+  await expect(page.getByTestId('job-status')).toHaveText('Not scheduled')
   await expect(page.getByTestId('job-total')).toHaveText('$1,149')
   await expect(page.getByRole('link', { name: /Quote #/ })).toBeVisible() // linked
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.quoteId).toBe(qid)
