@@ -71,11 +71,17 @@ export const margin = (o: QuoteOption) => {
 }
 
 /** Deep copy with fresh ids, so a template's options can be edited per quote. */
-export const cloneOption = (o: QuoteOption): QuoteOption => ({
-  ...structuredClone(toRaw(o)),
-  id: uid(),
-  items: o.items.map((i) => ({ ...toRaw(i), id: uid() })),
-})
+/** A copy with new ids. Who added the original doesn't carry over. */
+export const cloneOption = (o: QuoteOption): QuoteOption => {
+  const { addedBy: _by, ...rest } = structuredClone(toRaw(o))
+  return { ...rest, id: uid(), items: o.items.map(({ addedBy: _i, ...i }) => ({ ...toRaw(i), id: uid() })) }
+}
+/** Mark an option and its lines as added by a tech (they may change or remove them). */
+export const markAddedBy = (o: QuoteOption, userId: string): QuoteOption => {
+  o.addedBy = userId
+  for (const i of o.items) i.addedBy = userId
+  return o
+}
 
 export const quoteDate = (q: Pick<Quote, 'createdAt'>) =>
   new Date(q.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })

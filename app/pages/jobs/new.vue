@@ -11,9 +11,9 @@ const route = useRoute()
 const router = useRouter()
 const { state, blankJob, jobFromQuote, jobForQuote, quoteOptionFor, jobableQuotes, addJob } = useStore()
 const { sendConfirmation } = useJobs()
-const toast = useToast()
+const toast = useAppToast()
 
-const quote = computed(() => state.quotes.find((q) => q.id === route.query.quote))
+const quote = computed(() => state.quotes.find((q) => q.id === route.query.quote && (q.approval || q.status === 'approved')))
 // A quote that already has a job opens that job instead of making a second one.
 const existing = computed(() => quote.value ? jobForQuote(quote.value.id) : undefined)
 if (existing.value) await navigateTo(`/jobs/${existing.value.id}`, { replace: true })

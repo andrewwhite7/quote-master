@@ -33,15 +33,16 @@ export function toShared(q: Quote, b: Settings): SharedQuote {
     t: q.title,
     note: q.note,
     si: q.showItems,
-    o: q.options.map(({ items, ...o }) => ({
+    o: q.options.map(({ items, addedBy: _by, ...o }) => ({
       ...o,
       items: items.map(({ name, description, qty, price }) => ({ name, description, qty, price })),
     })),
-    a: q.addOns.map(({ cost: _c, ...a }) => a),
+    a: q.addOns.map(({ cost: _c, addedBy: _by, catalogId: _cat, variantId: _v, ...a }) => a),
     b: {
       businessName: b.businessName, phone: b.phone, email: b.email, website: b.website,
       license: b.license, validDays: b.validDays, terms: b.terms,
       preparedBy: b.preparedBy, rating: b.rating, reviewCount: b.reviewCount, presentOrder: b.presentOrder,
+      brand: b.brand, logo: b.logo,
     },
   }
 }

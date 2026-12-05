@@ -1,0 +1,184 @@
+# Typecheck, unit tests, production build, and Playwright on every pull request
+# into dev, and on every push to dev.
+#
+# This workflow does not listen for issue comments, reviews, or issue events.
+# It does not post comments. Playwright reads the dev Supabase keys from
+# Actions secrets and never from the repo. When those secrets are missing the
+# Playwright jobs report a notice and finish green so the pull request can merge.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install
+    # The other jobs install in parallel with the same npm cache. They do not
+    # wait on this one, so a warm cache shortens every job instead of adding a step.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: npm ci
+        run: npm ci
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: Typecheck
+        run: npx nuxi typecheck
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: Unit tests
+        run: npm run test:unit
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: Build
+        run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+  e2e:
+    name: Playwright (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # WebKit is a second job, not a second pass after Chromium, so the
+        # pull request waits on the slower browser rather than the sum.
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check dev Supabase secrets
+        id: gate
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "${SUPABASE_URL}" ] || missing+=(SUPABASE_URL)
+          [ -n "${SUPABASE_ANON_KEY}" ] || missing+=(SUPABASE_ANON_KEY)
+          [ -n "${SUPABASE_PUBLISHABLE_KEY}" ] || missing+=(SUPABASE_PUBLISHABLE_KEY)
+          [ -n "${SUPABASE_SECRET_KEY}" ] || missing+=(SUPABASE_SECRET_KEY)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Playwright skipped::Missing Actions secrets: ${missing[*]}. The browser suite did not run. Names and where to copy each value are in docs/COORDINATION.md."
+            {
+              echo "### Playwright skipped"
+              echo "Missing Actions secrets: \`${missing[*]}\`."
+              echo "The browser suite did not run. Copy the dev project values as described in docs/COORDINATION.md, then re-run this workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$SUPABASE_URL" in
+            *jsmzrhfyskidhjndpmzv*)
+              echo "::error title=Refusing production::SUPABASE_URL points at the production Supabase project. Playwright only runs against the dev project."
+              exit 1
+              ;;
+            *cotooydvktvngmtwahmg*)
+              echo "Dev project ref confirmed."
+              ;;
+            *)
+              echo "::error title=Wrong Supabase project::SUPABASE_URL is not the dev project. Playwright only runs against quote-master-dev."
+              exit 1
+              ;;
+          esac
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        if: success() && steps.gate.outputs.skip == 'false'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: npm ci
+        if: success() && steps.gate.outputs.skip == 'false'
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        if: success() && steps.gate.outputs.skip == 'false'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install browser
+        if: success() && steps.gate.outputs.skip == 'false'
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: End-to-end tests
+        if: success() && steps.gate.outputs.skip == 'false'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          # The Nuxt module reads this name first, then the publishable key.
+          SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PROJECT_REF: cotooydvktvngmtwahmg
+          PW_BROWSER: ${{ matrix.browser }}
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run test:e2e
+
+      - name: Upload Playwright report and traces
+        if: failure() && steps.gate.outputs.skip == 'false'
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-${{ matrix.browser }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7

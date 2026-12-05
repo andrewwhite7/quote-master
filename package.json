@@ -6,7 +6,7 @@
     "node": ">=22.21.0"
   },
   "scripts": {
-    "build": "nuxt build",
+    "build": "nuxt build && node scripts/write-precache-manifest.mjs",
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
@@ -17,13 +17,18 @@
     "env:pull": "npx --yes vercel env pull .env --environment=development --yes",
     "env:pull:prod": "npx --yes vercel env pull .env.production.local --environment=production --yes",
     "qa:setup": "node --env-file=.env scripts/qa-setup.mjs",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "prebuild": "node scripts/write-version.mjs",
+    "predev": "node scripts/write-version.mjs"
   },
   "dependencies": {
+    "@iconify-json/lucide": "^1.2.163",
+    "@nuxt/ui": "^4.13.1",
     "@nuxtjs/supabase": "^2.1.0",
     "nuxt": "^4.7.1",
     "pdf-lib": "^1.17.1",
     "stripe": "^23.2.0",
+    "tailwindcss": "^4.3.5",
     "vue": "^3.5.0",
     "vue-router": "^4.5.0"
   },
