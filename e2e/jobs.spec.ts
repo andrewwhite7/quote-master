@@ -120,7 +120,7 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   // 5. Start → Complete & invoice.
   await expect(page.getByTestId('job-status')).toHaveText('Scheduled')
   await page.getByRole('button', { name: /Start job/ }).click()
-  await expect(page.getByTestId('job-status')).toHaveText('In Progress')
+  await expect(page.getByTestId('job-status')).toHaveText('In progress')
   await page.getByRole('button', { name: /Complete & invoice/ }).click()
   await expect(page).toHaveURL(/\/invoices\//)
   const invId = page.url().split('/invoices/')[1]!.split('?')[0]!
