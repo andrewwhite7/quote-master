@@ -4,6 +4,7 @@
 // (≥1024px) get a sidebar. Detail screens (a quote, a job…) use no layout and
 // keep their own top bar with a back button.
 import { navItems } from '~/utils/nav'
+import { companyLabel, QA_SANDBOX_LABEL } from '~/utils/companyLabel'
 
 const route = useRoute()
 const { can, session } = useSession()
@@ -14,7 +15,7 @@ const tabs = computed(() => items.value.filter((i) => i.tab))
 const isOn = (i: { match: (p: string) => boolean }) => i.match(route.path)
 const tabbar = ref<HTMLElement>()
 useBarHeight(tabbar, '--tabbar-h')
-const company = computed(() => state.settings.businessName || session.member?.orgName || '')
+const company = computed(() => companyLabel(session.member?.orgName, state.settings.businessName))
 </script>
 
 <template>
@@ -22,7 +23,7 @@ const company = computed(() => state.settings.businessName || session.member?.or
     <aside class="sidebar no-print" aria-label="Main menu">
       <div class="sb-head">
         <span class="sb-mark" aria-hidden="true">{{ company.slice(0, 1).toUpperCase() || 'S' }}</span>
-        <strong class="sb-name">{{ company }}</strong>
+        <strong class="sb-name" :class="{ full: company === QA_SANDBOX_LABEL }">{{ company }}</strong>
       </div>
       <nav class="sb-nav">
         <NuxtLink
@@ -82,6 +83,7 @@ const company = computed(() => state.settings.businessName || session.member?.or
 .sb-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; min-width: 0; }
 .sb-mark { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--ui-primary); color: var(--ui-bg); font-weight: 700; }
 .sb-name { font-size: var(--text-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-name.full { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.25; }
 .sb-nav { display: grid; gap: 2px; }
 .sb-item {
   display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: var(--qm-radius-md);

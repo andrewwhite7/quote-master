@@ -3,6 +3,7 @@
 // payments are v2) and marks the invoice and its job Paid.
 import type { PaymentMethod } from '~/utils/types'
 import { invoiceLabel, methodLabel, PAYMENT_METHODS } from '~/utils/jobs'
+import { INVOICE_STATUS } from '~/utils/status'
 import { balanceOf, depositDue, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
@@ -25,7 +26,6 @@ const payments = computed(() => inv.value ? paymentsOf(inv.value) : [])
 const paid = computed(() => inv.value ? paidTotal(inv.value) : 0)
 const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
-const statusLabel = computed(() => inv.value?.status === 'paid' ? 'Paid' : inv.value?.status === 'partial' ? 'Part paid' : 'Unpaid')
 const paidBy = computed(() => [...new Set(payments.value.map((p) => methodLabel(p.method)))].join(' + '))
 const afterDeposit = computed(() => inv.value?.deposit && depDue.value > 0 ? Math.max(0, balance.value - depDue.value) : balance.value)
 const recordedBy = computed(() => {
@@ -36,6 +36,13 @@ const recordedBy = computed(() => {
   const m = members.value.find((x) => x.userId === by)
   return m ? memberLabel(m) : 'a team member'
 })
+const METHOD_ICONS: Record<PaymentMethod, string> = {
+  card: 'i-lucide-credit-card',
+  cash: 'i-lucide-banknote',
+  check: 'i-lucide-receipt-text',
+  zelle: 'i-lucide-smartphone',
+  venmo: 'i-lucide-smartphone',
+}
 // ---- record payment (deposit, part payment, or the rest)
 const online = ref(true)
 const updateOnline = () => { online.value = navigator.onLine }
@@ -137,14 +144,14 @@ function pay() {
 <template>
   <div v-if="inv">
     <header class="topbar">
-      <div class="side"><button class="btn ghost sm" style="padding-left:4px" @click="job ? router.push(`/jobs/${job.id}`) : router.back()">‹ {{ job ? 'Job' : 'Back' }}</button></div>
+      <div class="side"><UButton variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn" @click="job ? router.push(`/jobs/${job.id}`) : router.back()">{{ job ? 'Job' : 'Back' }}</UButton></div>
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
       <div class="card head">
         <div class="row">
-          <span class="chip big-chip" :class="inv.status" data-testid="invoice-status">{{ statusLabel }}</span>
+          <StatusBadge :status="INVOICE_STATUS[inv.status]" size="lg" data-testid="invoice-status" />
           <span class="spacer" />
           <span class="muted">{{ fmt(inv.createdAt) }}</span>
         </div>
@@ -156,16 +163,16 @@ function pay() {
           <div v-if="equipment" class="muted">Equipment: {{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}<template v-if="equipment.size"> · {{ equipment.size }}</template></div>
           <div v-if="inv.customer.phone || inv.customer.email" class="muted">{{ [inv.customer.phone, inv.customer.email].filter(Boolean).join(' · ') }}</div>
         </div>
-        <button v-if="inv.status !== 'paid'" class="btn green block next" @click="paying = true">Record payment{{ balance ? ` · ${money(balance)} due` : '' }}</button>
-        <button v-if="inv.status !== 'paid'" class="btn green block next" style="margin-top:8px" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</button>
+        <UButton v-if="inv.status !== 'paid'" color="success" block size="xl" icon="i-lucide-circle-dollar-sign" class="next" @click="paying = true">Record payment{{ balance ? ` · ${money(balance)} due` : '' }}</UButton>
+        <UButton v-if="inv.status !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" style="margin-top:8px" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
         <div v-else class="paid-banner">
-          ✓ Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
+          <UIcon name="i-lucide-badge-check" class="size-6" /> Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
           <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
         </div>
       </div>
 
       <p v-if="inv.stripeDuplicates?.length" class="warn-box" role="alert" style="margin-top:12px">
-        ⚠ Paid twice: {{ inv.stripeDuplicates.length }} extra card payment{{ inv.stripeDuplicates.length > 1 ? 's' : '' }} came in through Stripe after this was already paid ({{ inv.stripeDuplicates.map((d) => money(d.amount)).join(', ') }}). Refund it in the Stripe dashboard.
+        <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" /><span>Paid twice: {{ inv.stripeDuplicates.length }} extra card payment{{ inv.stripeDuplicates.length > 1 ? 's' : '' }} came in through Stripe after this was already paid ({{ inv.stripeDuplicates.map((d) => money(d.amount)).join(', ') }}). Refund it in the Stripe dashboard.</span>
       </p>
 
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
@@ -173,7 +180,7 @@ function pay() {
         <div v-if="inv.deposit" class="list-row">
           <span class="grow"><strong>Deposit requested</strong><div class="sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
           <span class="tabular" style="font-weight:700">{{ money(inv.deposit.amount) }}</span>
-          <button class="btn ghost sm" style="margin-left:6px" @click="removeDeposit(inv)">Remove</button>
+          <UButton color="error" variant="ghost" size="sm" style="margin-left:6px" @click="removeDeposit(inv)">Remove</UButton>
         </div>
         <div v-for="p in payments" :key="p.id || p.at" class="list-row">
           <span class="grow"><strong>{{ methodLabel(p.method) }}</strong><div class="sub">{{ fmt(p.at) }}<template v-if="p.by === 'stripe'"> · online</template></div></span>
@@ -189,11 +196,11 @@ function pay() {
       <div class="section-title">Send to customer</div>
       <div class="list">
         <button class="list-row" :disabled="linkBusy || !hasEmail" @click="emailInvoice">
-          <span class="ico">✉</span>
+          <span class="ico"><UIcon name="i-lucide-mail" class="size-5" /></span>
           <span class="grow"><strong>{{ inv.status === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? inv.customer.email : 'Add the customer’s email on the job first' }}</div></span>
         </button>
         <button class="list-row" :disabled="linkBusy" @click="copyPayLink">
-          <span class="ico">🔗</span>
+          <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
           <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'They can pay by card from it, no account' }}</div></span>
         </button>
       </div>
@@ -206,7 +213,7 @@ function pay() {
         </div>
         <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular">{{ money(inv.total) }}</strong></div>
       </div>
-      <button v-if="can.manage" class="btn danger block" style="margin-top:28px" @click="remove">Delete invoice</button>
+      <UButton v-if="can.manage" color="error" variant="soft" block size="lg" style="margin-top:28px" @click="remove">Delete invoice</UButton>
       <p v-if="can.manage" class="muted" style="font-size:13px;margin:6px 4px 0;text-align:center">For mistakes and tests. The job goes back to Completed.</p>
     </div>
 
@@ -219,14 +226,14 @@ function pay() {
           <template v-else-if="inv.status === 'partial'">{{ invoiceLabel(inv.number) }} has {{ money(paid) }} recorded and {{ money(balance) }} still due. Deleting removes those payments from reports and puts the job back to Completed.</template>
           <template v-else>{{ invoiceLabel(inv.number) }} will be removed and its job will return to Completed.</template>
         </p>
-        <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete invoice</button>
-        <button class="btn block" style="margin-top:8px;min-height:54px" @click="confirmingDelete = false">Keep it</button>
+        <UButton color="error" block size="xl" class="sheet-cta" @click="doRemove">Delete invoice</UButton>
+        <UButton variant="soft" color="neutral" block size="xl" class="sheet-cta" style="margin-top:8px" @click="confirmingDelete = false">Keep it</UButton>
       </div>
     </div>
     <div v-if="depositOpen" class="sheet-backdrop" @click.self="depositOpen = false">
       <div class="sheet">
         <div class="grab" />
-        <div class="sheet-head"><h2>Request a deposit</h2><button class="btn ghost sm" @click="depositOpen = false">Cancel</button></div>
+        <div class="sheet-head"><h2>Request a deposit</h2><UButton variant="ghost" @click="depositOpen = false">Cancel</UButton></div>
         <div class="pills" role="group" aria-label="Deposit type">
           <button :class="{ on: depType === 'amount' }" style="text-transform:none" @click="depType = 'amount'">Dollar amount</button>
           <button :class="{ on: depType === 'percent' }" style="text-transform:none" @click="depType = 'percent'">Percentage</button>
@@ -235,44 +242,49 @@ function pay() {
           <input v-model="depValue" class="input amount-in tabular" type="number" inputmode="decimal" min="0" step="0.01" :placeholder="depType === 'percent' ? '50' : '500'" aria-label="Deposit value">
         </label>
         <p class="muted" style="margin:8px 2px 0">Asks for {{ money(depPreview) }} of {{ money(inv.total) }}. It’s part of the total, not extra.</p>
-        <button class="btn primary block next" style="margin-top:16px" :disabled="!(depPreview > 0)" @click="saveDeposit">Save deposit</button>
+        <UButton color="primary" block size="xl" class="next" style="margin-top:16px" :disabled="!(depPreview > 0)" @click="saveDeposit">Save deposit</UButton>
       </div>
     </div>
     <div v-if="paying" class="sheet-backdrop" @click.self="paying = false">
       <div class="sheet">
         <div class="grab" />
-        <div class="sheet-head"><h2>Record payment</h2><button class="btn ghost sm" @click="paying = false">Cancel</button></div>
+        <div class="sheet-head"><h2>Record payment</h2><UButton variant="ghost" @click="paying = false">Cancel</UButton></div>
         <div class="field"><span>How did they pay?</span>
           <div class="methods" role="radiogroup" aria-label="Payment method">
-            <button v-for="m in PAYMENT_METHODS" :key="m.id" type="button" role="radio" :aria-checked="method === m.id" class="method" :class="{ on: method === m.id }" @click="method = m.id">{{ m.label }}</button>
+            <button v-for="m in PAYMENT_METHODS" :key="m.id" type="button" role="radio" :aria-checked="method === m.id" class="method" :class="{ on: method === m.id }" @click="method = m.id"><UIcon :name="METHOD_ICONS[m.id]" class="size-6" />{{ m.label }}</button>
           </div>
         </div>
         <div v-if="depDue > 0 || paid > 0" class="quick">
-          <button v-if="depDue > 0" type="button" class="btn soft" style="text-transform:none" @click="amount = depDue">Deposit due {{ money(depDue) }}</button>
-          <button type="button" class="btn soft" style="text-transform:none" @click="amount = balance">Full balance {{ money(balance) }}</button>
+          <UButton v-if="depDue > 0" variant="soft" color="secondary" @click="amount = depDue">Deposit due {{ money(depDue) }}</UButton>
+          <UButton variant="soft" color="secondary" @click="amount = balance">Full balance {{ money(balance) }}</UButton>
         </div>
         <label class="field" style="margin-top:14px"><span>Amount (balance {{ money(balance) }})</span><input v-model="amount" class="input amount-in tabular" type="number" inputmode="decimal" step="0.01" min="0" :max="balance" aria-label="Amount"></label>
         <p class="muted" style="font-size:14px;margin:6px 2px 0">Deposits and part payments are fine. The invoice is Paid once the balance reaches zero.</p>
-        <p v-if="!online" class="warn-box" role="status" style="margin-top:10px">Card payments need a connection. Cash and checks can be recorded offline and will sync.</p>
+        <p v-if="!online" class="warn-box" role="status" style="margin-top:10px"><UIcon name="i-lucide-wifi-off" class="size-5 shrink-0" /><span>Card payments need a connection. Cash and checks can be recorded offline and will sync.</span></p>
         <p v-if="error || amountProblem" class="err" role="alert">{{ error || amountProblem }}</p>
-        <button class="btn green block next" style="margin-top:16px" :disabled="!canRecord" @click="pay">Record {{ money(Number(amount) || 0) }}</button>
+        <UButton color="success" block size="xl" class="next" style="margin-top:16px" :disabled="!canRecord" @click="pay">Record {{ money(Number(amount) || 0) }}</UButton>
       </div>
     </div>
   </div>
-  <div v-else class="page empty"><h2>Invoice not found</h2><NuxtLink to="/jobs" class="btn" style="margin-top:12px">Back to jobs</NuxtLink></div>
+  <div v-else class="page" style="padding-top:calc(var(--safe-top) + 16px)">
+    <EmptyState icon="i-lucide-search-x" title="Invoice not found">
+      It may have been deleted, or the link is wrong.
+      <template #action><UButton to="/jobs" size="xl" icon="i-lucide-chevron-left">Back to jobs</UButton></template>
+    </EmptyState>
+  </div>
 </template>
 
 <style scoped>
 .head { padding: 18px; margin-top: 4px; }
-.chip { text-transform: none; }
-.big-chip { height: 32px; font-size: var(--text-body); padding: 0 14px; }
+.back-btn { padding-left: 4px; }
 .amount { font-size: var(--text-display); font-weight: 800; letter-spacing: -.02em; color: var(--navy); margin: 12px 0 6px; }
 .bill { display: grid; gap: 2px; margin-bottom: 16px; }
 .next { min-height: 56px; font-size: var(--qm-text-lg); font-weight: 800; border-radius: var(--qm-radius-lg); }
+.sheet-cta { min-height: 54px; }
 .paid-banner { padding: 16px; border-radius: var(--qm-radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--qm-text-xl); font-weight: 800; text-align: center; }
 .paid-sub { font-size: var(--text-md); font-weight: 600; margin-top: 4px; }
 .methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
-.method { min-height: 60px; border-radius: var(--qm-radius-lg); border: 2px solid var(--line); background: var(--color-surface); font-size: var(--qm-text-lg); font-weight: 700; color: var(--ink-2); }
+.method { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 60px; border-radius: var(--qm-radius-lg); border: 2px solid var(--line); background: var(--color-surface); font-size: var(--qm-text-lg); font-weight: 700; color: var(--ink-2); }
 .method.on { border-color: var(--green); background: var(--green-soft); color: var(--green); }
 .amount-in { font-size: var(--qm-text-2xl); font-weight: 700; }
 .part-line { font-size: var(--qm-text-lg); margin: -4px 0 12px; color: var(--ink-2); }
@@ -282,6 +294,6 @@ function pay() {
 .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }
-.ico { width: 36px; height: 36px; border-radius: var(--qm-radius-md); background: var(--bg); display: grid; place-items: center; font-size: var(--qm-text-lg); flex: 0 0 36px; }
+.ico { width: 36px; height: 36px; border-radius: var(--qm-radius-md); background: var(--bg); display: grid; place-items: center; color: var(--blue); flex: 0 0 36px; }
 .list-row:disabled { opacity: .45; }
 </style>

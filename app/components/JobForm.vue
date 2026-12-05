@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Create or edit a job. Works on a copy: nothing is saved until the button at
-// the bottom is tapped. True Safe is closed Sundays, so a Sunday date shows a
-// warning right away and asks again before saving.
+// the bottom is tapped. The company has closed days (Sundays by default), so
+// a date on one shows a warning right away and asks again before saving.
 import type { Job, SavedCustomer } from '~/utils/types'
 import { pickDetails } from '~/utils/customers'
-import { ARRIVAL_WINDOWS, dayLabel, isSunday, jobTotal } from '~/utils/jobs'
+import { ARRIVAL_WINDOWS, closedDaysOf, dayLabel, isClosedDay, jobTotal, weekdayName } from '~/utils/jobs'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 
@@ -13,7 +13,7 @@ const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }]
 
 const j = reactive<Job>(structuredClone(toRaw(props.job)))
 const { members, refresh } = useTeam()
-const { equipmentFor } = useStore()
+const { state, equipmentFor } = useStore()
 const { can } = useSession()
 const customerEquipment = computed(() => j.customerId ? equipmentFor(j.customerId) : [])
 watch(() => j.customerId, () => { if (j.equipmentId && !customerEquipment.value.some((e) => e.id === j.equipmentId)) j.equipmentId = undefined })
@@ -53,7 +53,17 @@ const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) =
 // A text date plus a native picker (see DateField). Stored as YYYY-MM-DD.
 const dateInvalid = ref(false)
 const dateField = ref<{ commit: () => boolean }>()
-const sunday = computed(() => isSunday(j.scheduledDate))
+const closedDay = computed(() => isClosedDay(j.scheduledDate, closedDaysOf(state.settings)))
+const dayName = computed(() => weekdayName(j.scheduledDate))
+/** Closed-day texts, in the company's own name (settings), never a hard-coded one. */
+const closedNote = computed(() => {
+  const name = state.settings.businessName
+  return name ? `${name} is closed on ${dayName.value}s.` : `We are closed on ${dayName.value}s.`
+})
+const closedHeading = computed(() => {
+  const name = state.settings.businessName
+  return name ? `${name} is closed ${dayName.value}s` : `We are closed ${dayName.value}s`
+})
 const dateChanged = computed(() => j.scheduledDate !== props.job.scheduledDate || j.arrivalWindow !== props.job.arrivalWindow)
 
 // ---- confirmation email (new jobs with a date)
@@ -63,7 +73,7 @@ const offerConfirmation = computed(() => props.mode === 'create' && !!j.schedule
 
 // ---- save
 const error = ref('')
-const askSunday = ref(false)
+const askClosedDay = ref(false)
 function trySave() {
   error.value = ''
   if (dateField.value && !dateField.value.commit()) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
@@ -71,16 +81,16 @@ function trySave() {
   if (!j.customer.name.trim()) { error.value = 'Add the customer’s name.'; return }
   if (!j.description.trim() && !j.items.length) { error.value = 'Add a description or at least one line item.'; return }
   if (j.items.some((i) => !i.name.trim())) { error.value = 'Every line item needs a name.'; return }
-  if (sunday.value && (props.mode === 'create' || dateChanged.value)) { askSunday.value = true; return }
+  if (closedDay.value && (props.mode === 'create' || dateChanged.value)) { askClosedDay.value = true; return }
   save()
 }
 function save() {
-  askSunday.value = false
+  askClosedDay.value = false
   j.updatedAt = new Date().toISOString()
   emit('save', structuredClone(toRaw(j)), { sendConfirmation: offerConfirmation.value && hasEmail.value && sendConfirmation.value })
 }
 function pickAnotherDay() {
-  askSunday.value = false
+  askClosedDay.value = false
   nextTick(() => document.querySelector<HTMLInputElement>('#job-date')?.focus())
 }
 </script>
@@ -118,9 +128,9 @@ function pickAnotherDay() {
           </select>
         </label>
       </div>
-      <p v-if="sunday" class="warn-box" role="alert" style="margin:12px 0 0">
+      <p v-if="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">
         <span aria-hidden="true">⚠️</span>
-        <span>{{ dayLabel(j.scheduledDate) }} is a Sunday. True Safe is closed on Sundays.</span>
+        <span>{{ dayLabel(j.scheduledDate) }} is a {{ dayName }}. {{ closedNote }}</span>
       </p>
       <div class="field" style="margin-top:14px">
         <span>Arrival window</span>
@@ -153,13 +163,13 @@ function pickAnotherDay() {
       <button type="button" class="btn primary big-btn" @click="trySave">{{ mode === 'create' ? 'Create job' : 'Save' }}</button>
     </div>
 
-    <div v-if="askSunday" class="sheet-backdrop" @click.self="askSunday = false">
+    <div v-if="askClosedDay" class="sheet-backdrop" @click.self="askClosedDay = false">
       <div class="sheet sunday" role="alertdialog" aria-labelledby="sunday-h">
         <div class="grab" />
-        <h2 id="sunday-h">True Safe is closed Sundays</h2>
-        <p>{{ dayLabel(j.scheduledDate) }} is a Sunday. Schedule this job on a Sunday anyway?</p>
+        <h2 id="sunday-h">{{ closedHeading }}</h2>
+        <p>{{ dayLabel(j.scheduledDate) }} is a {{ dayName }}. Schedule this job on a {{ dayName }} anyway?</p>
         <button type="button" class="btn primary block big-btn" @click="pickAnotherDay">Pick another day</button>
-        <button type="button" class="btn block" style="margin-top:8px" @click="save">Schedule on Sunday anyway</button>
+        <button type="button" class="btn block" style="margin-top:8px" @click="save">Schedule on {{ dayName }} anyway</button>
       </div>
     </div>
     <CustomerPicker v-if="picking" @pick="chooseCustomer" @new="newCustomer" @close="picking = false" />
