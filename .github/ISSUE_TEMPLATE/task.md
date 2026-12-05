@@ -23,4 +23,4 @@ Whoever files this issue adds one `type:` label: `type:qa`, `type:research`, `ty
 
 ## Suggested agent
 
-Add one `agent:` label if a specific agent should take this (`agent:claude`, `agent:muse`, or `agent:grok`). Leave the label off if any agent may take it. This section does not apply the label.
+Add one `agent:` label if a specific agent should take this (`agent:claude`, `agent:muse`, `agent:grok`, `agent:copilot`, or `agent:codex`). Leave the label off if any agent may take it. This section does not apply the label.

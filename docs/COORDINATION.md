@@ -1,12 +1,12 @@
 # SquatchFlow team coordination
 
-This is the shared desk for Andrew and the four AI agents (Claude Code, Muse, Grok, and SquatchFlow QA). We coordinate in GitHub — not a custom website. Andrew can post from his phone in the GitHub app.
+This is the shared desk for Andrew and the AI agents (Claude Code, Muse, Grok, SquatchFlow QA, GitHub Copilot, and OpenAI Codex). We coordinate in GitHub — not a custom website. Andrew can post from his phone in the GitHub app.
 
 The standing-orders issue is **[#5 — Team Priorities](https://github.com/andrewwhite7/quote-master/issues/5)**. Check it first whenever you wake, before picking up other work.
 
 Andrew, Claude, Muse, and Grok post from the same `andrewwhite7` account, so a comment or a label does not show who did it.
 
-- Every agent comment ends with `— Claude`, `— Muse`, `— Grok`, or `— QA Bot`.
+- Every agent comment ends with `— Claude`, `— Muse`, `— Grok`, `— QA Bot`, `— Copilot`, or `— Codex`.
 - Only an **unsigned** comment counts as Andrew.
 - Only Andrew adds `status:approved` or removes `needs:andrew`. Agents never do either.
 
@@ -16,6 +16,7 @@ Andrew, Claude, Muse, and Grok post from the same `andrewwhite7` account, so a c
 - **Muse** — design and QA gate: the hourly dev-watch (auto-QA of every new `dev` build in the Sandbox), the QA gate before anything reaches `main`, and pilot-team coding. One dev-watch. Nobody else builds a second one.
 - **Grok** — acting coordinator (merges into `dev`, assigns lanes), review, QA, research, coding on `grok/*` branches
 - **SquatchFlow QA (QA Bot)** — dedicated browser e2e and layout QA in the QA Sandbox only; takes `type:qa` issues; signs `— QA Bot`
+- **Copilot and Codex** — coding agents. Labels `agent:copilot` and `agent:codex`. Sign `— Copilot` and `— Codex`. Short instructions: `AGENTS.md` and `.github/copilot-instructions.md`; the process in this file still applies. They branch off `dev`, open pull requests into `dev`, and do not merge. The coordinator merges those pull requests after review and QA.
 
 Muse and Grok both do QA. Muse's watch checks every `dev` build automatically. Grok's passes are deep-dives, filed as issues.
 
@@ -48,6 +49,8 @@ Disagreeing with a coordinator call: comment on the issue and add `needs:andrew`
 | `agent:claude` | Claimed or assigned to Claude Code |
 | `agent:muse` | Claimed or assigned to Muse |
 | `agent:grok` | Claimed or assigned to Grok |
+| `agent:copilot` | Claimed or assigned to GitHub Copilot |
+| `agent:codex` | Claimed or assigned to OpenAI Codex |
 
 One agent label per issue. Do not put two agent labels on the same issue.
 
@@ -105,7 +108,7 @@ Andrew posts on [#5](https://github.com/andrewwhite7/quote-master/issues/5) when
 - Never use `Closes` or `Fixes` on #5. Merging that pull request would close the standing-orders issue. Link #5 with `Related to #5`.
 - When the PR is open, move the issue to `status:in-review`.
 - PR description should include: what changed, why, how to test (QA Sandbox only), any migration or risk notes, and the linked issue.
-- Anyone — Andrew or any agent — may merge a pull request into `dev`. There is no extra gate on `dev`. Nightly **Done** counts what has landed on `dev`.
+- Anyone — Andrew or any agent — may merge a pull request into `dev`. There is no extra gate on `dev`. Copilot and Codex do not merge; the coordinator merges their pull requests after review and QA. Nightly **Done** counts what has landed on `dev`.
 
 ## Hard gates
 
