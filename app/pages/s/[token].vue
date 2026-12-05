@@ -3,6 +3,7 @@
 // quote you sent from the server, records that it was viewed, and saves the
 // approval + signature straight back to your quote.
 import type { SharedQuote } from '~/utils/types'
+import { applyBrand } from '~/utils/brand'
 import type { ApprovePayload } from '~/components/QuoteDocument.vue'
 
 definePageMeta({ layout: false, colorMode: 'light' })
@@ -28,6 +29,7 @@ onMounted(async () => {
     const headers = session ? { Authorization: `Bearer ${session.access_token}` } : undefined
     const r = await $fetch<{ quote: SharedQuote, hash: string, approved: Approved | null, declined: boolean, superseded: boolean, expiresAt: string, expired: boolean }>(`/api/public/q/${encodeURIComponent(token)}`, { headers })
     quote.value = r.quote
+    applyBrand(r.quote.b.brand)
     hash.value = r.hash
     approved.value = r.approved
     declined.value = r.declined

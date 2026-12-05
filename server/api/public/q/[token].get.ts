@@ -48,8 +48,12 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // The company's current logo and color, so a logo added after sending
+  // still shows (the snapshot keeps what it had at send time).
+  const look = orgLook(link.org_id, (await getOrg(link.org_id)).settings)
+  const snap = link.snapshot as { b?: Record<string, unknown> }
   return {
-    quote: link.snapshot,
+    quote: { ...snap, b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } },
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
     declined,

@@ -69,6 +69,8 @@ const total = computed(() => (selected.value ? itemsTotal(selected.value.items) 
 const fmtDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 const validUntil = computed(() => expiryLabel(q.value.d, q.value.b.validDays || 30))
 const issued = computed(() => fmtDate(new Date(q.value.d)))
+/** No logo: the business's initials on the same tile. */
+const initials = computed(() => (q.value.b.businessName || '').split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '★')
 const tel = computed(() => 'tel:' + q.value.b.phone.replace(/[^\d+]/g, ''))
 const updateHref = computed(() => {
   const subject = `Please update quote #${q.value.n}`
@@ -173,7 +175,10 @@ function confirm() {
     <header class="hero" :class="{ compact: view === 'walk' }">
       <div class="wrap top">
         <div class="brand">
-          <img src="/icon.svg" alt="" width="42" height="42">
+          <span class="logo-tile" :class="{ mono: !q.b.logo }">
+            <img v-if="q.b.logo" :src="q.b.logo" :alt="`${q.b.businessName} logo`" data-testid="doc-logo">
+            <span v-else aria-hidden="true">{{ initials }}</span>
+          </span>
           <div>
             <div class="brand-name">{{ q.b.businessName }}</div>
             <div class="brand-sub">{{ q.b.website }}<template v-if="q.b.license"> · Lic. {{ q.b.license }}</template></div>
@@ -431,7 +436,9 @@ function confirm() {
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand > div { min-width: 0; }
-.brand img { border-radius: var(--qm-radius-md); box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); flex: 0 0 42px; }
+.logo-tile { flex: 0 0 auto; height: 48px; min-width: 48px; max-width: 132px; padding: 5px; border-radius: var(--qm-radius-md); background: #fff; display: grid; place-items: center; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+.logo-tile img { max-height: 38px; max-width: 122px; object-fit: contain; display: block; }
+.logo-tile.mono { width: 48px; color: var(--navy); font-weight: 800; font-size: 18px; letter-spacing: -.02em; }
 .brand-name { font-weight: 700; font-size: var(--text-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-sub { font-size: var(--qm-text-sm); opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top > .row { flex: 0 0 auto; }
@@ -589,7 +596,7 @@ function confirm() {
 }
 .opt.dim { opacity: .4; }
 /* The customer's current choice: inverted navy, lifted */
-.opt.sel { background: linear-gradient(170deg, #21456c 0%, var(--navy-ink) 100%); color: var(--color-on-primary); border-color: transparent; box-shadow: var(--qm-shadow-lg); }
+.opt.sel { background: linear-gradient(170deg, var(--navy) 0%, var(--navy-ink) 100%); color: var(--color-on-primary); border-color: transparent; box-shadow: var(--qm-shadow-lg); }
 @media (min-width: 721px) { .opt.sel { transform: translateY(-6px); } }
 
 .ribbon {

@@ -190,6 +190,8 @@ export interface Settings {
   showMargins: boolean
   /** Company brand color: a key from BRAND_SWATCHES (utils/brand.ts). Missing = navy. */
   brand?: string
+  /** Public URL of the company logo (utils/logo.ts). Missing = no logo. */
+  logo?: string
 }
 
 /** What a shared link carries. Costs and internal fields are stripped. */
@@ -203,7 +205,7 @@ export interface SharedQuote {
   si: boolean
   o: Array<Omit<QuoteOption, 'items'> & { items: Array<Omit<LineItem, 'cost' | 'id'>> }>
   a: Array<Omit<AddOn, 'cost'>>
-  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount' | 'presentOrder'>
+  b: Pick<Settings, 'businessName' | 'phone' | 'email' | 'website' | 'license' | 'validDays' | 'terms' | 'preparedBy' | 'rating' | 'reviewCount' | 'presentOrder' | 'brand' | 'logo'>
 }
 
 // ---------------------------------------------------------------- jobs

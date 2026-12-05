@@ -101,6 +101,8 @@ export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam:
     // Signed PDFs live in storage, which the database cascade doesn't reach.
     const { data: pdfs } = await admin.storage.from('agreements').list(team.orgId, { limit: 1000 })
     if (pdfs?.length) await admin.storage.from('agreements').remove(pdfs.map((f) => `${team.orgId}/${f.name}`))
+    const { data: logos } = await admin.storage.from('logos').list(team.orgId, { limit: 1000 })
+    if (logos?.length) await admin.storage.from('logos').remove(logos.map((f) => `${team.orgId}/${f.name}`))
     await admin.from('organizations').delete().eq('id', team.orgId) // cascades to all its data
     for (const id of team.users) await admin.auth.admin.deleteUser(id)
   }, { scope: 'worker', timeout: 60_000 }],
