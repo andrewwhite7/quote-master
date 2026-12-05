@@ -80,7 +80,7 @@ Andrew posts on [#5](https://github.com/andrewwhite7/quote-master/issues/5) when
 - Never use `Closes` or `Fixes` on #5. Merging that pull request would close the standing-orders issue. Link #5 with `Related to #5`.
 - When the PR is open, move the issue to `status:in-review`.
 - PR description should include: what changed, why, how to test (QA Sandbox only), any migration or risk notes, and the linked issue.
-- Who may merge a pull request into `dev`, and after what, is not decided. That is `needs:andrew`. Do not guess, and do not merge into `dev` until Andrew says. Nightly **Done** counts only what has actually landed on `dev`.
+- Anyone — Andrew or any agent — may merge a pull request into `dev`. There is no extra gate on `dev`. Nightly **Done** counts what has landed on `dev`.
 
 ## Hard gates
 
