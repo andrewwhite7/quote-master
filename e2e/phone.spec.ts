@@ -9,18 +9,22 @@ test.beforeEach(({ page: _ }, info) => test.skip(info.project.name !== 'iPhone',
 
 const box = async (page: Page, sel: string) => (await page.locator(sel).first().boundingBox())!
 
-/** WCAG contrast between an element's text and the background of `bgSel`. */
-async function contrast(page: Page, textSel: string, bgSel: string) {
-  return page.evaluate(([t, b]) => {
-    const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
-    const lum = (c: string) => {
-      const [r, g, bl] = rgb(c).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
-      return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!
-    }
-    const fg = lum(getComputedStyle(document.querySelector(t!)!).color)
-    const bg = lum(getComputedStyle(document.querySelector(b!)!).backgroundColor)
+/**
+ * WCAG contrast of an element's text against what's behind it: its own fill,
+ * or the nearest ancestor's when it's see-through. Colors go through a canvas,
+ * so any CSS format (rgb, lab, oklch: Tailwind 4 uses those) is read right.
+ */
+async function contrast(page: Page, textSel: string) {
+  return page.locator(textSel).first().evaluate((el) => {
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+    const rgba = (c: string) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data] }
+    const lum = ([r, g, b]: number[]) => [r!, g!, b!].map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+    let bgEl: Element | null = el
+    while (bgEl && rgba(getComputedStyle(bgEl).backgroundColor)[3]! < 128) bgEl = bgEl.parentElement
+    const fg = lum(rgba(getComputedStyle(el).color))
+    const bg = lum(rgba(getComputedStyle(bgEl ?? document.body).backgroundColor))
     return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
-  }, [textSel, bgSel])
+  })
 }
 
 async function underOfflineCache(page: Page, path: string) {
@@ -106,30 +110,23 @@ test('3. dark mode at phone width: Today and a quote, bottom bars readable', asy
     await page.goto('/')
     await expect(page.locator('nav.tabbar')).toBeVisible()
     // Current tab and the others, against the bar.
-    expect(await contrast(page, 'nav.tabbar a[aria-current="page"]', 'nav.tabbar')).toBeGreaterThanOrEqual(4.5)
-    expect(await contrast(page, 'nav.tabbar a:not([aria-current])', 'nav.tabbar')).toBeGreaterThanOrEqual(4.5)
-    expect(await contrast(page, 'h1', 'body')).toBeGreaterThanOrEqual(4.5)
+    expect(await contrast(page, 'nav.tabbar a[aria-current="page"]')).toBeGreaterThanOrEqual(4.5)
+    expect(await contrast(page, 'nav.tabbar a:not([aria-current])')).toBeGreaterThanOrEqual(4.5)
+    expect(await contrast(page, 'h1')).toBeGreaterThanOrEqual(4.5)
     await page.screenshot({ path: 'test-results/phone-dark-today.png' })
 
     await newQuote(page)
     await expect(page.locator('.actionbar')).toBeVisible()
-    for (const b of await page.locator('.actionbar a, .actionbar button').all()) {
-      await expect(b).toBeVisible()
-      const ok = await b.evaluate((el) => {
-        const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number)
-        const lum = (c: string) => {
-          const [r, g, bl] = rgb(c).slice(0, 3).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
-          return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!
-        }
-        // The button's own fill, or the bar's when the button is see-through.
-        let bgEl: Element | null = el
-        while (bgEl) { const c = rgb(getComputedStyle(bgEl).backgroundColor); if (c.length === 3 || c[3]! > 0.5) break; bgEl = bgEl.parentElement }
-        const fg = lum(getComputedStyle(el).color), bg = lum(getComputedStyle(bgEl ?? document.body).backgroundColor)
-        return { text: el.textContent?.trim(), ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) }
-      })
-      expect(ok.ratio, ok.text).toBeGreaterThanOrEqual(4.5)
+    const bar = page.locator('.actionbar a, .actionbar button')
+    const n = await bar.count()
+    expect(n).toBeGreaterThanOrEqual(2)
+    for (let i = 0; i < n; i++) {
+      await expect(bar.nth(i)).toBeVisible()
+      const name = (await bar.nth(i).innerText()).trim()
+      expect(await contrast(page, `.actionbar :is(a, button) >> nth=${i}`), name).toBeGreaterThanOrEqual(4.5)
     }
-    expect(await contrast(page, '.status-card', '.status-card')).toBeGreaterThanOrEqual(4.5)
+    expect(await contrast(page, '.ab-range')).toBeGreaterThanOrEqual(4.5)
+    expect(await contrast(page, '.status-card .st-label')).toBeGreaterThanOrEqual(4.5)
     await page.screenshot({ path: 'test-results/phone-dark-quote.png' })
   } finally {
     await page.goto('/settings')

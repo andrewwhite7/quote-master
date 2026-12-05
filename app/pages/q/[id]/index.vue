@@ -387,6 +387,11 @@ const approvedHow = computed(() => {
 })
 /** Owner-marked approvals have no signature, so there is no signed agreement. */
 const signed = computed(() => !!q.value?.approval && q.value.approval.via !== 'owner')
+const equipChip = (e: { id: string, kind: string, brand?: string, model?: string, size?: string }) => ({
+  id: e.id,
+  label: `${e.kind === 'door' ? 'Door' : 'Opener'} · ${[e.brand, e.model, e.size].filter(Boolean).join(' ') || 'Unnamed'}`,
+  icon: e.kind === 'door' ? 'i-lucide-warehouse' : 'i-lucide-cog',
+})
 const customerEquipment = computed(() => q.value?.customerId ? state.equipment.filter((e) => e.customerId === q.value!.customerId) : [])
 </script>
 
@@ -422,18 +427,18 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         </div>
       </section>
       <div v-if="needsResend" class="warn-box resend-warning" role="status">
-        <span aria-hidden="true">⚠️</span>
+        <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" aria-hidden="true" />
         <span class="grow"><strong>The customer link has an older version.</strong><br><span class="resend-sub">Send again before they approve so they see these changes.</span></span>
         <button type="button" class="btn soft" @click="openSend">Update link</button>
       </div>
       <!-- Signed, or marked Approved by hand (said yes on the phone): either way it can become a job. -->
       <template v-if="q.approval || q.status === 'approved'">
-        <NuxtLink v-if="job" :to="`/jobs/${job.id}`" class="btn primary block job-btn">View job · {{ jobStatusLabel(job) }}</NuxtLink>
-        <NuxtLink v-else :to="`/jobs/new?quote=${q.id}`" class="btn primary block job-btn">🛠 Create job</NuxtLink>
+        <UButton v-if="job" :to="`/jobs/${job.id}`" block size="xl" icon="i-lucide-briefcase" trailing-icon="i-lucide-chevron-right" class="job-btn">View job · {{ jobStatusLabel(job) }}</UButton>
+        <UButton v-else :to="`/jobs/new?quote=${q.id}`" block size="xl" icon="i-lucide-hammer" class="job-btn">Create job</UButton>
       </template>
 
       <div v-if="q.approval" class="card approved">
-        <div class="tick">✓</div>
+        <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
         <div style="flex:1">
           <strong>{{ approvedOption?.name ?? 'Option removed' }} · {{ money(q.approval.total) }}</strong>
           <div class="muted" style="font-size:14px">
@@ -444,17 +449,17 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <img v-if="q.approval.signature" :src="q.approval.signature" alt="Signature">
       </div>
       <div v-else-if="activity?.views" class="viewed">
-        <span class="eye">👁</span>
+        <UIcon name="i-lucide-eye" class="size-5 shrink-0" aria-hidden="true" />
         <span>Viewed <strong>{{ activity.views }}×</strong><template v-if="activity.lastViewed"> · last {{ ago(activity.lastViewed) }}</template></span>
       </div>
 
-      <button v-if="signed" class="btn soft block" style="margin-top:8px" :disabled="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : '📄 Signed copy (PDF)' }}</button>
+      <UButton v-if="signed" block size="lg" color="neutral" variant="soft" icon="i-lucide-file-text" class="mt-2" :loading="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : 'Signed copy (PDF)' }}</UButton>
 
       <div class="section-title">
         Customer
         <span class="spacer" />
-        <NuxtLink v-if="linkedCustomer" :to="`/customers/${linkedCustomer.id}`" class="saved-chip">✓ Saved customer</NuxtLink>
-        <button class="btn ghost sm" style="text-transform:none;letter-spacing:0" @click="pickingCustomer = true">{{ q.customerId ? 'Change' : 'Choose saved' }}</button>
+        <NuxtLink v-if="linkedCustomer" :to="`/customers/${linkedCustomer.id}`" class="saved-chip"><UIcon name="i-lucide-user-check" class="size-3.5" />Saved customer</NuxtLink>
+        <UButton size="md" color="primary" variant="soft" :icon="q.customerId ? 'i-lucide-repeat' : 'i-lucide-users'" @click="pickingCustomer = true">{{ q.customerId ? 'Change' : 'Choose saved' }}</UButton>
       </div>
       <div class="card pad grid2">
         <label class="field name-field">
@@ -472,12 +477,16 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <label class="field"><span>Mobile</span><input v-model="q.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="q.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><AddressInput v-model="q.customer.address" /></label>
-        <label class="field"><span>Equipment</span>
-          <select v-model="q.equipmentId" class="input">
-            <option value="">Not specified</option>
-            <option v-for="e in customerEquipment" :key="e.id" :value="e.id">{{ e.kind === 'door' ? 'Door' : 'Opener' }} · {{ [e.brand, e.model, e.size].filter(Boolean).join(' ') || 'Unnamed' }}</option>
-          </select>
-        </label>
+        <!-- Tap, don't type: the customer's saved doors and openers as chips. -->
+        <div v-if="customerEquipment.length" class="field equip-field">
+          <span id="equip-l">Equipment</span>
+          <div class="chips" role="radiogroup" aria-labelledby="equip-l">
+            <button
+              v-for="e in [{ id: '', label: 'Not specified', icon: 'i-lucide-circle-dashed' }, ...customerEquipment.map(equipChip)]" :key="e.id"
+              type="button" role="radio" class="chip-btn" :aria-checked="(q.equipmentId ?? '') === e.id" @click="q.equipmentId = e.id"
+            ><UIcon :name="e.icon" class="size-4" />{{ e.label }}</button>
+          </div>
+        </div>
       </div>
       <p v-if="!q.customerId && hasCustomerDetails(q.customer)" class="muted autosave">New customer · saves to Customers when you leave this quote</p>
 
@@ -498,18 +507,18 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
           v-for="(o, i) in q.options" :key="o.id" :option="o" :index="i" :count="q.options.length" :start-open="fresh.has(o.id)"
           @remove="q.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)" @highlight="onlyRecommend(o.id)"
         />
-        <button class="add-opt" @click="addingOption = true"><span>+</span>Add option</button>
+        <button class="add-opt" @click="addingOption = true"><UIcon name="i-lucide-plus" class="size-5" />Add option</button>
       </div>
 
-      <div class="section-title">Optional extras <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:500">· customer can tick these</span></div>
+      <div class="section-title">Optional extras <span class="title-hint">· customer can tick these</span></div>
       <div class="list">
         <div v-for="(a, i) in q.addOns" :key="a.id" class="list-row extra">
           <input v-model="a.name" class="input bare" style="flex:1;min-width:0" placeholder="Extra">
           <div v-if="can.manage" class="money-in" style="width:104px"><span>$</span><input :value="a.price" class="input" inputmode="decimal" @input="a.price = Number(($event.target as HTMLInputElement).value) || 0"></div>
           <span v-else class="tabular extra-price" data-testid="locked-price">{{ money(a.price) }}</span>
-          <button v-if="can.reduce(a)" class="btn ghost sm icon danger" aria-label="Remove" @click="q.addOns.splice(i, 1)">✕</button>
+          <UButton v-if="can.reduce(a)" color="error" variant="ghost" size="lg" icon="i-lucide-x" aria-label="Remove" @click="q.addOns.splice(i, 1)" />
         </div>
-        <button class="list-row" style="color:var(--blue);font-weight:600" @click="addingExtra = true">+ Add extra</button>
+        <button class="list-row add-row" @click="addingExtra = true"><UIcon name="i-lucide-plus" class="size-5" />Add extra</button>
       </div>
     </div>
 
@@ -517,11 +526,11 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
     <div ref="actionbar" class="actionbar no-print">
       <div class="ab-inner">
         <div class="ab-text">
-          <div class="muted" style="font-size:12px;font-weight:600">{{ q.options.length }} option{{ q.options.length === 1 ? '' : 's' }}</div>
-          <div class="tabular ellipsis" style="font-weight:800;font-size:17px;color:var(--navy)">{{ range }}</div>
+          <div class="ab-count">{{ q.options.length }} option{{ q.options.length === 1 ? '' : 's' }}</div>
+          <div class="tabular ellipsis ab-range">{{ range }}</div>
         </div>
-        <button class="btn" :disabled="!q.options.length" @click="openSend">Send</button>
-        <NuxtLink :to="`/q/${q.id}/present`" class="btn primary" :class="{ disabled: !!quoteProblem }">Present</NuxtLink>
+        <UButton size="xl" color="neutral" variant="outline" icon="i-lucide-send" class="ab-btn" :disabled="!q.options.length" @click="openSend">Send</UButton>
+        <UButton :to="`/q/${q.id}/present`" size="xl" icon="i-lucide-presentation" class="ab-btn" :class="{ disabled: !!quoteProblem }" :aria-disabled="quoteProblem ? 'true' : undefined">Present</UButton>
       </div>
     </div>
 
@@ -553,7 +562,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <div class="sheet-head"><h2>Send quote</h2><button class="btn ghost sm" @click="sending = false">Cancel</button></div>
         <div class="link-state" :class="linkState">
           <template v-if="linkState === 'making'">Getting the link ready…</template>
-          <template v-else-if="linkState === 'ready'">✓ Link ready. You'll see when they open it, and they can approve and sign from it.</template>
+          <template v-else-if="linkState === 'ready'"><UIcon name="i-lucide-circle-check" class="size-4 align-[-3px]" /> Link ready. You'll see when they open it, and they can approve and sign from it.</template>
           <template v-else-if="linkState === 'offline'">No signal: this link works, but you won't see when it's opened and they'll approve by text. Send again with signal for a tracked link.</template>
           <template v-else-if="linkState === 'error'">{{ linkErr }} <button class="btn sm" style="margin-left:6px" @click="prepareLink">Try again</button></template>
         </div>
@@ -565,19 +574,19 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <p class="muted" style="font-size:14px;margin:0 0 10px">{{ expired ? 'This quote has expired. The customer can’t approve it.' : `Customer can approve until ${validUntil}.` }}</p>
         <div class="list" :class="{ waiting: !linkUrl }">
           <button class="list-row" :disabled="!q.customer.phone || !linkUrl" @click="textCustomer">
-            <span class="ico">💬</span>
+            <span class="ico"><UIcon name="i-lucide-message-square" class="size-5" /></span>
             <span class="grow"><strong>Text message</strong><div class="sub">{{ q.customer.phone || 'Add a mobile number first' }}</div></span>
-            <span class="chev">›</span>
+            <UIcon name="i-lucide-chevron-right" class="chev size-5" />
           </button>
           <button class="list-row" :disabled="!q.customer.email || !linkUrl || emailing" @click="emailCustomer">
-            <span class="ico">✉️</span>
+            <span class="ico"><UIcon name="i-lucide-mail" class="size-5" /></span>
             <span class="grow"><strong>{{ emailing ? 'Sending…' : 'Email' }}</strong><div class="sub">{{ q.customer.email || 'Add an email first' }}</div></span>
-            <span class="chev">›</span>
+            <UIcon name="i-lucide-chevron-right" class="chev size-5" />
           </button>
           <button class="list-row" :disabled="!linkUrl" @click="shareLink">
-            <span class="ico">🔗</span>
+            <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
             <span class="grow"><strong>Share or copy link</strong><div class="sub">WhatsApp, Messenger, anything</div></span>
-            <span class="chev">›</span>
+            <UIcon name="i-lucide-chevron-right" class="chev size-5" />
           </button>
         </div>
       </div>
@@ -653,13 +662,12 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .stepper li.bad .dot { background: var(--color-error); border-color: var(--color-error); box-shadow: none; }
 .st-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .viewed { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--qm-radius); background: var(--blue-soft); color: var(--blue); font-size: var(--text-body); }
-.eye { font-size: var(--qm-text-lg); }
 .link-state { font-size: var(--text-md); line-height: 1.45; margin: 0 2px 12px; padding: 10px 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); }
 .link-state.ready { background: var(--color-success-container); color: var(--color-success); }
 .link-state.offline { background: var(--gold-soft); color: var(--gold-ink); }
 .link-state.error { background: var(--red-soft); color: var(--red); }
 .waiting { opacity: .6; }
-.saved-chip { font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: var(--radius-full); padding: 4px 10px; text-transform: none; letter-spacing: 0; }
+.saved-chip { display: inline-flex; align-items: center; gap: 4px; font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: var(--radius-full); padding: 4px 10px; }
 .name-field { position: relative; }
 .name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 .suggest { position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 15; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-md); box-shadow: var(--qm-shadow-lg); overflow: hidden; }
@@ -668,20 +676,33 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .suggest-row:active { background: var(--blue-soft); }
 .suggest-row .muted { font-size: var(--qm-text-sm); }
 .autosave { font-size: var(--qm-text-sm); margin: 6px 4px 0; }
+.section-title { text-transform: none; letter-spacing: 0; font-size: var(--qm-text-lg); font-weight: 600; color: var(--ink); }
+.title-hint { font-size: var(--qm-text-sm); font-weight: 500; color: var(--ink-3); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-full);
+  border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600;
+}
+.chip-btn[aria-checked="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
+.equip-field > span { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
+.add-row { color: var(--ui-primary); font-weight: 600; gap: 8px; }
+.ab-count { font-size: var(--qm-text-xs); font-weight: 600; color: var(--ink-3); }
+.ab-range { font-weight: 700; font-size: var(--qm-text-lg); color: var(--ink); }
+.ab-btn { min-height: 50px; border-radius: var(--qm-radius-lg); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .add-opt {
   min-height: 64px; border: 2px dashed var(--color-outline); border-radius: var(--qm-radius); background: transparent;
-  color: var(--blue); font-weight: 700; font-size: var(--text-body); display: flex; align-items: center; justify-content: center; gap: 8px;
+  color: var(--ui-primary); font-weight: 700; font-size: var(--text-body); display: flex; align-items: center; justify-content: center; gap: 8px;
 }
-.add-opt span { font-size: var(--qm-text-2xl); line-height: 1; }
 .approved { margin-top: 14px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; border-left: 5px solid var(--green); }
 .approved img { height: 54px; }
 .extra-price { width: 104px; text-align: right; font-weight: 700; padding-right: 4px; }
 .mark-opt.on { background: var(--color-secondary-container); box-shadow: inset 4px 0 0 var(--color-secondary); }
 .tick { flex: 0 0 36px; height: 36px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; font-weight: 900; }
 .extra { gap: 6px; padding: 6px 8px 6px 10px; }
-.ico { width: 36px; height: 36px; border-radius: var(--qm-radius-md); background: var(--bg); display: grid; place-items: center; font-size: var(--qm-text-lg); }
+.ico { width: 36px; height: 36px; border-radius: var(--qm-radius-md); background: var(--bg); color: var(--ui-primary); display: grid; place-items: center; }
+.chev { color: var(--ink-3); }
 .list-row:disabled { opacity: .45; }
 .actionbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
@@ -691,11 +712,10 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 }
 .ab-inner { max-width: 1000px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
 .ab-text { flex: 1; min-width: 0; }
-.actionbar .btn { min-height: 50px; padding: 0 20px; border-radius: var(--qm-radius-lg); }
 .disabled { opacity: .4; pointer-events: none; }
 .link-box { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 8px 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--qm-radius-md); }
 .link-text { flex: 1; min-width: 0; font-size: var(--text-md); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--blue); overflow-wrap: anywhere; }
-.job-btn { margin-top: var(--space-2); min-height: 44px; font-size: var(--text-body); border-radius: var(--qm-radius-md); }
+.job-btn { margin-top: var(--space-2); min-height: 50px; border-radius: var(--qm-radius-lg); }
 .valid-line { margin: -2px 4px 10px; font-size: var(--text-md); font-weight: 600; color: var(--color-on-surface-variant); }
 .valid-line.expired { color: var(--color-error); }
 .resend-warning { margin: 0 0 var(--space-3); align-items: center; }

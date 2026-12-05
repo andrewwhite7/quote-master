@@ -52,6 +52,15 @@ function confirmRemove() {
   confirmingRemove.value = false
   emit('remove')
 }
+// Tap, don't type: the usual tiers, and the warranties this company already
+// uses in its templates and pricebook.
+const TIERS = ['Good', 'Better', 'Best']
+const warranties = computed(() => {
+  const seen = new Set<string>()
+  for (const t of state.templates) for (const x of t.options) if (x.warranty?.trim()) seen.add(x.warranty.trim())
+  for (const c of state.catalog) if (c.warranty?.trim()) seen.add(c.warranty.trim())
+  return [...seen].slice(0, 8)
+})
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 // Techs: whole quantities, and never below what the office put on the quote.
 const officeQty = new Map(o.value.items.map((i) => [i.id, i.qty]))
@@ -74,22 +83,34 @@ function onQty(it: LineItem, e: Event, done: boolean) {
     <button class="summary" @click="open = !open">
       <span class="num">{{ index + 1 }}</span>
       <span class="grow">
-        <span class="tier">{{ o.tier || 'Option' }}<span v-if="o.badge" class="ribbon">★ {{ o.badge }}</span></span>
+        <span class="tier">{{ o.tier || 'Option' }}<span v-if="o.badge" class="ribbon"><UIcon name="i-lucide-star" class="size-3" />{{ o.badge }}</span></span>
         <strong class="ellipsis" style="display:block">{{ o.name || 'Untitled option' }}</strong>
-        <span v-if="o.warranty" class="w ellipsis">🛡 {{ o.warranty }}</span>
+        <span v-if="o.warranty" class="w ellipsis"><UIcon name="i-lucide-shield-check" class="size-3.5 align-[-2px]" /> {{ o.warranty }}</span>
       </span>
       <span v-if="can.manage && state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
       <strong class="tabular total">{{ money(total) }}</strong>
-      <span class="chev" :class="{ flip: open }">⌄</span>
+      <UIcon name="i-lucide-chevron-down" class="chev size-5" :class="{ flip: open }" />
     </button>
 
     <div v-if="open" class="body">
       <div class="grid2">
-        <label class="field"><span>Tier label</span><input v-model="o.tier" class="input" placeholder="e.g. Good, Better, Best"></label>
+        <div class="field">
+          <label :for="`tier-${o.id}`">Tier label</label>
+          <div class="chips" role="group" aria-label="Tier">
+            <button v-for="t in TIERS" :key="t" type="button" class="chip-btn" :aria-pressed="o.tier === t" @click="o.tier = t">{{ t }}</button>
+          </div>
+          <input :id="`tier-${o.id}`" v-model="o.tier" class="input" placeholder="or type your own">
+        </div>
         <label class="field"><span>Option name</span><input v-model="o.name" class="input" placeholder="e.g. Protect"></label>
       </div>
       <label class="field"><span>One-line pitch</span><input v-model="o.tagline" class="input" placeholder="Why someone picks this one"></label>
-      <label class="field"><span>Warranty · shown as a badge under the price</span><input v-model="o.warranty" class="input" placeholder="e.g. 5-year spring warranty"></label>
+      <div class="field">
+        <label :for="`warranty-${o.id}`">Warranty · shown as a badge under the price</label>
+        <div v-if="warranties.length" class="chips" role="group" aria-label="Warranty">
+          <button v-for="w in warranties" :key="w" type="button" class="chip-btn" :aria-pressed="o.warranty === w" @click="o.warranty = w"><UIcon name="i-lucide-shield-check" class="size-4" />{{ w }}</button>
+        </div>
+        <input :id="`warranty-${o.id}`" v-model="o.warranty" class="input" placeholder="e.g. 5-year spring warranty">
+      </div>
       <label class="toggle">
         <input type="checkbox" :checked="!!o.badge" @change="toggleRecommend(($event.target as HTMLInputElement).checked)">
         Recommend this option (only one per quote)
@@ -111,31 +132,31 @@ function onQty(it: LineItem, e: Event, done: boolean) {
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
-            <button v-if="can.reduce(it)" class="btn ghost icon danger" aria-label="Remove item" @click="o.items.splice(i, 1)">✕</button>
+            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="o.items.splice(i, 1)" />
           </div>
         </div>
-        <button class="btn soft block" @click="picking = true">+ Add line item</button>
+        <UButton block size="lg" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
       </div>
 
-      <div class="lbl">What the customer reads <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:500">· Enter adds a line</span></div>
+      <div class="lbl">What the customer reads <span class="muted" style="font-weight:500;font-size:var(--qm-text-sm)">· Enter adds a line</span></div>
       <div class="feats">
         <div v-for="(f, i) in o.features" :key="i" class="feat">
-          <span class="dot">✓</span>
+          <UIcon name="i-lucide-check" class="dot size-4" />
           <input
             :ref="(el) => { if (el) featureEls[i] = el as HTMLInputElement }"
             v-model="o.features[i]" class="input bare" aria-label="Feature bullet" placeholder="e.g. Full safety inspection"
             @keydown.enter.prevent="addFeature(i)" @keydown.backspace="featureBackspace(i, $event)"
           >
         </div>
-        <button class="btn ghost sm" style="justify-content:flex-start" @click="addFeature()">+ Add bullet</button>
+        <UButton color="primary" variant="ghost" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
       </div>
 
       <div class="actions">
-        <button class="btn sm" :disabled="index === 0" @click="emit('move', -1)">↑ Move up</button>
-        <button class="btn sm" :disabled="index === count - 1" @click="emit('move', 1)">↓ Down</button>
-        <button class="btn sm" @click="emit('duplicate')">Duplicate</button>
+        <UButton color="neutral" variant="outline" icon="i-lucide-arrow-up" :disabled="index === 0" @click="emit('move', -1)">Move up</UButton>
+        <UButton color="neutral" variant="outline" icon="i-lucide-arrow-down" :disabled="index === count - 1" @click="emit('move', 1)">Down</UButton>
+        <UButton color="neutral" variant="outline" icon="i-lucide-copy" @click="emit('duplicate')">Duplicate</UButton>
         <span class="spacer" />
-        <button v-if="can.reduce(o)" class="btn sm danger" @click="removeOption">Remove</button>
+        <UButton v-if="can.reduce(o)" color="error" variant="soft" icon="i-lucide-trash-2" @click="removeOption">Remove</UButton>
       </div>
     </div>
 
@@ -160,30 +181,37 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .num { flex: 0 0 30px; height: 30px; border-radius: 9px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; font-size: var(--text-md); }
 .pop .num { background: var(--gold-soft); color: var(--gold-ink); }
 .grow { flex: 1; min-width: 0; }
-.tier { font-size: var(--qm-text-xs); font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); display: flex; gap: 8px; align-items: center; }
-.ribbon { color: var(--gold-ink); background: var(--gold-soft); padding: 1px 7px; border-radius: var(--radius-full); letter-spacing: .04em; }
-.total { font-size: var(--qm-text-lg); color: var(--navy); }
+.tier { font-size: var(--qm-text-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ui-primary); display: flex; gap: 8px; align-items: center; }
+.ribbon { display: inline-flex; align-items: center; gap: 3px; color: var(--gold-ink); background: var(--gold-soft); padding: 1px 8px; border-radius: var(--radius-full); letter-spacing: 0; text-transform: none; }
+.total { font-size: var(--qm-text-lg); color: var(--ink); }
 .w { display: block; font-size: var(--qm-text-sm); font-weight: 600; color: var(--color-success); margin-top: 2px; }
 .gm { font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); padding: 3px 8px; border-radius: var(--radius-full); }
 .gm.low { color: var(--gold-ink); background: var(--gold-soft); }
-.chev { color: var(--ink-3); font-size: var(--qm-text-xl); transition: transform .2s; }
+.chev { color: var(--ink-3); transition: transform .2s; flex: 0 0 auto; }
 .chev.flip { transform: rotate(180deg); }
 
 .body { padding: 4px 14px 14px; border-top: 1px solid var(--line-2); display: grid; gap: 12px; }
-.lbl { font-size: var(--qm-text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 8px 2px -4px; }
+.lbl { font-size: var(--text-body); font-weight: 600; color: var(--ink); margin: 8px 2px -4px; }
+.field > label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-full);
+  border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600;
+}
+.chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
 .items { display: grid; gap: 10px; }
 .item { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); }
 .item .input { background: var(--color-surface); }
 .nums { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .mini { display: grid; gap: 3px; flex: 1; min-width: 104px; }
-.mini > span { font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; padding-left: 2px; }
+.mini > span { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
 .mini:first-child { flex: 0 0 auto; }
 .qty { text-align: center; padding: 10px 4px; }
 .cost .input { color: var(--ink-2); }
 .price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
 .feats { display: grid; gap: 2px; }
 .feat { display: flex; align-items: center; gap: 6px; }
-.dot { color: var(--green); font-weight: 900; width: 18px; text-align: center; }
+.dot { color: var(--color-success); flex: 0 0 18px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
 @media (min-width: 700px) {
   .item { grid-template-columns: 1fr auto; align-items: end; }

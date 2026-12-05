@@ -251,11 +251,11 @@ function confirm() {
       </div>
 
       <div class="wrap walk-nav no-print">
-        <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)">‹ Back</button>
+        <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)"><UIcon name="i-lucide-chevron-left" class="size-5" />Back</button>
         <div class="steps">
           <button v-for="(o, i) in opts" :key="o.id" :class="{ on: i === slide }" :aria-label="o.name" @click="goSlide(i)" />
         </div>
-        <button v-if="slide < opts.length - 1" class="btn primary nav" @click="goSlide(slide + 1)">Next ›</button>
+        <button v-if="slide < opts.length - 1" class="btn primary nav" @click="goSlide(slide + 1)">Next<UIcon name="i-lucide-chevron-right" class="size-5" /></button>
         <button v-else class="btn primary nav" @click="showAll">Compare all</button>
       </div>
     </section>
@@ -263,7 +263,7 @@ function confirm() {
     <!-- ================= OVERVIEW: all options side by side ================= -->
     <main v-else class="wrap body">
       <div v-if="approved" class="approved-banner">
-        <div class="tick">✓</div>
+        <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
         <div>
           <strong>Approved by {{ approved.signedName }}</strong>
           <div class="muted">{{ q.o.find(o => o.id === approved!.optionId)?.name }} · {{ money(approved.total) }} ·
@@ -332,7 +332,7 @@ function confirm() {
           <div v-if="!approved && !expired && !declined && !superseded" class="pick">
             <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose this' }}
           </div>
-          <div v-else-if="o.id === approved?.optionId" class="pick approved-pick">✓ Approved</div>
+          <div v-else-if="o.id === approved?.optionId" class="pick approved-pick"><UIcon name="i-lucide-circle-check" class="size-5" />Approved</div>
         </article>
       </div>
       <div v-if="q.o.length > 1" class="dots no-print">
@@ -343,7 +343,7 @@ function confirm() {
         <h2 class="step"><span>2</span>Add anything else?</h2>
         <label v-for="a in q.a" :key="a.id" class="addon" :class="{ on: addOnSel[a.id] }">
           <input v-model="addOnSel[a.id]" type="checkbox" :disabled="!!approved">
-          <span class="box">✓</span>
+          <span class="box"><UIcon name="i-lucide-check" class="size-4" /></span>
           <span class="addon-text">
             <strong>{{ a.name }}</strong>
             <span v-if="a.description">{{ a.description }}</span>
@@ -657,7 +657,7 @@ function confirm() {
 .addon.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .addon input { position: absolute; opacity: 0; pointer-events: none; }
 .box { flex: 0 0 26px; height: 26px; border-radius: 8px; border: 2px solid #c4ccd8; color: transparent; display: grid; place-items: center; font-weight: 900; font-size: var(--text-body); transition: all .15s; }
-.addon.on .box { background: var(--blue); border-color: var(--blue); color: var(--color-on-primary); }
+.addon.on .box { background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); }
 .addon-text { flex: 1; display: grid; gap: 2px; font-size: var(--text-body); }
 .addon-text span { font-size: var(--text-md); color: var(--ink-3); }
 .addon-price { font-weight: 700; color: var(--navy); }

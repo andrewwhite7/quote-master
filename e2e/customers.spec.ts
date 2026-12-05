@@ -20,7 +20,7 @@ test('typing a new customer on a quote saves and links them', async ({ page, tea
   expect(saved.data.address).toBe('9 Elm St, Garland')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customerId).toBe(saved.id)
   await page.goto(`/q/${id}`)
-  await expect(page.getByText('✓ Saved customer')).toBeVisible()
+  await expect(page.getByText('Saved customer', { exact: true })).toBeVisible()
 })
 
 test('backgrounding the app mid-quote saves the customer too', async ({ page, team }) => {

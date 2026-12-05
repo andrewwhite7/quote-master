@@ -115,7 +115,7 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   await officeQty.blur()
   await expect(officeQty).toHaveValue('3')
   await expect(tp.locator('.opt-ed .total').first()).toHaveText('$2,397')
-  await opt.getByRole('button', { name: '+ Add line item' }).click()
+  await opt.getByRole('button', { name: 'Add line item' }).click()
   await expect(tp.getByRole('button', { name: /Custom item/ })).toHaveCount(0)
   // What the tech adds, they can take back off.
   await tp.getByPlaceholder('Search pricebook').fill('Safety Club')
@@ -126,7 +126,7 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   await expect(opt.locator('.item')).toHaveCount(1)
   await expect(tp.locator('.list-row.extra .money-in')).toHaveCount(0)
   await expect(tp.locator('.list-row.extra').getByRole('button', { name: 'Remove' })).toHaveCount(0)
-  await tp.getByRole('button', { name: '+ Add extra' }).click()
+  await tp.getByRole('button', { name: 'Add extra' }).click()
   await expect(tp.getByRole('button', { name: /Custom item/ })).toHaveCount(0)
   await tp.getByRole('button', { name: 'Cancel' }).click()
   await tp.goto('/settings')

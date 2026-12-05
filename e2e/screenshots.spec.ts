@@ -50,3 +50,30 @@ test('design screenshots', async ({ page }, info) => {
   void quoteId
   void jobId
 })
+
+test('design screenshots: the money screens (phase 3)', async ({ page, browser }, info) => {
+  mkdirSync(DIR!, { recursive: true })
+  const shot = (p: typeof page, name: string, fullPage = true) => p.screenshot({ path: `${DIR}/${info.project.name}-${name}.png`, fullPage })
+  const quoteId = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Jordan Example')
+  await page.getByPlaceholder('469-555-0100').fill('214-555-0100')
+  await page.getByPlaceholder('123 Main St, Garland').fill('123 Main St, Garland, TX')
+  await page.locator('.opt-ed .summary').first().click()
+  await page.waitForTimeout(400)
+  await shot(page, 'p3-builder')
+  await page.getByRole('button', { name: 'Send' }).click()
+  const link = page.getByTestId('customer-link')
+  await expect(link).toHaveAttribute('href', /\/s\//, { timeout: 15_000 })
+  await shot(page, 'p3-send', false)
+  const url = (await link.getAttribute('href'))!
+  await page.goto(`/q/${quoteId}/present`)
+  await page.waitForTimeout(600)
+  await shot(page, 'p3-present')
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
+  const cust = await ctx.newPage()
+  await cust.goto(new URL(url).pathname)
+  await cust.waitForTimeout(1200)
+  await shot(cust, 'p3-customer')
+  await ctx.close()
+})

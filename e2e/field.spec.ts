@@ -1,5 +1,5 @@
 // Field foundations: equipment history, offline photos, role permissions.
-import { test, expect, admin, newQuote, signIn, createUser } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, signIn, createUser } from './fixtures'
 
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const rand = () => Math.random().toString(36).slice(2, 8)
@@ -52,7 +52,10 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
   await page.getByRole('button', { name: 'Create quote' }).click()
   await expect(page).toHaveURL(/\/q\/.+/)
   const equipmentQuoteId = page.url().split('/q/')[1]!
-  await expect(page.getByLabel('Equipment')).toHaveValue(equipmentId)
+  // Tap, don't type: the customer's equipment is offered as chips, and the one door is picked.
+  const equipment = page.getByRole('radiogroup', { name: 'Equipment' })
+  await expect(equipment.getByRole('radio', { checked: true })).toHaveText('Door · Clopay Coachman 16x7')
+  await expect.poll(async () => (await dbQuote(team.orgId, equipmentQuoteId))?.data.equipmentId).toBe(equipmentId)
 
   // The quote offers that equipment; the job and invoice inherit it.
   await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
