@@ -39,10 +39,13 @@ const list = computed(() => sortForRegister(searchWarranties(state.warranties, s
         <UButton v-if="can.manage" size="xl" icon="i-lucide-plus" style="flex:0 0 auto" @click="router.push('/warranties/new')">Record</UButton>
       </div>
       <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, phone, address" class="w-full" />
-      <div class="pills" style="margin:12px 0 14px" role="group" aria-label="Show">
-        <button v-for="f in FILTERS" :key="f" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">
-          <span class="f-label">{{ f }}</span><span class="f-n tabular">{{ counts[f] ?? 0 }}</span>
-        </button>
+      <div class="filters">
+        <div class="pills" role="group" aria-label="Show">
+          <button v-for="f in FILTERS" :key="f" class="f-pill" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">
+            <span class="f-label">{{ f }}</span><span class="f-n tabular">{{ counts[f] ?? 0 }}</span>
+          </button>
+          <span class="pills-end" aria-hidden="true"></span>
+        </div>
       </div>
 
       <EmptyState v-if="!state.warranties.length" icon="i-lucide-shield-check" title="No warranty records yet">
@@ -73,5 +76,23 @@ const list = computed(() => sortForRegister(searchWarranties(state.warranties, s
 .no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; text-align: center; }
 .chev { flex: 0 0 auto; color: var(--ink-3); }
 .wrow { align-items: flex-start; }
-.claim-flag { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--color-warning, #b45309); background: var(--yellow-soft, rgba(245, 158, 11, .15)); border-radius: var(--radius-full); padding: 2px 8px; white-space: nowrap; }
+.wrow .sub { white-space: normal; }
+.claim-flag { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; white-space: nowrap; }
+.section-title { text-transform: none; letter-spacing: 0; font-size: var(--qm-text-lg); font-weight: 600; color: var(--ink); }
+.filters { position: relative; margin: 12px 0 14px; }
+.filters .pills { padding-right: 8px; }
+.pills-end { flex: 0 0 28px; }
+.filters::after {
+  content: "";
+  position: absolute; top: 0; right: 0; bottom: 0; width: 36px;
+  background: linear-gradient(90deg, transparent, var(--bg));
+  pointer-events: none;
+}
+.pills button.f-pill { display: inline-flex; align-items: center; gap: 8px; }
+.f-n {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: var(--radius-full); background: var(--navy-soft); color: var(--navy);
+  font-size: var(--qm-text-xs); font-weight: 800;
+}
+.f-pill.on .f-n { background: color-mix(in srgb, var(--color-on-primary) 24%, transparent); color: var(--color-on-primary); }
 </style>

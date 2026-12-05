@@ -110,7 +110,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
       <span class="grow">
         <span class="tier">{{ o.tier || 'Option' }}<span v-if="o.badge" class="ribbon"><UIcon name="i-lucide-star" class="size-3" />{{ o.badge }}</span></span>
         <strong class="ellipsis" style="display:block">{{ o.name || 'Untitled option' }}</strong>
-        <span v-if="o.warranty" class="w ellipsis"><UIcon name="i-lucide-shield-check" class="size-3.5 align-[-2px]" /> {{ o.warranty }}</span>
+        <span v-if="o.warranty" class="w" :class="{ ellipsis: !open }"><UIcon name="i-lucide-shield-check" class="size-3.5 align-[-2px]" /> {{ o.warranty }}</span>
       </span>
       <span v-if="can.manage && state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
       <strong class="tabular total">{{ money(total) }}</strong>
@@ -137,7 +137,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
         <input :id="`warranty-${o.id}`" v-model="o.warranty" class="input" placeholder="e.g. 5-year spring warranty">
       </div>
       <template v-if="can.manage">
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+        <div class="terms">
           <label v-for="[fam, label] in TERM_FAMILIES" :key="fam" class="field"><span>{{ label }} term</span>
             <select class="input" :value="termOf(fam)" @change="setTerm(fam, ($event.target as HTMLSelectElement).value)">
               <option v-for="[v, l] in TERM_CHOICES" :key="v" :value="v">{{ l }}</option>
@@ -189,15 +189,15 @@ function onQty(it: LineItem, e: Event, done: boolean) {
           </div>
           <p v-if="hiddenFromCustomer(f)" class="feat-note muted">Hidden from customer: the warranty badge shows the term</p>
         </div>
-        <UButton color="primary" variant="ghost" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
+        <UButton color="primary" variant="ghost" size="lg" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
       </div>
 
       <div class="actions">
-        <UButton color="neutral" variant="outline" icon="i-lucide-arrow-up" :disabled="index === 0" @click="emit('move', -1)">Move up</UButton>
-        <UButton color="neutral" variant="outline" icon="i-lucide-arrow-down" :disabled="index === count - 1" @click="emit('move', 1)">Down</UButton>
-        <UButton color="neutral" variant="outline" icon="i-lucide-copy" @click="emit('duplicate')">Duplicate</UButton>
+        <UButton color="neutral" variant="outline" size="lg" icon="i-lucide-arrow-up" :disabled="index === 0" @click="emit('move', -1)">Move up</UButton>
+        <UButton color="neutral" variant="outline" size="lg" icon="i-lucide-arrow-down" :disabled="index === count - 1" @click="emit('move', 1)">Down</UButton>
+        <UButton color="neutral" variant="outline" size="lg" icon="i-lucide-copy" @click="emit('duplicate')">Duplicate</UButton>
         <span class="spacer" />
-        <UButton v-if="can.reduce(o)" color="error" variant="soft" icon="i-lucide-trash-2" @click="removeOption">Remove</UButton>
+        <UButton v-if="can.reduce(o)" color="error" variant="soft" size="lg" icon="i-lucide-trash-2" @click="removeOption">Remove</UButton>
       </div>
     </div>
 
@@ -216,7 +216,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 
 <style scoped>
 .opt-ed { overflow: hidden; transition: box-shadow .2s; }
-.opt-ed.open { box-shadow: var(--qm-shadow); }
+.opt-ed.open { grid-column: 1 / -1; overflow: visible; box-shadow: var(--qm-shadow); }
 .opt-ed.pop { border-color: var(--color-warning-outline); }
 .summary { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; background: none; border: 0; text-align: left; }
 .num { flex: 0 0 30px; height: 30px; border-radius: 9px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; font-size: var(--text-md); }
@@ -236,9 +236,12 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .field > label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip-btn {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-full);
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 44px; height: auto;
+  padding: 8px 14px; border-radius: var(--radius-full); white-space: normal; text-align: left; line-height: 1.3;
   border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600;
 }
+.terms { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 720px) { .terms { grid-template-columns: 1fr 1fr 1fr; } }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
 .items { display: grid; gap: 10px; }
 .item { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); }

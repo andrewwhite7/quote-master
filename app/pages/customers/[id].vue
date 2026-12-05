@@ -93,10 +93,10 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
       <div v-if="c.phone || c.email || c.address" class="actions">
-        <a v-if="tel" :href="`tel:${tel}`" class="act"><span>📞</span>Call</a>
-        <a v-if="tel" :href="`sms:${tel}`" class="act"><span>💬</span>Text</a>
-        <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><span>✉️</span>Email</a>
-        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><span>📍</span>Map</a>
+        <a v-if="tel" :href="`tel:${tel}`" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+        <a v-if="tel" :href="`sms:${tel}`" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
+        <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><UIcon name="i-lucide-mail" class="size-5" />Email</a>
+        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Map</a>
       </div>
 
       <div class="section-title">Details</div>
@@ -230,10 +230,10 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
 <style scoped>
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
+.section-title { text-transform: none; letter-spacing: 0; font-size: var(--qm-text-lg); font-weight: 600; color: var(--ink); }
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
-.act span { font-size: var(--qm-text-xl); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
-.claim-flag { font-size: 12px; font-weight: 700; color: var(--color-warning, #b45309); background: var(--yellow-soft, rgba(245, 158, 11, .15)); border-radius: var(--radius-full); padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
+.claim-flag { font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
 .name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 .list-row:disabled { opacity: .45; }
 .list-row.picked { background: var(--blue-soft); }

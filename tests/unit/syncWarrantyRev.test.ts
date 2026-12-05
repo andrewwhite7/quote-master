@@ -59,12 +59,14 @@ class FakeServer {
   }
 
   /**
-   * Mirrors tech_upsert_warranty: an existing record keeps the server's
-   * components (claims are appended) so a device's supersede edit is
-   * dropped; a brand-new record is stored as sent and then supersedes
-   * matching components on the other live records, bumping their rev.
+   * Mirrors tech_upsert_warranty's merge and supersede. Term enforcement
+   * for a brand-new record (rebuilt from the job) is the SQL function,
+   * covered in warrantySql.test.ts — this fake keeps an honestly generated
+   * record so the sync supersede path can be exercised without Postgres.
+   * An existing record appends claims, fills a missing visit link, and
+   * refuses a claim outcome instead of dropping it.
    */
-  applyTechWarrantyUpsert(args: Record<string, unknown>): { data: Array<{ id: string, rev: number }>, error: null } {
+  applyTechWarrantyUpsert(args: Record<string, unknown>): { data: Array<{ id: string, rev: number }>, error: { message: string } | null } {
     const id = String(args.p_id)
     const incoming = structuredClone(args.p_data) as WarrantyRecord
     const pRev = args.p_rev as number | null | undefined
@@ -75,7 +77,12 @@ class FakeServer {
       this.skipped++
       return { data: [], error: null }
     }
-    const clean = existing ? mergeWarrantyForTech(existing.data as WarrantyRecord, incoming) : incoming
+    let clean: WarrantyRecord
+    try {
+      clean = existing ? mergeWarrantyForTech(existing.data as WarrantyRecord, incoming) : incoming
+    } catch (e) {
+      return { data: [], error: { message: e instanceof Error ? e.message : String(e) } }
+    }
     const saved: Row = {
       id,
       data: structuredClone(clean),
@@ -164,11 +171,29 @@ class FakeServer {
   }
 }
 
-/** Claims-only merge, matching merge_warranty_for_tech. Components stay the server's. */
+/**
+ * Claims merge matching merge_warranty_for_tech. Components stay the
+ * server's. A missing visit link is filled in. An outcome the server
+ * does not already have is refused, not dropped. Claims with no id are
+ * skipped.
+ */
 function mergeWarrantyForTech(oldData: WarrantyRecord, newData: WarrantyRecord): WarrantyRecord {
-  const claims = [...oldData.claims]
+  const claims = oldData.claims.map((c) => ({ ...c }))
   for (const claim of newData.claims) {
-    if (!claims.some((c) => c.id === claim.id)) claims.push(structuredClone(claim))
+    if (!claim.id) continue
+    const stored = claims.find((c) => c.id === claim.id)
+    if (stored) {
+      if ((claim.resolution && claim.resolution !== stored.resolution) || (claim.resolvedAt && claim.resolvedAt !== stored.resolvedAt)) {
+        throw new Error('tech cannot set a claim outcome')
+      }
+      if (!stored.visitJobId && claim.visitJobId) stored.visitJobId = claim.visitJobId
+      else if (stored.visitJobId && claim.visitJobId && stored.visitJobId !== claim.visitJobId) {
+        throw new Error('tech cannot change a claim visit')
+      }
+    } else {
+      if (claim.resolution || claim.resolvedAt) throw new Error('tech cannot set a claim outcome')
+      claims.push(structuredClone(claim))
+    }
   }
   return { ...oldData, claims }
 }
@@ -361,5 +386,46 @@ describe('warranty revisions in sync', () => {
     expect(officeA.components.find((c) => c.category === 'cables')!.supersededAt).toBeUndefined()
     expect(springsOf(officeState.warranties.find((r) => r.id === 'w_job-other'))!.supersededAt).toBeUndefined()
     expect(springsOf(officeState.warranties.find((r) => r.id === 'w_job-void'))!.supersededAt).toBeUndefined()
+  })
+
+  it('keeps a tech claim visit and refuses a claim outcome instead of dropping it', async () => {
+    const server = new FakeServer()
+    const withClaim = record('original')
+    withClaim.claims = [{ ...claim }]
+    server.put('warranties', 'w_1', withClaim, 0)
+    const state = emptyState()
+    const sync = new Sync(server.client(), 'org-1', false, state, 'test-meta-visit', () => {}, () => {})
+    await sync.run()
+    const local = state.warranties[0]!
+    const localClaim = local.claims[0]!
+    localClaim.visitJobId = 'job-visit'
+    await sync.run()
+
+    const saved = server.get('warranties', 'w_1')!.data as WarrantyRecord
+    expect(saved.claims[0]).toMatchObject({ id: 'cl-1', visitJobId: 'job-visit' })
+    expect(saved.claims[0]!.resolution).toBeUndefined()
+    expect(saved.notes).toBe('original')
+
+    vi.useFakeTimers()
+    try {
+      localClaim.resolution = 'Covered — repaired at no charge'
+      localClaim.resolvedAt = '2026-12-05T12:00:00.000Z'
+      await sync.run()
+      expect(sync.status.error).toMatch(/tech cannot set a claim outcome/)
+      const after = server.get('warranties', 'w_1')!.data as WarrantyRecord
+      expect(after.claims[0]!.resolution).toBeUndefined()
+      expect(after.claims[0]!.visitJobId).toBe('job-visit')
+      vi.clearAllTimers()
+
+      // An id-less claim must not be appended on a later upload.
+      localClaim.resolution = undefined
+      localClaim.resolvedAt = undefined
+      local.claims.push({ id: '', at: '2026-12-05T13:00:00.000Z', byUserId: 'u-tech', byName: 'Tech', note: 'noid', componentKeys: [] })
+      await sync.run()
+      expect((server.get('warranties', 'w_1')!.data as WarrantyRecord).claims.map((c) => c.id)).toEqual(['cl-1'])
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
   })
 })
