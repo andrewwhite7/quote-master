@@ -2,6 +2,7 @@
 // e-signature record (consent, time, IP, device, fingerprint of the version).
 // Stored privately (bucket "agreements") and emailed to the customer and you.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import { visibleFeatures } from '../../app/utils/features'
 
 interface Item { name: string, qty: number, price: number }
 interface Option { id: string, tier?: string, name: string, warranty?: string, features?: string[], items: Item[] }
@@ -98,7 +99,7 @@ export async function buildAgreementPdf(o: {
   if (opt) {
     text(`${opt.tier ? opt.tier + ' - ' : ''}${opt.name}`, { size: 13, f: bold, gap: 6 })
     if (opt.warranty) text(`Warranty: ${opt.warranty}`)
-    for (const f of (opt.features ?? []).filter(Boolean)) text(`•  ${f}`, { x: M + 6 })
+    for (const f of visibleFeatures(opt)) text(`•  ${f}`, { x: M + 6 })
     y -= 4
     for (const it of opt.items) {
       need(16)

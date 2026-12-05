@@ -10,8 +10,13 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --tabbar: 64px;
+  /* Sticky top bars pad for the notch. While the update banner is up it
+     takes that inset itself, and html.update-shown clears this so the bar
+     underneath doesn't leave a second gap. */
+  --topbar-safe: var(--safe-top);
   color-scheme: light;
 }
+html.update-shown { --topbar-safe: 0px; }
 
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -50,9 +55,9 @@ body {
 
 /* ---------- App shell (tech side) ---------- */
 .topbar {
-  position: sticky; top: 0; z-index: 20;
-  padding: calc(var(--safe-top) + var(--space-1) + 2px) var(--space-3) 6px;
-  min-height: calc(var(--safe-top) + 56px);
+  position: sticky; top: var(--update-h, 0px); z-index: 20;
+  padding: calc(var(--topbar-safe) + var(--space-1) + 2px) var(--space-3) 6px;
+  min-height: calc(var(--topbar-safe) + 56px);
   background: var(--color-topbar);
   backdrop-filter: saturate(180%) blur(18px);
   -webkit-backdrop-filter: saturate(180%) blur(18px);
