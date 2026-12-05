@@ -24,6 +24,12 @@ function addVariant() {
 }
 const valid = computed(() => d.name.trim() && d.category.trim() && (!hasVariants.value || d.variants!.every((v) => v.name.trim())))
 
+/** The structured term the warranty register records when this item is sold. */
+const termChoice = computed({
+  get: () => (d.warrantyMonths === undefined ? '' : d.warrantyMonths === null ? 'lifetime' : String(d.warrantyMonths)),
+  set: (v: string) => { d.warrantyMonths = v === '' ? undefined : v === 'lifetime' ? null : Number(v) },
+})
+
 function save() {
   if (hasVariants.value) {
     // Base price = cheapest variant, so lists and sorting still make sense.
@@ -77,6 +83,19 @@ function remove() {
         <label class="field">
           <span>Warranty (optional)</span>
           <input v-model="d.warranty" class="input" placeholder="e.g. 5-year spring warranty, 1-year labor">
+        </label>
+        <label class="field">
+          <span>Warranty term (what the register records)</span>
+          <select v-model="termChoice" class="input">
+            <option value="">Not stated — recorded as no warranty</option>
+            <option value="0">No warranty</option>
+            <option value="12">1 year</option>
+            <option value="24">2 years</option>
+            <option value="36">3 years</option>
+            <option value="60">5 years</option>
+            <option value="120">10 years</option>
+            <option value="lifetime">Lifetime</option>
+          </select>
         </label>
 
         <template v-if="!hasVariants">
