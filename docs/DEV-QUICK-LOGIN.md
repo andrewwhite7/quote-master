@@ -18,6 +18,8 @@ In the Vercel project → Settings → Environment Variables, add these for **Pr
 
 `DEV_QUICK_LOGIN_PASSPHRASE` is server-only. Shorter than 24 characters is treated as missing, and the page stays 404. The placeholder above is not a passphrase — pick a random string and do not commit it.
 
+Saving the variables does not change a deployment that is already live. Redeploy Preview (and Development) after they are saved. Until that deploy, `/dev-login` stays 404.
+
 These are already set per environment by the Supabase integration. Preview and Development must point at the **dev** project, not production:
 
 | Variable | Required |
