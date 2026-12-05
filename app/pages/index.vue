@@ -67,7 +67,7 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
       <section class="today" aria-labelledby="today-h">
         <div class="row">
           <h1 id="today-h" class="large-title" style="flex:1;margin-bottom:2px">Today</h1>
-          <NuxtLink to="/jobs/new" class="btn new-job">+ New job</NuxtLink>
+          <NuxtLink to="/jobs/new" class="btn new-job"><svg class="btn-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg> New job</NuxtLink>
         </div>
         <p class="muted today-date">{{ new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) }}</p>
         <div class="list" data-testid="todays-jobs">
@@ -104,7 +104,7 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
 
       <div class="row">
         <h2 class="quotes-h" style="flex:1">Quotes</h2>
-        <button class="btn primary new" @click="choosing = true">+ New quote</button>
+        <button class="btn primary new" @click="choosing = true"><svg class="btn-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> New quote</button>
       </div>
 
       <input v-model="search" class="input" type="search" placeholder="Search name, address or quote #">
