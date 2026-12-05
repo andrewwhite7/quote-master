@@ -523,6 +523,34 @@ in the token sweep.
 - **Kept on purpose:** swipe-to-delete rows, Edit mode, and the sheets; the
   quote builder, job and invoice screens are phases 3–4.
 
+### Phase 4 (job + invoice detail): what was built (Dec 4, 2026, branch `redesign/phase-4-job-invoice`)
+
+Built ahead of phase 3, in parallel, off the same dev build; the two detail
+screens Claude's phase 3 doesn't touch.
+
+- **Job detail:** status is `StatusBadge` from `utils/status.ts` (so a
+  dateless job reads "Not scheduled" here too, and the step labels come from
+  the same table — "In progress", not "In Progress"); the next-step button
+  and header actions are `UButton`s with Lucide icons; the emoji action row
+  (call / text / directions / customer), the Sunday warning and the paid
+  banner use icons; the linked invoice shows a `StatusBadge`; "Job not
+  found" is `EmptyState`. `StatusBadge` gained an optional `size` (detail
+  headers use `lg`).
+- **Invoice detail:** `StatusBadge` for status, `UButton`s for Record
+  payment / Request deposit / delete and the sheet actions, Lucide icons
+  for the send rows, the duplicate-payment and offline warnings, and the
+  payment-method radios (still tap-to-pick, now with an icon each). Amount
+  and deposit inputs keep the shared `.input` styling.
+- **Kept on purpose:** the `.sheet` pattern (still no `AppSheet`), the
+  `.topbar` full-screen-with-back-button shape, `.paid-banner` and `.next`
+  classes (tests measure them), every testid, and all button wording —
+  except the job badge label above, updated in `e2e/jobs.spec.ts` in the
+  same change. Role gates are untouched: techs still see no totals,
+  invoices or payments, and the invoice screen still reads "Invoice not
+  found" for them.
+- **Coverage:** new `e2e/detail.spec.ts` (badge icon + word, dark mode on
+  both screens, payment/deposit sheets, change-status tap list).
+
 ---
 
 ## 9. Decisions (Dec 3, 2026)
