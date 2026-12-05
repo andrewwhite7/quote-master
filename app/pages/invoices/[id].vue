@@ -266,7 +266,7 @@ function pay() {
 .part-line { font-size: 17px; margin: -4px 0 12px; color: var(--ink-2); }
 .part-line strong { color: var(--gold-ink); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
-.balance-row { background: var(--bg); font-size: 17px; }
+.balance-row { background: var(--bg); font-size: 17px; padding-right: max(16px, min(80px, 580px - 50vw)); }
 .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: 17px; }
