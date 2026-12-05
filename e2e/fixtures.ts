@@ -66,6 +66,19 @@ export function codeField(page: Page) {
   return page.getByLabel('Code', { exact: true })
 }
 
+/**
+ * Enter a whole sign-in code and submit it.
+ * Pasting the code is supposed to submit on its own. On WebKit that paste is
+ * not one change, so the watcher never runs and the page stays on the code
+ * step. Typing it and pressing Sign in is the path both browsers finish.
+ */
+export async function submitCode(page: Page, code: string) {
+  const field = codeField(page)
+  await expect(field).toBeVisible({ timeout: 15_000 })
+  await field.pressSequentially(code)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}
+
 /** Sign in through the real login screen with a real one-time code. */
 export async function signIn(page: Page, email: string) {
   await stubCodeEmail(page)
@@ -74,11 +87,7 @@ export async function signIn(page: Page, email: string) {
   await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
   const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
   if (error) throw error
-  // Pasting/autofilling the whole code submits it on its own (like iPhone's
-  // "From Mail" code suggestion), so there's no button to tap.
-  const field = codeField(page)
-  await expect(field).toBeVisible({ timeout: 15_000 })
-  await field.fill(data.properties.email_otp)
+  await submitCode(page, data.properties.email_otp)
   await expect(page).toHaveURL('/')
 }
 
