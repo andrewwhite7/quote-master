@@ -164,13 +164,29 @@ export function devQuickLoginEnabled(env: DevQuickLoginEnv): boolean {
   if (PROD_HINT_KEYS.some((key) => mentionsProd(env[key]))) return false
   if (JWT_KEYS.some((key) => jwtRef(env[key]) === PROD_SUPABASE_REF)) return false
 
-  if ((env.DEV_QUICK_LOGIN_PASSPHRASE ?? '').length < MIN_PASSPHRASE_LENGTH) return false
+  // Trim so a trailing newline from the dashboard doesn't turn a real passphrase into a mismatch.
+  if ((env.DEV_QUICK_LOGIN_PASSPHRASE ?? '').trim().length < MIN_PASSPHRASE_LENGTH) return false
   if (parseAllowlist(env.DEV_QUICK_LOGIN_EMAILS).length === 0) return false
   return true
 }
 
 export function isActiveOwner(rows: readonly MemberRow[]): boolean {
   return rows.some((row) => row.active === true && row.role === 'owner')
+}
+
+/** Page through auth users until the email matches. Stops when a page is short or an error is thrown by the caller. */
+export async function findAuthUserId(
+  email: string,
+  listPage: (page: number) => Promise<{ users: ReadonlyArray<{ id: string, email?: string | null }>, error?: string }>,
+): Promise<string | null> {
+  for (let page = 1; page <= 20; page++) {
+    const { users, error } = await listPage(page)
+    if (error) throw new Error(error)
+    const hit = users.find((user) => user.email?.trim().toLowerCase() === email)
+    if (hit) return hit.id
+    if (users.length < 200) return null
+  }
+  return null
 }
 
 /**
@@ -265,9 +281,9 @@ export async function handleDevQuickLogin(input: DevLoginInput): Promise<DevLogi
   if (method !== 'POST') return { type: 'method-not-allowed', status: 405 }
 
   const email = normalizeEmail(input.body.email ?? '')
-  const passphrase = String(input.body.passphrase ?? '').slice(0, 1024)
+  const passphrase = String(input.body.passphrase ?? '').trim().slice(0, 1024)
   // Hash even when the email is not on the list, so those cases take the same path.
-  const passOk = passphraseMatches(passphrase, input.env.DEV_QUICK_LOGIN_PASSPHRASE ?? '')
+  const passOk = passphraseMatches(passphrase, (input.env.DEV_QUICK_LOGIN_PASSPHRASE ?? '').trim())
   const emailOk = parseAllowlist(input.env.DEV_QUICK_LOGIN_EMAILS).includes(email)
   const limited = isRateLimited(input.buckets, input.ip, input.now)
 

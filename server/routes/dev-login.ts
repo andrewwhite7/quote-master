@@ -4,6 +4,7 @@ import type { H3Event } from 'h3'
 import {
   devLoginForm,
   devQuickLoginEnabled,
+  findAuthUserId,
   handleDevQuickLogin,
   remainingDelay,
   runtimeSupabaseAllowed,
@@ -68,9 +69,26 @@ async function signInOwner(email: string): Promise<string | null> {
         email,
         async (addr) => {
           const db = adminClient()
-          const { data, error } = await db.from('members').select('role, active, email').ilike('email', addr)
-          if (error) return { rows: [], error: error.message }
-          return { rows: (data ?? []) as MemberRow[] }
+          // Exact email first. `_` is a wildcard in ilike, so that is not used.
+          const direct = await db.from('members').select('role, active, email').eq('email', addr)
+          if (direct.error) return { rows: [], error: direct.error.message }
+          const directRows = (direct.data ?? []) as MemberRow[]
+          if (directRows.length > 0) return { rows: directRows }
+          // members.email can differ in case from auth.users. The auth email is the allowlist key.
+          let userId: string | null
+          try {
+            userId = await findAuthUserId(addr, async (page) => {
+              const { data, error } = await db.auth.admin.listUsers({ page, perPage: 200 })
+              if (error) return { users: [], error: error.message }
+              return { users: data.users.map((user) => ({ id: user.id, email: user.email })) }
+            })
+          } catch (err) {
+            return { rows: [], error: err instanceof Error ? err.message : 'lookup failed' }
+          }
+          if (!userId) return { rows: [] }
+          const byUser = await db.from('members').select('role, active, email').eq('user_id', userId)
+          if (byUser.error) return { rows: [], error: byUser.error.message }
+          return { rows: ((byUser.data ?? []) as MemberRow[]).map((row) => ({ ...row, email: addr })) }
         },
         async (addr) => {
           const db = adminClient()

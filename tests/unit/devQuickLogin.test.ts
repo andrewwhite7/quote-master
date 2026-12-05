@@ -11,6 +11,7 @@ import {
   confirmRedirect,
   devLoginForm,
   devQuickLoginEnabled,
+  findAuthUserId,
   handleDevQuickLogin,
   isActiveOwner,
   passphraseMatches,
@@ -223,6 +224,17 @@ describe('dev quick login attempts', () => {
     expect(signIn).toHaveBeenCalledWith('second.owner@example.com')
   })
 
+  it('treats surrounding whitespace on the passphrase as the same secret', async () => {
+    const signIn = vi.fn(async () => 'token-hash')
+    const result = await handleDevQuickLogin(posted({
+      env: { ...enabledEnv, DEV_QUICK_LOGIN_PASSPHRASE: `  ${PASS}\n` },
+      body: { email: 'owner@example.com', passphrase: ` ${PASS} ` },
+      signIn,
+    }))
+    expect(result.type).toBe('redirect')
+    expect(signIn).toHaveBeenCalledWith('owner@example.com')
+  })
+
   it('signs in an allowlisted owner and clears the failure count', async () => {
     const buckets = new Map()
     const signIn = vi.fn(async () => 'hashed/token?x=1')
@@ -299,6 +311,15 @@ describe('dev quick login helpers', () => {
     expect(isActiveOwner([{ role: 'owner', active: false }])).toBe(false)
     expect(isActiveOwner([{ role: 'admin', active: true }])).toBe(false)
     expect(isActiveOwner([{ role: 'tech', active: true }, { role: 'owner', active: true }])).toBe(true)
+  })
+
+  it('finds an auth user by email without scanning past the matching page', async () => {
+    const listPage = vi.fn(async (page: number) => page === 1
+      ? { users: [{ id: 'other', email: 'someone@example.com' }, { id: 'owner-id', email: 'Owner@Example.com' }] }
+      : { users: [{ id: 'later', email: 'later@example.com' }] })
+    expect(await findAuthUserId('owner@example.com', listPage)).toBe('owner-id')
+    expect(listPage).toHaveBeenCalledTimes(1)
+    await expect(findAuthUserId('missing@example.com', async () => ({ users: [], error: 'down' }))).rejects.toThrow('down')
   })
 
   it('mints a token only for the exact active owner email', async () => {
