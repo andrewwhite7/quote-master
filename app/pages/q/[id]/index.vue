@@ -398,10 +398,10 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 <template>
   <div v-if="q">
     <header class="topbar">
-      <div class="side"><NuxtLink to="/quotes" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
+      <div class="side"><NuxtLink to="/quotes" class="btn ghost sm back"><UIcon name="i-lucide-chevron-left" class="size-5" /> Quotes</NuxtLink></div>
       <h1>Quote #{{ q.number }}</h1>
       <div class="side end">
-        <UButton size="md" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : 'Save' }}</UButton>
+        <UButton size="md" :loading="saveState === 'saving'" :icon="saveState === 'saved' ? 'i-lucide-check' : undefined" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save' }}</UButton>
         <UButton size="md" color="neutral" variant="ghost" icon="i-lucide-ellipsis" @click="more = true">More</UButton>
       </div>
     </header>
@@ -703,15 +703,24 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .extra { gap: 6px; padding: 6px 8px 6px 10px; }
 .ico { width: 36px; height: 36px; border-radius: var(--qm-radius-md); background: var(--bg); color: var(--ui-primary); display: grid; place-items: center; }
 .chev { color: var(--ink-3); }
+.topbar .back { padding-left: 0; padding-right: 8px; gap: 2px; }
 .list-row:disabled { opacity: .45; }
 .actionbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
   padding: 10px 16px calc(var(--safe-bottom) + 10px);
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
   background: var(--color-surface); /* solid: text showed through while scrolling */
   border-top: 1px solid var(--line);
+  box-sizing: border-box;
 }
-.ab-inner { max-width: 1000px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
-.ab-text { flex: 1; min-width: 0; }
+.ab-inner { max-width: 1000px; margin: 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ab-text { flex: 1 1 120px; min-width: 0; }
+/* Phone width: Send and Present get their own row, inset from the screen edge. */
+@media (max-width: 480px) {
+  .ab-text { flex-basis: 100%; }
+  .ab-btn { flex: 1 1 0; min-width: 0; }
+}
 .disabled { opacity: .4; pointer-events: none; }
 .link-box { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 8px 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--qm-radius-md); }
 .link-text { flex: 1; min-width: 0; font-size: var(--text-md); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--blue); overflow-wrap: anywhere; }
