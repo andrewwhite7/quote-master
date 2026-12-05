@@ -13,7 +13,7 @@ const SHELL = '/'
 const PRECACHE = '/precache-manifest.json'
 // Pages the server answers itself (not the app). Never answer these with the
 // cached app: the request has to reach the server.
-const SERVER_PAGES = ['/qa-login']
+const SERVER_PAGES = ['/qa-login', '/dev-login']
 // "Which build is deployed" files: always straight from the network, and never
 // answered with the app shell (that showed the app's 404 page instead).
 const NETWORK_ONLY = ['/version.json', '/precache-manifest.json']

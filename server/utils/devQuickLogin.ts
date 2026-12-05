@@ -1,0 +1,293 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
+
+/**
+ * Dev-only passphrase sign-in (/dev-login).
+ *
+ * The page is missing unless every gate below is present. Production, a
+ * missing variable, or any setting that points at the production Supabase
+ * project is the same outcome: 404. Callers get one failure message so a
+ * guess cannot tell a bad passphrase from an email that is not allowed.
+ */
+
+/** Production Supabase project. This route must never mint a session there. */
+export const PROD_SUPABASE_REF = 'jsmzrhfyskidhjndpmzv'
+
+export const MIN_PASSPHRASE_LENGTH = 24
+export const FAILURE_MESSAGE = 'Sign-in failed.'
+export const FAILURE_DELAY_MS = 1500
+export const LIMITED_DELAY_MS = 5000
+export const FAILURE_LIMIT = 8
+export const FAILURE_WINDOW_MS = 10 * 60 * 1000
+
+const EMAIL_RE = /^[^\s@%\\]+@[^\s@%\\]+\.[^\s@%\\]+$/
+const URL_KEYS = ['SUPABASE_URL', 'NUXT_PUBLIC_SUPABASE_URL'] as const
+/** If any of these are set and name the production project, the page stays off. */
+const PROD_HINT_KEYS = [
+  'SUPABASE_PROJECT_REF',
+  'POSTGRES_URL',
+  'POSTGRES_URL_NON_POOLING',
+  'POSTGRES_PRISMA_URL',
+  'DATABASE_URL',
+] as const
+// Names @nuxtjs/supabase copies into runtimeConfig.supabase.secretKey / serviceKey.
+// A new sb_secret_ key is not a JWT, so this check does not see a project ref in it.
+const JWT_KEYS = [
+  'SUPABASE_SECRET_KEY',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_SERVICE_KEY',
+  'NUXT_SUPABASE_SECRET_KEY',
+  'NUXT_SUPABASE_SERVICE_KEY',
+] as const
+
+// Index signature so process.env (NodeJS.ProcessEnv) is accepted. Without it
+// this is a weak type and TypeScript rejects ProcessEnv as having no properties
+// in common with these named keys.
+export interface DevQuickLoginEnv {
+  [key: string]: string | undefined
+  VERCEL_ENV?: string
+  DEV_QUICK_LOGIN_ENABLED?: string
+  DEV_QUICK_LOGIN_PASSPHRASE?: string
+  DEV_QUICK_LOGIN_EMAILS?: string
+  SUPABASE_URL?: string
+  NUXT_PUBLIC_SUPABASE_URL?: string
+  SUPABASE_PROJECT_REF?: string
+  POSTGRES_URL?: string
+  POSTGRES_URL_NON_POOLING?: string
+  POSTGRES_PRISMA_URL?: string
+  DATABASE_URL?: string
+  SUPABASE_SECRET_KEY?: string
+  SUPABASE_SERVICE_ROLE_KEY?: string
+  SUPABASE_SERVICE_KEY?: string
+  NUXT_SUPABASE_SECRET_KEY?: string
+  NUXT_SUPABASE_SERVICE_KEY?: string
+}
+
+export interface FailureBucket {
+  failures: number
+  windowStart: number
+}
+
+export type FailureBuckets = Map<string, FailureBucket>
+
+export interface MemberRow {
+  role?: string | null
+  active?: boolean | null
+  email?: string | null
+}
+
+export interface DevLoginLog {
+  level: 'info' | 'warn' | 'error'
+  event: 'denied' | 'signed-in' | 'no-token'
+  email?: string
+}
+
+export type DevLoginResult =
+  | { type: 'ignore' }
+  | { type: 'not-found', status: 404 }
+  | { type: 'method-not-allowed', status: 405 }
+  | { type: 'form', status: 200 | 401 | 429, error: string, delayMs: number, log?: DevLoginLog }
+  | { type: 'redirect', status: 303, to: string, log: DevLoginLog }
+
+export interface DevLoginInput {
+  path: string
+  method: string
+  env: DevQuickLoginEnv
+  /** URL from useRuntimeConfig().public.supabase.url — what adminClient() connects to. */
+  runtimeSupabaseUrl?: unknown
+  body: { email?: string, passphrase?: string }
+  ip: string
+  now: number
+  buckets: FailureBuckets
+  signIn: (email: string) => Promise<string | null>
+}
+
+export function normalizeEmail(raw: string): string {
+  return raw.trim().toLowerCase().slice(0, 254)
+}
+
+export function parseAllowlist(raw: string | undefined): string[] {
+  if (!raw) return []
+  const out: string[] = []
+  for (const part of raw.split(',')) {
+    const email = normalizeEmail(part)
+    if (!EMAIL_RE.test(email) || out.includes(email)) continue
+    out.push(email)
+    if (out.length >= 50) break
+  }
+  return out
+}
+
+/** SHA-256 then a constant-time compare, so length differences don't throw or exit early. */
+export function passphraseMatches(given: string, expected: string): boolean {
+  const a = createHash('sha256').update(given.slice(0, 1024)).digest()
+  const b = createHash('sha256').update(expected).digest()
+  return timingSafeEqual(a, b)
+}
+
+function jwtRef(token: string | undefined): string | null {
+  if (!token) return null
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try {
+    const json = Buffer.from(payload, 'base64url').toString('utf8')
+    const body = JSON.parse(json) as { ref?: unknown }
+    return typeof body.ref === 'string' ? body.ref.toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
+function mentionsProd(value: string | undefined): boolean {
+  return !!value && value.toLowerCase().includes(PROD_SUPABASE_REF)
+}
+
+/**
+ * The URL the admin client will actually use. Missing, blank, or the production
+ * project is refused. New sb_secret_ keys carry no project ref, so this URL is
+ * the check that still works when the JWT ref check cannot.
+ */
+export function runtimeSupabaseAllowed(url: unknown): boolean {
+  if (typeof url !== 'string') return false
+  const value = url.trim()
+  if (!value) return false
+  return !mentionsProd(value)
+}
+
+/** True only when every required variable is set and none of them point at production. */
+export function devQuickLoginEnabled(env: DevQuickLoginEnv): boolean {
+  const vercelEnv = env.VERCEL_ENV?.trim().toLowerCase()
+  if (!vercelEnv || vercelEnv === 'production') return false
+  if (env.DEV_QUICK_LOGIN_ENABLED !== 'true') return false
+
+  const urls = URL_KEYS.map((key) => env[key]?.trim() ?? '').filter(Boolean)
+  if (urls.length === 0 || urls.some((url) => mentionsProd(url))) return false
+  if (PROD_HINT_KEYS.some((key) => mentionsProd(env[key]))) return false
+  if (JWT_KEYS.some((key) => jwtRef(env[key]) === PROD_SUPABASE_REF)) return false
+
+  if ((env.DEV_QUICK_LOGIN_PASSPHRASE ?? '').length < MIN_PASSPHRASE_LENGTH) return false
+  if (parseAllowlist(env.DEV_QUICK_LOGIN_EMAILS).length === 0) return false
+  return true
+}
+
+export function isActiveOwner(rows: readonly MemberRow[]): boolean {
+  return rows.some((row) => row.active === true && row.role === 'owner')
+}
+
+/**
+ * Mint a magic-link token only for an active owner whose email matches exactly.
+ * Lookup errors and non-owners return null; they must look like any other failure.
+ */
+export async function tokenForOwner(
+  email: string,
+  lookup: (email: string) => Promise<{ rows: readonly MemberRow[], error?: string }>,
+  createToken: (email: string) => Promise<string | null>,
+): Promise<string | null> {
+  const found = await lookup(email)
+  if (found.error) return null
+  const mine = found.rows.filter((row) => String(row.email ?? '').trim().toLowerCase() === email)
+  if (!isActiveOwner(mine)) return null
+  return createToken(email)
+}
+
+function ipKey(ip: string): string {
+  const key = ip.trim()
+  return key || 'unknown'
+}
+
+export function isRateLimited(buckets: FailureBuckets, ip: string, now: number): boolean {
+  const bucket = buckets.get(ipKey(ip))
+  if (!bucket || now - bucket.windowStart >= FAILURE_WINDOW_MS) return false
+  return bucket.failures >= FAILURE_LIMIT
+}
+
+export function recordFailure(buckets: FailureBuckets, ip: string, now: number): { delayMs: number } {
+  const key = ipKey(ip)
+  let bucket = buckets.get(key)
+  if (!bucket || now - bucket.windowStart >= FAILURE_WINDOW_MS) {
+    bucket = { failures: 0, windowStart: now }
+    buckets.set(key, bucket)
+  }
+  bucket.failures += 1
+  if (buckets.size > 2000) {
+    for (const [id, value] of buckets) {
+      if (now - value.windowStart >= FAILURE_WINDOW_MS) buckets.delete(id)
+    }
+  }
+  return { delayMs: bucket.failures > FAILURE_LIMIT ? LIMITED_DELAY_MS : FAILURE_DELAY_MS }
+}
+
+export function clearFailures(buckets: FailureBuckets, ip: string) {
+  buckets.delete(ipKey(ip))
+}
+
+export function confirmRedirect(tokenHash: string): string | null {
+  if (!tokenHash || tokenHash.length > 2000) return null
+  return `/confirm?token_hash=${encodeURIComponent(tokenHash)}&type=magiclink&next=/`
+}
+
+/** Pad failures out to the same delay so a database lookup is not a faster or slower answer. */
+export function remainingDelay(delayMs: number, elapsedMs: number): number {
+  if (delayMs <= 0) return 0
+  return Math.max(0, delayMs - elapsedMs)
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)
+}
+
+export function devLoginForm(error = ''): string {
+  const alert = error ? `<p class="err" role="alert">${escapeHtml(error)}</p>` : ''
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Dev sign-in</title>
+<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:380px;margin:12vh auto;padding:0 18px;color:#0f172a}h1{font-size:20px}input,button{width:100%;box-sizing:border-box;font-size:17px;padding:13px;border-radius:12px}input{border:1px solid #d0d5dd;margin:8px 0 12px}button{border:0;background:#1b3a5c;color:#fff;font-weight:700}.err{color:#d92d20;font-weight:600}.m{color:#667085;font-size:14px}</style></head><body>
+<h1>Dev sign-in</h1><p class="m">Signs in an allowlisted owner on this dev environment. No email code.</p>
+${alert}
+<form method="post" action="/dev-login"><label>Email<input name="email" type="email" autocomplete="username" required autofocus></label><label>Passphrase<input name="passphrase" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>
+</body></html>`
+}
+
+function denied(status: 401 | 429, delayMs: number): DevLoginResult {
+  return { type: 'form', status, error: FAILURE_MESSAGE, delayMs, log: { level: 'warn', event: 'denied' } }
+}
+
+/**
+ * Decide the /dev-login response. Production and any incomplete configuration
+ * are `{ type: 'not-found', status: 404 }` and do not call signIn.
+ */
+export async function handleDevQuickLogin(input: DevLoginInput): Promise<DevLoginResult> {
+  const path = input.path.split('?')[0] || '/'
+  const bare = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path
+  if (bare !== '/dev-login') return { type: 'ignore' }
+  if (!devQuickLoginEnabled(input.env)) return { type: 'not-found', status: 404 }
+  if (!runtimeSupabaseAllowed(input.runtimeSupabaseUrl)) return { type: 'not-found', status: 404 }
+
+  const method = input.method.toUpperCase()
+  if (method === 'GET') return { type: 'form', status: 200, error: '', delayMs: 0 }
+  if (method !== 'POST') return { type: 'method-not-allowed', status: 405 }
+
+  const email = normalizeEmail(input.body.email ?? '')
+  const passphrase = String(input.body.passphrase ?? '').slice(0, 1024)
+  // Hash even when the email is not on the list, so those cases take the same path.
+  const passOk = passphraseMatches(passphrase, input.env.DEV_QUICK_LOGIN_PASSPHRASE ?? '')
+  const emailOk = parseAllowlist(input.env.DEV_QUICK_LOGIN_EMAILS).includes(email)
+  const limited = isRateLimited(input.buckets, input.ip, input.now)
+
+  if (limited || !passOk || !emailOk) {
+    const { delayMs } = recordFailure(input.buckets, input.ip, input.now)
+    return denied(limited ? 429 : 401, delayMs)
+  }
+
+  let tokenHash: string | null = null
+  try {
+    tokenHash = await input.signIn(email)
+  } catch {
+    tokenHash = null
+  }
+  const to = tokenHash ? confirmRedirect(tokenHash) : null
+  if (!to) {
+    const { delayMs } = recordFailure(input.buckets, input.ip, input.now)
+    return { type: 'form', status: 401, error: FAILURE_MESSAGE, delayMs, log: { level: 'error', event: 'no-token', email } }
+  }
+
+  clearFailures(input.buckets, input.ip)
+  return { type: 'redirect', status: 303, to, log: { level: 'info', event: 'signed-in', email } }
+}
