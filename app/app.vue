@@ -1,9 +1,9 @@
 <template>
   <UApp :toaster="toaster">
+    <UpdateBanner />
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
-    <UpdateBanner />
   </UApp>
 </template>
 

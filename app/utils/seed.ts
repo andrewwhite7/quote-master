@@ -26,6 +26,7 @@ export const seedSettings = (): Settings => ({
   nextNumber: 1001,
   nextInvoiceNumber: 1001,
   showMargins: true,
+  closedDays: [0],
 })
 
 export const seedCatalog = (): CatalogItem[] => [

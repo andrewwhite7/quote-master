@@ -2,6 +2,7 @@
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 import { restoreLine } from '~/utils/lineUndo'
+import { visibleFeatures } from '~/utils/features'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
@@ -81,6 +82,16 @@ const warranties = computed(() => {
   return [...seen].slice(0, 8)
 })
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
+// The editor shows every bullet. A line visibleFeatures() will leave off the
+// customer page (and the signed PDF) stays here, with a note and a remove.
+function hiddenFromCustomer(f: string) {
+  if (!f.trim()) return false
+  return !visibleFeatures({ warranty: o.value.warranty, features: [f] }).includes(f)
+}
+function removeFeature(i: number) {
+  o.value.features.splice(i, 1)
+  nextTick(() => featureEls.value[Math.max(0, i - 1)]?.focus())
+}
 // Techs: whole quantities, and never below what the office put on the quote.
 const officeQty = new Map(o.value.items.map((i) => [i.id, i.qty]))
 const qtyFloor = (it: LineItem) => can.reduce(it) ? 1 : (officeQty.get(it.id) ?? (officeQty.set(it.id, it.qty), it.qty))
@@ -112,7 +123,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
     </button>
 
     <div v-if="open" class="body">
-      <div class="grid2">
+      <div class="top">
         <div class="field">
           <label :for="`tier-${o.id}`">Tier label</label>
           <div class="chips" role="group" aria-label="Tier">
@@ -159,13 +170,19 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 
       <div class="lbl">What the customer reads <span class="muted" style="font-weight:500;font-size:var(--qm-text-sm)">· Enter adds a line</span></div>
       <div class="feats">
-        <div v-for="(f, i) in o.features" :key="i" class="feat">
-          <UIcon name="i-lucide-check" class="dot size-4" />
-          <input
-            :ref="(el) => { if (el) featureEls[i] = el as HTMLInputElement }"
-            v-model="o.features[i]" class="input bare" aria-label="Feature bullet" placeholder="e.g. Full safety inspection"
-            @keydown.enter.prevent="addFeature(i)" @keydown.backspace="featureBackspace(i, $event)"
-          >
+        <div v-for="(f, i) in o.features" :key="i" class="feat-row">
+          <div class="feat">
+            <UIcon name="i-lucide-check" class="dot size-4" />
+            <input
+              :ref="(el) => { if (el) featureEls[i] = el as HTMLInputElement }"
+              v-model="o.features[i]" class="input bare" aria-label="Feature bullet" placeholder="e.g. Full safety inspection"
+              @keydown.enter.prevent="addFeature(i)" @keydown.backspace="featureBackspace(i, $event)"
+            >
+            <button v-if="hiddenFromCustomer(f)" type="button" class="feat-x" aria-label="Remove bullet" @click="removeFeature(i)">
+              <UIcon name="i-lucide-x" class="size-4" />
+            </button>
+          </div>
+          <p v-if="hiddenFromCustomer(f)" class="feat-note muted">Hidden from customer: the warranty badge shows the term</p>
         </div>
         <UButton color="primary" variant="ghost" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
       </div>
@@ -209,33 +226,42 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .chev { color: var(--ink-3); transition: transform .2s; flex: 0 0 auto; }
 .chev.flip { transform: rotate(180deg); }
 
-.body { padding: 4px 14px 14px; border-top: 1px solid var(--line-2); display: grid; gap: 12px; }
+.body { padding: 4px 14px 14px; border-top: 1px solid var(--line-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.body > *, .top > *, .item > * { min-width: 0; }
+.body .input { min-width: 0; }
+/* Tier and name sit side by side only when each gets a real column. */
+.top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
 .lbl { font-size: var(--text-body); font-weight: 600; color: var(--ink); margin: 8px 2px -4px; }
 .field > label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip-btn {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-full);
-  border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 8px 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: var(--radius-full);
+  border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600; line-height: 1.3;
 }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
 .items { display: grid; gap: 10px; }
-.item { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); }
+.item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); }
 .item .input { background: var(--color-surface); }
 .nums { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
-.mini { display: grid; gap: 3px; flex: 1; min-width: 104px; }
+.mini { display: grid; gap: 3px; flex: 1 1 104px; min-width: 0; }
 .mini > span { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
 .mini:first-child { flex: 0 0 auto; }
+.rm { flex: 0 0 auto; }
 .qty { text-align: center; padding: 10px 4px; }
 .cost .input { color: var(--ink-2); }
 .price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
 .feats { display: grid; gap: 2px; }
+.feat-row { display: grid; }
 .feat { display: flex; align-items: center; gap: 6px; }
+.feat .bare { flex: 1; min-width: 0; width: auto; }
 .dot { color: var(--color-success); flex: 0 0 18px; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
-@media (min-width: 700px) {
-  .item { grid-template-columns: 1fr auto; align-items: end; }
-  .nums { width: 480px; flex-wrap: nowrap; }
+.feat-x {
+  flex: 0 0 44px; width: 44px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md);
+  background: transparent; color: var(--ink-3); display: grid; place-items: center;
 }
+.feat-x:active { background: var(--bg); }
+.feat-note { margin: -2px 0 6px 24px; font-size: var(--qm-text-sm); font-weight: 500; line-height: 1.35; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
 .stepper-qty { display: flex; align-items: stretch; gap: 4px; }
 .stepper-qty .qty { width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
 .step-btn { flex: 0 0 44px; min-height: 44px; border-radius: var(--qm-radius-md); border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); display: grid; place-items: center; }

@@ -14,7 +14,7 @@ test('typing a new customer on a quote saves and links them', async ({ page, tea
   await expect(page.getByText('saves to Customers when you leave this quote')).toBeVisible()
   // Nothing saved mid-typing (no "Ca" customer).
   expect((await live(team.orgId)).some((c) => c.data.name.startsWith('Casey'))).toBe(false)
-  await page.getByRole('link', { name: '‹ Quotes' }).click()
+  await page.getByRole('link', { name: 'Quotes', exact: true }).click()
   await expect.poll(async () => (await live(team.orgId)).find((c) => c.data.name === name)?.data.phone).toBe('469-555-0101')
   const saved = (await live(team.orgId)).find((c) => c.data.name === name)!
   expect(saved.data.address).toBe('9 Elm St, Garland')
@@ -51,7 +51,7 @@ test('same phone number links the existing customer instead of making a duplicat
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill(name.toLowerCase())
   await page.getByPlaceholder('469-555-0100').fill('(972) 555-0123')
-  await page.getByRole('link', { name: '‹ Quotes' }).click()
+  await page.getByRole('link', { name: 'Quotes', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customerId).toBe(`t-${name}`)
   const matches = (await live(team.orgId)).filter((c) => c.data.name.toLowerCase() === name.toLowerCase())
   expect(matches).toHaveLength(1)
@@ -64,7 +64,11 @@ test('Choose saved customer picker', async ({ page, team }) => {
   const id = await newQuote(page)
   await page.getByRole('button', { name: 'Choose saved' }).click()
   await page.locator('.sheet').getByPlaceholder('Search name, phone, address').fill(name)
-  await page.locator('.sheet .list-row', { hasText: name }).click()
+  const picked = page.locator('.sheet .list-row', { hasText: name })
+  // The row ends with a chevron icon, not a "›" character.
+  await expect(picked.locator('.iconify')).toBeVisible()
+  await expect(picked).not.toContainText('›')
+  await picked.click()
   await expect(page.getByPlaceholder('jane@email.com')).toHaveValue('p@example.com')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.address).toBe('1 Pick Ln')
 })
@@ -74,7 +78,7 @@ test('customer page: their quotes, edits flow to drafts, new quote is pre-filled
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill(name)
   await page.getByPlaceholder('469-555-0100').fill('469-555-0144')
-  await page.getByRole('link', { name: '‹ Quotes' }).click()
+  await page.getByRole('link', { name: 'Quotes', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customerId).toBeTruthy()
   const cid = (await dbQuote(team.orgId, id))!.data.customerId
 
@@ -113,7 +117,7 @@ test('swipe deletes a customer; their quotes keep the details', async ({ page, t
   const name = unique('Gone')
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill(name)
-  await page.getByRole('link', { name: '‹ Quotes' }).click()
+  await page.getByRole('link', { name: 'Quotes', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customerId).toBeTruthy()
   await page.goto('/customers')
   await swipeLeft(page, page.locator('.cline', { hasText: name }), 0.8)
@@ -125,7 +129,7 @@ test('swipe deletes a customer; their quotes keep the details', async ({ page, t
 
   // Opening the kept quote must not recreate the intentionally deleted customer.
   await page.goto(`/q/${id}`)
-  await page.getByRole('link', { name: '‹ Quotes' }).click()
+  await page.getByRole('link', { name: 'Quotes', exact: true }).click()
   await page.waitForTimeout(1800)
   expect((await live(team.orgId)).some((c) => c.data.name === name)).toBe(false)
 })
