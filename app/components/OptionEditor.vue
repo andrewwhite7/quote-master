@@ -265,6 +265,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .feat-x:active { background: var(--bg); }
 .feat-note { margin: -2px 0 6px 24px; font-size: var(--qm-text-sm); font-weight: 500; line-height: 1.35; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
+.actions :deep(button) { min-height: 44px; }
+.chip-btn > :first-child { flex: 0 0 auto; width: 1rem; height: 1rem; }
 @media (min-width: 700px) {
   .item { grid-template-columns: 1fr auto; align-items: end; }
   .nums { width: 480px; flex-wrap: nowrap; }

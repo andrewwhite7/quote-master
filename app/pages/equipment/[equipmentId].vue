@@ -196,7 +196,7 @@ function confirmRemove() {
 <style scoped>
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .equip-note { margin: 0 4px 8px; font-size: var(--qm-text-sm); }
-.section-title { text-transform: none; letter-spacing: 0; font-size: var(--qm-text-lg); font-weight: 600; color: var(--ink); }
+.section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .history-right { display: grid; justify-items: end; gap: var(--space-1); flex: 0 0 auto; font-size: var(--text-md); }
 .history-sub { display: block; }
 .chip { text-transform: none; }

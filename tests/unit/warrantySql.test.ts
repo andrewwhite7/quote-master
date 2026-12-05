@@ -402,6 +402,67 @@ describe.skipIf(!url)('tech_upsert_warranty on postgres', () => {
     expect(manual.data.components[0]).toMatchObject({ termMonths: 36, coverage: 'covered' })
   })
 
+  it('updates an existing record in place: outcome, edited terms, housecall, and another tech\'s job', async () => {
+    const claim = (extra: Record<string, string> = {}) => ({
+      id: 'c1', at: '2026-01-01T00:00:00.000Z', byUserId: owner, byName: 'Office', note: 'Broke', componentKeys: ['springs'], ...extra,
+    })
+    const springs = (months: number) => ({
+      key: 'springs', category: 'springs', label: 'Springs', termMonths: months, lifetime: false, expiresAt: '2026-01-01', coverage: 'covered', equipmentId: 'eq-1',
+    })
+    const row = (id: string, extra: Record<string, unknown>) => ({
+      id, source: 'job', customer, serviceAddress: '1 Main St', startDate: '2024-01-01',
+      components: [springs(24)], claims: [claim()],
+      createdAt: '2024-01-01T00:00:00.000Z', updatedAt: '2024-01-01T00:00:00.000Z', ...extra,
+    })
+    const records = [
+      row('w_job-a', { jobId: 'job-1', claims: [claim({ resolution: 'Covered', resolvedAt: '2026-02-01T00:00:00.000Z' })] }),
+      row('w_job-b', { jobId: 'job-1', edited: true, components: [springs(36)] }),
+      row('manual-hc', { source: 'housecall', jobId: undefined }),
+      row('w_job-other', { jobId: 'job-other' }),
+    ]
+    for (const rec of records) {
+      await client.query(`insert into public.warranties (org_id, id, data) values ($1, $2, $3::jsonb)`, [org, rec.id, JSON.stringify(rec)])
+    }
+    const upload = (rec: (typeof records)[number]) => JSON.stringify({
+      ...rec,
+      components: [springs(999)],
+      claims: [...(rec.claims as object[]), { id: 'c-new', at: '2026-06-20T00:00:00.000Z', byUserId: tech, byName: 'Tech', note: 'New claim', componentKeys: ['springs'] }],
+    })
+    await asRole(tech, async () => {
+      for (const rec of records) {
+        const { rows } = await client.query(
+          `select id, rev::text from public.tech_upsert_warranty($1, $2, $3::jsonb, 0)`,
+          [org, rec.id, upload(rec)],
+        )
+        expect(rows[0].id).toBe(rec.id)
+      }
+    })
+    const savedA = await warranty('w_job-a')
+    expect(savedA.data.claims.map((c) => c.id)).toEqual(['c1', 'c-new'])
+    expect(savedA.data.claims[0]).toMatchObject({ resolution: 'Covered' })
+    expect(savedA.data.components[0]).toMatchObject({ termMonths: 24 })
+    const savedB = await warranty('w_job-b')
+    expect(savedB.data.components[0]).toMatchObject({ termMonths: 36 })
+    expect(savedB.data.edited).toBe(true)
+    expect(savedB.data.claims.map((c) => c.id)).toEqual(['c1', 'c-new'])
+    const savedC = await warranty('manual-hc')
+    expect(savedC.data.source).toBe('housecall')
+    expect(savedC.data.claims.map((c) => c.id)).toEqual(['c1', 'c-new'])
+    const savedD = await warranty('w_job-other')
+    expect(savedD.data.claims.map((c) => c.id)).toEqual(['c1', 'c-new'])
+    expect(savedD.data.components[0]).toMatchObject({ termMonths: 24 })
+
+    const rev = savedA.rev
+    await asRole(tech, async () => {
+      const { rows } = await client.query(
+        `select rev::text from public.tech_upsert_warranty($1, 'w_job-a', $2::jsonb, $3)`,
+        [org, JSON.stringify(savedA.data), rev],
+      )
+      expect(rows[0].rev).toBe(rev)
+    })
+    expect((await warranty('w_job-a')).rev).toBe(rev)
+  })
+
   it('matches the app month and category rules', async () => {
     const months = await client.query(`select public.warranty_add_months('2026-01-31', 1)::text as d`)
     expect(months.rows[0].d).toBe(addMonthsDayKey('2026-01-31', 1))

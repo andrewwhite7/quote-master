@@ -78,7 +78,7 @@ const list = computed(() => sortForRegister(searchWarranties(state.warranties, s
 .wrow { align-items: flex-start; }
 .wrow .sub { white-space: normal; }
 .claim-flag { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; white-space: nowrap; }
-.section-title { text-transform: none; letter-spacing: 0; font-size: var(--qm-text-lg); font-weight: 600; color: var(--ink); }
+.section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .filters { position: relative; margin: 12px 0 14px; }
 .filters .pills { padding-right: 8px; }
 .pills-end { flex: 0 0 28px; }
@@ -92,7 +92,11 @@ const list = computed(() => sortForRegister(searchWarranties(state.warranties, s
 .f-n {
   display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px;
   border-radius: var(--radius-full); background: var(--navy-soft); color: var(--navy);
-  font-size: var(--qm-text-xs); font-weight: 800;
+  font-size: var(--qm-text-xs); font-weight: 700;
 }
 .f-pill.on .f-n { background: color-mix(in srgb, var(--color-on-primary) 24%, transparent); color: var(--color-on-primary); }
+@media (min-width: 768px) {
+  .filters .pills { flex-wrap: wrap; overflow: visible; }
+  .filters::after, .pills-end { display: none; }
+}
 </style>

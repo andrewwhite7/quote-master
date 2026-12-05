@@ -81,7 +81,7 @@ class FakeServer {
     try {
       clean = existing ? mergeWarrantyForTech(existing.data as WarrantyRecord, incoming) : incoming
     } catch (e) {
-      return { data: [], error: { message: e instanceof Error ? e.message : String(e) } }
+      return { data: [], error: { code: '42501', message: e instanceof Error ? e.message : String(e) } }
     }
     const saved: Row = {
       id,
@@ -410,17 +410,23 @@ describe('warranty revisions in sync', () => {
     try {
       localClaim.resolution = 'Covered — repaired at no charge'
       localClaim.resolvedAt = '2026-12-05T12:00:00.000Z'
+      state.photos.push({
+        id: 'ph-1', jobId: 'job-1', path: 'org/ph-1.jpg', contentType: 'image/jpeg', size: 10,
+        takenAt: '2026-12-05T12:00:00.000Z', createdAt: '2026-12-05T12:00:00.000Z',
+      })
       await sync.run()
-      expect(sync.status.error).toMatch(/tech cannot set a claim outcome/)
+      // The refused warranty does not stop the photo, and the office copy comes back.
+      expect(sync.status.state).toBe('idle')
+      expect(sync.status.error).toBe('')
+      expect(server.get('photos', 'ph-1')).toBeTruthy()
       const after = server.get('warranties', 'w_1')!.data as WarrantyRecord
       expect(after.claims[0]!.resolution).toBeUndefined()
       expect(after.claims[0]!.visitJobId).toBe('job-visit')
+      expect(state.warranties[0]!.claims[0]!.resolution).toBeUndefined()
       vi.clearAllTimers()
 
       // An id-less claim must not be appended on a later upload.
-      localClaim.resolution = undefined
-      localClaim.resolvedAt = undefined
-      local.claims.push({ id: '', at: '2026-12-05T13:00:00.000Z', byUserId: 'u-tech', byName: 'Tech', note: 'noid', componentKeys: [] })
+      state.warranties[0]!.claims.push({ id: '', at: '2026-12-05T13:00:00.000Z', byUserId: 'u-tech', byName: 'Tech', note: 'noid', componentKeys: [] })
       await sync.run()
       expect((server.get('warranties', 'w_1')!.data as WarrantyRecord).claims.map((c) => c.id)).toEqual(['cl-1'])
     } finally {

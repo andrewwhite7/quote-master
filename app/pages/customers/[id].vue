@@ -86,12 +86,12 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 <template>
   <div v-if="c">
     <header class="topbar">
-      <div class="side"><NuxtLink to="/customers" class="btn ghost sm" style="padding-left:4px">‹ Customers</NuxtLink></div>
+      <div class="side"><UButton to="/customers" variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn">Customers</UButton></div>
       <h1>{{ c.name || 'New customer' }}</h1>
-      <div class="side end"><button class="btn primary sm" :disabled="saveState === 'saving'" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : 'Save' }}</button></div>
+      <div class="side end"><UButton size="lg" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : 'Save' }}</UButton></div>
     </header>
 
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+    <div class="page">
       <div v-if="c.phone || c.email || c.address" class="actions">
         <a v-if="tel" :href="`tel:${tel}`" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
         <a v-if="tel" :href="`sms:${tel}`" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
@@ -111,7 +111,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <div class="section-title">
         Equipment <span class="count">{{ equipment.length }}</span>
         <span class="spacer" />
-        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft sm">+ Add</NuxtLink>
+        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft add-link">+ Add</NuxtLink>
       </div>
       <div class="list">
         <NuxtLink v-for="e in equipment" :key="e.id" :to="`/equipment/${e.id}`" class="list-row">
@@ -127,7 +127,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <div class="section-title">
         Warranties <span class="count">{{ warranties.length }}</span>
         <span class="spacer" />
-        <NuxtLink v-if="can.manage" :to="`/warranties/new?customer=${c.id}`" class="btn soft sm">+ Add</NuxtLink>
+        <NuxtLink v-if="can.manage" :to="`/warranties/new?customer=${c.id}`" class="btn soft add-link">+ Add</NuxtLink>
       </div>
       <div class="list">
         <NuxtLink v-for="r in warranties" :key="r.id" :to="`/warranties/${r.id}`" class="list-row">
@@ -230,7 +230,11 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
 <style scoped>
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
-.section-title { text-transform: none; letter-spacing: 0; font-size: var(--qm-text-lg); font-weight: 600; color: var(--ink); }
+.section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
+.back-btn { padding-left: 4px; }
+.topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
+.add-link { min-height: 44px; }
+.page { padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8)); }
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .claim-flag { font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; margin-left: 6px; white-space: nowrap; }

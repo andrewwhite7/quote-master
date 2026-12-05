@@ -199,6 +199,8 @@ export class Sync {
     private seed: () => void,
     /** Write the app's data to storage right now (it's normally debounced). */
     private flush: () => void = () => {},
+    /** A warranty write the server refused. Other uploads still go through. */
+    private notice: (text: string) => void = () => {},
   ) {
     this.meta = this.readMeta()
     if (!this.canManage) {
@@ -527,12 +529,31 @@ export class Sync {
           // supersedes older coverage on the job's equipment. The
           // local supersede on the older record does not survive the
           // claims-only merge, so the server has to apply it.
+          const refused: string[] = []
           for (const row of rows) {
             const result = await this.db.rpc('tech_upsert_warranty', {
               p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
             }).abortSignal(limit())
-            if (result.error) { error = result.error; break }
+            // A refused warranty must not stop invoices and photos. Drop the
+            // local copy of that one row and download the office's again.
+            if (result.error) {
+              if (result.error.code === '42501') { refused.push(row.id); continue }
+              error = result.error
+              break
+            }
             data.push(...((result.data ?? []) as typeof data))
+          }
+          if (refused.length) {
+            for (const id of refused) {
+              const i = list.findIndex((x) => x.id === id)
+              if (i >= 0) list.splice(i, 1)
+              delete synced[id]
+              this.forgetRev(table, id)
+              this.bases.delete(`${table}:${id}`)
+            }
+            delete this.meta.lastPull[table]
+            this.again = true
+            this.notice('A warranty change was not saved. The office copy will download again.')
           }
         } else {
           const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())

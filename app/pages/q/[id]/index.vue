@@ -704,6 +704,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .ico { width: 36px; height: 36px; border-radius: var(--qm-radius-md); background: var(--bg); color: var(--ui-primary); display: grid; place-items: center; }
 .chev { color: var(--ink-3); }
 .topbar .back { padding-left: 0; padding-right: 8px; gap: 2px; }
+.topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
 .list-row:disabled { opacity: .45; }
 .actionbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;

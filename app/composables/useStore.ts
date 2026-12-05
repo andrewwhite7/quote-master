@@ -101,10 +101,11 @@ export function initStore(m: Membership) {
 
   const canManage = m.role === 'owner' || m.role === 'admin'
   const saveAll = () => { for (const c of COLLECTIONS) localStorage.setItem(k(c), JSON.stringify(toRaw(s[c]))) }
+  const toast = useAppToast()
   sync = new Sync(useSupabaseClient(), m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll)
+  }, saveAll, (text) => toast.show(text))
   const syncer = sync
   stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
     if (!at || at === before) return

@@ -649,17 +649,24 @@ begin
   if old_data is not null and p_rev is not null and p_rev <> old_rev then
     return;
   end if;
+  -- INSERT ... ON CONFLICT still fires BEFORE INSERT, which rebuilds the
+  -- row from the job and then fails the update check. Insert only a
+  -- brand-new record. An existing one is a plain update of the claims
+  -- merge, and a merge that changes nothing is skipped so rev stays put.
   if old_data is null then
     clean := public.warranty_record_for_tech_insert(p_org_id, p_id, p_data);
+    insert into public.warranties (org_id, id, data, deleted, created_by, updated_by)
+      values (p_org_id, p_id, clean, false, auth.uid(), auth.uid());
   else
     clean := public.merge_warranty_for_tech(old_data, p_data);
+    if clean is distinct from old_data then
+      update public.warranties w
+        set data = clean, updated_by = auth.uid()
+        where w.org_id = p_org_id and w.id = p_id;
+    end if;
   end if;
-  insert into public.warranties (org_id, id, data, deleted, created_by, updated_by)
-    values (p_org_id, p_id, clean, false, auth.uid(), auth.uid())
-  on conflict on constraint warranties_pkey do update
-    set data = excluded.data, deleted = false, updated_by = auth.uid();
-  -- Re-read what was stored (the guard trigger sanitizes a tech insert
-  -- again) and supersede only from that, only for a brand-new record.
+  -- Re-read what was stored (the guard trigger sanitizes a tech insert)
+  -- and supersede only from that, only for a brand-new record.
   if old_data is null then
     select w.data into clean
     from public.warranties w

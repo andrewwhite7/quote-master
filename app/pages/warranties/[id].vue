@@ -43,14 +43,13 @@ const claiming = ref(false)
 const claimNote = ref('')
 const claimKeys = ref<string[]>([])
 function openClaim() {
-  if (!can.manage) return
   claimNote.value = ''
   claimKeys.value = []
   claiming.value = true
 }
 function logClaim() {
   const r = record.value
-  if (!can.manage || !r || !claimNote.value.trim()) return
+  if (!r || !claimNote.value.trim()) return
   addWarrantyClaim(r, {
     id: uid(), at: new Date().toISOString(),
     byUserId: session.member?.userId ?? '', byName: session.member?.displayName || session.member?.email || 'Team',
@@ -309,7 +308,7 @@ if (isNew) {
       <div class="section-title">
         Claims <span class="count">{{ record.claims.length }}</span>
         <span class="spacer" />
-        <button v-if="can.manage && !record.voidedAt" class="btn soft sm" @click="openClaim">+ Log a claim</button>
+        <button v-if="!record.voidedAt" class="btn soft sm" @click="openClaim">+ Log a claim</button>
       </div>
       <div class="list">
         <div v-for="claim in record.claims" :key="claim.id" class="list-row" style="display:block">
@@ -337,7 +336,7 @@ if (isNew) {
           <button class="list-row" @click="voiding = true"><span class="grow"><strong style="color:var(--red)">Void this warranty</strong><div class="sub">Coverage denied; the record stays for history</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></button>
         </div>
       </template>
-      <div v-if="can.manage && hasOpenClaim(record)" class="muted" style="font-size:13px;margin-top:14px">Honored claim visits are booked as normal jobs at $0 with no invoice; anything found that isn't covered becomes a normal paid job.</div>
+      <div v-if="can.manage && hasOpenClaim(record)" class="muted money-hint">Honored claim visits are booked as normal jobs at $0 with no invoice; anything found that isn't covered becomes a normal paid job.</div>
     </div>
 
     <!-- log a claim -->
@@ -417,7 +416,12 @@ if (isNew) {
 .claim-flag { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; white-space: nowrap; }
 .list-row:disabled { opacity: .45; }
 .list :deep(.sub), .list .sub { white-space: normal; }
-.section-title { text-transform: none; letter-spacing: 0; font-size: var(--qm-text-lg); font-weight: 600; color: var(--ink); }
+.section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .void-title { font-size: var(--qm-text-xl); margin: 4px 0 8px; }
 .create-record { margin-top: 22px; }
+.money-hint { font-size: var(--qm-text-sm); margin-top: 14px; }
+/* layout:false sets --tabbar-h to 0, which drops the .page fallback.
+   Keep the same clearance the tab bar uses: measured height, or the
+   tab-bar estimate, plus the standard gap. */
+.page { padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8)); }
 </style>
