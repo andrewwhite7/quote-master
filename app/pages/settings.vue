@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
+import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
+import { WEEKDAY_NAMES, closedDaysOf } from '~/utils/jobs'
+import { LOGO_TYPES, removeLogo, uploadLogo } from '~/utils/logo'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
 const { session, can, signOut } = useSession()
@@ -22,6 +26,46 @@ async function saveProfile() {
   const { error } = await supabase.from('members').update({ ...profile } as never).eq('org_id', me.orgId).eq('user_id', me.userId)
   profileMsg.value = error ? (navigator.onLine ? error.message : "You're offline. Try again with signal.") : 'Saved.'
   if (!error) me.displayName = profile.display_name
+}
+
+// ---------- appearance (this device) and brand (whole company) ----------
+const colorMode = useColorMode()
+const APPEARANCE = [
+  { value: 'light', label: 'Light', icon: 'i-lucide-sun' },
+  { value: 'dark', label: 'Dark', icon: 'i-lucide-moon' },
+  { value: 'system', label: 'Match device', icon: 'i-lucide-smartphone' },
+] as const
+const brandKey = computed(() => s.brand ?? DEFAULT_BRAND)
+const logoBusy = ref(false)
+const logoMsg = ref('')
+async function pickLogo(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  logoBusy.value = true
+  logoMsg.value = ''
+  try {
+    const old = s.logo
+    s.logo = await uploadLogo(supabase, me.orgId, file)
+    void removeLogo(supabase, old)
+  } catch (err) {
+    logoMsg.value = (err as Error).message
+  } finally {
+    logoBusy.value = false
+  }
+}
+function clearLogo() {
+  const old = s.logo
+  s.logo = undefined
+  void removeLogo(supabase, old)
+}
+
+// ---------- closed days (whole company) ----------
+const closedDaysSel = computed(() => closedDaysOf(s))
+function toggleClosedDay(d: number) {
+  const cur = closedDaysOf(s)
+  s.closedDays = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b)
 }
 
 // ---------- sync ----------
@@ -59,18 +103,20 @@ async function doSignOut() {
 }
 
 // ---------- updates ----------
-const { $checkForUpdate } = useNuxtApp()
-const buildId = useRuntimeConfig().app.buildId.slice(0, 8)
+const { $checkForUpdate, $applyUpdate } = useNuxtApp()
+const buildId = useRuntimeConfig().public.appVersion
 const updateMsg = ref('')
 async function checkUpdate() {
   updateMsg.value = 'Checking…'
-  const ready = await ($checkForUpdate as (force?: boolean) => Promise<boolean>)(true)
-  if (ready) location.reload()
-  else updateMsg.value = navigator.onLine ? 'You have the latest version.' : 'Offline. Try again with signal.'
+  const result = await ($checkForUpdate as (force?: boolean) => Promise<UpdateCheck>)(true)
+  if (result === 'ready') { updateMsg.value = 'Updating…'; await ($applyUpdate as () => Promise<void>)() }
+  else if (result === 'current') updateMsg.value = `You have the latest version. (Server: ${serverBuild.value})`
+  else updateMsg.value = navigator.onLine ? 'Couldn’t reach the server to check. Try again in a moment.' : 'Offline. Try again with signal.'
 }
 
-// ---------- backup ----------
+// ---------- backup (owner/admin only) ----------
 function download() {
+  if (!can.manage) return
   const blob = new Blob([exportAll()], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -80,7 +126,7 @@ function download() {
 }
 async function upload(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
-  if (!f) return
+  if (!f || !can.manage) return
   if (!confirm('Add everything from this backup? Matching quotes and items are replaced with the backup copy; nothing is removed.')) return
   try {
     importAll(await f.text())
@@ -90,6 +136,7 @@ async function upload(e: Event) {
   }
 }
 function reset() {
+  if (!can.manage) return
   if (confirm('Reset templates and pricebook to the built-in TrueSafe defaults for the whole team? Your quotes are kept, but any items or templates you created are removed.')) {
     resetTemplates()
     msg.value = 'Templates and pricebook reset.'
@@ -133,6 +180,16 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
         <div class="row"><button class="btn" @click="saveProfile">Save profile</button><span class="muted" style="font-size:14px">{{ profileMsg }}</span></div>
       </div>
 
+      <div class="section-title">Appearance · this device</div>
+      <div class="card pad" style="display:grid;gap:10px">
+        <div class="seg" role="group" aria-label="Appearance">
+          <button v-for="a in APPEARANCE" :key="a.value" :class="{ on: colorMode.preference === a.value }" :aria-pressed="colorMode.preference === a.value" @click="colorMode.preference = a.value">
+            <UIcon :name="a.icon" class="seg-ico" />{{ a.label }}
+          </button>
+        </div>
+        <p class="muted" style="font-size:13px;margin:0">Light is easiest to read outside in the sun. Customer pages and Present always stay light.</p>
+      </div>
+
       <p v-if="!can.manage" class="muted" style="margin:22px 4px 0;font-size:14px">Business settings below are managed by your owner or admin.</p>
 
       <fieldset :disabled="!can.manage" class="plain">
@@ -145,6 +202,53 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
           <label class="field"><span>Website</span><input v-model="s.website" class="input"></label>
           <label class="field"><span>License # (optional)</span><input v-model="s.license" class="input"></label>
         </div>
+
+        <div class="section-title">Closed days · the whole team sees it</div>
+        <div class="card pad" style="display:grid;gap:10px">
+          <div class="pills" role="group" aria-label="Closed days">
+            <button
+              v-for="(name, d) in WEEKDAY_NAMES" :key="d" type="button"
+              :class="{ on: closedDaysSel.includes(d) }" :aria-pressed="closedDaysSel.includes(d)"
+              :aria-label="name" @click="toggleClosedDay(d)"
+            >{{ name.slice(0, 3) }}</button>
+          </div>
+          <p class="muted" style="font-size:13px;margin:0">Scheduling a job on a closed day warns right away and asks again before saving.</p>
+        </div>
+
+        <div class="section-title">Brand color · the whole team sees it</div>
+        <div class="card pad" style="display:grid;gap:10px">
+          <div class="swatches" role="group" aria-label="Brand color">
+            <button
+              v-for="b in BRAND_SWATCHES" :key="b.key" type="button" class="swatch"
+              :aria-pressed="brandKey === b.key" :data-brand="b.key" @click="s.brand = b.key"
+            >
+              <span class="sw-dot" :style="{ background: `var(--color-${b.scale}-${b.light})` }">
+                <UIcon v-if="brandKey === b.key" name="i-lucide-check" class="size-5" />
+              </span>
+              <span>{{ b.label }}{{ b.key === 'navy' ? ' (default)' : '' }}</span>
+            </button>
+          </div>
+          <p class="muted" style="font-size:13px;margin:0">Used for buttons, tabs and highlights. Every color here is checked to stay readable in light and dark mode.</p>
+        </div>
+
+        <template v-if="can.manage">
+        <div class="section-title">Logo · on your quotes, invoices and customer pages</div>
+        <div class="card pad logo-card">
+          <div class="logo-box" :class="{ empty: !s.logo }">
+            <img v-if="s.logo" :src="s.logo" alt="Company logo" data-testid="logo-preview">
+            <UIcon v-else name="i-lucide-image" class="size-7" />
+          </div>
+          <div class="logo-actions">
+            <label class="logo-pick">
+              <UButton as="span" :loading="logoBusy" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
+              <input type="file" :accept="LOGO_TYPES.join(',')" class="sr-only" aria-label="Upload logo" :disabled="logoBusy" @change="pickLogo">
+            </label>
+            <UButton v-if="s.logo" color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="clearLogo">Remove</UButton>
+            <p class="muted" style="font-size:13px;margin:0;flex-basis:100%">PNG, JPEG or WebP. A square or wide logo on a transparent or white background looks best.</p>
+            <p v-if="logoMsg" class="err" role="alert" style="margin:0;flex-basis:100%">{{ logoMsg }}</p>
+          </div>
+        </div>
+        </template>
 
         <div class="section-title">Trust · leave blank to hide</div>
         <div class="card pad grid2">
@@ -181,11 +285,13 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
         </div>
       </fieldset>
 
-      <div class="section-title">On this device</div>
-      <div class="card pad">
-        <label class="toggle"><input v-model="s.showMargins" type="checkbox">Show my costs and gross margin</label>
-        <p class="muted" style="font-size:13px;margin:4px 0 0">Costs are never shown to customers or included in shared links.</p>
-      </div>
+      <template v-if="can.manage">
+        <div class="section-title">On this device</div>
+        <div class="card pad">
+          <label class="toggle"><input v-model="s.showMargins" type="checkbox">Show my costs and gross margin</label>
+          <p class="muted" style="font-size:13px;margin:4px 0 0">Costs are never shown to customers or included in shared links.</p>
+        </div>
+      </template>
 
       <div class="section-title">App version</div>
       <div class="card pad row" style="flex-wrap:wrap">
@@ -196,19 +302,22 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
         <button class="btn" @click="checkUpdate">Check for updates</button>
       </div>
 
-      <div class="section-title">Backup</div>
-      <div class="card pad">
-        <p class="muted" style="margin:0 0 14px;font-size:14px">
-          Everything is saved to your team's account automatically. A backup file is an extra copy you keep yourself.
-        </p>
-        <div class="row" style="flex-wrap:wrap">
-          <button class="btn" @click="download">Download backup</button>
-          <label class="btn">Restore backup<input type="file" accept="application/json,.json" hidden @change="upload"></label>
-          <span class="spacer" />
-          <button v-if="can.manage" class="btn danger" @click="reset">Reset pricebook</button>
+      <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
+      <template v-if="can.manage">
+        <div class="section-title">Backup</div>
+        <div class="card pad">
+          <p class="muted" style="margin:0 0 14px;font-size:14px">
+            Everything is saved to your team's account automatically. A backup file is an extra copy you keep yourself.
+          </p>
+          <div class="row" style="flex-wrap:wrap">
+            <button class="btn" @click="download">Download backup</button>
+            <label class="btn">Restore backup<input type="file" accept="application/json,.json" hidden @change="upload"></label>
+            <span class="spacer" />
+            <button class="btn danger" @click="reset">Reset pricebook</button>
+          </div>
         </div>
-        <p v-if="msg" style="margin:12px 0 0;font-weight:600">{{ msg }}</p>
-      </div>
+      </template>
+      <p v-if="msg" style="margin:12px 4px 0;font-weight:600">{{ msg }}</p>
 
       <button class="btn danger block" style="margin-top:28px" @click="doSignOut">Sign out</button>
     </div>
@@ -216,6 +325,13 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 </template>
 
 <style scoped>
+.logo-card { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.logo-box { width: 88px; height: 88px; border-radius: var(--qm-radius-lg); border: 1px solid var(--line); background: #fff; display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; }
+.logo-box.empty { background: var(--bg); color: var(--ink-3); border-style: dashed; }
+.logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; padding: 8px; }
+.logo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; min-width: 220px; }
+.logo-pick { cursor: pointer; }
+.err { color: var(--color-error); font-weight: 600; font-size: 14px; }
 .avatar { flex: 0 0 40px; height: 40px; border-radius: 50%; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 700; }
 .plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .plain:disabled { opacity: .7; }
@@ -224,4 +340,10 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 .dot.offline { background: var(--ink-3); }
 .dot.error { background: var(--red); }
 @keyframes pulse { 50% { opacity: .3; } }
+.seg-ico { width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.swatch { display: grid; justify-items: center; gap: 6px; padding: 8px 4px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md); background: none; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); text-align: center; }
+.swatch[aria-pressed="true"] { background: var(--bg); color: var(--ink); }
+.sw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+fieldset:disabled .swatch { cursor: default; }
 </style>

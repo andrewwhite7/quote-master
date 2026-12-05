@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Create or edit a job. Works on a copy: nothing is saved until the button at
-// the bottom is tapped. True Safe is closed Sundays, so a Sunday date shows a
-// warning right away and asks again before saving.
+// the bottom is tapped. The company has closed days (Sundays by default), so
+// a date on one shows a warning right away and asks again before saving.
 import type { Job, SavedCustomer } from '~/utils/types'
 import { pickDetails } from '~/utils/customers'
-import { ARRIVAL_WINDOWS, dayLabel, isSunday, jobTotal } from '~/utils/jobs'
+import { ARRIVAL_WINDOWS, closedDaysOf, dayLabel, isClosedDay, jobTotal, weekdayName } from '~/utils/jobs'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 
@@ -13,6 +13,10 @@ const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }]
 
 const j = reactive<Job>(structuredClone(toRaw(props.job)))
 const { members, refresh } = useTeam()
+const { state, equipmentFor } = useStore()
+const { can } = useSession()
+const customerEquipment = computed(() => j.customerId ? equipmentFor(j.customerId) : [])
+watch(() => j.customerId, () => { if (j.equipmentId && !customerEquipment.value.some((e) => e.id === j.equipmentId)) j.equipmentId = undefined })
 onMounted(refresh)
 
 // ---- customer
@@ -46,7 +50,20 @@ const assignee = computed({
 const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) => m.userId === j.assigneeId) ? j.assigneeName || 'Former team member' : '')
 
 // ---- schedule
-const sunday = computed(() => isSunday(j.scheduledDate))
+// A text date plus a native picker (see DateField). Stored as YYYY-MM-DD.
+const dateInvalid = ref(false)
+const dateField = ref<{ commit: () => boolean }>()
+const closedDay = computed(() => isClosedDay(j.scheduledDate, closedDaysOf(state.settings)))
+const dayName = computed(() => weekdayName(j.scheduledDate))
+/** Closed-day texts, in the company's own name (settings), never a hard-coded one. */
+const closedNote = computed(() => {
+  const name = state.settings.businessName
+  return name ? `${name} is closed on ${dayName.value}s.` : `We are closed on ${dayName.value}s.`
+})
+const closedHeading = computed(() => {
+  const name = state.settings.businessName
+  return name ? `${name} is closed ${dayName.value}s` : `We are closed ${dayName.value}s`
+})
 const dateChanged = computed(() => j.scheduledDate !== props.job.scheduledDate || j.arrivalWindow !== props.job.arrivalWindow)
 
 // ---- confirmation email (new jobs with a date)
@@ -56,22 +73,24 @@ const offerConfirmation = computed(() => props.mode === 'create' && !!j.schedule
 
 // ---- save
 const error = ref('')
-const askSunday = ref(false)
+const askClosedDay = ref(false)
 function trySave() {
   error.value = ''
+  if (dateField.value && !dateField.value.commit()) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
+  if (dateInvalid.value) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
   if (!j.customer.name.trim()) { error.value = 'Add the customer’s name.'; return }
   if (!j.description.trim() && !j.items.length) { error.value = 'Add a description or at least one line item.'; return }
   if (j.items.some((i) => !i.name.trim())) { error.value = 'Every line item needs a name.'; return }
-  if (sunday.value && (props.mode === 'create' || dateChanged.value)) { askSunday.value = true; return }
+  if (closedDay.value && (props.mode === 'create' || dateChanged.value)) { askClosedDay.value = true; return }
   save()
 }
 function save() {
-  askSunday.value = false
+  askClosedDay.value = false
   j.updatedAt = new Date().toISOString()
   emit('save', structuredClone(toRaw(j)), { sendConfirmation: offerConfirmation.value && hasEmail.value && sendConfirmation.value })
 }
 function pickAnotherDay() {
-  askSunday.value = false
+  askClosedDay.value = false
   nextTick(() => document.querySelector<HTMLInputElement>('#job-date')?.focus())
 }
 </script>
@@ -84,16 +103,22 @@ function pickAnotherDay() {
       <button type="button" class="btn ghost sm" style="text-transform:none;letter-spacing:0" @click="picking = true">{{ j.customerId ? 'Change' : 'Choose saved' }}</button>
     </div>
     <div class="card pad grid2">
-      <label class="field"><span>Name</span><input v-model="j.customer.name" class="input" autocapitalize="words" placeholder="Jane Smith"></label>
+      <label class="field"><span>Name</span><input v-model="j.customer.name" class="input" autocapitalize="words" maxlength="120" placeholder="Jane Smith"><small v-if="j.customer.name.length >= 100" class="name-limit" role="status">{{ j.customer.name.length }}/120 characters</small></label>
       <label class="field"><span>Mobile</span><input v-model="j.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
       <label class="field"><span>Email</span><input v-model="j.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
       <label class="field"><span>Service address</span><AddressInput v-model="j.serviceAddress" @update:model-value="touchAddr" /></label>
+      <label class="field"><span>Equipment</span>
+        <select v-model="j.equipmentId" class="input">
+          <option value="">Not specified</option>
+          <option v-for="e in customerEquipment" :key="e.id" :value="e.id">{{ e.kind === 'door' ? 'Door' : 'Opener' }} · {{ [e.brand, e.model, e.size].filter(Boolean).join(' ') || 'Unnamed' }}</option>
+        </select>
+      </label>
     </div>
 
     <div class="section-title">Schedule</div>
     <div class="card pad sched">
       <div class="grid2">
-        <label class="field"><span>Date</span><input id="job-date" v-model="j.scheduledDate" class="input" type="date"></label>
+        <label class="field"><span>Date</span><DateField id="job-date" ref="dateField" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></label>
         <label class="field">
           <span>Assigned to</span>
           <select v-model="assignee" class="input">
@@ -103,9 +128,9 @@ function pickAnotherDay() {
           </select>
         </label>
       </div>
-      <p v-if="sunday" class="warn-box" role="alert" style="margin:12px 0 0">
+      <p v-if="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">
         <span aria-hidden="true">⚠️</span>
-        <span>{{ dayLabel(j.scheduledDate) }} is a Sunday. True Safe is closed on Sundays.</span>
+        <span>{{ dayLabel(j.scheduledDate) }} is a {{ dayName }}. {{ closedNote }}</span>
       </p>
       <div class="field" style="margin-top:14px">
         <span>Arrival window</span>
@@ -132,19 +157,19 @@ function pickAnotherDay() {
 
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <div class="form-foot">
-      <span class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
+      <span v-if="can.revenue" class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
       <span class="spacer" />
       <button type="button" class="btn" @click="emit('cancel')">Cancel</button>
       <button type="button" class="btn primary big-btn" @click="trySave">{{ mode === 'create' ? 'Create job' : 'Save' }}</button>
     </div>
 
-    <div v-if="askSunday" class="sheet-backdrop" @click.self="askSunday = false">
+    <div v-if="askClosedDay" class="sheet-backdrop" @click.self="askClosedDay = false">
       <div class="sheet sunday" role="alertdialog" aria-labelledby="sunday-h">
         <div class="grab" />
-        <h2 id="sunday-h">True Safe is closed Sundays</h2>
-        <p>{{ dayLabel(j.scheduledDate) }} is a Sunday. Schedule this job on a Sunday anyway?</p>
+        <h2 id="sunday-h">{{ closedHeading }}</h2>
+        <p>{{ dayLabel(j.scheduledDate) }} is a {{ dayName }}. Schedule this job on a {{ dayName }} anyway?</p>
         <button type="button" class="btn primary block big-btn" @click="pickAnotherDay">Pick another day</button>
-        <button type="button" class="btn block" style="margin-top:8px" @click="save">Schedule on Sunday anyway</button>
+        <button type="button" class="btn block" style="margin-top:8px" @click="save">Schedule on {{ dayName }} anyway</button>
       </div>
     </div>
     <CustomerPicker v-if="picking" @pick="chooseCustomer" @new="newCustomer" @close="picking = false" />
@@ -152,15 +177,16 @@ function pickAnotherDay() {
 </template>
 
 <style scoped>
-.pad { padding: 16px; }
+.pad { padding: var(--space-4); }
+.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }
-.confirm-row .sub { display: block; font-size: 14px; margin-top: 2px; }
+.confirm-row .sub { display: block; font-size: var(--text-md); margin-top: 2px; }
 .confirm-row.off { opacity: .6; }
 .err { color: var(--red); font-weight: 600; margin: 14px 4px 0; }
 .form-foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
-.big-btn { min-height: 54px; font-size: 17px; padding: 0 24px; border-radius: 14px; }
-.sunday h2 { font-size: 21px; margin: 4px 0 8px; }
-.sunday p { margin: 0 0 18px; font-size: 16px; color: var(--ink-2); }
+.big-btn { min-height: 54px; font-size: var(--qm-text-lg); padding: 0 24px; border-radius: var(--qm-radius-lg); }
+.sunday h2 { font-size: var(--qm-text-2xl); margin: 4px 0 8px; }
+.sunday p { margin: 0 0 18px; font-size: var(--text-body); color: var(--ink-2); }
 </style>

@@ -1,0 +1,211 @@
+/* Design tokens: one palette, type scale, spacing scale, shape and elevation.
+ *
+ * Material 3 role structure (--md-sys-color-*), with short aliases used by the
+ * app (--color-*). The original variable names (--navy, --blue, --ink, ...)
+ * stay as aliases so existing screens keep working while they move to roles.
+ *
+ * Scales
+ *   type:    12 / 13 / 14 / 16 / 17 / 20 / 24 / 32 / 40 px
+ *   spacing: 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 px
+ *   radius:  8 / 12 / 16 / 22 / full
+ */
+:root {
+  /* ---------------------------------------------------------- color roles */
+  /* Primary follows the company's brand swatch (utils/brand.ts); navy =
+     True Safe #1B3A5C. Falls back to navy before Nuxt UI's variables load. */
+  --md-sys-color-primary: var(--ui-primary, #1b3a5c);
+  --md-sys-color-inverse-primary: #8ec2ff;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: var(--ui-color-primary-100, #e9eef5);
+  --md-sys-color-on-primary-container: var(--ui-color-primary-800, #0e2238);
+
+  /* Links and selection. Blue for navy (True Safe); other brands set
+     --brand-link* (utils/brand.ts) so links match their color. */
+  --md-sys-color-secondary: var(--brand-link, #1f6fcf);
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: var(--brand-link-soft, #eaf2fd);
+  --md-sys-color-on-secondary-container: var(--brand-link-on-soft, #123c6b);
+
+  --md-sys-color-surface: #ffffff;
+  --md-sys-color-surface-variant: #f5f7fa;
+  --md-sys-color-surface-container: #e9ecf1;
+  --md-sys-color-surface-container-high: #dfe3ea;
+  --md-sys-color-on-surface: #0f172a;
+  --md-sys-color-on-surface-variant: #475467;
+  --md-sys-color-outline: #9aa4b2;
+  --md-sys-color-outline-variant: #e4e8ee;
+
+  --md-sys-color-success: #0a7a53;
+  --md-sys-color-success-on-dark: #5eead4;
+  --md-sys-color-on-success: #ffffff;
+  --md-sys-color-success-container: #e6f6ef;
+  --md-sys-color-on-success-container: #075c3e;
+
+  --md-sys-color-warning: #7a4b00;
+  --md-sys-color-star: #fbbf24;
+  --md-sys-color-on-warning: #ffffff;
+  --md-sys-color-warning-container: #fef3dc;
+  --md-sys-color-on-warning-container: #3d2600;
+  --md-sys-color-warning-outline: #f0d9a8;
+
+  --md-sys-color-error: #c43232;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #fdecec;
+  --md-sys-color-on-error-container: #8f1d1d;
+
+  --md-sys-color-scrim: rgba(14, 34, 56, .42);
+
+  /* Short role aliases used in component CSS. */
+  --color-primary: var(--md-sys-color-primary);
+  --color-inverse-primary: var(--md-sys-color-inverse-primary);
+  --color-on-primary: var(--md-sys-color-on-primary);
+  --color-primary-container: var(--md-sys-color-primary-container);
+  --color-on-primary-container: var(--md-sys-color-on-primary-container);
+  --color-secondary: var(--md-sys-color-secondary);
+  --color-on-secondary: var(--md-sys-color-on-secondary);
+  --color-secondary-container: var(--md-sys-color-secondary-container);
+  --color-on-secondary-container: var(--md-sys-color-on-secondary-container);
+  --color-surface: var(--md-sys-color-surface);
+  --color-surface-variant: var(--md-sys-color-surface-variant);
+  --color-surface-container: var(--md-sys-color-surface-container);
+  --color-surface-container-high: var(--md-sys-color-surface-container-high);
+  --color-on-surface: var(--md-sys-color-on-surface);
+  --color-on-surface-variant: var(--md-sys-color-on-surface-variant);
+  --color-text-muted: #667085;
+  --color-outline: var(--md-sys-color-outline);
+  --color-outline-variant: var(--md-sys-color-outline-variant);
+  --color-success: var(--md-sys-color-success);
+  --color-success-on-dark: var(--md-sys-color-success-on-dark);
+  --color-star: var(--md-sys-color-star);
+  --color-on-success: var(--md-sys-color-on-success);
+  --color-success-container: var(--md-sys-color-success-container);
+  --color-warning: var(--md-sys-color-warning);
+  --color-on-warning: var(--md-sys-color-on-warning);
+  --color-warning-container: var(--md-sys-color-warning-container);
+  --color-on-warning-container: var(--md-sys-color-on-warning-container);
+  --color-warning-outline: var(--md-sys-color-warning-outline);
+  --color-error: var(--md-sys-color-error);
+  --color-on-error: var(--md-sys-color-on-error);
+  --color-error-container: var(--md-sys-color-error-container);
+  --color-focus-ring: color-mix(in srgb, var(--color-secondary) 14%, transparent);
+  --color-topbar: var(--color-surface-variant);
+
+  /* ---------------------------------------------------------------- type */
+  --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --qm-text-xs: 12px;
+  --qm-text-sm: 13px;
+  --text-md: 14px;
+  --text-body: 16px;
+  --qm-text-lg: 17px;
+  --qm-text-xl: 20px;
+  --qm-text-2xl: 24px;
+  --qm-text-3xl: 32px;
+  --text-display: 40px;
+
+  /* ------------------------------------------------------------- spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* --------------------------------------------------------------- shape */
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-extra-large: 22px;
+  --md-sys-shape-corner-full: 999px;
+  --qm-radius-sm: var(--md-sys-shape-corner-small);
+  --qm-radius-md: var(--md-sys-shape-corner-medium);
+  --qm-radius-lg: var(--md-sys-shape-corner-large);
+  --qm-radius-xl: var(--md-sys-shape-corner-extra-large);
+  --radius-full: var(--md-sys-shape-corner-full);
+
+  /* ----------------------------------------------------------- elevation */
+  --md-sys-elevation-1: 0 1px 2px rgba(16, 24, 40, .05);
+  --md-sys-elevation-2: 0 1px 2px rgba(16, 24, 40, .04), 0 4px 12px rgba(16, 24, 40, .06);
+  --md-sys-elevation-3: 0 4px 8px rgba(16, 24, 40, .05), 0 16px 40px rgba(16, 24, 40, .12);
+
+  /* ----------------------------------------- original names (aliases) */
+  --navy: var(--md-sys-color-primary);
+  --navy-ink: var(--md-sys-color-on-primary-container);
+  --navy-soft: var(--md-sys-color-primary-container);
+  --blue: var(--md-sys-color-secondary);
+  /* Status blue (Sent, Scheduled): fixed for every brand, unlike --blue. */
+  --info: #1f6fcf;
+  --info-soft: #eaf2fd;
+  --blue-soft: var(--md-sys-color-secondary-container);
+  --gold: #f59e0b;
+  --gold-ink: var(--md-sys-color-warning);
+  --gold-soft: var(--md-sys-color-warning-container);
+  --green: var(--md-sys-color-success);
+  --green-soft: var(--md-sys-color-success-container);
+  --red: var(--md-sys-color-error);
+  --red-soft: var(--md-sys-color-error-container);
+  --ink: var(--md-sys-color-on-surface);
+  --ink-2: var(--md-sys-color-on-surface-variant);
+  --ink-3: var(--color-text-muted);
+  --line: var(--md-sys-color-outline-variant);
+  --line-2: #eef1f5;
+  --bg: var(--md-sys-color-surface-variant);
+  --card: var(--md-sys-color-surface);
+  --qm-radius: var(--md-sys-shape-corner-large);
+  --qm-shadow-sm: var(--md-sys-elevation-1);
+  --qm-shadow: var(--md-sys-elevation-2);
+  --qm-shadow-lg: var(--md-sys-elevation-3);
+}
+
+/* Dark mode (Settings › Appearance; per device, Light by default). Same roles,
+ * dark values: page slate-950, cards slate-900, text slate-100. Accent colors
+ * use their 400 shade, so text on a filled button is dark (on-* = slate-950).
+ * Customer-facing pages (Present, shared quote, pay) stay light. */
+html.dark {
+  color-scheme: dark;
+  --md-sys-color-inverse-primary: var(--ui-color-primary-700);
+  --md-sys-color-on-primary: #020618;
+  --md-sys-color-primary-container: var(--ui-color-primary-950);
+  --md-sys-color-on-primary-container: var(--ui-color-primary-300);
+
+  --md-sys-color-secondary: var(--brand-link, #51a2ff);
+  --md-sys-color-on-secondary: #020618;
+  --md-sys-color-secondary-container: var(--brand-link-soft, #162456);
+  --md-sys-color-on-secondary-container: var(--brand-link-on-soft, #bedbff);
+  --info: #51a2ff;
+  --info-soft: #162456;
+
+  --md-sys-color-surface: #0f172b;
+  --md-sys-color-surface-variant: #020618;
+  --md-sys-color-surface-container: #1d293d;
+  --md-sys-color-surface-container-high: #314158;
+  --md-sys-color-on-surface: #f1f5f9;
+  --md-sys-color-on-surface-variant: #cad5e2;
+  --md-sys-color-outline: #62748e;
+  --md-sys-color-outline-variant: #1d293d;
+  --color-text-muted: #90a1b9;
+  --line-2: #1d293d;
+
+  --md-sys-color-success: #00d492;
+  --md-sys-color-on-success: #020618;
+  --md-sys-color-success-container: #002c22;
+  --md-sys-color-on-success-container: #a4f4cf;
+
+  --md-sys-color-warning: #ffb900;
+  --md-sys-color-on-warning: #020618;
+  --md-sys-color-warning-container: #461901;
+  --md-sys-color-on-warning-container: #fee685;
+  --md-sys-color-warning-outline: #7b3306;
+
+  --md-sys-color-error: #ff6467;
+  --md-sys-color-on-error: #020618;
+  --md-sys-color-error-container: #460809;
+  --md-sys-color-on-error-container: #ffc9c9;
+
+  --md-sys-color-scrim: rgba(0, 0, 0, .6);
+  --md-sys-elevation-1: 0 1px 2px rgba(0, 0, 0, .4);
+  --md-sys-elevation-2: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .4);
+  --md-sys-elevation-3: 0 4px 8px rgba(0, 0, 0, .3), 0 16px 40px rgba(0, 0, 0, .5);
+}

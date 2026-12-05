@@ -2,6 +2,8 @@
 // (localStorage), so there is nothing to server-render, and running as an SPA
 // means the whole app loads once and then works offline from the service worker.
 // Server routes (server/api) are still available for the CRM hookup later.
+import { appVersion } from './scripts/app-version.mjs'
+
 export default defineNuxtConfig({
   ssr: false,
   devtools: { enabled: false },
@@ -9,7 +11,7 @@ export default defineNuxtConfig({
   app: {
     head: {
       htmlAttrs: { lang: 'en' },
-      title: 'Quote Master',
+      title: 'SquatchFlow',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'theme-color', content: '#1B3A5C' },
@@ -27,9 +29,32 @@ export default defineNuxtConfig({
     },
   },
 
-  css: ['~/assets/main.css'],
+  runtimeConfig: { public: { appVersion: appVersion() } },
+  // ui.css (Tailwind + Nuxt UI) first. The old tokens/main.css follow: their
+  // class rules stay unlayered so old screens look as before, and their
+  // element defaults sit in the base layer so Nuxt UI components aren't affected.
+  css: ['~/assets/css/ui.css', '~/assets/tokens.css', '~/assets/main.css'],
 
-  modules: ['@nuxtjs/supabase'],
+  modules: ['@nuxtjs/supabase', '@nuxt/ui'],
+
+  // Only generate CSS for the Nuxt UI components we actually use (keeps the
+  // offline download small). Add a name here if one is only used dynamically.
+  ui: { experimental: { componentDetection: true } },
+
+  // Light only until dark mode ships with the new app shell (phase 1).
+  colorMode: { preference: 'light', fallback: 'light', storageKey: 'sf-color-mode' },
+
+  // The app works offline (ssr: false), so icons must be in the bundle: by
+  // default Nuxt UI would fetch any icon not bundled from the Iconify API.
+  icon: {
+    provider: 'none',
+    clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}'] }, icons: [], sizeLimitKb: 256 },
+    serverBundle: false,
+    fallbackToApi: false,
+  },
+
+  // Inter, self-hosted so it works offline. Only the weights we use.
+  fonts: { defaults: { weights: [400, 500, 600, 700], styles: ['normal'], subsets: ['latin'] }, families: [{ name: 'Inter', provider: 'google', global: true }] },
 
   // Keys come from the Vercel ↔ Supabase integration (SUPABASE_URL,
   // SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY). The secret key is server-only.

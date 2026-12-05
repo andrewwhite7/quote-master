@@ -7,7 +7,7 @@ import { money, optionTotal } from '~/utils/helpers'
 const supabase = useSupabaseClient()
 const { session } = useSession()
 const { sync } = useStore()
-const { show } = useToast()
+const { show } = useAppToast()
 const me = session.member!
 
 interface Row { id: string, number: number, data: Quote, updated_at: string }
@@ -18,6 +18,8 @@ const busy = ref('')
 
 async function load() {
   loading.value = true
+  // A quote deleted a moment ago may not have uploaded yet: send it first.
+  if (navigator.onLine) await sync.run().catch(() => {})
   const since = new Date(Date.now() - 30 * 864e5).toISOString()
   const { data, error: e } = await supabase.from('quotes').select('id, number, data, updated_at')
     .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false })
@@ -49,7 +51,7 @@ const daysLeft = (at: string) => Math.max(0, 30 - Math.floor((Date.now() - Date.
 <template>
   <div>
     <header class="topbar">
-      <div class="side"><NuxtLink to="/" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
+      <div class="side"><NuxtLink to="/quotes" class="btn ghost sm" style="padding-left:4px">‹ Quotes</NuxtLink></div>
       <h1>Recently deleted</h1>
       <div class="side end" />
     </header>

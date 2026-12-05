@@ -6,7 +6,7 @@ definePageMeta({ layout: false })
 const route = useRoute()
 const router = useRouter()
 const { state } = useStore()
-const toast = useToast()
+const toast = useAppToast()
 const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
 
 function save(j: Job) {

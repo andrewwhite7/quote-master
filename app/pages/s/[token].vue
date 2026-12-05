@@ -3,9 +3,10 @@
 // quote you sent from the server, records that it was viewed, and saves the
 // approval + signature straight back to your quote.
 import type { SharedQuote } from '~/utils/types'
+import { applyBrand } from '~/utils/brand'
 import type { ApprovePayload } from '~/components/QuoteDocument.vue'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 
 interface Approved { optionId: string, signedName: string, at: string, total: number }
 
@@ -18,16 +19,21 @@ const failed = ref('')
 const busy = ref(false)
 const error = ref('')
 const expired = ref(false)
+const declined = ref(false)
+const superseded = ref(false)
 
 onMounted(async () => {
   try {
     // Opening your own link while signed in (to check it) doesn't count as a view.
     const { data: { session } } = await useSupabaseClient().auth.getSession()
     const headers = session ? { Authorization: `Bearer ${session.access_token}` } : undefined
-    const r = await $fetch<{ quote: SharedQuote, hash: string, approved: Approved | null, expiresAt: string, expired: boolean }>(`/api/public/q/${encodeURIComponent(token)}`, { headers })
+    const r = await $fetch<{ quote: SharedQuote, hash: string, approved: Approved | null, declined: boolean, superseded: boolean, expiresAt: string, expired: boolean }>(`/api/public/q/${encodeURIComponent(token)}`, { headers })
     quote.value = r.quote
+    applyBrand(r.quote.b.brand)
     hash.value = r.hash
     approved.value = r.approved
+    declined.value = r.declined
+    superseded.value = r.superseded
     expired.value = r.expired
     useHead({ title: `Quote #${r.quote.n} · ${r.quote.b.businessName}` })
   } catch (e) {
@@ -53,10 +59,24 @@ async function approve(p: ApprovePayload) {
     busy.value = false
   }
 }
+async function declineQuote() {
+  busy.value = true
+  error.value = ''
+  try {
+    await $fetch(`/api/public/q/${encodeURIComponent(token)}/decline`, { method: 'POST', body: { hash: hash.value } })
+    declined.value = true
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  } catch (e) {
+    const err = e as { data?: { statusMessage?: string }, statusMessage?: string }
+    error.value = err.data?.statusMessage || (navigator.onLine ? 'Could not decline this quote. Please try again.' : 'You’re offline. Connect and try again.')
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
-  <QuoteDocument v-if="quote" :quote="quote" mode="link" :approved="approved" :expired="expired" :busy="busy" :error="error" @approve="approve" />
+  <QuoteDocument v-if="quote" :quote="quote" mode="link" :approved="approved" :declined="declined" :superseded="superseded" :expired="expired" :busy="busy" :error="error" @approve="approve" @decline="declineQuote" />
   <div v-else-if="failed" class="page empty" style="padding-top:80px">
     <h2>{{ failed }}</h2>
   </div>

@@ -9,8 +9,13 @@
 // "dirty" and gets uploaded; a remembered id that's gone locally was deleted
 // here and is marked deleted in the database (never hard-deleted).
 //
-// Conflicts (same record edited on two devices before either synced): the
-// device that uploads last wins. Fine for a small team, and records are small.
+// Conflicts (same record edited on two devices before either synced): quotes,
+// jobs and invoices carry a revision the server bumps on every change, and an
+// upload names the revision its copy is based on. If someone else saved since,
+// the server skips it; this device downloads the newer copy, puts its own
+// changes on top (merge3: both sides' changes kept, this device wins where
+// both changed the same value) and uploads again. Other tables: the device
+// that uploads last wins.
 //
 // First sync of a device: records that exist in the database replace the
 // local copy; records only on this device (e.g. quotes made before sign-in)
@@ -18,15 +23,19 @@
 
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { CatalogItem, Invoice, Job, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
+import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
+import { merge3, sameJson } from './merge3'
 
-type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices'
+type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices' | 'equipment' | 'photos'
 /** Tables whose rows get a number from the server (proposed by the device). */
 const numbered = (t: Table) => t === 'quotes' || t === 'invoices'
 /** Only owners/admins upload these; everyone uploads quotes and customers. */
 const managerOnly = (t: Table) => t === 'catalog_items' || t === 'templates'
 type Item = { id: string }
+/** Tables with server revisions (see the comment at the top). */
+const REV: Table[] = ['quotes', 'jobs', 'invoices']
+const hasRev = (t: Table) => REV.includes(t)
 
 export interface SyncState {
   quotes: Quote[]
@@ -37,6 +46,8 @@ export interface SyncState {
   templates: Template[]
   jobs: Job[]
   invoices: Invoice[]
+  equipment: Equipment[]
+  photos: Photo[]
   settings: Settings
 }
 
@@ -50,11 +61,13 @@ interface Meta {
    * id is here, nothing from the server can bring it back.
    */
   tomb?: Partial<Record<Table, string[]>>
+  /** The server revision each quote/job/invoice copy here is based on. */
+  rev?: Partial<Record<Table, Record<string, number>>>
 }
 
-const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices']
+const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos']
 /** Pull/push order: what others refer to goes first. */
-const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'quotes', 'jobs', 'invoices']
+const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'equipment', 'quotes', 'jobs', 'invoices', 'photos']
 
 /**
  * Every database call gives up after 20s. Bad signal can leave a request
@@ -138,11 +151,41 @@ const fp = (s: string) => {
   return (h >>> 0).toString(36) + s.length.toString(36)
 }
 
+function stripCosts(value: unknown) {
+  if (Array.isArray(value)) { for (const item of value) stripCosts(item); return }
+  if (!value || typeof value !== 'object') return
+  const record = value as Record<string, unknown>
+  delete record.cost
+  for (const child of Object.values(record)) stripCosts(child)
+}
+
+export function sanitizeTechState(s: SyncState) {
+  for (const item of [...s.catalog, ...s.templates, ...s.quotes]) stripCosts(item)
+  // A role downgrade must remove previously cached office-only invoices before
+  // any route can render them, even while offline.
+  s.invoices.splice(0, s.invoices.length)
+  for (const job of s.jobs) {
+    delete job.invoiceId
+    for (const item of job.items) {
+      delete item.cost
+      item.price = 0
+    }
+  }
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
   private meta: Meta
   private running: Promise<void> | null = null
   private again = false
+  /** Retries after a skipped (out-of-date) upload, this run. */
+  private staleRetries = 0
+  /**
+   * The server copy each record here is based on, as JSON: the common
+   * starting point when two devices' changes are combined. Memory only; after
+   * a restart an edited record with no base keeps this device's copy whole.
+   */
+  private bases = new Map<string, string>()
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -157,6 +200,12 @@ export class Sync {
     private flush: () => void = () => {},
   ) {
     this.meta = this.readMeta()
+    if (!this.canManage) {
+      sanitizeTechState(this.s)
+      // Devices that previously received raw rows must replace them with the
+      // sanitized RPC copies even if no server record changed.
+      for (const table of ['quotes', 'jobs', 'catalog_items', 'templates'] as const) delete this.meta.lastPull[table]
+    }
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
     for (const table of ALL) this.remember(table)
@@ -188,6 +237,15 @@ export class Sync {
   }
   private tombs(table: Table) {
     return ((this.meta.tomb ??= {})[table] ??= [])
+  }
+
+  /**
+   * True if this item differs from the copy last synced with the server, i.e.
+   * it holds a local edit. False right after a pull rewrote it in place: a
+   * screen watching the item uses this to tell its own edits from the server's.
+   */
+  hasLocalEdits(table: Table, x: Item) {
+    return !!this.meta.synced[table] && this.isDirty(table, x)
   }
 
   /** Upload soon (debounced). Call after any local change. */
@@ -223,6 +281,7 @@ export class Sync {
 
   private async runLoop(): Promise<void> {
     {
+      this.staleRetries = 0
       try {
         do {
           this.again = false
@@ -290,10 +349,32 @@ export class Sync {
     let emptyPricebook = true
     for (const table of ORDER) {
       const since = first ? null : this.meta.lastPull[table]
-      let q = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(limit())
-      // 5s overlap: a transaction that committed late can't slip past us.
-      if (since) q = q.gte('updated_at', new Date(Date.parse(since) - 5000).toISOString())
-      const { data: rows, error } = await q
+      const overlap = since ? new Date(Date.parse(since) - 5000).toISOString() : null
+      let rows: Array<{ id: string, data: Item, deleted: boolean, updated_at: string, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>
+      let error: { message?: string } | null
+      if (!this.canManage && table === 'quotes') {
+        const result = await this.db.rpc('tech_quote_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'jobs') {
+        const result = await this.db.rpc('tech_job_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'catalog_items') {
+        const result = await this.db.rpc('tech_catalog_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'templates') {
+        const result = await this.db.rpc('tech_template_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else {
+        let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(limit())
+        if (overlap) query = query.gte('updated_at', overlap)
+        const result = await query
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      }
       if (error) throw error
       if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
       this.merge(table, rows, first)
@@ -317,7 +398,7 @@ export class Sync {
     this.saveMeta()
   }
 
-  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null }>, first: boolean) {
+  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>, first: boolean) {
     if (table === 'quotes') {
       for (const r of rows) {
         if (r.deleted) { delete this.s.activity[r.id]; continue }
@@ -338,6 +419,10 @@ export class Sync {
       if (row.deleted) {
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
+        // Brought back here after the deletion reached the server (Undo):
+        // upload it against the deletion's revision so it isn't skipped.
+        if (local && dirty && !forced && hasRev(table) && row.rev != null) this.revs(table)[row.id] = row.rev
+        else this.forgetRev(table, row.id)
         continue
       }
       if (dirty && !forced) {
@@ -346,6 +431,20 @@ export class Sync {
         if (numbered(table) && row.number != null) (local as Quote | Invoice).number = row.number
         if (table === 'quotes') takeApproval(local as Quote, row.data as Quote)
         if (table === 'invoices') takePayment(local as Invoice, row.data as Invoice)
+        if (hasRev(table) && row.rev != null) {
+          const known = this.revs(table)[row.id]
+          if (known !== undefined && known !== row.rev) {
+            // Someone else saved since this copy's revision: put this device's
+            // changes on top of theirs, then upload against their revision.
+            const server = { ...row.data, id: row.id }
+            const base = this.bases.get(`${table}:${row.id}`)
+            const mine = JSON.parse(JSON.stringify(local))
+            reconcile(local as unknown as Record<string, unknown>, merge3(base ? JSON.parse(base) : server, mine, server) as Record<string, unknown>)
+            this.bases.set(`${table}:${row.id}`, JSON.stringify(server))
+            if (sameJson(local, server)) synced[row.id] = this.fpOf(local)
+          }
+          this.revs(table)[row.id] = row.rev
+        }
         continue
       }
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
@@ -358,6 +457,10 @@ export class Sync {
         if (this.fpOf(local) !== this.fpOf(data)) reconcile(local, data)
       } else list.push(data)
       synced[row.id] = this.fpOf(local ?? data)
+      if (hasRev(table) && row.rev != null) {
+        this.revs(table)[row.id] = row.rev
+        this.bases.set(`${table}:${row.id}`, JSON.stringify(data))
+      }
     }
     // First sync: lay pricebook/templates out in the order they were saved.
     if (first && managerOnly(table)) {
@@ -392,12 +495,51 @@ export class Sync {
           id: x.id,
           data: JSON.parse(JSON.stringify(x)) as Item,
           deleted: false,
+          ...(hasRev(table) ? { rev: this.revs(table)[x.id] ?? 0 } : {}),
           ...(numbered(table) ? { number: (x as Quote | Invoice).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
-        const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
-          .select(table === 'quotes' || table === 'invoices' ? 'id, number, data' : 'id')
+        let data: Array<{ id: string, number?: number, data?: Quote & Invoice, rev?: number }> = []
+        let error: { message?: string } | null = null
+        if (!this.canManage && table === 'quotes') {
+          for (const row of rows) {
+            const result = await this.db.rpc('tech_upsert_quote', {
+              p_org_id: this.orgId, p_id: row.id, p_number: (row as { number?: number }).number ?? null, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+            }).abortSignal(limit())
+            if (result.error) { error = result.error; break }
+            data.push(...((result.data ?? []) as typeof data))
+          }
+        } else if (!this.canManage && table === 'jobs') {
+          for (const row of rows) {
+            const result = await this.db.rpc('tech_upsert_job', {
+              p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+            }).abortSignal(limit())
+            if (result.error) { error = result.error; break }
+            data.push(...((result.data ?? []) as typeof data))
+          }
+        } else {
+          const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
+            .select(table === 'quotes' || table === 'invoices' ? 'id, number, data, rev' : hasRev(table) ? 'id, rev' : 'id')
+          data = (result.data ?? []) as unknown as typeof data
+          error = result.error
+        }
         if (error) throw error
-        for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number, data?: Quote & Invoice }>) {
+        // The server skipped these: its copy is newer than the one they were
+        // based on. Download again (rewinding the pull a little so the newer
+        // copy is surely included), combine, and upload in the same run.
+        const saved = new Set(data.map((r) => r.id))
+        const skipped = hasRev(table) ? rows.filter((row) => !saved.has(row.id)) : []
+        if (skipped.length && this.staleRetries < 3) {
+          this.staleRetries++
+          this.again = true
+          const since = this.meta.lastPull[table]
+          if (since) this.meta.lastPull[table] = new Date(Date.parse(since) - 120_000).toISOString()
+        }
+        for (const r of data) {
+          if (hasRev(table) && r.rev != null) {
+            this.revs(table)[r.id] = r.rev
+            const sentRow = rows.find((row) => row.id === r.id)!.data
+            this.bases.set(`${table}:${r.id}`, JSON.stringify(r.data ? { ...(r.data as object), id: r.id } : sentRow))
+          }
           const local = list.find((x) => x.id === r.id)
           const sent = rows.find((row) => row.id === r.id)!.data
           if (!local) {
@@ -430,13 +572,21 @@ export class Sync {
       }
 
       if (removed.length) {
-        const { error } = await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())
+        let error: { message?: string } | null = null
+        if (!this.canManage && table === 'quotes') {
+          error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
+        } else if (!this.canManage && table === 'jobs') {
+          error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
+        } else {
+          error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())).error
+        }
         if (error) throw error
         const t = this.tombs(table)
         for (const id of removed) {
           // Only forget it if it wasn't brought back (Undo) during the request.
           if (ids.has(id)) continue
           delete synced[id]
+          this.forgetRev(table, id)
           const i = t.indexOf(id)
           if (i >= 0) t.splice(i, 1)
         }
@@ -461,7 +611,18 @@ export class Sync {
     if (table === 'customers') return this.s.customers
     if (table === 'jobs') return this.s.jobs
     if (table === 'invoices') return this.s.invoices
+    if (table === 'equipment') return this.s.equipment
+    if (table === 'photos') return this.s.photos
     return table === 'quotes' ? this.s.quotes : table === 'catalog_items' ? this.s.catalog : this.s.templates
+  }
+
+  private revs(table: Table) {
+    return ((this.meta.rev ??= {})[table] ??= {})
+  }
+  private forgetRev(table: Table, id: string) {
+    if (!hasRev(table)) return
+    delete this.revs(table)[id]
+    this.bases.delete(`${table}:${id}`)
   }
 
   private fpOf(x: Item) {
@@ -496,12 +657,15 @@ export class Sync {
       if (m?.synced) {
         // Devices that synced before customers existed: start customers fresh.
         if (!m.synced.customers) { m.synced.customers = {}; delete m.lastPull.customers }
-        // Devices that synced before jobs and invoices existed.
-        for (const t of ['jobs', 'invoices'] as const) if (!m.synced[t]) { m.synced[t] = {}; delete m.lastPull[t] }
+        // Devices that synced before these existed: start them fresh.
+        for (const t of ['jobs', 'invoices', 'equipment', 'photos'] as const) if (!m.synced[t]) { m.synced[t] = {}; delete m.lastPull[t] }
+        // Devices that synced before revisions: download quotes, jobs and
+        // invoices once more to learn each one's revision.
+        if (!m.rev) { m.rev = {}; for (const t of REV) delete m.lastPull[t] }
         return m
       }
     } catch { /* fall through */ }
-    return { first: true, lastPull: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {} }, settings: '' }
+    return { first: true, lastPull: {}, rev: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }, settings: '' }
   }
 
   private saveMeta() {

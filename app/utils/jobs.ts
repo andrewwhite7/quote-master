@@ -13,6 +13,10 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   cancelled: 'Cancelled',
 }
 
+/** Status label for one job: a 'scheduled' job with no date yet reads "Not scheduled". */
+export const jobStatusLabel = (j: Pick<Job, 'status' | 'scheduledDate'>) =>
+  j.status === 'scheduled' && !j.scheduledDate ? 'Not scheduled' : JOB_STATUS_LABEL[j.status]
+
 export const PAYMENT_METHODS: Array<{ id: PaymentMethod, label: string }> = [
   { id: 'card', label: 'Card' },
   { id: 'cash', label: 'Cash' },
@@ -40,8 +44,29 @@ export function fromDayKey(key: string) {
 
 export const isValidDay = (key: string) => /^\d{4}-\d{2}-\d{2}$/.test(key) && !Number.isNaN(fromDayKey(key).getTime())
 
-/** True Safe is closed on Sundays. */
+/** Whether the day is a Sunday (the closed day). */
 export const isSunday = (key: string) => isValidDay(key) && fromDayKey(key).getDay() === 0
+
+/** Weekday names by number, 0 = Sunday (same numbering as Date.getDay()). */
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** Closed days for a company that hasn't picked any: Sundays. */
+export const DEFAULT_CLOSED_DAYS: readonly number[] = [0]
+
+/** A company's closed days (weekday numbers, 0 = Sunday), default applied. */
+export const closedDaysOf = (settings: { closedDays?: number[] }): readonly number[] => settings.closedDays ?? DEFAULT_CLOSED_DAYS
+
+/** Weekday number (0 = Sunday … 6 = Saturday) of a day key, or -1 if invalid. */
+export const weekdayOf = (key: string) => isValidDay(key) ? fromDayKey(key).getDay() : -1
+
+/** Whether a day falls on one of the given closed days. */
+export const isClosedDay = (key: string, closedDays: readonly number[]) => {
+  const d = weekdayOf(key)
+  return d >= 0 && closedDays.includes(d)
+}
+
+/** 'Sunday' for a day key ('' when the key is not a valid day). */
+export const weekdayName = (key: string) => WEEKDAY_NAMES[weekdayOf(key)] ?? ''
 
 export function dayLabel(key: string, today = dayKey()) {
   if (!key) return 'Not scheduled'

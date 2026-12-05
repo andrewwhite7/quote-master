@@ -9,10 +9,12 @@ definePageMeta({ layout: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, sync, newQuote, deleteCustomer } = useStore()
-const { show } = useToast()
+const { state, sync, newQuote, deleteCustomer, equipmentFor } = useStore()
+const { can } = useSession()
+const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
+const equipment = computed(() => c.value ? equipmentFor(c.value.id) : [])
 const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === c.value!.id).sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)) : [])
 const invoices = computed(() => c.value ? state.invoices.filter((i) => i.customerId === c.value!.id || jobs.value.some((j) => j.id === i.jobId)).sort((a, b) => b.number - a.number) : [])
 const paid = computed(() => invoices.value.reduce((s, i) => s + paymentsOf(i).reduce((t, p) => t + (Number(p.amount) || 0), 0), 0))
@@ -46,11 +48,16 @@ function startQuote() {
   router.push(`/q/${q.id}`)
 }
 watch(choosing, (open) => { if (!open) picked.value = undefined })
+const confirmingDelete = ref(false)
 function remove() {
+  confirmingDelete.value = true
+}
+function doRemove() {
+  confirmingDelete.value = false
   const name = c.value!.name || 'Customer'
   const undo = deleteCustomer(c.value!.id)
   router.replace('/customers')
-  show(`${name} deleted; their quotes are kept`, { label: 'Undo', run: undo })
+  show(`${name} deleted; their quotes and work history are kept`, { label: 'Undo', run: undo })
 }
 const range = (q: Quote) => {
   if (q.approval) return money(q.approval.total)
@@ -92,7 +99,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
       <div class="section-title">Details</div>
       <div class="card pad grid2">
-        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" placeholder="Jane Smith" :autofocus="!c.name"></label>
+        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" maxlength="120" placeholder="Jane Smith" :autofocus="!c.name"><small v-if="c.name.length >= 100" class="name-limit" role="status">{{ c.name.length }}/120 characters</small></label>
         <label class="field"><span>Mobile</span><input v-model="c.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="c.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><AddressInput v-model="c.address" /></label>
@@ -100,9 +107,28 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       </div>
 
       <div class="section-title">
+        Equipment <span class="count">{{ equipment.length }}</span>
+        <span class="spacer" />
+        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft sm">+ Add</NuxtLink>
+      </div>
+      <div class="list">
+        <NuxtLink v-for="e in equipment" :key="e.id" :to="`/equipment/${e.id}`" class="list-row">
+          <span class="grow">
+            <strong>{{ e.kind === 'door' ? 'Door' : 'Opener' }}<template v-if="e.brand || e.model"> · {{ [e.brand, e.model].filter(Boolean).join(' ') }}</template></strong>
+            <div class="sub">{{ [e.size, e.springSpecs?.wireSize, e.installDate ? `Installed ${e.installDate}` : ''].filter(Boolean).join(' · ') || 'No details yet' }}</div>
+          </span>
+          <span class="chev">›</span>
+        </NuxtLink>
+        <div v-if="!equipment.length" class="list-row muted">No doors or openers on file yet</div>
+      </div>
+
+      <div class="section-title">Photos</div>
+      <PhotoGrid :customer-id="c.id" />
+
+      <div class="section-title">
         Quotes <span class="count">{{ quotes.length }}</span>
         <span class="spacer" />
-        <span v-if="won" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(won) }} approved</span>
+        <span v-if="won && can.revenue" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(won) }} approved</span>
       </div>
       <div class="list">
         <NuxtLink v-for="q in quotes" :key="q.id" :to="`/q/${q.id}`" class="list-row">
@@ -111,7 +137,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
             <div class="sub">{{ quoteDate(q) }}</div>
           </span>
           <span style="text-align:right">
-            <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
+            <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
             <span class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
           </span>
         </NuxtLink>
@@ -128,18 +154,18 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
             <div class="sub">{{ j.description || j.serviceAddress }}</div>
           </span>
           <span style="text-align:right">
-            <div class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ money(jobTotal(j)) }}</div>
+            <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ money(jobTotal(j)) }}</div>
             <span class="chip" :class="j.status" style="margin-top:4px;text-transform:none">{{ JOB_STATUS_LABEL[j.status] }}</span>
           </span>
         </NuxtLink>
         <NuxtLink class="list-row" style="color:var(--blue);font-weight:700" :to="`/jobs/new?customer=${c.id}`">+ New job for {{ c.name || 'this customer' }}</NuxtLink>
       </div>
-      <div class="section-title">
+      <div v-if="can.revenue" class="section-title">
         Invoices <span class="count">{{ invoices.length }}</span>
         <span class="spacer" />
         <span v-if="paid" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(paid) }} paid</span>
       </div>
-      <div class="list">
+      <div v-if="can.revenue" class="list">
         <NuxtLink v-for="i in invoices" :key="i.id" :to="`/invoices/${i.id}`" class="list-row">
           <span class="grow"><strong>{{ invoiceLabel(i.number) }}</strong><div class="sub">{{ quoteDate(i) }}</div></span>
           <span style="text-align:right">
@@ -152,6 +178,15 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <button class="btn danger block" style="margin-top:28px" @click="remove">Delete customer</button>
     </div>
 
+    <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="delete-customer-h">
+        <div class="grab" />
+        <h2 id="delete-customer-h">Delete {{ c.name || 'this customer' }}?</h2>
+        <p>Their saved customer and equipment records will be removed. Quotes, jobs, invoices, and their copied contact details stay in history.</p>
+        <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete customer</button>
+        <button class="btn block" style="margin-top:8px" @click="confirmingDelete = false">Keep customer</button>
+      </div>
+    </div>
     <div v-if="choosing" class="sheet-backdrop" @click.self="choosing = false">
       <div class="sheet">
         <div class="grab" />
@@ -175,9 +210,10 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
 <style scoped>
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
-.act { display: grid; justify-items: center; gap: 4px; padding: 12px 6px; min-height: 64px; background: #fff; border: 1px solid var(--line); border-radius: 14px; font-size: 13px; font-weight: 700; color: var(--blue); }
-.act span { font-size: 20px; }
-.count { background: var(--navy-soft); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: 12px; letter-spacing: 0; }
+.act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
+.act span { font-size: var(--qm-text-xl); }
+.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
+.name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 .list-row:disabled { opacity: .45; }
 .list-row.picked { background: var(--blue-soft); }
 </style>

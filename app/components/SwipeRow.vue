@@ -66,7 +66,7 @@ defineExpose({ close })
 .front { border-bottom: 0; position: relative; z-index: 1; transition: transform .22s cubic-bezier(.2, .8, .2, 1); user-select: none; -webkit-user-select: none; }
 .front.dragging { transition: none; }
 .action {
-  position: absolute; top: 0; right: 0; bottom: 0; border: 0; background: var(--red); color: #fff;
-  font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: flex-end; padding-right: 20px;
+  position: absolute; top: 0; right: 0; bottom: 0; border: 0; background: var(--red); color: var(--color-on-primary);
+  font-weight: 700; font-size: var(--text-body); display: flex; align-items: center; justify-content: flex-end; padding-right: 20px;
 }
 </style>

@@ -3,7 +3,7 @@
 // URL on load; we wait for the session, check team membership, and continue.
 import { initStore } from '~/composables/useStore'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
 const { load, session, signOut } = useSession()

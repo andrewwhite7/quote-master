@@ -5,13 +5,26 @@ import { defineConfig, devices } from '@playwright/test'
 // Test keys: .env.test (a separate test database) when it exists, otherwise
 // .env. Every test worker creates its own throwaway company and deletes it
 // afterwards, so tests never touch real quotes either way.
+// CI has no env file. GitHub Actions puts the same variables in the environment.
 const envFile = existsSync('.env.test') ? '.env.test' : '.env'
-process.loadEnvFile(envFile)
+if (existsSync(envFile)) process.loadEnvFile(envFile)
+else if (!process.env.SUPABASE_URL) {
+  if (process.env.CI) throw new Error('CI e2e must use the dev Supabase project (quote-master-dev). Refusing to start.')
+  process.loadEnvFile(envFile)
+}
 // Tests create and delete throwaway companies. Never in the production
 // database (the real True Safe data) unless someone deliberately says so.
 const PROD_REF = 'jsmzrhfyskidhjndpmzv'
-if (process.env.SUPABASE_PROJECT_REF === PROD_REF && process.env.E2E_ALLOW_PROD !== '1') {
-  throw new Error(`${envFile} points at the PRODUCTION database. Run tests against quote-master-dev: npm run env:pull (or create .env.test). To override once: E2E_ALLOW_PROD=1`)
+const DEV_REF = 'cotooydvktvngmtwahmg'
+const supabaseUrl = process.env.SUPABASE_URL ?? ''
+const pointsAtProd = process.env.SUPABASE_PROJECT_REF === PROD_REF || supabaseUrl.includes(PROD_REF)
+if (pointsAtProd && process.env.E2E_ALLOW_PROD !== '1') {
+  const source = existsSync(envFile) ? envFile : 'the environment'
+  throw new Error(`${source} points at the PRODUCTION database. Run tests against quote-master-dev: npm run env:pull (or create .env.test). To override once: E2E_ALLOW_PROD=1`)
+}
+// CI only runs against the dev project. An empty or unrelated URL must not start.
+if (process.env.CI && !supabaseUrl.includes(DEV_REF)) {
+  throw new Error('CI e2e must use the dev Supabase project (quote-master-dev). Refusing to start.')
 }
 
 const PORT = 3456
@@ -57,7 +70,7 @@ export default defineConfig({
   webServer: [
     {
       // The production build, the same thing Vercel runs. Node 24 to match Vercel.
-      command: `npx -y node@24 --env-file=${envFile} .output/server/index.mjs`,
+      command: `npx -y node@24${existsSync(envFile) ? ` --env-file=${envFile}` : ''} .output/server/index.mjs`,
       url: `http://localhost:${PORT}/login`,
       env: {
         PORT: String(PORT),
