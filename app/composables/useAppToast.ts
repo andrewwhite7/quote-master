@@ -16,7 +16,10 @@ export function useAppToast() {
       close: false,
       progress: false,
       class: 'app-toast',
-      actions: action ? [{ label: action.label, color: 'primary', variant: 'soft', size: 'lg', onClick: () => action.run() }] : undefined,
+      // Announced right away by screen readers for user-action toasts.
+      type: 'foreground',
+      // Tap target: 48px tall and wide enough for a thumb (44px minimum).
+      actions: action ? [{ label: action.label, color: 'primary', variant: 'soft', size: 'lg', class: 'min-h-12 min-w-20 justify-center px-4', onClick: () => action.run() }] : undefined,
     }).id
     current = id
     return id

@@ -46,8 +46,8 @@ function toggleRecommend(on: boolean) {
   o.value.badge = on ? 'Most popular' : ''
   if (on) emit('highlight')
 }
-// Removing a line shows "Item removed · Undo" (10s) and Undo puts it back in
-// the same spot with every field intact.
+// Removing a line shows a "<name> removed" toast with an Undo button (10s) and
+// Undo puts it back in the same spot with every field intact.
 // The Undo only works while this editor is open, so the toast goes when the
 // editor does (leaving the quote), and the pending undo is dropped with it.
 const appToast = useAppToast()
