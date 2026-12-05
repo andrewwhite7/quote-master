@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
+import { restoreLine } from '~/utils/lineUndo'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
@@ -47,17 +48,20 @@ function toggleRecommend(on: boolean) {
 }
 // Removing a line shows "Item removed · Undo" (10s) and Undo puts it back in
 // the same spot with every field intact.
+// The Undo only works while this editor is open, so the toast goes when the
+// editor does (leaving the quote), and the pending undo is dropped with it.
 const appToast = useAppToast()
+let undoToast: string | number | undefined
+onBeforeUnmount(() => { appToast.dismiss(undoToast); undoToast = undefined })
 function removeItem(i: number) {
   const [gone] = o.value.items.splice(i, 1)
   if (!gone) return
   const saved: LineItem = JSON.parse(JSON.stringify(gone))
-  appToast.show(`${saved.name.trim() || 'Item'} removed`, {
+  undoToast = appToast.show(`${saved.name.trim() || 'Item'} removed`, {
     label: 'Undo',
-    run: () => {
-      if (o.value.items.some((x) => x.id === saved.id)) return
-      o.value.items.splice(Math.min(i, o.value.items.length), 0, saved)
-    },
+    // Writes into the live, reactive option, so the store's normal save
+    // watchers and the quote page's updatedAt stamp pick it up like any edit.
+    run: () => restoreLine(o.value.items, saved, i),
   })
 }
 function removeOption() {
