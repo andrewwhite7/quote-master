@@ -6,6 +6,7 @@ import {
   devQuickLoginEnabled,
   handleDevQuickLogin,
   remainingDelay,
+  runtimeSupabaseAllowed,
   tokenForOwner,
   type FailureBuckets,
   type MemberRow,
@@ -40,6 +41,12 @@ function notFound(event: H3Event) {
   return 'Not found'
 }
 
+/** The URL adminClient() will connect with. Not the same string as process.env.SUPABASE_URL. */
+function resolvedSupabaseUrl(): unknown {
+  const pub = useRuntimeConfig().public as { supabase?: { url?: unknown } }
+  return pub.supabase?.url
+}
+
 function fields(body: unknown): { email: string, passphrase: string } {
   if (typeof body === 'string') {
     const params = new URLSearchParams(body)
@@ -53,6 +60,8 @@ function fields(body: unknown): { email: string, passphrase: string } {
 }
 
 async function signInOwner(email: string): Promise<string | null> {
+  // Refuse before adminClient() caches a client. A missing URL fails closed.
+  if (!runtimeSupabaseAllowed(resolvedSupabaseUrl())) return null
   try {
     return await Promise.race([
       tokenForOwner(
@@ -84,11 +93,21 @@ async function signInOwner(email: string): Promise<string | null> {
 
 export default defineEventHandler(async (event) => {
   // 404 before reading the body. Production, a missing variable, and the
-  // production Supabase project never get past this.
-  if (!devQuickLoginEnabled(process.env)) return notFound(event)
+  // production Supabase project never get past this. The URL checked here is
+  // the one adminClient() uses, which can be baked in at build time.
+  const runtimeSupabaseUrl = resolvedSupabaseUrl()
+  if (!devQuickLoginEnabled(process.env) || !runtimeSupabaseAllowed(runtimeSupabaseUrl)) return notFound(event)
 
   const method = event.method || 'GET'
-  const body = method === 'POST' ? fields(await readBody(event)) : { email: '', passphrase: '' }
+  let body = { email: '', passphrase: '' }
+  if (method === 'POST') {
+    try {
+      body = fields(await readBody(event))
+    } catch {
+      // A malformed body is the same as empty fields: the generic failure page.
+      body = { email: '', passphrase: '' }
+    }
+  }
   const started = Date.now()
   const info = clientInfo(event)
   const result = await handleDevQuickLogin({
@@ -99,6 +118,7 @@ export default defineEventHandler(async (event) => {
     ip: info.ip,
     now: started,
     buckets,
+    runtimeSupabaseUrl,
     signIn: signInOwner,
   })
 

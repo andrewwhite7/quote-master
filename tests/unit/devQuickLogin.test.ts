@@ -15,6 +15,7 @@ import {
   isActiveOwner,
   passphraseMatches,
   remainingDelay,
+  runtimeSupabaseAllowed,
   tokenForOwner,
   type DevLoginInput,
   type DevLoginResult,
@@ -43,6 +44,7 @@ function posted(over: Partial<DevLoginInput> = {}): DevLoginInput {
     path: '/dev-login',
     method: 'POST',
     env: enabledEnv,
+    runtimeSupabaseUrl: DEV_URL,
     body: { email: 'owner@example.com', passphrase: PASS },
     ip: '203.0.113.5',
     now: 1_700_000_000_000,
@@ -99,6 +101,20 @@ describe('dev quick login gate', () => {
       ...enabledEnv,
       POSTGRES_URL: `postgres://postgres.${PROD_SUPABASE_REF}:secret@aws-0.pooler.supabase.com:6543/postgres`,
     })).toBe(false)
+    expect(devQuickLoginEnabled({
+      ...enabledEnv,
+      NUXT_SUPABASE_SECRET_KEY: jwt(PROD_SUPABASE_REF),
+    })).toBe(false)
+    expect(devQuickLoginEnabled({
+      ...enabledEnv,
+      NUXT_SUPABASE_SERVICE_KEY: jwt(PROD_SUPABASE_REF),
+    })).toBe(false)
+    // A new sb_secret_ key has no project ref. The env gate cannot see it.
+    expect(devQuickLoginEnabled({
+      ...enabledEnv,
+      SUPABASE_SECRET_KEY: 'sb_secret_not_a_jwt',
+      NUXT_SUPABASE_SECRET_KEY: 'sb_secret_also_not_a_jwt',
+    })).toBe(true)
   })
 
   it('is on for preview and development against the dev project', () => {
@@ -126,6 +142,19 @@ describe('dev quick login attempts', () => {
     }))
     expect(result).toEqual({ type: 'not-found', status: 404 })
     expect(signIn).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when the runtime config URL is the production project or missing', async () => {
+    const signIn = vi.fn(async () => 'token-hash')
+    const prod = await handleDevQuickLogin(posted({ runtimeSupabaseUrl: PROD_URL, signIn }))
+    const missing = await handleDevQuickLogin(posted({ runtimeSupabaseUrl: undefined, signIn }))
+    const blank = await handleDevQuickLogin(posted({ runtimeSupabaseUrl: '  ', signIn }))
+    expect(prod).toEqual({ type: 'not-found', status: 404 })
+    expect(missing).toEqual({ type: 'not-found', status: 404 })
+    expect(blank).toEqual({ type: 'not-found', status: 404 })
+    expect(signIn).not.toHaveBeenCalled()
+    expect(runtimeSupabaseAllowed(DEV_URL)).toBe(true)
+    expect(runtimeSupabaseAllowed(`https://${PROD_SUPABASE_REF}.supabase.co/auth/v1`)).toBe(false)
   })
 
   it('returns 404 for a production Supabase URL on a preview deployment', async () => {

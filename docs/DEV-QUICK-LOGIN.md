@@ -26,7 +26,9 @@ These are already set per environment by the Supabase integration. Preview and D
 | `SUPABASE_URL` | Dev project URL, `https://<dev-ref>.supabase.co`. Must not contain `jsmzrhfyskidhjndpmzv`. |
 | `SUPABASE_SECRET_KEY` | Dev project secret key. Used to mint the one-time sign-in token. |
 
-The page also stays 404 if `SUPABASE_PROJECT_REF`, `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING`, `POSTGRES_PRISMA_URL`, `DATABASE_URL`, or the `ref` inside the service-role key is the production project.
+The page also stays 404 if `SUPABASE_PROJECT_REF`, `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING`, `POSTGRES_PRISMA_URL`, `DATABASE_URL`, or the `ref` inside `SUPABASE_SECRET_KEY`, `NUXT_SUPABASE_SECRET_KEY`, or `NUXT_SUPABASE_SERVICE_KEY` is the production project.
+
+The sign-in uses the Supabase URL the server actually connects with (`useRuntimeConfig().public.supabase.url`), which can be baked in at build time and can differ from `process.env.SUPABASE_URL`. If that URL is missing or contains `jsmzrhfyskidhjndpmzv`, the page is 404. A newer `sb_secret_…` key is not a JWT, so it has no project ref to check — the resolved URL is what refuses production.
 
 ## Supabase — dev project only
 

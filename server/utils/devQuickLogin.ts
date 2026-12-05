@@ -29,7 +29,15 @@ const PROD_HINT_KEYS = [
   'POSTGRES_PRISMA_URL',
   'DATABASE_URL',
 ] as const
-const JWT_KEYS = ['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] as const
+// Names @nuxtjs/supabase copies into runtimeConfig.supabase.secretKey / serviceKey.
+// A new sb_secret_ key is not a JWT, so this check does not see a project ref in it.
+const JWT_KEYS = [
+  'SUPABASE_SECRET_KEY',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_SERVICE_KEY',
+  'NUXT_SUPABASE_SECRET_KEY',
+  'NUXT_SUPABASE_SERVICE_KEY',
+] as const
 
 export interface DevQuickLoginEnv {
   VERCEL_ENV?: string
@@ -45,6 +53,9 @@ export interface DevQuickLoginEnv {
   DATABASE_URL?: string
   SUPABASE_SECRET_KEY?: string
   SUPABASE_SERVICE_ROLE_KEY?: string
+  SUPABASE_SERVICE_KEY?: string
+  NUXT_SUPABASE_SECRET_KEY?: string
+  NUXT_SUPABASE_SERVICE_KEY?: string
 }
 
 export interface FailureBucket {
@@ -77,6 +88,8 @@ export interface DevLoginInput {
   path: string
   method: string
   env: DevQuickLoginEnv
+  /** URL from useRuntimeConfig().public.supabase.url — what adminClient() connects to. */
+  runtimeSupabaseUrl?: unknown
   body: { email?: string, passphrase?: string }
   ip: string
   now: number
@@ -122,6 +135,18 @@ function jwtRef(token: string | undefined): string | null {
 
 function mentionsProd(value: string | undefined): boolean {
   return !!value && value.toLowerCase().includes(PROD_SUPABASE_REF)
+}
+
+/**
+ * The URL the admin client will actually use. Missing, blank, or the production
+ * project is refused. New sb_secret_ keys carry no project ref, so this URL is
+ * the check that still works when the JWT ref check cannot.
+ */
+export function runtimeSupabaseAllowed(url: unknown): boolean {
+  if (typeof url !== 'string') return false
+  const value = url.trim()
+  if (!value) return false
+  return !mentionsProd(value)
 }
 
 /** True only when every required variable is set and none of them point at production. */
@@ -229,6 +254,7 @@ export async function handleDevQuickLogin(input: DevLoginInput): Promise<DevLogi
   const bare = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path
   if (bare !== '/dev-login') return { type: 'ignore' }
   if (!devQuickLoginEnabled(input.env)) return { type: 'not-found', status: 404 }
+  if (!runtimeSupabaseAllowed(input.runtimeSupabaseUrl)) return { type: 'not-found', status: 404 }
 
   const method = input.method.toUpperCase()
   if (method === 'GET') return { type: 'form', status: 200, error: '', delayMs: 0 }
