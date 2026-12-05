@@ -550,6 +550,15 @@ screens Claude's phase 3 doesn't touch.
   found" for them.
 - **Coverage:** new `e2e/detail.spec.ts` (badge icon + word, dark mode on
   both screens, payment/deposit sheets, change-status tap list).
+- **Review fixes (Dec 4, after Claude's PR #2 review):** the job date line
+  no longer restates "Not scheduled" for a dateless job — the badge is the
+  only place status is stated, and the date line renders only when a date
+  exists (`e2e/jobs.spec.ts` now asserts the badge by testid). The invoice
+  deposit button is demoted to the neutral outline style so Record payment
+  is the one primary action (same size and `.next` class, so the measured
+  button heights are unchanged). The job screen's Sunday warning names the
+  company from `settings.businessName` instead of a hard-coded name, with
+  neutral wording when no name is set.
 
 ---
 
