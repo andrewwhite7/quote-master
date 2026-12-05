@@ -56,6 +56,8 @@ const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 // Techs: whole quantities, and never below what the office put on the quote.
 const officeQty = new Map(o.value.items.map((i) => [i.id, i.qty]))
 const qtyFloor = (it: LineItem) => can.reduce(it) ? 1 : (officeQty.get(it.id) ?? (officeQty.set(it.id, it.qty), it.qty))
+/** The lowest quantity the − button goes to: 1, or a tech's floor on an office line. */
+const qtyMin = (it: LineItem) => can.manage ? 1 : Math.max(1, qtyFloor(it))
 function onQty(it: LineItem, e: Event, done: boolean) {
   const el = e.target as HTMLInputElement
   const v = num(el.value)
@@ -99,7 +101,13 @@ function onQty(it: LineItem, e: Event, done: boolean) {
         <div v-for="(it, i) in o.items" :key="it.id" class="item">
           <input v-model="it.name" class="input iname" aria-label="Item name" placeholder="e.g. High-Cycle Springs - Pair">
           <div class="nums">
-            <label class="mini"><span>Qty</span><input :value="it.qty" class="input qty tabular" :inputmode="can.manage ? 'decimal' : 'numeric'" @input="onQty(it, $event, false)" @change="onQty(it, $event, true)"></label>
+            <div class="mini"><span>Qty</span>
+              <div class="stepper-qty">
+                <button type="button" class="step-btn" aria-label="Decrease quantity" :disabled="it.qty - 1 < qtyMin(it)" @click="it.qty = Math.max(qtyMin(it), Math.ceil(it.qty) - 1)"><UIcon name="i-lucide-minus" class="size-4" /></button>
+                <input :value="it.qty" class="input qty tabular" aria-label="Quantity" :inputmode="can.manage ? 'decimal' : 'numeric'" @input="onQty(it, $event, false)" @change="onQty(it, $event, true)">
+                <button type="button" class="step-btn" aria-label="Increase quantity" @click="it.qty = Math.floor(it.qty) + 1"><UIcon name="i-lucide-plus" class="size-4" /></button>
+              </div>
+            </div>
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
@@ -166,10 +174,10 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .items { display: grid; gap: 10px; }
 .item { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); }
 .item .input { background: var(--color-surface); }
-.nums { display: flex; gap: 8px; align-items: flex-end; }
-.mini { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.nums { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.mini { display: grid; gap: 3px; flex: 1; min-width: 104px; }
 .mini > span { font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; padding-left: 2px; }
-.mini:first-child { flex: 0 0 64px; }
+.mini:first-child { flex: 0 0 auto; }
 .qty { text-align: center; padding: 10px 4px; }
 .cost .input { color: var(--ink-2); }
 .price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
@@ -179,6 +187,11 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
 @media (min-width: 700px) {
   .item { grid-template-columns: 1fr auto; align-items: end; }
-  .nums { width: 330px; }
+  .nums { width: 480px; flex-wrap: nowrap; }
 }
+.stepper-qty { display: flex; align-items: stretch; gap: 4px; }
+.stepper-qty .qty { width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
+.step-btn { flex: 0 0 44px; min-height: 44px; border-radius: var(--qm-radius-md); border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); display: grid; place-items: center; }
+.step-btn:active { background: var(--bg); }
+.step-btn:disabled { opacity: .4; }
 </style>

@@ -103,6 +103,14 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   await expect(opt.getByRole('button', { name: 'Remove item' })).toHaveCount(0)
   await expect(opt.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0)
   const officeQty = opt.locator('.item').first().locator('input.qty')
+  // Tap first: − stops at the office quantity, + adds one.
+  const firstItem = opt.locator('.item').first()
+  await expect(firstItem.getByRole('button', { name: 'Decrease quantity' })).toBeDisabled()
+  await firstItem.getByRole('button', { name: 'Increase quantity' }).click()
+  await expect(officeQty).toHaveValue('2')
+  await firstItem.getByRole('button', { name: 'Decrease quantity' }).click()
+  await expect(officeQty).toHaveValue('1')
+  await expect(firstItem.getByRole('button', { name: 'Decrease quantity' })).toBeDisabled()
   await officeQty.fill('2.5') // whole numbers only, rounded up
   await officeQty.blur()
   await expect(officeQty).toHaveValue('3')

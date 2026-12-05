@@ -484,7 +484,10 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <div class="section-title">Job</div>
       <div class="card pad" style="display:grid;gap:12px">
         <label class="field"><span>Quote title</span><input v-model="q.title" class="input" @input="titleEdited"></label>
-        <label class="field"><span>Note to customer</span><textarea v-model="q.note" class="input" rows="2" placeholder="What I found today and what I recommend…" /></label>
+        <div class="field">
+          <div class="note-head"><label for="q-note">Note to customer</label><DictateButton v-model="q.note" /></div>
+          <textarea id="q-note" v-model="q.note" class="input" rows="2" placeholder="What I found today and what I recommend…" />
+        </div>
         <label class="toggle"><input v-model="q.showItems" type="checkbox">Let the customer see the price breakdown</label>
       </div>
 
@@ -633,6 +636,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 </template>
 
 <style scoped>
+.note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.note-head label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
 .status-card { margin: 4px 0 14px; padding: 14px 16px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 1px solid var(--line); display: grid; gap: 12px; }
 .st-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .st-head .valid-line { margin: 0; }
