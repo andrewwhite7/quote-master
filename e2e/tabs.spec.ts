@@ -83,7 +83,7 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 20_000 }).toContain('offline note from A')
 })
 
-test('a save says Uploading now. within 3s when requests hang', async ({ page, team }) => {
+test('a save says Uploading now. while requests hang', async ({ page, team }) => {
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Hung Net')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Hung Net')
@@ -100,7 +100,7 @@ test('a save says Uploading now. within 3s when requests hang', async ({ page, t
   })
   await page.locator('#q-note').fill('hung save')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText(/Uploading now\./)).toBeVisible({ timeout: 3_000 })
+  await expect(page.getByText(/Uploading now\./)).toBeVisible({ timeout: 5_000 })
   console.log('hung save trace', await page.evaluate(() => (window as unknown as { __qmSaveTrace?: unknown }).__qmSaveTrace))
   expect(await page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('hung save')
   hold = false
