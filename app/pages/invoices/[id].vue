@@ -8,7 +8,7 @@ import { balanceOf, depositDue, paidTotal, paymentProblem, paymentsOf } from '~/
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, sync, recordPayment, deleteInvoice, setDeposit, removeDeposit } = useStore()
