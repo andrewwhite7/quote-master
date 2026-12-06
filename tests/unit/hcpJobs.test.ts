@@ -6,7 +6,7 @@ describe('parseHcpJobs', () => {
     const csv = '\uFEFFInvoice,HCP ID,Customer ID,Customer,Job Status,Date,Employee,Job Tags,Description,Line Items,Materials,Tax,Discount,Amount,Paid Amount,Due,Payment History\r\n' +
       'FAKE-1,J-1,C-1,"Fake, Customer",Done,07/04/2026 2:30 PM,"Fake Tech; Fake Helper","fake; sample","A ""fake"" job","Fake service: $1,200.20\nFake part: $0.30",$10.00,$2.00,$1.00,"$1,211.50",$200.05,"$1,011.45","Fake payment"\r\n'
     const { jobs, warnings } = parseHcpJobs(csv)
-    expect(warnings).toEqual([])
+    expect(warnings.map(w => w.code)).toEqual(['unparsed-payments'])
     expect(jobs).toHaveLength(1)
     expect(jobs[0]).toMatchObject({
       row: 2, imported: true, externalId: 'J-1',
@@ -23,7 +23,7 @@ describe('parseHcpJobs', () => {
 
   it('warns for mismatched totals and retains unrecognized line and payment data', () => {
     const { jobs, warnings } = parseHcpJobs('Invoice,Customer,Line Items,Tax,Amount,Payment History\n1,Fake One,Fake item: $1.00,$0.10,$1.20,Fake payment\n2,Fake Two,unstructured item,,$5.00,unstructured history')
-    expect(warnings.map(w => [w.row, w.code])).toEqual([[2, 'total-mismatch'], [3, 'unparsed-line-items']])
+    expect(warnings.map(w => [w.row, w.code])).toEqual([[2, 'unparsed-payments'], [2, 'total-mismatch'], [3, 'unparsed-line-items'], [3, 'unparsed-payments']])
     expect(jobs[1]!.invoice).toMatchObject({ lineItems: [], lineItemsRaw: 'unstructured item', paymentHistoryRaw: 'unstructured history' })
   })
 

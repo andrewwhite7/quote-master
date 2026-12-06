@@ -148,6 +148,8 @@ export function parseHcpJobs(text: string): { jobs: HcpJob[], warnings: HcpJobWa
     const totalCents = readMoney('total', 'Amount', 'Invoice Total', 'Total')
     const paidCents = readMoney('paid amount', 'Paid Amount', 'Amount Paid', 'Payments')
     const dueCents = readMoney('amount due', 'Due', 'Amount Due', 'Balance')
+    const paymentHistoryRaw = get(r, 'Payment History')
+    if (paymentHistoryRaw) warn('unparsed-payments', 'Payment history was retained as text; individual payments require review.')
     if (linesComplete && lineItems.length && totalCents !== null) {
       const sum = lineItems.reduce((a, item) => a + BigInt(item.amountCents), 0n)
       if ((taxCents !== null || !get(r, 'Tax', 'Tax Amount')) && (discountCents !== null || !get(r, 'Discount')) && (materialsCents !== null || !get(r, 'Materials'))) {
@@ -163,7 +165,7 @@ export function parseHcpJobs(text: string): { jobs: HcpJob[], warnings: HcpJobWa
       employees: list(get(r, 'Employee', 'Employees', 'Assigned Employees')), tags: list(get(r, 'Job Tags', 'Tags')),
       description: get(r, 'Description', 'Job Description'),
       invoice: { imported: true, number: get(r, 'Invoice', 'Invoice Number'), lineItems, lineItemsRaw: rawLines,
-        paymentHistoryRaw: get(r, 'Payment History'), subtotalCents, materialsCents, taxCents, discountCents, totalCents, paidCents, dueCents },
+        paymentHistoryRaw, subtotalCents, materialsCents, taxCents, discountCents, totalCents, paidCents, dueCents },
     })
   }
   return { jobs, warnings }
