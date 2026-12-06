@@ -1,4 +1,4 @@
-import { test, expect, admin, newQuote, dbQuote, pull, newDevice } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, pull, newDevice, skipServiceWorker } from './fixtures'
 
 test('a quote made on one device shows on another, and edits go both ways', async ({ page, browser, team }, info) => {
   const id = await newQuote(page)
@@ -176,6 +176,15 @@ test('a save that lands during this device’s upload isn’t overwritten', asyn
   await page.getByPlaceholder('Jane Smith').fill('Race Check')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Race Check')
   await page.waitForTimeout(2500)
+  // A controlling worker hides this cross-origin upload from page.route on
+  // WebKit, so the route never sees the save and the race flag stays false.
+  await skipServiceWorker(page)
+  await page.evaluate(async () => {
+    const regs = await navigator.serviceWorker?.getRegistrations() ?? []
+    await Promise.all(regs.map((r) => r.unregister()))
+  })
+  await page.reload()
+  await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Race Check')
   // The next upload of this quote waits until another device has saved a
   // change to it, then goes out based on the copy from before that change.
   let raced = false

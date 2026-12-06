@@ -69,7 +69,7 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
   const jobId = jobUrl.split('/jobs/')[1]!
 
   // A job photo also surfaces on the customer and equipment records.
-  await page.locator('.photo-file-input').setInputFiles({ name: 'door.png', mimeType: 'image/png', buffer: PNG })
+  await choosePhoto(page, { name: 'door.png', mimeType: 'image/png', buffer: PNG })
   await expect(page.locator('.photo-state.uploaded')).toBeVisible({ timeout: 25_000 })
   await page.goto(`/customers/${customerId}`)
   await expect(page.locator('.photo-card img')).toBeVisible()
@@ -105,6 +105,20 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
 // stored, not a recompressed thumbnail.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP8z8Dwn4EIwDiqEAACqAABL2dWJwAAAABJRU5ErkJggg==', 'base64')
 
+/** Pick a photo. WebKit does not fire change for a display:none file input. */
+async function choosePhoto(page: import('@playwright/test').Page, file: { name: string, mimeType: string, buffer: Buffer }) {
+  const input = page.locator('.photo-file-input')
+  await input.evaluate((el: HTMLInputElement) => {
+    el.hidden = false
+    el.style.display = 'block'
+  })
+  await input.setInputFiles(file)
+  const shown = page.locator('.photo-state, .photo-alert')
+  if (!(await shown.first().waitFor({ state: 'visible', timeout: 2_000 }).then(() => true, () => false))) {
+    await input.evaluate((el: HTMLInputElement) => el.dispatchEvent(new Event('change', { bubbles: true })))
+  }
+}
+
 test('photos queue offline, survive a reload, then upload at full resolution', async ({ page, context, team }) => {
   const jobId = await directJob(page, `Photo Job ${rand()}`)
   // Make sure the offline app shell is controlling the page before cutting signal.
@@ -112,7 +126,7 @@ test('photos queue offline, survive a reload, then upload at full resolution', a
   await page.reload()
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller)
   await context.setOffline(true)
-  await page.locator('.photo-file-input').setInputFiles({ name: 'door.png', mimeType: 'image/png', buffer: PNG })
+  await choosePhoto(page, { name: 'door.png', mimeType: 'image/png', buffer: PNG })
   await expect(page.locator('.photo-state.queued')).toBeVisible()
   await page.reload()
   await expect(page.locator('.photo-state.queued')).toBeVisible() // IndexedDB, not memory
@@ -144,7 +158,7 @@ test('first photo save reopens an IndexedDB connection that is closing', async (
       return original.apply(this, args)
     }
   })
-  await page.locator('.photo-file-input').setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: PNG })
+  await choosePhoto(page, { name: 'first.png', mimeType: 'image/png', buffer: PNG })
   await expect(page.locator('.photo-state.uploaded')).toBeVisible({ timeout: 25_000 })
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
