@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 const { putPhoto } = vi.hoisted(() => ({ putPhoto: vi.fn() }))
-vi.mock('../../app/utils/photoStore', () => ({ putPhoto, deletePhoto: vi.fn(), listPhotos: vi.fn() }))
+vi.mock('~/utils/photoStore', () => ({ putPhoto, deletePhoto: vi.fn(), listPhotos: vi.fn() }))
 vi.mock('../../app/composables/useStore', () => ({ useStore: vi.fn() }))
 vi.mock('../../app/composables/useSession', () => ({ useSession: vi.fn() }))
 
