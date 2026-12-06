@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
   const payLabel = inv.deposit && inv.deposit.due > 0 ? `Pay deposit ${usd(payNow)}` : `Pay ${usd(inv.balance)}`
   const totals = `${inv.paidTotal > 0 ? `Paid so far: ${usd(inv.paidTotal)}\nBalance due: ${usd(inv.balance)}\n` : ''}${inv.deposit ? `Deposit requested: ${usd(inv.deposit.amount)}\n` : ''}`
   await sendEmail({
-    to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
+    orgId, qaSandbox: org.qaSandbox, to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
     subject: `${paid ? 'Receipt' : 'Invoice'} INV-${inv.number} from ${org.business} - ${usd(inv.total)}`,
     text: `Hi ${name || 'there'},\n\n${paid ? `Thanks for your payment. Here's your receipt for invoice INV-${inv.number}.` : `Here's your invoice INV-${inv.number} from ${org.business}.`}\n\n${inv.items.map((i) => `${i.name}${i.qty !== 1 ? ` x ${i.qty}` : ''}: ${usd(i.qty * i.price)}`).join('\n')}\nTotal: ${usd(inv.total)}
 ${totals}${paid ? 'Paid in full' : ''}\n\n${canPay ? `Pay online: ${url}` : `View it here: ${url}`}\n\nThanks,\n${org.business}\n${org.settings.phone ?? ''}`,
