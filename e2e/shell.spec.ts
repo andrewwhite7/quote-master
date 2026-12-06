@@ -62,7 +62,7 @@ test('job and quote filters have finger-sized targets in light and dark', async 
     for (const path of ['/jobs', '/quotes']) {
       await page.goto(path)
       const filters = page.getByRole('group', { name: 'Show' }).getByRole('button')
-      expect(await filters.count()).toBeGreaterThan(1)
+      await expect(filters).toHaveCount(path === '/jobs' ? 2 : 5)
       for (const width of [375, 768, 1280]) {
         await page.setViewportSize({ width, height: 852 })
         for (const filter of await filters.all()) {
