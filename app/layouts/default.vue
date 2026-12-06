@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // The app shell for top-level screens (docs/DESIGN-SYSTEM.md §5):
 // phones and iPad portrait get a bottom tab bar; iPad landscape and desktop
-// (≥1024px) get a sidebar. Detail screens (a quote, a job…) use no layout and
-// keep their own top bar with a back button.
+// (≥1024px) get a sidebar. Job and invoice detail also use this layout so the
+// sidebar stays on desktop; they set `meta.compactTabs: false` to keep the
+// phone / iPad-portrait stack (own top bar, back button, no tab bar). Other
+// detail screens (a quote…) still use no layout.
 import { navItems } from '~/utils/nav'
 import { companyLabel, QA_SANDBOX_LABEL } from '~/utils/companyLabel'
 
@@ -12,6 +14,7 @@ const { state } = useStore()
 
 const items = computed(() => navItems(can))
 const tabs = computed(() => items.value.filter((i) => i.tab))
+const showCompactTabs = computed(() => route.meta.compactTabs !== false)
 const isOn = (i: { match: (p: string) => boolean }) => i.match(route.path)
 const tabbar = ref<HTMLElement>()
 useBarHeight(tabbar, '--tabbar-h')
@@ -41,7 +44,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
       <slot />
     </div>
 
-    <nav ref="tabbar" class="tabbar no-print" aria-label="Tabs">
+    <nav ref="tabbar" class="tabbar no-print" :class="{ 'compact-off': !showCompactTabs }" aria-label="Tabs">
       <NuxtLink
         v-for="t in tabs" :key="t.to" :to="t.to"
         class="tab" :class="{ on: isOn(t) }" :aria-current="isOn(t) ? 'page' : undefined"
@@ -69,6 +72,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 .tab-ico { width: 25px; height: 25px; }
 .tab.on { color: var(--ui-primary); }
 
+.tabbar.compact-off { display: none; }
 .sidebar { display: none; }
 @media (min-width: 1024px) {
   .tabbar { display: none; }
