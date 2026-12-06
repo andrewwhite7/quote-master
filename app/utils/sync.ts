@@ -333,6 +333,9 @@ export class Sync {
     const first = this.meta.first
 
     // Company settings + quote counter
+    // What the company settings looked like before the request, so an edit
+    // made while it was in flight (a slow first sync, WebKit) is not lost.
+    const before = this.companySettings() as Record<string, unknown>
     const { data: org, error: orgErr } = await this.db.from('organizations')
       .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(limit()).single()
     if (orgErr) throw orgErr
@@ -342,8 +345,18 @@ export class Sync {
     const hasRemote = Object.keys(remote).length > 0
     const localDirty = fp(JSON.stringify(this.companySettings())) !== this.meta.settings
     if (hasRemote && (first || !localDirty)) {
-      Object.assign(this.s.settings, remote)
-      this.meta.settings = fp(JSON.stringify(this.companySettings()))
+      const now = this.companySettings() as Record<string, unknown>
+      const kept: string[] = []
+      for (const [k, v] of Object.entries(remote)) {
+        // Keep a key the user changed during the request; it still pushes below.
+        if (JSON.stringify(now[k]) !== JSON.stringify(before[k])) { kept.push(k); continue }
+        Object.assign(this.s.settings, { [k]: v })
+      }
+      // Remember the state as if only the remote had been applied, so local
+      // edits stay "dirty" and are sent on this same sync.
+      const applied = this.companySettings() as Record<string, unknown>
+      for (const k of kept) { if (k in before) applied[k] = before[k]; else delete applied[k] }
+      this.meta.settings = fp(JSON.stringify(applied))
     }
 
     let emptyPricebook = true

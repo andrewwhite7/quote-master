@@ -90,6 +90,9 @@ function copy(record: PhotoRecord): PhotoRecord {
   return { ...record, blob: record.blob }
 }
 
+/** IndexedDB sometimes rejects with null (an abort with no error); never pass that on. */
+const asError = (e: unknown, what: string) => e instanceof Error ? e : new Error(`${what} (${(e as { name?: string } | null)?.name ?? 'storage error'})`)
+
 const connectionClosing = (error: unknown) => {
   const e = error as { name?: string, message?: string } | null
   return e?.name === 'InvalidStateError' || /connection is closing|database.*clos/i.test(e?.message ?? '')
@@ -119,8 +122,8 @@ export async function putPhoto(record: PhotoRecord): Promise<void> {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).put(value)
     tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error)
+    tx.onerror = () => reject(asError(tx.error, 'Could not save the photo on this device'))
+    tx.onabort = () => reject(asError(tx.error, 'Could not save the photo on this device'))
   }), () => { memory.set(value.key, value) })
 }
 

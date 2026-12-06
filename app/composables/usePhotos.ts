@@ -369,7 +369,10 @@ export function usePhotos() {
         blob: file,
       }
       // Store the original File/Blob untouched, then show it immediately.
-      await putPhoto(record)
+      // If the device refuses to store it (full, or Safari aborts the write),
+      // keep the photo in memory and still upload it; never drop a photo the
+      // user just took. It only loses its offline-reload protection.
+      try { await putPhoto(record) } catch { /* queued in memory below */ }
       records.value = [record, ...records.value]
     }
     updateTimer()
