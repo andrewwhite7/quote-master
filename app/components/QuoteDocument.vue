@@ -15,7 +15,6 @@ import type { SharedQuote } from '~/utils/types'
 import { money, itemsTotal } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
-import { visibleFeatures } from '~/utils/features'
 
 export interface ApprovePayload {
   optionId: string
@@ -229,7 +228,7 @@ function confirm() {
             </div>
             <div class="big-detail">
             <ul class="big-features">
-              <li v-for="(f, k) in visibleFeatures(o)" :key="k">
+              <li v-for="(f, k) in o.features.filter(Boolean)" :key="k">
                 <svg viewBox="0 0 20 20" width="24" height="24" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="currentColor" opacity=".15" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
                 <span>{{ f }}</span>
               </li>
@@ -314,7 +313,7 @@ function confirm() {
           <div class="price tabular"><sup>$</sup>{{ dollars(itemsTotal(o.items)) }}</div>
           <div v-if="o.warranty" class="warranty"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
           <ul class="features">
-            <li v-for="(f, i) in visibleFeatures(o)" :key="i">
+            <li v-for="(f, i) in o.features.filter(Boolean)" :key="i">
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="currentColor" opacity=".15" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
               <span>{{ f }}</span>
             </li>
@@ -475,13 +474,15 @@ function confirm() {
 .big.rec { border-color: var(--color-warning-outline); box-shadow: 0 0 0 3px var(--gold-soft), var(--qm-shadow-lg); }
 /* min-width: 0 + minmax(0, 1fr): never let a long option name or bullet
    widen the card past the screen. */
-.big { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "detail" "take"; min-width: 0; }
+/* The 1fr detail row absorbs the carousel's equal-height stretch, so the
+   take row stays content-height and the button never grows with the card. */
+.big { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; grid-template-areas: "main" "detail" "take"; min-width: 0; }
 .slide { min-width: 0; }
 .big-name, .big-tag, .big-features li, .opt h3, .tagline, .features li { overflow-wrap: anywhere; }
 .take { white-space: normal; line-height: 1.25; padding: 10px 18px; text-align: center; }
 .big-main { grid-area: main; min-width: 0; }
 .big-detail { grid-area: detail; min-width: 0; }
-.take { grid-area: take; }
+.take { grid-area: take; align-self: end; }
 /* iPad landscape / wide: price + CTA on the left, what's included on the right,
    so a whole option fits on one screen without scrolling mid-presentation. */
 @media (min-width: 900px) {
