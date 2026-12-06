@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { handoffFailed, takingOver, useHere } from '~/utils/tabLock'
+import { photoHoldError } from '~/utils/photoDefer'
 </script>
 
 <template>
@@ -9,6 +10,7 @@ import { handoffFailed, takingOver, useHere } from '~/utils/tabLock'
     <button type="button" class="btn primary" :disabled="takingOver" @click="useHere">
       {{ takingOver ? 'Taking over…' : 'Use here' }}
     </button>
+    <p v-if="photoHoldError" class="warn-box" role="status">{{ photoHoldError }}</p>
     <p v-if="handoffFailed" class="warn-box" role="status">The other tab didn't answer. Close it, then try Use here again.</p>
   </div>
 </template>

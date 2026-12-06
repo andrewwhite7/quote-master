@@ -8,8 +8,9 @@ import { computed, shallowRef } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
-import { deletePhoto, listPhotos, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '~/utils/photoStore'
-import { bindWrites, photoTick, writable } from '~/utils/writeGate'
+import { deletePhoto, listPhotos, markRowReady, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '~/utils/photoStore'
+import { PHOTO_NOT_SAVED, enqueuePhotoWork } from '~/utils/photoDefer'
+import { bindWrites, deferInput, photoTick, writable } from '~/utils/writeGate'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
 import { useStore } from './useStore'
 import { useSession } from './useSession'
@@ -114,6 +115,23 @@ async function ensureLoaded(orgId: string): Promise<void> {
   }
 }
 
+/** Queue the action while the resume check is in flight. Reject once the hold is lost. */
+function holdPhotoWork(go: () => Promise<void>): Promise<void> {
+  if (deferInput()) return enqueuePhotoWork(go)
+  throw new Error(PHOTO_NOT_SAVED)
+}
+
+async function adoptPendingRows() {
+  if (!active || !writable() || !storeRef) return
+  const dead = storeRef.sync.tombstoneIds('photos')
+  for (const record of uploadedMissingFromState(records.value, storeRef.state.photos, dead)) {
+    if (!active || !writable() || !storeRef || !record.path) return
+    storeRef.addPhoto(metadataFor(record, record.path))
+    record.rowPending = false
+    try { await putPhoto({ ...record }) } catch { /* the row is in the store; the flag clears on the next save */ }
+  }
+}
+
 function onOnline() {
   if (!active || !writable()) return
   void retryFailedOnline()
@@ -153,12 +171,7 @@ export async function startPhotoSync(client: SupabaseClient, orgId: string) {
     record.error = undefined
     try { await putPhoto({ ...record }) } catch { /* memory is already queued; the pump retries */ }
   }
-  for (const record of uploadedMissingFromState(records.value, storeRef.state.photos, dead)) {
-    if (!active || !writable() || !storeRef || !record.path) return
-    storeRef.addPhoto(metadataFor(record, record.path))
-    record.rowPending = false
-    try { await putPhoto({ ...record }) } catch { /* the row is in the store; the flag clears on the next save */ }
-  }
+  await adoptPendingRows()
   if (writable()) void pump()
 }
 
@@ -278,6 +291,8 @@ function mergePhotos(storePhotos: Photo[], orgId: string): PhotoView[] {
  */
 async function pump(): Promise<void> {
   if (!active || !writable()) return
+  await adoptPendingRows()
+  if (!active || !writable()) return
   if (pumping) {
     pumpAgain = true
     return pumping
@@ -330,13 +345,12 @@ async function pump(): Promise<void> {
             })
             if (error) throw error
 
-            // One write after the file is stored. rowPending stays set only
-            // when the photos row could not be saved in this same step.
-            // Tombstones win: a deleted id is never turned back into a row.
-            record.status = 'uploaded'
-            record.path = path
-            record.error = undefined
-            if (!writable()) break
+            // Mark the row write before status flips to uploaded. A hide in
+            // this gap used to leave an uploaded file with no photos row and
+            // nothing for the next holder to adopt.
+            markRowReady(record, path)
+            try { await putPhoto({ ...record }) } catch { /* memory still has rowPending */ }
+            if (!active || !writable()) break
             if (forgotten()) {
               record.rowPending = false
               await forget(path)
@@ -425,13 +439,19 @@ export function usePhotos() {
     const tooBig = list.find((f) => f.size > MAX_BYTES)
     if (tooBig) throw new Error(`"${tooBig.name}" is larger than 25 MB.`)
     if (!list.length) return
+    if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list, job))
+    await commitFiles(orgId, list, job)
+  }
 
-    if (!writable()) return
+  async function commitFiles(orgId: string, list: File[], job: Job): Promise<void> {
+    if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list, job))
     await ensureLoaded(orgId)
-    if (!writable()) return
+    if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list, job))
     orgRef = orgId
     const now = new Date().toISOString()
-    for (const file of list) {
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i]!
+      if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list.slice(i), job))
       const id = uid()
       const record: PhotoRecord = {
         key: `${orgId}/${id}`,
@@ -447,7 +467,6 @@ export function usePhotos() {
         status: 'queued',
         blob: file,
       }
-      if (!writable()) return
       // Store the original File/Blob untouched, then show it immediately.
       await putPhoto(record)
       records.value = [record, ...records.value]
@@ -457,7 +476,7 @@ export function usePhotos() {
   }
 
   async function retry(id: string): Promise<void> {
-    if (!writable()) return
+    if (!writable()) return holdPhotoWork(() => retry(id))
     const orgId = session.member?.orgId ?? orgRef
     await ensureLoaded(orgId)
     const record = records.value.find((r) => r.id === id && r.orgId === orgId)
@@ -480,7 +499,7 @@ export function usePhotos() {
   async function remove(
     photo: Pick<PhotoView, 'id' | 'path'> & { status?: PhotoUploadStatus },
   ): Promise<void> {
-    if (!writable()) return
+    if (!writable()) return holdPhotoWork(() => remove(photo))
     const orgId = session.member?.orgId ?? orgRef
     const local = records.value.find((r) => r.id === photo.id && r.orgId === orgId)
     const stored = store.state.photos.find((p) => p.id === photo.id)

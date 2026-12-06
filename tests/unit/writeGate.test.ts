@@ -4,7 +4,9 @@ import { Sync, type SyncState } from '../../app/utils/sync'
 import {
   bindWrites,
   clearSuspect,
+  commitHeldEdits,
   markSuspect,
+  noteDeferredSave,
   pendingSave,
   photoTick,
   resetWriteGate,
@@ -13,12 +15,15 @@ import {
   storageSync,
   writable,
 } from '../../app/utils/writeGate'
+import { PHOTO_NOT_SAVED, enqueuePhotoWork, failPhotoWork, photoHoldError, replayPhotoWork, resetPhotoWork } from '../../app/utils/photoDefer'
 
 const mem = new Map<string, string>()
 
 afterEach(() => {
   resetWriteGate()
+  resetPhotoWork()
   mem.clear()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -80,6 +85,75 @@ describe('write gate', () => {
     clearSuspect()
     sync.persist()
     expect(mem.has('qm.gate.sync')).toBe(true)
+    sync.stop()
+  })
+
+  it('an edit during suspect is persisted right after a confirmed hold', () => {
+    storage()
+    setWriteHolding(true)
+    setWriteStopped(false)
+    bindWrites({
+      persist: () => { localStorage.setItem('qm.co.quotes', JSON.stringify([{ title: 'edited' }])) },
+    })
+    markSuspect()
+    noteDeferredSave()
+    pendingSave()
+    expect(mem.has('qm.co.quotes')).toBe(false)
+    clearSuspect()
+    commitHeldEdits()
+    expect(JSON.parse(mem.get('qm.co.quotes')!)).toEqual([{ title: 'edited' }])
+  })
+
+  it('a photo taken while suspect is saved after confirm, or reported if the hold is lost', async () => {
+    let saved = 0
+    const kept = enqueuePhotoWork(async () => { saved += 1 })
+    expect(saved).toBe(0)
+    await replayPhotoWork()
+    await kept
+    expect(saved).toBe(1)
+
+    const lost = enqueuePhotoWork(async () => { saved += 1 })
+    failPhotoWork()
+    await expect(lost).rejects.toThrow(PHOTO_NOT_SAVED)
+    expect(photoHoldError.value).toBe(PHOTO_NOT_SAVED)
+    expect(saved).toBe(1)
+  })
+
+  it('a run already in progress does not push once the gate closes', async () => {
+    storage()
+    vi.stubGlobal('navigator', { onLine: true })
+    setWriteHolding(true)
+    setWriteStopped(false)
+    let pushes = 0
+    const chain = () => {
+      const b: Record<string, unknown> = {}
+      const self = () => b
+      b.select = () => self()
+      b.eq = () => self()
+      b.order = () => self()
+      b.limit = () => self()
+      b.gte = () => self()
+      b.in = () => self()
+      b.abortSignal = () => self()
+      b.upsert = () => { pushes += 1; return self() }
+      b.update = () => { pushes += 1; return self() }
+      b.single = () => {
+        markSuspect()
+        return Promise.resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
+      }
+      b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res, rej)
+      return b
+    }
+    const state = {
+      quotes: [{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z' }],
+      activity: {}, customers: [], catalog: [], templates: [],
+      jobs: [], invoices: [], equipment: [], photos: [],
+      settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
+    } as unknown as SyncState
+    const sync = new Sync({ from: () => chain() } as unknown as SupabaseClient, 'org', true, state, 'qm.push.sync', () => {}, () => {}, writable)
+    await sync.run()
+    expect(pushes).toBe(0)
+    expect(sync.status.state).not.toBe('syncing')
     sync.stop()
   })
 })

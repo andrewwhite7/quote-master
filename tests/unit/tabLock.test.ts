@@ -243,4 +243,47 @@ describe('lock query before a channel fallback', () => {
     expect(otherTab.value).toBe(true)
     expect(writes.filter((k) => k.includes('.sync'))).toEqual([])
   })
+
+  it('a lock query that never returns is treated as lost', async () => {
+    releaseTabLock()
+    otherTab.value = false
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    })
+    let hang = false
+    vi.stubGlobal('navigator', {
+      locks: {
+        query: () => hang ? new Promise(() => {}) : Promise.resolve({ held: [{ name: 'qm-slow', clientId: 'us' }], pending: [] }),
+        request(lockName: string, opts: { signal?: AbortSignal } | ((lock: { name: string }) => unknown), cb?: (lock: { name: string }) => unknown) {
+          const options = typeof opts === 'function' ? {} : opts
+          const callback = (typeof opts === 'function' ? opts : cb)!
+          return new Promise((resolve, reject) => {
+            options.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+            let release: () => void = () => {}
+            const released = new Promise<void>((r) => { release = r })
+            void Promise.resolve(callback({ name: lockName })).then(() => released).then(resolve, reject)
+            void release
+          })
+        },
+      },
+    })
+    let flush: boolean | null = null
+    await claimTab('slow', {
+      onGranted() {},
+      onLost(reason) { flush = reason.flush },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    hang = true
+    vi.useFakeTimers()
+    const answer = confirmStillHolder()
+    await vi.advanceTimersByTimeAsync(999)
+    expect(holdsTabLock()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(answer).resolves.toBe(false)
+    expect(holdsTabLock()).toBe(false)
+    expect(otherTab.value).toBe(true)
+    expect(flush).toBe(false)
+  })
 })

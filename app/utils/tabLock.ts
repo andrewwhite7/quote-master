@@ -167,25 +167,47 @@ function stillOwnsLock(row: { clientId?: string } | undefined) {
  * the lock (the rejection never arrived). If we no longer own it, drop the
  * lock without writing and stay paused.
  */
-export async function confirmStillHolder(): Promise<boolean> {
-  if (!hold) return false
-  if (mode !== 'locks' || typeof navigator === 'undefined' || !navigator.locks?.query) return true
-  const orgId = hold.orgId
-  try {
-    const snap = await navigator.locks.query()
-    if (!hold || hold.orgId !== orgId) return false
-    const row = snap.held?.find((l) => l.name === `qm-${orgId}`)
-    if (stillOwnsLock(row)) return true
-  } catch {
-    return !!hold
+const QUERY_MS = 1000
+
+/** Drop the lock without writing and show the pause screen. Never reports ownership. */
+async function giveUpLock(): Promise<false> {
+  if (!hold) {
+    otherTab.value = true
+    return false
   }
-  if (!hold) return false
   const release = hold.release
   hold = null
   try { await hooks?.onLost({ flush: false }) } catch { /* still drop it */ }
   try { release() } catch { /* already released */ }
   otherTab.value = true
   return false
+}
+
+export async function confirmStillHolder(): Promise<boolean> {
+  if (!hold) return false
+  if (mode !== 'locks' || typeof navigator === 'undefined' || !navigator.locks?.query) return true
+  const orgId = hold.orgId
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), QUERY_MS)
+  })
+  let snap: Awaited<ReturnType<LockManager['query']>> | 'timeout'
+  try {
+    snap = await Promise.race([
+      navigator.locks.query().finally(() => { if (timer) clearTimeout(timer) }),
+      timeout,
+    ])
+  } catch {
+    if (timer) clearTimeout(timer)
+    return !!hold
+  }
+  if (timer) clearTimeout(timer)
+  // A query that never comes back is the same as a stolen lock: do not keep writing.
+  if (snap === 'timeout') return giveUpLock()
+  if (!hold || hold.orgId !== orgId) return false
+  const row = snap.held?.find((l) => l.name === `qm-${orgId}`)
+  if (stillOwnsLock(row)) return true
+  return giveUpLock()
 }
 
 async function noteOurClient(name: string) {

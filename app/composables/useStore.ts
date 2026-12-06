@@ -7,7 +7,8 @@ import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
-import { bindWrites, clearSuspect, isSuspect, markSuspect, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
+import { bindWrites, clearSuspect, commitHeldEdits, deferInput, dropDeferredSave, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
+import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
 import { startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -65,8 +66,17 @@ async function resumeAfterShow() {
   if (!holding || typeof document === 'undefined' || document.visibilityState === 'hidden') return
   if (isSuspect()) {
     const ok = await confirmStillHolder()
-    if (!ok || !holding) return
+    if (!ok || !holding) {
+      // The pause screen replaces the app, so nothing else can be edited here.
+      dropDeferredSave()
+      failPhotoWork()
+      otherTab.value = true
+      return
+    }
     clearSuspect()
+    // Edits made while the check was in flight are still only in memory.
+    commitHeldEdits()
+    void replayPhotoWork()
   }
   sync?.run()
   photoTick()
@@ -148,6 +158,8 @@ async function doInit(m: Membership) {
         // Another tab already took over (a stale leader key). Writing now
         // would put this tab's old lists on top of theirs.
         hold(false)
+        dropDeferredSave()
+        failPhotoWork()
         sync?.stop()
         detach(false)
         otherTab.value = true
@@ -174,6 +186,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   hold(true)
   setWriteStopped(false)
   clearSuspect()
+  clearPhotoHoldError()
   const k = (c: string) => keyFor(m.orgId, c)
   const who = `${m.userId}:${m.role}`
   confirmed.value = localStorage.getItem(k('syncedFor')) === who
@@ -239,7 +252,10 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
     }
     stops.push(watch(() => s[c], () => {
       sync?.changed()
-      if (!writable()) return
+      if (!writable()) {
+        if (deferInput()) noteDeferredSave()
+        return
+      }
       clearTimeout(t)
       t = setTimeout(save, 250)
       saveTimers.add(t)

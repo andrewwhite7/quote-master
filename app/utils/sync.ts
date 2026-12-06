@@ -346,13 +346,13 @@ export class Sync {
       try {
         do {
           this.again = false
-          if (this.stopped) return
+          if (!this.canWrite()) return this.stopIfUnconfirmed()
           if (!navigator.onLine) { this.status.state = 'offline'; return }
           this.status.state = 'syncing'
           await this.pull()
-          if (this.stopped) return
+          if (!this.canWrite()) return this.stopIfUnconfirmed()
           await this.push()
-          if (this.stopped) return
+          if (!this.canWrite()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
           this.status.error = ''
           this.status.lastSynced = new Date().toISOString()
@@ -553,10 +553,15 @@ export class Sync {
 
   // ------------------------------------------------------------ push
 
+  /** Leave Syncing when this tab is no longer allowed to write mid-run. */
+  private stopIfUnconfirmed() {
+    if (this.status.state === 'syncing') this.status.state = 'idle'
+  }
+
   private async push() {
-    if (this.stopped) return
+    if (!this.canWrite()) return
     for (const table of ORDER) {
-      if (this.stopped) return
+      if (!this.canWrite()) return
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]

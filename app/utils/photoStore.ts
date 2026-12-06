@@ -36,6 +36,18 @@ export interface PhotoRecord {
  * already in the store or deleted here (a tombstone). An uploaded record with
  * no rowPending flag is not adopted: the row may have been deleted on purpose.
  */
+/**
+ * The file is in storage. Mark the row write BEFORE status becomes `uploaded`,
+ * so a hide in between cannot leave an uploaded record that nobody will adopt.
+ */
+export function markRowReady<T extends { status: string, path?: string, rowPending?: boolean, error?: string }>(record: T, path: string): T {
+  record.path = path
+  record.error = undefined
+  record.rowPending = true
+  record.status = 'uploaded'
+  return record
+}
+
 export function uploadedMissingFromState<T extends { id: string, status: string, path?: string, rowPending?: boolean }>(
   rows: readonly T[],
   photos: readonly { id: string }[],

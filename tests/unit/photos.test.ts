@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '../../app/utils/photoStore'
+import { markRowReady, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '../../app/utils/photoStore'
 
 describe('photo handoff', () => {
   const row = (id: string, status: string, extra: { path?: string, rowPending?: boolean } = {}) => ({ id, status, ...extra })
@@ -30,6 +30,22 @@ describe('photo handoff', () => {
   it('re-queues an upload that was in flight, except ids deleted here', () => {
     const rows = [row('mid', 'uploading'), row('gone', 'uploading'), row('done', 'uploaded', { path: 'p', rowPending: true })]
     expect(uploadsToRequeue(rows, ['gone']).map((r) => r.id)).toEqual(['mid'])
+  })
+
+  it('marks the row write before an upload is called uploaded', () => {
+    const order: string[] = []
+    const record = { id: 'p', status: 'uploading', path: undefined as string | undefined, rowPending: false, error: 'x' }
+    const tracked = new Proxy(record, {
+      set(obj, prop, value) {
+        order.push(String(prop))
+        return Reflect.set(obj, prop, value)
+      },
+    })
+    markRowReady(tracked, 'org/job/p.jpg')
+    expect(order.indexOf('rowPending')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('rowPending')).toBeLessThan(order.indexOf('status'))
+    expect(tracked.status).toBe('uploaded')
+    expect(uploadedMissingFromState([tracked], []).map((r) => r.id)).toEqual(['p'])
   })
 
   it('regaining the lock mid-upload does not forget a photo just because the cache was re-read', () => {

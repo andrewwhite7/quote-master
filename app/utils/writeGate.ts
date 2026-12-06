@@ -8,6 +8,8 @@
 let holding = false
 let suspect = false
 let stopped = false
+/** A save was asked for while the gate was shut. Replayed after a confirmed hold. */
+let saveDue = false
 
 const fns = {
   syncRun: () => {},
@@ -25,6 +27,27 @@ export function markSuspect() { suspect = true }
 export function clearSuspect() { suspect = false }
 export function isSuspect() { return suspect }
 
+/** True while this tab may still be the holder and is only waiting on the resume check. */
+export function deferInput(): boolean {
+  return holding && suspect && !stopped
+}
+
+/** Remember an edit that arrived while suspect, instead of dropping its save. */
+export function noteDeferredSave() { saveDue = true }
+
+/** Drop a deferred save when the hold is lost. Do not write it. */
+export function dropDeferredSave() { saveDue = false }
+
+/**
+ * After confirmStillHolder() returns true: write every list now, including
+ * edits made while suspect and any debounced save that fired in that window.
+ */
+export function commitHeldEdits() {
+  if (!writable()) return
+  saveDue = false
+  fns.persist()
+}
+
 /** The live sync run, the debounced save, and the photo pump register here. */
 export function bindWrites(next: Partial<typeof fns>) {
   if (next.syncRun) fns.syncRun = next.syncRun
@@ -40,7 +63,11 @@ export function storageSync() {
 
 /** Debounced collection save. */
 export function pendingSave() {
-  if (!writable()) return
+  if (!writable()) {
+    saveDue = true
+    return
+  }
+  saveDue = false
   fns.persist()
 }
 
@@ -54,6 +81,7 @@ export function resetWriteGate() {
   holding = false
   suspect = false
   stopped = false
+  saveDue = false
   fns.syncRun = () => {}
   fns.persist = () => {}
   fns.photoPump = () => {}
