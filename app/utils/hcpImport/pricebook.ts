@@ -97,7 +97,7 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
   const rows = parseCsv(csvText ?? '')
   if (rows.length === 0) return { items: [], warnings: ['The file is empty.'] }
 
-  const headers = rows[0].map(h => h.trim())
+  const headers = (rows[0] ?? []).map(h => h.trim())
   const kind = detectKind(headers)
   const cols: Partial<Record<Field, number>> = {}
   const unknown: string[] = []
