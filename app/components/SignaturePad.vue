@@ -64,6 +64,6 @@ defineExpose({
 <style scoped>
 .sig {
   width: 100%; height: 170px; display: block; touch-action: none;
-  border: 1px dashed var(--ink-3); border-radius: 12px; background: #fbfcfd;
+  border: 1px dashed var(--ink-3); border-radius: var(--qm-radius-md); background: var(--color-surface-variant);
 }
 </style>

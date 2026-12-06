@@ -13,7 +13,7 @@ import { uid, lineFromCatalog } from './helpers'
 export const seedSettings = (): Settings => ({
   businessName: 'TrueSafe Garage Door Repair',
   phone: '469-238-1831',
-  email: 'andrewjwhitework@gmail.com',
+  email: 'office@example.com',
   website: 'truesafegaragedoors.com',
   license: '',
   preparedBy: 'Andrew White',
@@ -26,6 +26,7 @@ export const seedSettings = (): Settings => ({
   nextNumber: 1001,
   nextInvoiceNumber: 1001,
   showMargins: true,
+  closedDays: [0],
 })
 
 export const seedCatalog = (): CatalogItem[] => [

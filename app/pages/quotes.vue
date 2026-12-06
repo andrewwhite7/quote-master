@@ -1,0 +1,185 @@
+<script setup lang="ts">
+import type { Quote, QuoteStatus } from '~/utils/types'
+import { money, optionTotal, quoteDate } from '~/utils/helpers'
+import { isExpired } from '~/utils/expiry'
+import { QUOTE_STATUS } from '~/utils/status'
+
+const { state, newQuote, deleteQuote } = useStore()
+const { can } = useSession()
+const route = useRoute()
+const router = useRouter()
+const { show } = useAppToast()
+const editing = ref(false)
+const pendingDelete = ref<Quote | null>(null)
+
+function remove(q: Quote) {
+  pendingDelete.value = q
+}
+function confirmRemove() {
+  const q = pendingDelete.value
+  if (!q) return
+  pendingDelete.value = null
+  const undo = deleteQuote(q.id)
+  show(`Quote #${q.number} deleted`, { label: 'Undo', run: undo })
+  if (!state.quotes.length) editing.value = false
+}
+
+const FILTERS = ['all', 'draft', 'sent', 'approved', 'declined'] as const
+const search = ref('')
+// "Waiting on customer" on Today opens this list filtered to Sent.
+const filter = ref<QuoteStatus | 'all'>(FILTERS.includes(route.query.status as never) ? route.query.status as QuoteStatus : 'all')
+// The address follows the filter, so Back and reload keep what you picked.
+watch(filter, (f) => router.replace({ query: { ...route.query, status: f === 'all' ? undefined : f } }))
+const choosing = ref(route.query.new === '1')
+if (route.query.new) router.replace({ query: { ...route.query, new: undefined } })
+
+const quotes = computed(() => {
+  const s = search.value.trim().toLowerCase()
+  return state.quotes.filter((q) =>
+    (filter.value === 'all' || q.status === filter.value)
+    && (!s || [q.customer.name, q.customer.address, q.title, String(q.number)].some((x) => x.toLowerCase().includes(s))))
+})
+
+function range(q: Quote) {
+  if (q.approval) return money(q.approval.total)
+  const t = q.options.map(optionTotal)
+  if (!t.length) return '-'
+  const lo = Math.min(...t), hi = Math.max(...t)
+  return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
+}
+// Sent or draft past its valid-until date shows as Expired (same rule as the editor).
+const badge = (q: Quote) => !q.approval && (q.status === 'draft' || q.status === 'sent') && isExpired(q.createdAt, state.settings.validDays)
+  ? QUOTE_STATUS.expired : QUOTE_STATUS[q.status]
+const counts = computed(() => {
+  const c: Record<string, number> = { all: state.quotes.length }
+  for (const q of state.quotes) c[q.status] = (c[q.status] ?? 0) + 1
+  return c
+})
+const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
+
+// Nothing is created until "Create quote": tapping a template and then
+// changing your mind (Back / Cancel / swipe the sheet away) leaves no draft.
+const picked = ref<string | null | undefined>(undefined)
+function startPicked() {
+  if (picked.value === undefined) return
+  const q = newQuote(picked.value ?? undefined)
+  choosing.value = false
+  picked.value = undefined
+  router.push(`/q/${q.id}`)
+}
+watch(choosing, (open) => { if (!open) picked.value = undefined })
+</script>
+
+<template>
+  <div>
+    <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
+      <div class="row">
+        <h1 class="large-title" style="flex:1">Quotes</h1>
+        <UButton size="xl" icon="i-lucide-plus" class="new" @click="choosing = true">New quote</UButton>
+      </div>
+
+      <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, address or quote #" class="w-full" />
+      <div class="pills" style="margin:12px 0 14px" role="group" aria-label="Show">
+        <button v-for="f in FILTERS" :key="f" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">
+          <span class="f-label">{{ f }}</span><span class="f-n tabular">{{ counts[f] ?? 0 }}</span>
+        </button>
+      </div>
+
+      <EmptyState v-if="!state.quotes.length" icon="i-lucide-file-text" title="Write your first quote">
+        Pick a template and your good / better / best options load in one tap.
+        <template #action><UButton size="xl" icon="i-lucide-plus" @click="choosing = true">New quote</UButton></template>
+      </EmptyState>
+      <div v-else-if="!quotes.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No quotes match.</div>
+
+      <template v-else>
+        <div class="row list-head">
+          <span class="muted" style="font-size:13px">{{ editing ? 'Tap − to delete' : 'Swipe left on a quote to delete' }}</span>
+          <span class="spacer" />
+          <button class="btn ghost sm" @click="editing = !editing">{{ editing ? 'Done' : 'Edit' }}</button>
+        </div>
+        <div class="list">
+          <div v-for="q in quotes" :key="q.id" class="qline" :class="{ editing }">
+            <button v-if="editing" class="minus" :aria-label="`Delete quote ${q.number}`" @click="remove(q)">−</button>
+            <SwipeRow :to="`/q/${q.id}`" style="flex:1;min-width:0" @action="remove(q)">
+              <span class="avatar" :class="q.status">{{ initials(q.customer.name) }}</span>
+              <span class="grow">
+                <strong class="ellipsis" style="display:block">{{ q.customer.name || 'No name yet' }}</strong>
+                <div class="sub">#{{ q.number }} · {{ q.title }} · {{ quoteDate(q) }}</div>
+              </span>
+              <span style="text-align:right">
+                <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
+                <UBadge v-if="q.status === 'sent' && state.activity[q.id]?.views" color="info" variant="subtle" size="md" icon="i-lucide-eye" class="mt-1 whitespace-nowrap">Viewed {{ state.activity[q.id]!.views }}×</UBadge>
+                <StatusBadge v-else :status="badge(q)" class="mt-1" />
+              </span>
+            </SwipeRow>
+          </div>
+        </div>
+      </template>
+
+      <NuxtLink to="/deleted" class="btn ghost block" style="margin-top:14px"><UIcon name="i-lucide-trash-2" class="size-5" /> Recently deleted</NuxtLink>
+    </div>
+
+    <div v-if="pendingDelete" class="sheet-backdrop" @click.self="pendingDelete = null">
+      <div class="sheet" role="alertdialog" aria-labelledby="delete-quote-list-h">
+        <div class="grab" />
+        <h2 id="delete-quote-list-h">Delete quote #{{ pendingDelete.number }}?</h2>
+        <p>The quote will move to Recently deleted. Signed agreements and completed work are not affected.</p>
+        <button class="btn danger block" style="min-height:54px" @click="confirmRemove">Delete quote</button>
+        <button class="btn block" style="margin-top:8px" @click="pendingDelete = null">Keep quote</button>
+      </div>
+    </div>
+
+    <div v-if="choosing" class="sheet-backdrop" @click.self="choosing = false">
+      <div class="sheet">
+        <div class="grab" />
+        <div class="sheet-head"><h2>New quote</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
+        <div class="tpls">
+          <button v-for="t in state.templates" :key="t.id" class="tpl" :class="{ picked: picked === t.id }" :aria-pressed="picked === t.id" @click="picked = t.id">
+            <span class="tpl-cat">{{ t.category }}</span>
+            <strong>{{ t.name }}</strong>
+            <span class="muted">{{ t.options.length }} option{{ t.options.length === 1 ? '' : 's' }}<template v-if="t.options.length"> · from {{ money(Math.min(...t.options.map(optionTotal))) }}</template></span>
+          </button>
+          <button class="tpl blank" :class="{ picked: picked === null }" :aria-pressed="picked === null" @click="picked = null">
+            <span class="tpl-cat">Blank</span>
+            <strong>Start from scratch</strong>
+            <span class="muted">Build options from your pricebook</span>
+          </button>
+        </div>
+        <div v-if="picked !== undefined" class="pick-foot">
+          <span class="muted grow">{{ picked === null ? 'Blank quote' : state.templates.find((t) => t.id === picked)?.name }}</span>
+          <button class="btn" @click="choosing = false">Cancel</button>
+          <button class="btn primary" @click="startPicked">Create quote</button>
+        </div>
+        <p v-else class="muted" style="margin:12px 4px 0;font-size:14px">Pick a template, then Create quote. Nothing is saved until then.</p>
+        <NuxtLink v-if="can.manage" to="/pricebook?tab=templates" class="btn ghost block" style="margin-top:8px">Manage templates</NuxtLink>
+      </div>
+    </div>
+  </div>
+</template>
+
+
+<style scoped>
+.new { flex: 0 0 auto; }
+.f-n { margin-left: 6px; font-size: var(--qm-text-xs); opacity: .75; }
+.no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; }
+.list-head { margin: -4px 2px 6px; }
+.qline { display: flex; align-items: stretch; background: var(--color-surface); border-bottom: 1px solid var(--line-2); }
+.qline:last-child { border-bottom: 0; }
+.minus { flex: 0 0 52px; border: 0; background: var(--color-surface); display: grid; place-items: center; padding: 0; font-size: 0; }
+.minus::before { content: "−"; width: 26px; height: 26px; border-radius: 50%; background: var(--red); color: var(--color-on-primary); font-size: var(--qm-text-2xl); font-weight: 700; line-height: 25px; text-align: center; }
+.avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: var(--text-body); background: var(--navy-soft); color: var(--navy); }
+.avatar.approved { background: var(--green-soft); color: var(--green); }
+.avatar.sent { background: var(--info-soft); color: var(--info); }
+.avatar.declined { background: var(--red-soft); color: var(--red); }
+.hero-ico { width: 56px; height: 56px; border-radius: var(--qm-radius-lg); background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-size: var(--qm-text-3xl); margin: 0 auto 14px; }
+.tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.tpl { display: grid; gap: 4px; text-align: left; padding: 16px; border-radius: var(--qm-radius-lg); border: 1px solid var(--line); background: var(--color-surface); min-height: 110px; align-content: start; }
+.tpl:active { border-color: var(--blue); background: var(--blue-soft); }
+.tpl strong { font-size: var(--qm-text-lg); }
+.tpl .muted { font-size: var(--qm-text-sm); }
+.tpl-cat { font-size: var(--qm-text-xs); font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); }
+.tpl.blank { border-style: dashed; background: var(--bg); }
+.tpl.picked { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.pick-foot { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.pick-foot .grow { flex: 1; min-width: 0; font-weight: 600; }
+</style>

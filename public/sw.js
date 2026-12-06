@@ -4,16 +4,32 @@
 //   stale shell from an old deploy points at page chunks that no longer exist.
 //   The SPA router handles the actual route.
 // - /_nuxt/* files are content-hashed, so cache-first is always correct.
-// Bump VERSION only if the caching strategy itself changes.
-const VERSION = 'v1'
-const CACHE = `qm-${VERSION}`
+// - The built app is pre-cached at install so every route works offline.
+//   The per-deploy build id is appended when the app registers this file, so
+//   each deploy gets a fresh cache and the browser notices the new worker.
+const BUILD = new URL(self.location.href).searchParams.get('v') || 'v3'
+const CACHE = `qm-${BUILD}`
 const SHELL = '/'
+const PRECACHE = '/precache-manifest.json'
 // Pages the server answers itself (not the app). Never answer these with the
 // cached app: the request has to reach the server.
-const SERVER_PAGES = ['/qa-login']
+const SERVER_PAGES = ['/qa-login', '/dev-login']
+// "Which build is deployed" files: always straight from the network, and never
+// answered with the app shell (that showed the app's 404 page instead).
+const NETWORK_ONLY = ['/version.json', '/precache-manifest.json']
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll([SHELL, '/manifest.webmanifest', '/icon.svg'])))
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE)
+    let assets = []
+    try {
+      const r = await fetch(`${PRECACHE}?v=${encodeURIComponent(BUILD)}`, { cache: 'no-store' })
+      if (r.ok) assets = (await r.json()).assets ?? []
+    } catch {
+      // Fall back to the shell; runtime caching still fills in visited assets.
+    }
+    await cache.addAll([...new Set([SHELL, '/manifest.webmanifest', '/icon.svg', ...assets])])
+  })())
   self.skipWaiting()
 })
 
@@ -30,12 +46,21 @@ self.addEventListener('fetch', (e) => {
   // /_nuxt/builds/ holds the "which version is deployed" file: never cache it.
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/_nuxt/builds/')) return
 
-  if (SERVER_PAGES.includes(url.pathname)) return
+  if (SERVER_PAGES.includes(url.pathname) || NETWORK_ONLY.includes(url.pathname)) return
+  // App routes never end in a file extension; a file opened directly goes to the server.
+  if (req.mode === 'navigate' && /\.[a-z0-9]+$/i.test(url.pathname)) return
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
       const cache = await caches.open(CACHE)
-      const fresh = fetch(SHELL, { cache: 'no-store' })
-        .then((r) => { if (r.ok) cache.put(SHELL, r.clone()); return r.ok ? r : null })
+      // Forward the navigation itself. fetch("/") is a subresource, and Vercel
+      // skew protection answers it from the __vdpl deployment, so a reload
+      // stayed on the build already open. A document request is not pinned.
+      // redirect:'manual' on a navigate request: a redirect is an opaqueredirect (not ok) and falls back to the cached shell.
+      const fresh = fetch(req)
+        .then((r) => {
+          if (r.ok) cache.put(SHELL, r.clone()).catch(() => {})
+          return r.ok ? r : null
+        })
         .catch(() => null)
       const timeout = new Promise((res) => setTimeout(() => res(null), 1500))
       const first = await Promise.race([fresh, timeout])

@@ -21,3 +21,6 @@ e2e/.auth
 e2e/.outbox
 playwright-report
 test-results
+
+# Written by scripts/write-version.mjs before each build
+/public/version.json

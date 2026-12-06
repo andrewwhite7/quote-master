@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Not a real link: /view only works as /view#<quote>. Someone typed or
 // trimmed one (e.g. /view/<quote id>). Say so instead of a bare 404.
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 useHead({ title: 'Quote link didn’t open' })
 </script>
 <template>
