@@ -1,0 +1,105 @@
+// Two tabs share one origin's localStorage. Each used to keep its own copy of
+// every collection and write the whole list, so one tab's save erased the
+// other's. QA sandbox company only, via the shared throwaway-company fixtures.
+import type { Page } from '@playwright/test'
+import { test, expect, admin, newQuote, dbQuote } from './fixtures'
+
+async function customerRow(orgId: string, id: string) {
+  const { data } = await admin.from('customers').select('data, updated_at').eq('org_id', orgId).eq('id', id).maybeSingle()
+  return data
+}
+
+const OFFLINE_ROUTE = '**/*'
+
+/** Offline for this page only, so the other tab in the same context can still reach the server. */
+async function setPageOffline(page: Page, offline: boolean) {
+  await page.unroute(OFFLINE_ROUTE).catch(() => {})
+  await page.evaluate((off) => {
+    const w = window as unknown as { __qmOnLine?: boolean }
+    try {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => w.__qmOnLine !== false })
+    } catch { /* some engines keep onLine non-configurable; aborted fetches still fail the sync */ }
+    w.__qmOnLine = !off
+    window.dispatchEvent(new Event(off ? 'offline' : 'online'))
+  }, offline)
+  if (!offline) return
+  await page.route(OFFLINE_ROUTE, (route) => {
+    const url = route.request().url()
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url)) return route.continue()
+    return route.abort('internetdisconnected')
+  })
+}
+
+test('an offline edit survives a second tab and uploads after reconnect', async ({ page, context, team }) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Offline Tab A')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Offline Tab A')
+
+  const b = await context.newPage()
+  await b.addInitScript((org: string) => {
+    const orig = localStorage.setItem.bind(localStorage)
+    const writes: string[] = []
+    localStorage.setItem = (key: string, value: string) => {
+      if (key.startsWith(`qm.${org}.`) && !key.endsWith('.leader') && !key.endsWith('.handoff')) writes.push(key)
+      return orig(key, value)
+    }
+    ;(window as unknown as { __qmWrites?: string[] }).__qmWrites = writes
+  }, team.orgId)
+  await b.goto('/quotes')
+  await expect(b.getByRole('alertdialog', { name: 'SquatchFlow is open in another tab' })).toBeVisible()
+
+  await setPageOffline(page, true)
+  await page.locator('#q-note').fill('offline note from A')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText(/uploads when there's signal/)).toBeVisible()
+  // Long enough for a debounced full-list save, if the paused tab were a writer.
+  await b.waitForTimeout(1500)
+  expect(await b.evaluate(() => (window as unknown as { __qmWrites?: string[] }).__qmWrites ?? [])).toEqual([])
+  expect(await page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('offline note from A')
+
+  await setPageOffline(page, false)
+  await page.reload()
+  await expect.poll(() => page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('offline note from A')
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await b.evaluate(() => dispatchEvent(new Event('online')))
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 20_000 }).toContain('offline note from A')
+})
+
+test('an online edit in the other tab survives the offline tab reconnecting and reloading', async ({ page, context, team }) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Notes Race')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await customerRow(team.orgId, `c_${id}`))?.data.name).toBe('Notes Race')
+
+  // DevTools "Offline" is per tab. The context flag would take the server away from B too.
+  await setPageOffline(page, true)
+  await page.locator('#q-note').fill('offline note from A')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText(/uploads when there's signal/)).toBeVisible()
+
+  const b = await context.newPage()
+  await b.goto(`/customers/c_${id}`)
+  await expect(b.getByRole('alertdialog', { name: 'SquatchFlow is open in another tab' })).toBeVisible()
+  // B cannot type the note until it is the writer. Taking over flushes A's quote first.
+  await b.getByRole('button', { name: 'Use here' }).click()
+  const notes = b.getByLabel(/Notes/)
+  await expect(notes).toBeVisible()
+  await notes.fill('gate code 2205')
+  await b.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(b.getByText('Saved', { exact: true })).toBeVisible()
+  await expect.poll(async () => (await customerRow(team.orgId, `c_${id}`))?.data.notes, { timeout: 15_000 }).toBe('gate code 2205')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 15_000 }).toContain('offline note from A')
+
+  await page.waitForTimeout(1200)
+  const before = (await customerRow(team.orgId, `c_${id}`))!
+  expect(before.data.notes).toBe('gate code 2205')
+
+  // A comes back and reloads, the same moment QA saw it upload a blank customer.
+  await setPageOffline(page, false)
+  await page.reload()
+  await page.waitForTimeout(3000)
+  const after = (await customerRow(team.orgId, `c_${id}`))!
+  expect(after.data.notes).toBe('gate code 2205')
+  expect(after.updated_at).toBe(before.updated_at)
+  expect((await dbQuote(team.orgId, id))?.data.note).toContain('offline note from A')
+})

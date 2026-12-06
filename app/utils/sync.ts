@@ -74,7 +74,6 @@ const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'equipment', 
  * hanging forever, and a hung request would block every sync after it (they
  * run one at a time) until the app is restarted.
  */
-const limit = () => AbortSignal.timeout(20_000)
 
 export interface SyncStatus {
   state: 'idle' | 'syncing' | 'offline' | 'error'
@@ -180,6 +179,13 @@ export class Sync {
   private again = false
   /** Retries after a skipped (out-of-date) upload, this run. */
   private staleRetries = 0
+  /** Stale-revision retries gave up and left records dirty. Retry once the run goes idle. */
+  private staleLeftover = false
+  /** Sign-out, tab handoff, or the document going away: don't start or finish another push. */
+  private stopped = false
+  /** Handoff in progress: let the current run finish, but don't start the next one. */
+  private pausing = false
+  private ac = new AbortController()
   /**
    * The server copy each record here is based on, as JSON: the common
    * starting point when two devices' changes are combined. Memory only; after
@@ -250,6 +256,7 @@ export class Sync {
 
   /** Upload soon (debounced). Call after any local change. */
   changed() {
+    if (this.stopped) return
     // Anything that vanished from a list since last time was deleted here.
     for (const table of ALL) {
       const now = new Set((this.list(table) as Item[]).map((x) => x.id))
@@ -262,13 +269,53 @@ export class Sync {
     }
     this.saveMeta()
     this.status.pending = this.countDirty()
-    if (!this.status.pending) return
+    if (this.pausing || !this.status.pending) return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.run(), 1200)
   }
 
+  /**
+   * Write lists and the sync log now, from this same memory. Every save goes
+   * through here (not a single list on its own): a list saved under another
+   * tab's newer log looks like a local edit, and the next reload uploads it
+   * over the server.
+   */
+  persist() {
+    if (this.stopped) return
+    this.saveMeta()
+  }
+
+  /** Let the current run finish, and don't start another until stop() or a new Sync. */
+  pause() {
+    this.pausing = true
+    clearTimeout(this.timer)
+    clearTimeout(this.retryTimer)
+  }
+
+  /** Resolves when no run is in flight. */
+  drain(): Promise<void> {
+    return this.running ?? Promise.resolve()
+  }
+
+  /** Drop timers and abort the request in flight. The page is leaving or no longer the writer. */
+  stop() {
+    this.stopped = true
+    this.pausing = true
+    clearTimeout(this.timer)
+    clearTimeout(this.retryTimer)
+    this.ac.abort()
+  }
+
+  private limit() {
+    if (this.stopped) return AbortSignal.abort()
+    const timeout = AbortSignal.timeout(20_000)
+    return typeof AbortSignal.any === 'function' ? AbortSignal.any([timeout, this.ac.signal]) : timeout
+  }
+
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
   run(): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    if (this.pausing) return this.running ?? Promise.resolve()
     if (this.running) { this.again = true; return this.running }
     // The body must not start until `running` is set. When offline it would
     // finish instantly, its cleanup would run first, and `running` would then
@@ -285,16 +332,20 @@ export class Sync {
       try {
         do {
           this.again = false
+          if (this.stopped) return
           if (!navigator.onLine) { this.status.state = 'offline'; return }
           this.status.state = 'syncing'
           await this.pull()
+          if (this.stopped) return
           await this.push()
+          if (this.stopped) return
           this.status.state = 'idle'
           this.status.error = ''
           this.status.lastSynced = new Date().toISOString()
           localStorage.setItem(this.metaKey + '.at', this.status.lastSynced)
         } while (this.again)
       } catch (e) {
+        if (this.stopped || (e as Error)?.name === 'AbortError') return
         const msg = (e as Error)?.message ?? String(e)
         const offline = !navigator.onLine || /fetch|network|load failed/i.test(msg)
         this.status.state = offline ? 'offline' : 'error'
@@ -302,7 +353,7 @@ export class Sync {
       } finally {
         this.status.pending = this.countDirty()
         this.running = null
-        this.scheduleRetry()
+        if (!this.stopped && !this.pausing) this.scheduleRetry()
       }
     }
   }
@@ -316,7 +367,19 @@ export class Sync {
    */
   private scheduleRetry() {
     clearTimeout(this.retryTimer)
-    if (this.status.state === 'idle' || !this.status.pending) { this.retryDelay = 3000; return }
+    if (!this.status.pending) { this.staleLeftover = false; this.retryDelay = 3000; return }
+    // Stale-revision retries stop after three passes and the run ends idle,
+    // which used to skip the retry entirely. Those records are still dirty:
+    // pick them up on the next tick, then back off so a row the server keeps
+    // skipping can't spin.
+    if (this.staleLeftover) {
+      this.staleLeftover = false
+      const delay = this.retryDelay === 3000 ? 0 : this.retryDelay
+      this.retryTimer = setTimeout(() => this.run(), delay)
+      this.retryDelay = Math.min(Math.max(this.retryDelay, 3000) * 2, 60_000)
+      return
+    }
+    if (this.status.state === 'idle') { this.retryDelay = 3000; return }
     this.retryTimer = setTimeout(() => this.run(), this.retryDelay)
     this.retryDelay = Math.min(this.retryDelay * 2, 60_000)
   }
@@ -334,7 +397,7 @@ export class Sync {
 
     // Company settings + quote counter
     const { data: org, error: orgErr } = await this.db.from('organizations')
-      .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(limit()).single()
+      .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(this.limit()).single()
     if (orgErr) throw orgErr
     this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
     this.s.settings.nextInvoiceNumber = Math.max(this.s.settings.nextInvoiceNumber || 0, org.next_invoice_number ?? 0)
@@ -353,23 +416,23 @@ export class Sync {
       let rows: Array<{ id: string, data: Item, deleted: boolean, updated_at: string, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>
       let error: { message?: string } | null
       if (!this.canManage && table === 'quotes') {
-        const result = await this.db.rpc('tech_quote_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        const result = await this.db.rpc('tech_quote_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
         rows = (result.data ?? []) as typeof rows
         error = result.error
       } else if (!this.canManage && table === 'jobs') {
-        const result = await this.db.rpc('tech_job_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        const result = await this.db.rpc('tech_job_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
         rows = (result.data ?? []) as typeof rows
         error = result.error
       } else if (!this.canManage && table === 'catalog_items') {
-        const result = await this.db.rpc('tech_catalog_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        const result = await this.db.rpc('tech_catalog_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
         rows = (result.data ?? []) as typeof rows
         error = result.error
       } else if (!this.canManage && table === 'templates') {
-        const result = await this.db.rpc('tech_template_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(limit())
+        const result = await this.db.rpc('tech_template_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
         rows = (result.data ?? []) as typeof rows
         error = result.error
       } else {
-        let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(limit())
+        let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(this.limit())
         if (overlap) query = query.gte('updated_at', overlap)
         const result = await query
         rows = (result.data ?? []) as typeof rows
@@ -476,7 +539,9 @@ export class Sync {
   // ------------------------------------------------------------ push
 
   private async push() {
+    if (this.stopped) return
     for (const table of ORDER) {
+      if (this.stopped) return
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
@@ -504,7 +569,7 @@ export class Sync {
           for (const row of rows) {
             const result = await this.db.rpc('tech_upsert_quote', {
               p_org_id: this.orgId, p_id: row.id, p_number: (row as { number?: number }).number ?? null, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
-            }).abortSignal(limit())
+            }).abortSignal(this.limit())
             if (result.error) { error = result.error; break }
             data.push(...((result.data ?? []) as typeof data))
           }
@@ -512,12 +577,12 @@ export class Sync {
           for (const row of rows) {
             const result = await this.db.rpc('tech_upsert_job', {
               p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
-            }).abortSignal(limit())
+            }).abortSignal(this.limit())
             if (result.error) { error = result.error; break }
             data.push(...((result.data ?? []) as typeof data))
           }
         } else {
-          const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
+          const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(this.limit())
             .select(table === 'quotes' || table === 'invoices' ? 'id, number, data, rev' : hasRev(table) ? 'id, rev' : 'id')
           data = (result.data ?? []) as unknown as typeof data
           error = result.error
@@ -533,6 +598,8 @@ export class Sync {
           this.again = true
           const since = this.meta.lastPull[table]
           if (since) this.meta.lastPull[table] = new Date(Date.parse(since) - 120_000).toISOString()
+        } else if (skipped.length) {
+          this.staleLeftover = true
         }
         for (const r of data) {
           if (hasRev(table) && r.rev != null) {
@@ -574,11 +641,11 @@ export class Sync {
       if (removed.length) {
         let error: { message?: string } | null = null
         if (!this.canManage && table === 'quotes') {
-          error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
+          error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: removed }).abortSignal(this.limit())).error
         } else if (!this.canManage && table === 'jobs') {
-          error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: removed }).abortSignal(limit())).error
+          error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: removed }).abortSignal(this.limit())).error
         } else {
-          error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())).error
+          error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(this.limit())).error
         }
         if (error) throw error
         const t = this.tombs(table)
@@ -597,7 +664,7 @@ export class Sync {
       const company = this.companySettings()
       const f = fp(JSON.stringify(company))
       if (f !== this.meta.settings) {
-        const { error } = await this.db.from('organizations').update({ settings: company }).eq('id', this.orgId).abortSignal(limit())
+        const { error } = await this.db.from('organizations').update({ settings: company }).eq('id', this.orgId).abortSignal(this.limit())
         if (error) throw error
         this.meta.settings = f
       }
@@ -669,8 +736,12 @@ export class Sync {
   }
 
   private saveMeta() {
-    // Data first, then the log that describes it, so they can never disagree
-    // in the dangerous direction if the app is closed in between.
+    // Data first, then the log that describes it, in the same turn. Two ways
+    // they can disagree, and both lose data: the log ahead of the lists looks
+    // like deletions; lists from this tab under a log another tab just wrote
+    // look like edits, so a reload uploads records this device never changed
+    // (a customer's notes wiped by a quote sync). Callers must not write a
+    // list without coming through here.
     this.flush()
     localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
   }

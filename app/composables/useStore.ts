@@ -1,4 +1,4 @@
-import { reactive, readonly, ref, watch, toRaw } from 'vue'
+import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal } from '~/utils/helpers'
@@ -6,7 +6,9 @@ import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
+import { claimTab, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
 import type { Membership } from './useSession'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 // The app reads and writes a local copy of the company's data (localStorage,
 // one key per collection, per company), so everything is instant and works
@@ -36,6 +38,13 @@ let openQuoteId = ''
 export function setOpenQuote(id: string) { openQuoteId = id }
 let currentOrg = ''
 let currentRole: Membership['role'] | '' = ''
+/** This tab holds the company lock and is the only one allowed to write. */
+let holding = false
+let generation = 0
+let lastMembership: Membership | null = null
+let inflight: Promise<void> | null = null
+let inflightKey = ''
+let lifeHooked = false
 const stops: Array<() => void> = []
 
 const keyFor = (org: string, k: string) => `qm.${org}.${k}`
@@ -57,13 +66,71 @@ function read<T>(key: string): T | null {
  */
 const confirmed = ref(true)
 
-/** Set up (or switch to) the local store and sync for a company. Called after sign-in. */
-export function initStore(m: Membership) {
-  if (state && currentOrg === m.orgId && currentRole === m.role) return
-  if (state && currentOrg === m.orgId && m.role === 'tech') sanitizeTechState(state)
-  closeStore()
+function ensureLife() {
+  if (lifeHooked || typeof window === 'undefined') return
+  lifeHooked = true
+  // Coming back from the back-forward cache: claim again if this page gave
+  // the lock up when it was frozen and nobody else is queued.
+  addEventListener('pageshow', () => {
+    const m = lastMembership
+    if (!m || holding || tabClaimPending()) return
+    void initStore(m)
+  })
+}
+
+/**
+ * Set up (or switch to) the local store and sync for a company. Called after sign-in.
+ * Only the tab that holds this company's lock loads the lists and writes them.
+ */
+export function initStore(m: Membership): Promise<void> {
+  ensureLife()
+  const key = `${m.orgId}:${m.role}`
+  if (state && holding && currentOrg === m.orgId && currentRole === m.role) return Promise.resolve()
+  if (!state && otherTab.value && currentOrg === m.orgId && currentRole === m.role && tabClaimPending()) return Promise.resolve()
+  if (inflight && inflightKey === key) return inflight
+  inflightKey = key
+  const run = doInit(m).finally(() => { if (inflightKey === key) inflight = null })
+  inflight = run
+  return run
+}
+
+async function doInit(m: Membership) {
+  const gen = ++generation
+  const db = useSupabaseClient()
+  if (state && currentOrg === m.orgId && m.role === 'tech' && currentRole !== 'tech') {
+    sanitizeTechState(state)
+    sync?.persist()
+  }
+  detach(false)
+  releaseTabLock()
+  if (gen !== generation) return
   currentOrg = m.orgId
   currentRole = m.role
+  lastMembership = m
+
+  await claimTab(m.orgId, {
+    onGranted: () => { if (gen === generation) begin(m, db, gen) },
+    onLost: async () => {
+      if (gen !== generation) return
+      // Finish the upload already in flight, then let the screen unmount
+      // (it may still touch a quote) and write that final copy before the
+      // other tab reads storage.
+      if (sync) { sync.pause(); await sync.drain() }
+      if (gen !== generation) return
+      otherTab.value = true
+      await nextTick()
+      if (gen !== generation) return
+      if (holding) sync?.persist()
+      detach(false)
+      otherTab.value = true
+    },
+  })
+}
+
+/** Load from storage and start sync. Only called while this tab holds the lock. */
+function begin(m: Membership, db: SupabaseClient, gen: number) {
+  if (gen !== generation || (state && holding)) return
+  holding = true
   const k = (c: string) => keyFor(m.orgId, c)
   const who = `${m.userId}:${m.role}`
   confirmed.value = localStorage.getItem(k('syncedFor')) === who
@@ -96,33 +163,38 @@ export function initStore(m: Membership) {
   stops.push(watch(() => s.settings.brand, applyBrand, { immediate: true }))
 
   const canManage = m.role === 'owner' || m.role === 'admin'
-  const saveAll = () => { for (const c of COLLECTIONS) localStorage.setItem(k(c), JSON.stringify(toRaw(s[c]))) }
-  sync = new Sync(useSupabaseClient(), m.orgId, canManage, s, k('sync'), () => {
+  // Lists and the sync log go out together. A list written on its own can sit
+  // under another tab's newer log, and the next reload uploads records this
+  // tab never edited.
+  const saveAll = () => {
+    if (!holding) return
+    for (const c of COLLECTIONS) localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
+  }
+  sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
   }, saveAll)
   const syncer = sync
   stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
-    if (!at || at === before) return
+    if (!at || at === before || !holding) return
     confirmed.value = true
     localStorage.setItem(k('syncedFor'), who)
   }))
 
   for (const c of COLLECTIONS) {
     let t: ReturnType<typeof setTimeout> | undefined
-    const save = () => localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
+    const save = () => { if (holding) sync?.persist() }
     stops.push(watch(() => s[c], () => {
+      if (!holding) return
       clearTimeout(t)
       t = setTimeout(save, 250)
       sync?.changed()
     }, { deep: true, immediate: true }))
   }
-  // Another tab of the app on this device saved (e.g. Present opened in a
-  // second tab and signed there). Each tab keeps its own copy and saves the
-  // whole list, so without this the other tab's next save would write over a
-  // signature or payment that hadn't uploaded yet. Take them in, then upload.
+  // A signature or payment can land in storage as the lock moves (Present
+  // taken over in the other tab). Fold it into this copy, then upload.
   const onStorage = (e: StorageEvent) => {
-    if (!e.newValue || (e.key !== k('quotes') && e.key !== k('invoices'))) return
+    if (!holding || !e.newValue || (e.key !== k('quotes') && e.key !== k('invoices'))) return
     let theirs: Array<{ id: string }>
     try { theirs = JSON.parse(e.newValue) } catch { return }
     let took = false
@@ -143,15 +215,30 @@ export function initStore(m: Membership) {
   }
   addEventListener('storage', onStorage)
   stops.push(() => removeEventListener('storage', onStorage))
-  // Flush pending writes if the app is backgrounded or closed mid-edit.
-  const onHide = () => { if (document.visibilityState === 'hidden') saveAll() }
-  addEventListener('pagehide', saveAll)
-  document.addEventListener('visibilitychange', onHide)
-  stops.push(() => { removeEventListener('pagehide', saveAll); document.removeEventListener('visibilitychange', onHide) })
+  // Background and close still save, and only from the tab that holds the lock.
+  const onVisHide = () => { if (holding && document.visibilityState === 'hidden') sync?.persist() }
+  const onPageHide = (e: PageTransitionEvent) => {
+    if (!holding) return
+    // bfcache keeps this JavaScript and, on some engines, the lock. Hand the
+    // lock off so a paused tab can take it. A normal close just saves: the
+    // lock dies with the document, and stopping sync here would leave a tab
+    // that only got pagehide (iOS backgrounding) unable to sync when it returns.
+    if (e.persisted) { void handoffTab(); return }
+    sync?.persist()
+  }
+  const onFreeze = () => { if (holding) void handoffTab() }
+  addEventListener('pagehide', onPageHide)
+  document.addEventListener('visibilitychange', onVisHide)
+  document.addEventListener('freeze', onFreeze)
+  stops.push(() => {
+    removeEventListener('pagehide', onPageHide)
+    document.removeEventListener('visibilitychange', onVisHide)
+    document.removeEventListener('freeze', onFreeze)
+  })
 
   // Pull other devices' changes: now, when the app comes back on screen, when
   // signal returns, and every minute while open.
-  const kick = () => { if (document.visibilityState === 'visible') sync?.run() }
+  const kick = () => { if (holding && document.visibilityState === 'visible') sync?.run() }
   document.addEventListener('visibilitychange', kick)
   addEventListener('online', kick)
   const every = setInterval(kick, 60_000)
@@ -162,17 +249,22 @@ export function initStore(m: Membership) {
   })
   // Quotes written before Customers existed (or on a device that hasn't seen
   // the customer yet) get linked to a saved customer. Runs after every sync.
-  const link = () => { linkUnsavedCustomers(s); settleJobs(s) }
+  const link = () => { if (!holding || !state) return; linkUnsavedCustomers(s); settleJobs(s) }
   stops.push(watch(() => sync?.status.lastSynced, link))
   sync.run().then(link)
+
+  if (gen !== generation) { detach(false); return }
+  // The screen mounts only after state exists, so useStore() doesn't throw.
+  otherTab.value = false
 
   // Ask the browser not to evict our data under storage pressure.
   navigator.storage?.persist?.()
 }
 
-/** Stop syncing (sign-out). With wipe, removes this company's data from the device. */
-export function closeStore(wipe = false) {
+function detach(wipe: boolean) {
+  holding = false
   stops.splice(0).forEach((f) => f())
+  sync?.stop()
   if (wipe && state) {
     for (const collection of ['quotes', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos'] as const) state[collection].splice(0)
     for (const id of Object.keys(state.activity)) delete state.activity[id]
@@ -183,8 +275,19 @@ export function closeStore(wipe = false) {
   state = null
   sync = null
   applyBrand(null)
+}
+
+/** Stop syncing (sign-out). With wipe, removes this company's data from the device. A paused tab never wipes: the holder owns what's stored. */
+export function closeStore(wipe = false) {
+  generation++
+  inflight = null
+  inflightKey = ''
+  detach(wipe && holding)
+  releaseTabLock()
+  otherTab.value = false
   currentOrg = ''
   currentRole = ''
+  lastMembership = null
 }
 
 /**
