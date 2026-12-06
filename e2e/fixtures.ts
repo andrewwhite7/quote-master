@@ -79,6 +79,12 @@ export async function submitCode(page: Page, code: string) {
   await page.getByRole('button', { name: 'Sign in' }).click()
 }
 
+/** Sundays ask before a job is scheduled. Confirm that when the sheet is up. */
+export async function confirmClosedDay(page: Page) {
+  const closedDay = page.getByRole('alertdialog').getByRole('button', { name: /anyway$/ })
+  if (await closedDay.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) await closedDay.click()
+}
+
 /** Sign in through the real login screen with a real one-time code. */
 export async function signIn(page: Page, email: string) {
   await stubCodeEmail(page)

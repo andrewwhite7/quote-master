@@ -2,7 +2,7 @@
 //   SCREENSHOT_DIR=design/before npx playwright test e2e/screenshots.spec.ts
 // Same data every time, so before/after images line up.
 import { mkdirSync } from 'node:fs'
-import { test, expect, newQuote } from './fixtures'
+import { test, expect, newQuote, confirmClosedDay } from './fixtures'
 
 const DIR = process.env.SCREENSHOT_DIR
 test.skip(!DIR, 'Set SCREENSHOT_DIR to capture design screenshots')
@@ -33,6 +33,7 @@ test('design screenshots', async ({ page }, info) => {
   await page.getByRole('spinbutton', { name: 'Price' }).last().fill('1149')
   await page.locator('#job-date').fill(day(new Date()))
   await page.getByRole('button', { name: 'Create job' }).click()
+  await confirmClosedDay(page)
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
   await shot('job')

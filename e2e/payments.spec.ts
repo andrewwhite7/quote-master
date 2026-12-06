@@ -3,7 +3,7 @@
 // cards and signs webhooks the way Stripe does. Nothing reaches Stripe.
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import type { Browser, Page } from '@playwright/test'
-import { test, expect, admin, customerPhone } from './fixtures'
+import { test, expect, admin, customerPhone, confirmClosedDay } from './fixtures'
 
 const STRIPE = 'http://localhost:3457'
 const rand = () => Math.random().toString(36).slice(2, 8)
@@ -62,10 +62,7 @@ async function invoiced(page: Page, price: number, email = '') {
   await page.locator('#job-date').fill(day(new Date()))
   if (email) await page.getByRole('checkbox', { name: /Send confirmation email/ }).uncheck()
   await page.getByRole('button', { name: 'Create job' }).click()
-  // On a closed day (Sundays by default) the form asks before scheduling.
-  // Confirm it, so these tests also pass when they happen to run on one.
-  const closedDay = page.getByRole('alertdialog').getByRole('button', { name: /anyway$/ })
-  if (await closedDay.waitFor({ timeout: 1500 }).then(() => true, () => false)) await closedDay.click()
+  await confirmClosedDay(page)
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()
