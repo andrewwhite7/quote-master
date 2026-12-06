@@ -63,11 +63,15 @@ export default defineNuxtConfig({
     // working offline with a saved session.
     redirect: false,
     types: false,
-    cookieOptions: { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: true },
+    // The e2e server is http://localhost. WebKit drops Secure cookies there, so
+    // the sign-in session never sticks and the browser stays on /login.
+    // Chromium keeps Secure cookies on localhost. Production builds leave this
+    // on; only `npm run test:e2e` sets E2E_HTTP.
+    cookieOptions: { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: process.env.E2E_HTTP !== '1' },
   },
 
   nitro: {
-    prerender: { routes: ['/'] },
+    prerender: { routes: ['/'], ignore: ['/dev-login'] },
     compressPublicAssets: false,
   },
 

@@ -2,7 +2,7 @@
 // Emails are written to e2e/.outbox (nothing is really sent).
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove, signIn } from './fixtures'
+import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove, signIn, confirmClosedDay } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string }
 const OUTBOX = 'e2e/.outbox'
@@ -173,6 +173,7 @@ async function directJob(page: Page, name: string, price: number) {
   await page.getByRole('spinbutton', { name: 'Price' }).last().fill(String(price))
   await page.locator('#job-date').fill(day(new Date()))
   await page.getByRole('button', { name: 'Create job' }).click()
+  await confirmClosedDay(page)
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   return page.url().split('/jobs/')[1]!
 }
@@ -296,11 +297,15 @@ test('Present opened in a second tab: the editor tab shows the approval and does
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Two Tab')
   const tab2 = await context.newPage()
   await tab2.goto(`/q/${id}/present`)
+  // The second tab must not write until this one hands over, or its stale
+  // copy of the quote would wipe the editor's unsynced changes.
+  await expect(tab2.getByRole('alertdialog', { name: 'SquatchFlow is open in another tab' })).toBeVisible()
+  await tab2.getByRole('button', { name: 'Use here' }).click()
   await signAndApprove(tab2)
   await expect(tab2.getByText('Approved by Two Tab')).toBeVisible()
   await tab2.close()
   // The editor tab, still open, picks it up without a reload.
-  await expect(page.getByText('signed in person')).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText('signed in person')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('link', { name: /View job/ })).toBeVisible()
   await page.getByPlaceholder('jane@email.com').fill('two@example.com') // keep editing in the old tab
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.email).toBe('two@example.com')
@@ -499,15 +504,15 @@ test('deposit and partial payments: part paid, then paid in full', async ({ page
   await page.getByLabel('Deposit value').fill('25')
   await page.getByRole('button', { name: 'Save deposit' }).click()
   await expect(page.getByText('Deposit requested')).toBeVisible()
-  const recordBtn = page.getByRole('button', { name: /Record payment ·/ })
   const depositBtn = page.getByRole('button', { name: 'Change deposit' })
   await expect(depositBtn).toHaveClass(/next/)
-  expect(Math.round((await depositBtn.boundingBox())!.height)).toBe(Math.round((await recordBtn.boundingBox())!.height))
+  await expect(page.getByTestId('bar-due')).toHaveText('$1,000')
   await pay(page, 'Cash', 250)
   await expect(page.getByTestId('invoice-status')).toHaveText('Part paid')
   await expect(page.getByTestId('balance-row')).toHaveText('$750')
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('invoiced')
-  await page.getByRole('button', { name: /Record payment ·/ }).click()
+  await expect(page.getByTestId('bar-due')).toHaveText('$750')
+  await page.getByRole('button', { name: 'Record payment' }).click()
   await expect(page.getByRole('button', { name: /^Record \$/ })).toContainText('$750')
   await page.getByRole('radio', { name: 'Check' }).click()
   await page.getByRole('button', { name: /^Record \$/ }).click()

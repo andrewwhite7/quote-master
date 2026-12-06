@@ -1,4 +1,4 @@
-import { test, expect, admin, newQuote, dbQuote, pull, swipeLeft } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, pull, swipeLeft, skipServiceWorker } from './fixtures'
 
 test.describe('editing', () => {
   test('a new quote is saved with a server-confirmed number', async ({ page, team }) => {
@@ -194,6 +194,9 @@ test('address field still works when suggestions are unavailable', async ({ page
 })
 
 test('address suggestions: picking one fills the field', async ({ page }) => {
+  // The suggestion request is same-origin. A controlling worker hides it from
+  // page.route on WebKit, so the list never opens.
+  await skipServiceWorker(page)
   await page.route('**/api/address/suggestions*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available: true, suggestions: [{ placeId: 'p1', text: '742 Evergreen Terrace, Garland, TX' }] }) }))
   await page.route('**/api/address/details*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available: true, address: '742 Evergreen Terrace, Garland, TX 75040' }) }))
   await newQuote(page)
@@ -218,8 +221,16 @@ test('a draft or sent quote past its valid-until date shows Expired in the list'
   await page.getByPlaceholder('Jane Smith').fill('Expiry Check Person')
   await page.goto('/quotes')
   await expect(page.locator('.qline', { hasText: 'Expiry Check Person' })).toBeVisible()
-  // Written 60 days ago (quotes are valid 30 days by default), as the server has it.
-  await expect.poll(async () => !!(await dbQuote(team.orgId, id))).toBe(true)
+  // Wait until the name has finished uploading and the server row is still.
+  // Backdating while that push is in flight lets the local copy win, and the
+  // list never shows Expired.
+  let updated = ''
+  await expect.poll(async () => {
+    const row = await dbQuote(team.orgId, id)
+    const stable = !!row && row.customer_name === 'Expiry Check Person' && !!row.updated_at && row.updated_at === updated
+    updated = row?.updated_at ?? ''
+    return stable
+  }, { timeout: 15_000 }).toBe(true)
   const row = (await dbQuote(team.orgId, id))!
   const at = new Date().toISOString()
   await admin.from('quotes').update({ data: { ...row.data, createdAt: new Date(Date.now() - 60 * 864e5).toISOString(), updatedAt: at }, updated_at: at } as never).eq('org_id', team.orgId).eq('id', id)

@@ -9,6 +9,8 @@ import { balanceOf, depositDue, paidTotal, paymentsOf } from '../../app/utils/pa
 //
 // STRIPE_API_BASE is for the e2e tests only (a local stand-in for Stripe's
 // API). It's ignored with a live key, and never set in Vercel.
+// A qa_sandbox company cannot start checkout with a live key (sk_live or rk_live).
+// Test keys are allowed. Restricted rk_ keys stay off for every company.
 
 let client: Stripe | null = null
 let clientKey = ''
@@ -16,6 +18,22 @@ let clientKey = ''
 export const stripeKey = () => process.env.STRIPE_SECRET_KEY?.trim() || ''
 export const stripeEnabled = () => /^sk_(test|live)_/.test(stripeKey())
 export const stripeTestMode = () => stripeKey().startsWith('sk_test_')
+
+/** Live secret keys, including restricted rk_live keys. Test keys are not live. */
+function liveSecretKey(secretKey: string) {
+  const key = secretKey.trim().toLowerCase()
+  return key.startsWith('sk_live') || key.startsWith('rk_live')
+}
+
+/**
+ * QA sandbox companies cannot start a charge on a live key. Test keys are
+ * allowed. Returns the customer-facing message, or null when checkout may proceed.
+ * The message never includes the key. This does not turn rk_ keys on for other companies.
+ */
+export function qaSandboxChargeRefusal(qaSandbox: boolean, secretKey: string): string | null {
+  if (!qaSandbox || !liveSecretKey(secretKey)) return null
+  return 'This QA company can’t take live card payments. Use a Stripe test key.'
+}
 
 export function stripe(): Stripe {
   const key = stripeKey()

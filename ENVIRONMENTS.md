@@ -6,7 +6,16 @@
 | Stripe | test keys now, live keys at go-live | test keys only |
 | Resend | production key, real recipients | dev key + `EMAIL_REDIRECT_TO` (all mail goes to one test inbox) |
 | Google Maps | shared key | shared key |
-| QA login | on, own passphrase, QA Sandbox company | on, own passphrase, QA Sandbox company |
+| QA login | on, own passphrase, only the company in `QA_LOGIN_ORG_ID` | on, own passphrase, QA Sandbox company |
+| Dev quick login | off — `/dev-login` returns 404 | `/dev-login`, and only when its env vars are set ([docs/DEV-QUICK-LOGIN.md](docs/DEV-QUICK-LOGIN.md)) |
+
+## QA sandbox
+
+Production `/qa-login` requires `QA_LOGIN_ORG_ID`. That is the one QA company's id. The company must already be `qa_sandbox`, and the QA account's only membership must be an active owner there. If `QA_LOGIN_ORG_ID` is missing, production `/qa-login` returns 403.
+
+A `qa_sandbox` company does not email the customer. When `EMAIL_REDIRECT_TO` is set, the message goes there and the history records redirected. When it is not set, the send is skipped and the history records skipped, not emailed or notified. The flag comes from the company row the server already loaded.
+
+A `qa_sandbox` company cannot start a card checkout when the Stripe secret key is a live key (`sk_live` or `rk_live`). Test keys are allowed. The server reads the company from the database.
 
 ## Rules
 - Schema changes: `npm run db:push:dev`, test on Preview/local, then `npm run db:push:prod` (asks before applying). Both build a **direct** connection from `POSTGRES_HOST` and refuse to run unless it matches the project ref.

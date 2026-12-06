@@ -298,6 +298,7 @@ describe('warranty revisions in sync', () => {
     await sync.run()
     expect(state.warranties).toHaveLength(1)
     state.warranties.splice(0)
+    sync.changed()
     await sync.run()
     expect(server.get('warranties', 'w_1')!.deleted).toBe(true)
   })
@@ -454,7 +455,7 @@ describe('warranty revisions in sync', () => {
     server.put('warranties', 'w_1', withClaim, 0)
     const state = emptyState()
     const notices: string[] = []
-    const sync = new Sync(server.client(), 'org-1', false, state, 'test-meta-keep-claim', () => {}, () => {}, (t) => notices.push(t))
+    const sync = new Sync(server.client(), 'org-1', false, state, 'test-meta-keep-claim', () => {}, () => {}, () => true, (t) => notices.push(t))
     await sync.run()
     const local = state.warranties[0]!
     local.claims[0]!.resolution = 'Covered — repaired at no charge'
@@ -514,7 +515,7 @@ describe('warranty revisions in sync', () => {
       }
       return rawRpc(name, args)
     }
-    const sync = new Sync(client, 'org-1', false, state, 'test-meta-refuse-loop', () => {}, () => {}, (t) => notices.push(t))
+    const sync = new Sync(client, 'org-1', false, state, 'test-meta-refuse-loop', () => {}, () => {}, () => true, (t) => notices.push(t))
     const backfill = (engine: Sync) => {
       const plan = planWarrantyBackfill(
         state.jobs, state.warranties, () => undefined, [], '2026-12-04T17:00:00.000Z', engine.refusedWarrantyIds(),
@@ -539,7 +540,7 @@ describe('warranty revisions in sync', () => {
     expect(sync.status.state).toBe('idle')
     expect(sync.status.error).toBe('')
 
-    const reloaded = new Sync(client, 'org-1', false, state, 'test-meta-refuse-loop', () => {}, () => {}, (t) => notices.push(t))
+    const reloaded = new Sync(client, 'org-1', false, state, 'test-meta-refuse-loop', () => {}, () => {}, () => true, (t) => notices.push(t))
     expect(reloaded.refusedWarrantyIds().has('w_job-1')).toBe(true)
     expect(backfill(reloaded).created).toEqual([])
 

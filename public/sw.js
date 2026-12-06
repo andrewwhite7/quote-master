@@ -13,7 +13,7 @@ const SHELL = '/'
 const PRECACHE = '/precache-manifest.json'
 // Pages the server answers itself (not the app). Never answer these with the
 // cached app: the request has to reach the server.
-const SERVER_PAGES = ['/qa-login']
+const SERVER_PAGES = ['/qa-login', '/dev-login']
 // "Which build is deployed" files: always straight from the network, and never
 // answered with the app shell (that showed the app's 404 page instead).
 const NETWORK_ONLY = ['/version.json', '/precache-manifest.json']
@@ -52,8 +52,15 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
       const cache = await caches.open(CACHE)
-      const fresh = fetch(SHELL, { cache: 'no-store' })
-        .then((r) => { if (r.ok) cache.put(SHELL, r.clone()); return r.ok ? r : null })
+      // Forward the navigation itself. fetch("/") is a subresource, and Vercel
+      // skew protection answers it from the __vdpl deployment, so a reload
+      // stayed on the build already open. A document request is not pinned.
+      // redirect:'manual' on a navigate request: a redirect is an opaqueredirect (not ok) and falls back to the cached shell.
+      const fresh = fetch(req)
+        .then((r) => {
+          if (r.ok) cache.put(SHELL, r.clone()).catch(() => {})
+          return r.ok ? r : null
+        })
         .catch(() => null)
       const timeout = new Promise((res) => setTimeout(() => res(null), 1500))
       const first = await Promise.race([fresh, timeout])

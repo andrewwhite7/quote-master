@@ -350,6 +350,6 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
 .swatch { display: grid; justify-items: center; gap: 6px; padding: 8px 4px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md); background: none; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); text-align: center; }
 .swatch[aria-pressed="true"] { background: var(--bg); color: var(--ink); }
-.sw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+.sw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; box-shadow: 0 0 0 2px var(--color-outline); }
 fieldset:disabled .swatch { cursor: default; }
 </style>

@@ -8,6 +8,7 @@ import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
+import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -284,11 +285,25 @@ const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
 let savedT: ReturnType<typeof setTimeout> | undefined
 async function saveNow() {
   if (!q.value || saveState.value === 'saving') return
+  saveMark('tap')
   saveState.value = 'saving'
   saveCustomerNow()
-  await sync.run()
+  // The note is already in memory. Write it before any upload attempt, so a
+  // hung session refresh cannot delay the copy on this device.
+  sync.persist()
+  saveMark('persisted')
+  // The lists are already on disk. A pull that is stuck in the session
+  // refresh must not hold the toast: when we already know the network is
+  // down, say so and let that pull finish behind the button.
+  const done = sync.run()
+  const offline = sync.knownOffline()
+  const waited = offline ? false : await settledWithin(done)
+  saveMark(waited ? 'run:back' : 'run:ui')
   saveState.value = 'saved'
-  say(sync.status.state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.')
+  // The cap only covers the button. The run keeps going, so a slow connection
+  // is still uploading, not waiting on signal.
+  say(offline ? saveNotice('offline') : waited ? saveNotice(sync.status.state) : SAVED_UPLOADING)
+  saveMark('toast')
   clearTimeout(savedT)
   savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
 }
@@ -402,7 +417,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <h1>Quote #{{ q.number }}</h1>
       <div class="side end">
         <UButton size="md" :loading="saveState === 'saving'" :icon="saveState === 'saved' ? 'i-lucide-check' : undefined" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save' }}</UButton>
-        <UButton size="md" color="neutral" variant="ghost" icon="i-lucide-ellipsis" @click="more = true">More</UButton>
+        <UButton size="md" color="neutral" variant="ghost" icon="i-lucide-ellipsis" aria-label="More" @click="more = true"><span class="more-word">More</span></UButton>
       </div>
     </header>
 
@@ -705,6 +720,10 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .chev { color: var(--ink-3); }
 .topbar .back { padding-left: 0; padding-right: 8px; gap: 2px; }
 .topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
+/* At 375 the title was ellipsized beside Save and More (phone layout test). */
+@media (max-width: 420px) {
+  .more-word { display: none; }
+}
 .list-row:disabled { opacity: .45; }
 .actionbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;

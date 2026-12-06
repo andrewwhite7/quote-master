@@ -3,7 +3,7 @@
 // cards and signs webhooks the way Stripe does. Nothing reaches Stripe.
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import type { Browser, Page } from '@playwright/test'
-import { test, expect, admin, customerPhone } from './fixtures'
+import { test, expect, admin, customerPhone, confirmClosedDay } from './fixtures'
 
 const STRIPE = 'http://localhost:3457'
 const rand = () => Math.random().toString(36).slice(2, 8)
@@ -62,6 +62,7 @@ async function invoiced(page: Page, price: number, email = '') {
   await page.locator('#job-date').fill(day(new Date()))
   if (email) await page.getByRole('checkbox', { name: /Send confirmation email/ }).uncheck()
   await page.getByRole('button', { name: 'Create job' }).click()
+  await confirmClosedDay(page)
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()
@@ -396,7 +397,7 @@ test('deposit by card, then the balance: part paid in between, paid in full afte
 
 test('card needs a connection; cash records offline and syncs later', async ({ page, context, team }) => {
   const { invoiceId } = await invoiced(page, 500)
-  await page.getByRole('button', { name: /Record payment ·/ }).click()
+  await page.getByRole('button', { name: 'Record payment' }).click()
   await context.setOffline(true)
   await page.getByRole('radio', { name: 'Card' }).click()
   await expect(page.getByText('Card payments need a connection')).toBeVisible()

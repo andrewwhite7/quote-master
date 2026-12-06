@@ -33,8 +33,8 @@ async function savedQuote(page: Page, orgId: string, name: string, phone: string
 /** Approve the Lifetime option by mark-approved and complete the job; returns the warranty record id. */
 async function approvedAndCompleted(page: Page, team: Team, name: string, phone: string) {
   const qid = await savedQuote(page, team.orgId, name, phone)
-  await page.locator('.seg').getByRole('button', { name: 'sent' }).click()
-  await page.locator('.seg').getByRole('button', { name: 'approved' }).click()
+  await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
+  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
   const sheet = page.getByRole('alertdialog', { name: /Mark quote #\d+ approved/ })
   await sheet.getByRole('radio', { name: /Lifetime DuraMaster/ }).click()
   await sheet.getByRole('button', { name: /Mark approved/ }).click()
