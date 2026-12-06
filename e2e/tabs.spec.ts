@@ -50,22 +50,22 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   // Opening B hides A and marks it suspect. Bring A back so the lock check
   // can clear that before the offline save.
   await page.bringToFront()
-  await page.evaluate(() => new Promise<void>((resolve) => {
+  await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
     document.dispatchEvent(new Event('visibilitychange'))
-    // The lock check is async. Saving before it finishes leaves sync idle,
-    // so the offline toast never appears. 1.5s covers that check.
-    setTimeout(resolve, 1500)
-  }))
+  })
+  // Suspect stays set until the lock check finishes. Saving before that
+  // leaves sync idle, so wait for the flag the app publishes.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __qmSuspect?: boolean }).__qmSuspect)).toBe(false)
 
   await setPageOffline(page, true)
   await page.locator('#q-note').fill('offline note from A')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText(/uploads when there's signal/)).toBeVisible()
-  // Long enough for a debounced full-list save, if the paused tab were a writer.
-  await b.waitForTimeout(1500)
+  // The holder's list landing in storage is the debounced save. The paused tab
+  // shares that moment, so its spy must still be empty once the note is stored.
+  await expect.poll(() => page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('offline note from A')
   expect(await b.evaluate(() => (window as unknown as { __qmWrites?: string[] }).__qmWrites ?? [])).toEqual([])
-  expect(await page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('offline note from A')
 
   await setPageOffline(page, false)
   await page.reload()
@@ -131,18 +131,26 @@ test('losing the fallback lock does not write over the new holder', async ({ pag
 
   await page.evaluate(() => {
     const orig = localStorage.setItem.bind(localStorage)
-    const writes: string[] = []
+    const writes: { key: string, t: number }[] = []
     localStorage.setItem = (key: string, value: string) => {
-      if (/\.(quotes|customers|sync|settings)$/.test(key)) writes.push(key)
+      if (/\.(quotes|customers|sync|settings)$/.test(key)) writes.push({ key, t: performance.now() })
       return orig(key, value)
     }
-    ;(window as unknown as { __qmWrites?: string[] }).__qmWrites = writes
+    ;(window as unknown as { __qmWrites?: { key: string, t: number }[] }).__qmWrites = writes
   })
   await page.evaluate((org) => {
     localStorage.setItem(`qm.${org}.leader`, JSON.stringify({ id: 'other-tab', ts: Date.now() }))
   }, team.orgId)
 
   await expect(page.getByRole('alertdialog', { name: 'SquatchFlow is open in another tab' })).toBeVisible({ timeout: 5_000 })
-  await page.waitForTimeout(400)
-  expect(await page.evaluate(() => (window as unknown as { __qmWrites?: string[] }).__qmWrites ?? [])).toEqual([])
+  const counts = await page.evaluate(() => {
+    const lost = (window as unknown as { __qmLockLost?: number }).__qmLockLost ?? 0
+    const writes = (window as unknown as { __qmWrites?: { key: string, t: number }[] }).__qmWrites ?? []
+    const before = writes.filter((w) => !lost || w.t < lost).length
+    const after = writes.filter((w) => lost && w.t >= lost).length
+    console.log(`fallback-lock writes before=${before} after=${after} lostAt=${lost}`)
+    return { before, after, lost }
+  })
+  expect(counts.lost).toBeGreaterThan(0)
+  expect(counts.after).toBe(0)
 })

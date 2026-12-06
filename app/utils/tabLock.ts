@@ -15,6 +15,14 @@ export const takingOver = ref(false)
 export const handoffFailed = ref(false)
 
 const CHANNEL = 'qm-tabs'
+
+/** Stamp the moment this tab learns it no longer holds the company lock. */
+function markLockLost() {
+  if (typeof window === 'undefined') return
+  const w = window as unknown as { __qmLockLost?: number }
+  if (w.__qmLockLost) return
+  w.__qmLockLost = typeof performance !== 'undefined' ? performance.now() : Date.now()
+}
 const STALE_MS = 3500
 const HEARTBEAT_MS = 1000
 
@@ -399,6 +407,7 @@ function startHeartbeat(orgId: string) {
     const cur = readLeader(orgId)
     if (cur && cur.id !== tabId) {
       // Another tab already owns the key. Don't flush: our lists are stale.
+      markLockLost()
       hold = null
       stopHeartbeat()
       otherTab.value = true

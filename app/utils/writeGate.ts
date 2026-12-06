@@ -36,8 +36,13 @@ export function writable(): boolean {
 
 export function setWriteHolding(on: boolean) { holding = on }
 export function setWriteStopped(on: boolean) { stopped = on }
-export function markSuspect() { suspect = true }
-export function clearSuspect() { suspect = false }
+function publishSuspect() {
+  if (typeof window === 'undefined') return
+  ;(window as unknown as { __qmSuspect?: boolean }).__qmSuspect = suspect
+}
+
+export function markSuspect() { suspect = true; publishSuspect() }
+export function clearSuspect() { suspect = false; publishSuspect() }
 export function isSuspect() { return suspect }
 
 /** True while this tab may still be the holder and is only waiting on the resume check. */

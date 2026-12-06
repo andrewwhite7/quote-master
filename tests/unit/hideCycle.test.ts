@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import { attachWriter, backgroundTab, resumeTab } from '../../app/composables/useStore'
-import { claimTab, otherTab, releaseTabLock } from '../../app/utils/tabLock'
-import { clearSuspect, isSuspect, resetWriteGate, setWriteStopped, writable } from '../../app/utils/writeGate'
+import { claimTab, holdsTabLock, otherTab, releaseTabLock } from '../../app/utils/tabLock'
+import { clearSuspect, isSuspect, resetWriteGate, setWriteHolding, setWriteStopped, writable } from '../../app/utils/writeGate'
 
 const mem = new Map<string, string>()
 const orgRow = { data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null }
@@ -130,5 +130,84 @@ describe('hide and resume', () => {
     expect(pushes.n).toBe(0)
     expect(mem.get('qm.cycle.sync')).toBe(savedBeforeGap)
     sync.stop()
+  })
+
+  it('losing the fallback lock writes nothing after this tab learns it lost', async () => {
+    vi.useFakeTimers()
+    const writes: { key: string, t: number }[] = []
+    let lostAt = 0
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, String(v))
+        if (/\.(quotes|customers|sync|settings)$/.test(k)) writes.push({ key: k, t: Date.now() })
+      },
+      removeItem: (k: string) => { mem.delete(k) },
+      clear: () => mem.clear(),
+      key: () => null,
+      length: 0,
+    })
+    vi.stubGlobal('document', {
+      get visibilityState() { return 'visible' },
+      addEventListener() {},
+      removeEventListener() {},
+    })
+    vi.stubGlobal('navigator', { onLine: true })
+
+    const pushes = { n: 0 }
+    const pulls: Array<(value: unknown) => void> = []
+    const state = {
+      quotes: [{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z' }],
+      activity: {}, customers: [], catalog: [], templates: [],
+      jobs: [], invoices: [], equipment: [], photos: [],
+      settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
+    } as unknown as SyncState
+    const flush = () => {
+      for (const collection of ['quotes', 'customers', 'settings']) {
+        localStorage.setItem(`qm.lossorg.${collection}`, '[]')
+      }
+    }
+    const sync = new Sync(db(pushes, pulls), 'lossorg', true, state, 'qm.lossorg.sync', () => {}, flush, writable)
+    const claimed = claimTab('lossorg', {
+      onGranted() {
+        setWriteHolding(true)
+        setWriteStopped(false)
+        clearSuspect()
+      },
+      onLost() {
+        lostAt = Date.now()
+        setWriteHolding(false)
+        sync.stop()
+      },
+    })
+    await vi.advanceTimersByTimeAsync(400)
+    await claimed
+    expect(holdsTabLock()).toBe(true)
+    expect(writable()).toBe(true)
+
+    // The same save the app repeats while it still holds the lock, plus a
+    // pull that stays in flight until after the heartbeat notices the loss.
+    const ticking = setInterval(() => sync.persist(), 200)
+    const running = sync.run()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(pulls.length).toBe(1)
+
+    localStorage.setItem('qm.lossorg.leader', JSON.stringify({ id: 'other-tab', ts: Date.now() }))
+    await vi.advanceTimersByTimeAsync(1000)
+    clearInterval(ticking)
+    expect(lostAt).toBeGreaterThan(0)
+    expect(writable()).toBe(false)
+
+    // The pull that was already in flight resolves only after the loss.
+    pulls.shift()?.(orgRow)
+    await running
+    sync.persist()
+    await vi.advanceTimersByTimeAsync(400)
+
+    const before = writes.filter((w) => w.t < lostAt).length
+    const after = writes.filter((w) => w.t >= lostAt).length
+    console.log(`fallback-lock writes before=${before} after=${after} keys=${writes.map((w) => `${w.key}@${w.t}`).join(',')}`)
+    expect(before).toBeGreaterThan(0)
+    expect(after).toBe(0)
   })
 })
