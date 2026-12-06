@@ -397,7 +397,7 @@ test('deposit by card, then the balance: part paid in between, paid in full afte
 
 test('card needs a connection; cash records offline and syncs later', async ({ page, context, team }) => {
   const { invoiceId } = await invoiced(page, 500)
-  await page.getByRole('button', { name: /Record payment ·/ }).click()
+  await page.getByRole('button', { name: 'Record payment' }).click()
   await context.setOffline(true)
   await page.getByRole('radio', { name: 'Card' }).click()
   await expect(page.getByText('Card payments need a connection')).toBeVisible()
