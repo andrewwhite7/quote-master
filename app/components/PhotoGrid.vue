@@ -185,6 +185,8 @@ onBeforeUnmount(() => {
         type="file"
         accept="image/*"
         multiple
+        tabindex="-1"
+        aria-hidden="true"
         @change="addPhotos"
       >
     </div>
@@ -262,6 +264,9 @@ onBeforeUnmount(() => {
   height: 1px;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
   opacity: 0;
   border: 0;
 }

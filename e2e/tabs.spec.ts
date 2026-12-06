@@ -54,9 +54,13 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  // Suspect stays set until the lock check finishes. Saving before that
-  // leaves sync idle, so wait for the flag the app publishes.
+  // Suspect stays set until the lock check finishes. That check then starts
+  // a sync while this tab is still online. Saving during that run joins it,
+  // and the toast follows the online result. Wait until that run records a
+  // new sync time, then go offline so the save starts its own run.
   await expect.poll(() => page.evaluate(() => (window as unknown as { __qmSuspect?: boolean }).__qmSuspect)).toBe(false)
+  const syncedAt = await page.evaluate((org) => localStorage.getItem(`qm.${org}.sync.at`), team.orgId)
+  await expect.poll(() => page.evaluate((org) => localStorage.getItem(`qm.${org}.sync.at`), team.orgId), { timeout: 15_000 }).not.toBe(syncedAt)
 
   await setPageOffline(page, true)
   await page.locator('#q-note').fill('offline note from A')
