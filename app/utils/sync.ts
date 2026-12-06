@@ -24,6 +24,7 @@
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { setWriteStopped } from './writeGate'
+import { abortSessionFetches } from './sessionFetch'
 import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
@@ -172,6 +173,23 @@ export function saveNotice(state: string) {
   return state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.'
 }
 
+/** How long Save waits on the network before saying the edit is on this device. The run is left alone. */
+export const SAVE_UI_MS = 2_500
+
+/** True if `done` settled first. False if `ms` passed. `done` is never cancelled. */
+export function settledWithin(done: Promise<unknown>, ms = SAVE_UI_MS): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (value: boolean) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    done.then(() => finish(true), () => finish(true))
+    setTimeout(() => finish(false), ms)
+  })
+}
+
 /** One Save, from the tap to the toast. Milliseconds are from the tap. The e2e test reads this. */
 const TRACE_CAP = 50
 export function saveMark(step: string) {
@@ -208,8 +226,6 @@ export class Sync {
   private offlineAbort = false
   /** Set when a pull or push does not finish, so the next Save can toast without waiting. */
   private fetchFailedAt = 0
-  /** Resolves the in-flight pull/push wait when the page goes offline. */
-  private wakeOffline: (() => void) | null = null
   /**
    * The server copy each record here is based on, as JSON: the common
    * starting point when two devices' changes are combined. Memory only; after
@@ -349,7 +365,7 @@ export class Sync {
     this.status.state = 'offline'
     this.status.error = ''
     this.fetchFailedAt = Date.now()
-    this.wakeOffline?.()
+    abortSessionFetches()
     if (!this.running) {
       this.status.pending = this.countDirty()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
@@ -365,9 +381,8 @@ export class Sync {
       this.ac = new AbortController()
       current.abort()
     }
-    // The abort can't take effect until the client's session fetch settles.
-    // Save must not wait on that. The run ends in the background, and `again`
-    // makes the next pass see that we are offline and schedule the retry.
+    // Save does not wait on this promise. `again` makes a pass that still
+    // succeeds recheck the connection, and the retry uploads what was missed.
     saveMark('noteOffline:release')
     return Promise.resolve()
   }
@@ -429,37 +444,8 @@ export class Sync {
    */
   private limit() {
     if (this.stopped) return AbortSignal.abort()
-    const timeout = AbortSignal.timeout(5_000)
+    const timeout = AbortSignal.timeout(20_000)
     return typeof AbortSignal.any === 'function' ? AbortSignal.any([timeout, this.ac.signal]) : timeout
-  }
-
-  /**
-   * Stop waiting on `work` after 5s, or as soon as `noteOffline` runs.
-   * The session refresh inside the client does not use `limit()`, so a
-   * timeout on the query alone would not end this wait.
-   */
-  private async bound<T>(work: Promise<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let wake: (() => void) | undefined
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const current = this.ac
-        this.ac = new AbortController()
-        current.abort()
-        reject(new DOMException('The operation timed out.', 'TimeoutError'))
-      }, 5_000)
-    })
-    const offline = new Promise<never>((_, reject) => {
-      wake = () => reject(new DOMException('The operation was aborted.', 'AbortError'))
-      this.wakeOffline = wake
-    })
-    void work.catch(() => {})
-    try {
-      return await Promise.race([work, timeout, offline])
-    } finally {
-      clearTimeout(timer)
-      if (wake && this.wakeOffline === wake) this.wakeOffline = null
-    }
   }
 
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
@@ -498,11 +484,11 @@ export class Sync {
           if (!navigator.onLine) { this.status.state = 'offline'; saveMark('loop:offline'); return }
           this.status.state = 'syncing'
           saveMark('pull:start')
-          await this.bound(this.pull())
+          await this.pull()
           saveMark('pull:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
           saveMark('push:start')
-          await this.bound(this.push())
+          await this.push()
           saveMark('push:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
@@ -853,6 +839,9 @@ export class Sync {
           if (i >= 0) t.splice(i, 1)
         }
       }
+      // A later table can be aborted. Write the rows this table's response
+      // already accepted before that next request starts.
+      this.saveMeta()
     }
 
     if (this.canManage) {

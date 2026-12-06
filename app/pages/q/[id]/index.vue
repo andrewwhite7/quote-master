@@ -8,7 +8,7 @@ import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
-import { saveMark, saveNotice } from '~/utils/sync'
+import { saveMark, saveNotice, settledWithin } from '~/utils/sync'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -295,19 +295,11 @@ async function saveNow() {
   // The lists are already on disk. A pull that is stuck in the session
   // refresh must not hold the toast: when we already know the network is
   // down, say so and let that pull finish behind the button.
-  if (sync.knownOffline()) {
-    void sync.run()
-    saveState.value = 'saved'
-    say(saveNotice('offline'))
-    saveMark('toast')
-    clearTimeout(savedT)
-    savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
-    return
-  }
-  await sync.run()
-  saveMark('run:back')
+  const done = sync.run()
+  const waited = sync.knownOffline() ? false : await settledWithin(done)
+  saveMark(waited ? 'run:back' : 'run:ui')
   saveState.value = 'saved'
-  say(saveNotice(sync.status.state))
+  say(waited ? saveNotice(sync.status.state) : saveNotice('offline'))
   saveMark('toast')
   clearTimeout(savedT)
   savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)

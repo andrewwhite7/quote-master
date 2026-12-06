@@ -188,9 +188,14 @@ describe('offline save', () => {
         b.limit = () => self()
         b.gte = () => self()
         b.in = () => self()
-        b.abortSignal = () => self()
+        let rejectHang: (e: unknown) => void = () => {}
+        const hang = new Promise((_resolve, reject) => { rejectHang = reject })
+        b.abortSignal = (signal: AbortSignal) => {
+          if (first) signal.addEventListener('abort', () => rejectHang(new DOMException('Aborted', 'AbortError')))
+          return self()
+        }
         b.single = () => first
-          ? new Promise(() => {})
+          ? hang
           : Promise.resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
         b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res, rej)
         return b
@@ -209,6 +214,97 @@ describe('offline save', () => {
     net.onLine = true
     await vi.advanceTimersByTimeAsync(3_000)
     expect(calls).toBeGreaterThan(1)
+    sync.stop()
+  })
+
+  it('a slow pull still finishes', async () => {
+    storage()
+    const s = state()
+    const sync = new Sync({
+      from(table: string) {
+        const b: Record<string, unknown> = {}
+        const self = () => b
+        b.select = () => self()
+        b.eq = () => self()
+        b.order = () => self()
+        b.limit = () => self()
+        b.gte = () => self()
+        b.in = () => self()
+        let uploading = false
+        b.abortSignal = () => self()
+        b.upsert = () => { uploading = true; return self() }
+        b.update = () => self()
+        b.single = () => new Promise((resolve) => {
+          setTimeout(() => resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null }), 12_000)
+        })
+        b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => {
+          const body = uploading && table === 'quotes'
+            ? { data: [{ id: 'q1', rev: 1 }], error: null }
+            : { data: [], error: null }
+          return Promise.resolve(body).then(res, rej)
+        }
+        return b
+      },
+    } as unknown as SupabaseClient, 'off', true, s, 'qm.off.sync', () => {}, () => {}, () => true)
+    const running = sync.run()
+    await running
+    expect(sync.status.state).toBe('idle')
+    sync.stop()
+  }, 20_000)
+
+  it('offline during a later push keeps rev and synced for rows already accepted', async () => {
+    storage()
+    const s = state()
+    s.jobs = [{ id: 'j1', createdAt: '2020-01-01T00:00:00.000Z' }] as unknown as SyncState['jobs']
+    mem.set('qm.off.sync', JSON.stringify({
+      first: false,
+      lastPull: {},
+      rev: { quotes: { q1: 1 }, jobs: { j1: 1 } },
+      synced: {
+        quotes: { q1: 'old-quote' }, jobs: { j1: 'old-job' },
+        customers: {}, catalog_items: {}, templates: {}, invoices: {}, equipment: {}, photos: {},
+      },
+      settings: '',
+    }))
+    let rejectJob: (e: unknown) => void = () => {}
+    const jobHang = new Promise((_resolve, reject) => { rejectJob = reject })
+    const sync = new Sync({
+      from(table: string) {
+        const b: Record<string, unknown> = {}
+        const self = () => b
+        let uploading = false
+        b.select = () => self()
+        b.eq = () => self()
+        b.order = () => self()
+        b.limit = () => self()
+        b.gte = () => self()
+        b.in = () => self()
+        b.update = () => self()
+        b.upsert = () => { uploading = true; return self() }
+        b.abortSignal = (signal: AbortSignal) => {
+          if (table === 'jobs') signal.addEventListener('abort', () => rejectJob(new DOMException('Aborted', 'AbortError')))
+          return self()
+        }
+        b.single = () => Promise.resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
+        b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => {
+          if (uploading && table === 'quotes') return Promise.resolve({ data: [{ id: 'q1', rev: 9 }], error: null }).then(res, rej)
+          if (uploading && table === 'jobs') return jobHang.then(res, rej)
+          return Promise.resolve({ data: [], error: null }).then(res, rej)
+        }
+        return b
+      },
+    } as unknown as SupabaseClient, 'off', true, s, 'qm.off.sync', () => {}, () => { mem.set('qm.off.quotes', JSON.stringify(s.quotes)) }, () => true)
+    const running = sync.run()
+    await new Promise((r) => setTimeout(r, 20))
+    net.onLine = false
+    sync.noteOffline()
+    await running
+    const meta = JSON.parse(mem.get('qm.off.sync') || '{}')
+    expect(meta.rev.quotes.q1).toBe(9)
+    expect(meta.synced.quotes.q1).not.toBe('old-quote')
+    expect(meta.rev.jobs.j1).toBe(1)
+    expect(sync.hasLocalEdits('jobs', s.jobs[0]!)).toBe(true)
+    expect(sync.status.state).toBe('offline')
     sync.stop()
   })
 })
