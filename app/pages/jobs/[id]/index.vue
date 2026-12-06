@@ -227,9 +227,9 @@ async function confirmAgain() {
 .paid-banner { min-height: 68px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--qm-radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--qm-text-xl); font-weight: 800; }
 .info { padding: 16px; margin-top: 12px; }
 .when { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.when-day { font-size: var(--qm-text-2xl); font-weight: 800; color: var(--color-primary); }
-.when-day.none { color: var(--ink-3); font-size: var(--qm-text-lg); }
-.when-win { font-size: var(--qm-text-xl); font-weight: 700; color: var(--color-secondary); }
+.when-day { font-size: var(--qm-text-2xl); font-weight: 800; color: var(--ink); }
+.when-day.none { color: var(--ink-2); font-size: var(--qm-text-lg); }
+.when-win { font-size: var(--qm-text-xl); font-weight: 700; color: var(--ink); }
 .addr { font-size: var(--qm-text-lg); margin-top: 8px; }
 .assignee { margin-top: 6px; color: var(--ink-2); }
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 14px; }
