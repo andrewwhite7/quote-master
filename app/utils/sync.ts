@@ -312,6 +312,10 @@ export class Sync {
 
   /** Set for the upload that starts at hide. Null for every other run. */
   private hiddenOk: (() => boolean) | null = null
+  /** Last time `gate()` ran. A multi-second gap means the tab was frozen. */
+  private lastBeat = 0
+  /** Stays set once a hide-time flush sees a freeze-sized gap. */
+  private froze = false
 
   /** The one write gate, plus this instance's own stop flag. */
   private canWrite() {
@@ -321,11 +325,28 @@ export class Sync {
   /**
    * A hide-time upload uses `hiddenOk` instead of `writable()`, because the
    * tab is already suspect. Every other run stays on the normal gate.
+   * A gap of more than 2s since the last check means this continuation woke
+   * from a freeze: do not push.
    */
   private gate() {
+    const now = Date.now()
+    if (this.hiddenOk && this.lastBeat > 0 && now - this.lastBeat > 2000) this.froze = true
+    this.lastBeat = now
+    if (this.hiddenOk && this.froze) return false
     if (this.stopped) return false
     if (this.hiddenOk) return this.hiddenOk()
     return this.writable()
+  }
+
+  /**
+   * The sync log may be written on a normal save, or during a hide-time flush
+   * while the same gate that allowed the push still passes. Otherwise the next
+   * sync would upload those rows again.
+   */
+  private logWritable() {
+    if (this.stopped) return false
+    if (this.writable()) return true
+    return this.hiddenOk?.() === true
   }
 
   /**
@@ -341,8 +362,14 @@ export class Sync {
 
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
   run(hiddenOk?: () => boolean): Promise<void> {
-    if (hiddenOk) this.hiddenOk = hiddenOk
-    else if (!this.hiddenOk?.()) this.hiddenOk = null
+    if (hiddenOk) {
+      this.hiddenOk = hiddenOk
+      this.froze = false
+      this.lastBeat = Date.now()
+    } else if (!this.hiddenOk?.()) {
+      this.hiddenOk = null
+      this.froze = false
+    }
     if (!this.gate()) return Promise.resolve()
     if (this.pausing) return this.running ?? Promise.resolve()
     if (this.running) { this.again = true; return this.running }
@@ -384,6 +411,7 @@ export class Sync {
         this.status.pending = this.countDirty()
         this.running = null
         this.hiddenOk = null
+        this.froze = false
         if (!this.stopped && !this.pausing) this.scheduleRetry()
       }
     }
@@ -701,10 +729,12 @@ export class Sync {
     }
 
     if (this.canManage) {
+      if (!this.gate()) return
       const company = this.companySettings()
       const f = fp(JSON.stringify(company))
       if (f !== this.meta.settings) {
         const { error } = await this.db.from('organizations').update({ settings: company }).eq('id', this.orgId).abortSignal(this.limit())
+        if (!this.gate()) return
         if (error) throw error
         this.meta.settings = f
       }
@@ -780,7 +810,7 @@ export class Sync {
     // (Safari before 17.4). The run can still reach here; writing the log
     // after this tab was told to stop puts a stale log under the new holder's
     // lists. Same after a sign-out wipe.
-    if (!this.canWrite()) return
+    if (!this.logWritable()) return
     // Data first, then the log that describes it, in the same turn. Two ways
     // they can disagree, and both lose data: the log ahead of the lists looks
     // like deletions; lists from this tab under a log another tab just wrote
@@ -790,7 +820,7 @@ export class Sync {
     this.flush()
     // stop() or a lost lock can land while flush() is writing. Check again
     // immediately before the log, or a stale log lands under the new holder.
-    if (!this.canWrite()) return
+    if (!this.logWritable()) return
     localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
   }
 }

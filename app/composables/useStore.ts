@@ -57,13 +57,17 @@ function clearSaveTimers() {
 
 /** Save the open quote's customer, write the lists, then stop every other write. All before any await. */
 function background() {
-  if (state && openQuoteId) {
+  // A second hide while we are already suspect (the resume check is in flight)
+  // must not start another upload. Only a tab that can write right now may.
+  const couldWrite = writable()
+  if (couldWrite && state && openQuoteId) {
     const q = state.quotes.find((item) => item.id === openQuoteId)
     if (q) saveCustomerOf(state, q)
   }
-  if (holding) sync?.persist()
+  if (couldWrite) sync?.persist()
   markSuspect()
   clearSaveTimers()
+  if (!couldWrite) return
   const gen = currentHideGen()
   const stillHidden = () => hiddenFlushMayWrite(gen, typeof document !== 'undefined' && document.visibilityState === 'hidden')
   void sync?.run(stillHidden)
@@ -71,6 +75,7 @@ function background() {
 
 async function resumeAfterShow() {
   // Cut off the hide-time upload before the lock check. It must not push on wake.
+  const gen = currentHideGen()
   bumpHideGen()
   if (!holding || typeof document === 'undefined' || document.visibilityState === 'hidden') return
   const ok = await confirmStillHolder()
@@ -81,6 +86,9 @@ async function resumeAfterShow() {
     otherTab.value = true
     return
   }
+  // Hidden again during the check, or frozen: stay suspect and do not sync.
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  if (currentHideGen() !== gen + 1) return
   clearSuspect()
   // Edits made while the check was in flight are still only in memory.
   commitHeldEdits()

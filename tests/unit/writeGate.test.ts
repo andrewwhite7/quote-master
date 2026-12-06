@@ -185,6 +185,70 @@ describe('write gate', () => {
     sync.stop()
   })
 
+  it('hiding again during confirm does not push, and a finished hide flush records its log', async () => {
+    storage()
+    vi.stubGlobal('navigator', { onLine: true })
+    setWriteHolding(true)
+    setWriteStopped(false)
+    const captured = currentHideGen()
+    const couldWrite = writable()
+    expect(couldWrite).toBe(true)
+    markSuspect()
+    let pushes = 0
+    let hang = true
+    let releasePull: (value: unknown) => void = () => {}
+    const orgRow = { data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null }
+    const chain = () => {
+      const b: Record<string, unknown> = {}
+      const self = () => b
+      b.select = () => self()
+      b.eq = () => self()
+      b.order = () => self()
+      b.limit = () => self()
+      b.gte = () => self()
+      b.in = () => self()
+      b.abortSignal = () => self()
+      b.upsert = () => { pushes += 1; return self() }
+      b.update = () => { pushes += 1; return self() }
+      b.single = () => hang ? new Promise((resolve) => { releasePull = resolve }) : Promise.resolve(orgRow)
+      b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res, rej)
+      return b
+    }
+    const state = {
+      quotes: [{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z' }],
+      activity: {}, customers: [], catalog: [], templates: [],
+      jobs: [], invoices: [], equipment: [], photos: [],
+      settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
+    } as unknown as SyncState
+    const sync = new Sync({ from: () => chain() } as unknown as SupabaseClient, 'org', true, state, 'qm.rehide.sync', () => {}, () => {}, writable)
+    const running = couldWrite
+      ? sync.run(() => hiddenFlushMayWrite(captured, true))
+      : Promise.resolve()
+    // Resume confirm is in flight. The page hides again. holding is still true,
+    // but the tab is already suspect, so background() must not start a new upload.
+    bumpHideGen()
+    expect(writable()).toBe(false)
+    expect(isSuspect()).toBe(true)
+    releasePull({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
+    await running
+    expect(pushes).toBe(0)
+    expect(mem.has('qm.rehide.sync')).toBe(false)
+    expect(isSuspect()).toBe(true)
+
+    // A hide flush that is never interrupted still writes the sync log while suspect.
+    hang = false
+    clearSuspect()
+    const fresh = currentHideGen()
+    const again = writable()
+    markSuspect()
+    const done = again ? sync.run(() => hiddenFlushMayWrite(fresh, true)) : Promise.resolve()
+    await done
+    expect(pushes).toBeGreaterThan(0)
+    expect(mem.has('qm.rehide.sync')).toBe(true)
+    expect(isSuspect()).toBe(true)
+    sync.stop()
+  })
+
   it('a run already in progress does not push once the gate closes', async () => {
     storage()
     vi.stubGlobal('navigator', { onLine: true })
