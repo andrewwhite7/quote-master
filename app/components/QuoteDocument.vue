@@ -475,13 +475,15 @@ function confirm() {
 .big.rec { border-color: var(--color-warning-outline); box-shadow: 0 0 0 3px var(--gold-soft), var(--qm-shadow-lg); }
 /* min-width: 0 + minmax(0, 1fr): never let a long option name or bullet
    widen the card past the screen. */
-.big { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "detail" "take"; min-width: 0; }
+/* The 1fr detail row absorbs the carousel's equal-height stretch, so the
+   take row stays content-height and the button never grows with the card. */
+.big { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; grid-template-areas: "main" "detail" "take"; min-width: 0; }
 .slide { min-width: 0; }
 .big-name, .big-tag, .big-features li, .opt h3, .tagline, .features li { overflow-wrap: anywhere; }
 .take { white-space: normal; line-height: 1.25; padding: 10px 18px; text-align: center; }
 .big-main { grid-area: main; min-width: 0; }
 .big-detail { grid-area: detail; min-width: 0; }
-.take { grid-area: take; }
+.take { grid-area: take; align-self: end; }
 /* iPad landscape / wide: price + CTA on the left, what's included on the right,
    so a whole option fits on one screen without scrolling mid-presentation. */
 @media (min-width: 900px) {
