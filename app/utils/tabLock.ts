@@ -281,8 +281,12 @@ function queueLock(orgId: string): Promise<boolean> {
     }
     request.catch(() => {
       clearWait()
-      // A newer queueLock already replaced this waiter.
-      if (waitAbort !== ac) return
+      // A newer queueLock already replaced this waiter. Still settle the
+      // promise: an abort within the 250ms pause leaves it pending otherwise.
+      if (waitAbort !== ac) {
+        finish(false)
+        return
+      }
       lockQueued = false
       onLockRejected(orgId)
       finish(false)
@@ -430,6 +434,10 @@ export async function useHere() {
   takingOver.value = true
   handoffFailed.value = false
   try {
+    // After a steal this tab is not queued. Join the line before asking the
+    // holder to release, or the holder's own requeue takes the lock back and
+    // this tab only gets it later by stealing, with no flush.
+    if (mode === 'locks' && !lockQueued && !holdsTabLock()) queueLock(wantedOrg)
     askRelease(wantedOrg)
     const start = Date.now()
     let stole = false

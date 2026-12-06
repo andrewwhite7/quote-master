@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
-import { claimTab, handoffTab, holdsTabLock, lockIsHeldOrPending, otherTab, releaseTabLock } from '../../app/utils/tabLock'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { claimTab, handoffTab, holdsTabLock, lockIsHeldOrPending, otherTab, releaseTabLock, useHere } from '../../app/utils/tabLock'
+
+afterEach(() => {
+  releaseTabLock()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 describe('lock query before a channel fallback', () => {
   const name = 'qm-org'
@@ -52,8 +58,6 @@ describe('lock query before a channel fallback', () => {
     await vi.advanceTimersByTimeAsync(4000)
     expect(owner).toBe(true)
     expect(holdsTabLock()).toBe(true)
-    vi.useRealTimers()
-    vi.unstubAllGlobals()
   })
 
   it('a steal during a slow handoff leaves the lock with the new tab', async () => {
@@ -110,6 +114,89 @@ describe('lock query before a channel fallback', () => {
     expect(otherTab.value).toBe(true)
     releaseTabLock()
     expect(calls.filter((c) => !c.steal)).toHaveLength(1)
-    vi.unstubAllGlobals()
+  })
+
+  it('Use here after a steal takes the lock from a flushed handoff, not another steal', async () => {
+    releaseTabLock()
+    otherTab.value = false
+    type Waiter = {
+      name: string
+      steal: boolean
+      signal?: AbortSignal
+      grant: () => void
+      reject: (e: unknown) => void
+    }
+    const requested: Waiter[] = []
+    let holder: Waiter | null = null
+    const waiting: Waiter[] = []
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    })
+    vi.stubGlobal('navigator', {
+      locks: {
+        query: async () => ({ held: holder ? [{ name: holder.name, clientId: 'us' }] : [], pending: [] }),
+        request(lockName: string, opts: { steal?: boolean, signal?: AbortSignal } | ((lock: { name: string }) => unknown), cb?: (lock: { name: string }) => unknown) {
+          const options = typeof opts === 'function' ? {} : opts
+          const callback = (typeof opts === 'function' ? opts : cb)!
+          return new Promise((resolve, reject) => {
+            const waiter: Waiter = {
+              name: lockName,
+              steal: !!options.steal,
+              signal: options.signal,
+              reject,
+              grant() {
+                holder = waiter
+                let release: () => void = () => {}
+                const released = new Promise<void>((r) => { release = r })
+                void Promise.resolve(callback({ name: lockName })).then(() => released).then(resolve, reject)
+                void release
+              },
+            }
+            requested.push(waiter)
+            if (options.signal?.aborted) {
+              reject(new DOMException('aborted', 'AbortError'))
+              return
+            }
+            options.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+            if (waiter.steal) {
+              holder?.reject(new DOMException('stolen', 'AbortError'))
+              waiter.grant()
+              return
+            }
+            if (!holder) waiter.grant()
+            else waiting.push(waiter)
+          })
+        },
+      },
+    })
+    const heard = new BroadcastChannel('qm-tabs')
+    heard.onmessage = (e) => {
+      if (e.data?.type !== 'release') return
+      // The holder flushes and steps aside. The oldest waiter, not the holder, is granted.
+      holder = null
+      waiting.shift()?.grant()
+    }
+    let grants = 0
+    await claimTab('co', {
+      onGranted() { grants++ },
+      onLost() {},
+    })
+    expect(grants).toBe(1)
+    expect(holdsTabLock()).toBe(true)
+    const held = requested[0]!
+    held.reject(new DOMException('stolen', 'AbortError'))
+    holder = { name: 'qm-co', steal: false, grant() {}, reject() {} }
+    await Promise.resolve()
+    expect(holdsTabLock()).toBe(false)
+    const before = requested.length
+    const using = useHere()
+    for (let i = 0; i < 30 && grants < 2; i++) await new Promise((r) => setTimeout(r, 10))
+    await using
+    expect(requested.slice(before).some((r) => r.steal)).toBe(false)
+    expect(grants).toBe(2)
+    expect(holdsTabLock()).toBe(true)
+    heard.close()
   })
 })
