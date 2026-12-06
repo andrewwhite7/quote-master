@@ -99,8 +99,8 @@ async function confirmAgain() {
       <div class="side"><UButton to="/jobs" variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn">Jobs</UButton></div>
       <h1>{{ job.customer.name || 'Job' }}</h1>
       <div class="side end">
-        <UButton :to="`/jobs/${job.id}/edit`" variant="ghost" size="lg">Edit</UButton>
-        <UButton variant="ghost" size="lg" icon="i-lucide-ellipsis" aria-label="More" @click="more = true"><span class="more-word">More</span></UButton>
+        <UButton :to="`/jobs/${job.id}/edit`" variant="ghost" size="lg" icon="i-lucide-pencil" aria-label="Edit" class="min-h-[44px] min-w-[44px] justify-center" />
+        <UButton variant="ghost" size="lg" icon="i-lucide-ellipsis" aria-label="More" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true" />
       </div>
     </header>
     <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px)">
@@ -218,9 +218,6 @@ async function confirmAgain() {
 <style scoped>
 .status-card { padding: 16px; margin-top: 4px; }
 .back-btn { padding-left: 4px; }
-@media (max-width: 420px) {
-  .more-word { display: none; }
-}
 .steps { display: flex; gap: 4px; list-style: none; padding: 0; margin: 14px 0; }
 .steps li { flex: 1; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
 .steps li.done { color: var(--green); border-color: var(--green); }
