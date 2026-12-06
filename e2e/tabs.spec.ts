@@ -50,11 +50,13 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   // Opening B hides A and marks it suspect. Bring A back so the lock check
   // can clear that before the offline save.
   await page.bringToFront()
-  await page.evaluate(() => {
+  await page.evaluate(() => new Promise<void>((resolve) => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
     document.dispatchEvent(new Event('visibilitychange'))
-  })
-  await page.waitForLoadState('networkidle')
+    // The lock check is async. Saving before it finishes leaves sync idle,
+    // so the offline toast never appears. 1.5s covers that check.
+    setTimeout(resolve, 1500)
+  }))
 
   await setPageOffline(page, true)
   await page.locator('#q-note').fill('offline note from A')
