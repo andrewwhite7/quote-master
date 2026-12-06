@@ -71,6 +71,26 @@ describe('price rounding and bad prices', () => {
   })
 })
 
+describe('blank, missing and negative prices', () => {
+  it('skips a row with a blank price and warns', () => {
+    const { items, warnings } = parseHcpPricebook('Service Name,Price,Taxable\nA,,No\nB,5,No\n')
+    expect(items.map(i => i.name)).toEqual(['B'])
+    expect(warnings.some(w => w.includes('(A)') && w.includes('no price'))).toBe(true)
+  })
+  it('imports nothing and warns when there is no price column', () => {
+    const { items, warnings } = parseHcpPricebook('Service Name,Taxable\nA,No\n')
+    expect(items).toEqual([])
+    expect(warnings.some(w => w.includes('prices were not found'))).toBe(true)
+  })
+  it('warns on negative price and cost but still imports', () => {
+    const { items, warnings } = parseHcpPricebook('Material Name,Unit Price,Unit Cost,Taxable\nA,(5.00),-3,No\n')
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ price: -5, cost: -3 })
+    expect(warnings.some(w => w.includes('negative price'))).toBe(true)
+    expect(warnings.some(w => w.includes('negative cost'))).toBe(true)
+  })
+})
+
 describe('item ids', () => {
   it('are unique within and across parses', () => {
     const a = parseHcpPricebook(services).items

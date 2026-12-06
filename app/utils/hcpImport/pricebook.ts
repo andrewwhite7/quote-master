@@ -117,7 +117,10 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
     warnings.push('No name column found; nothing was imported.')
     return { items: [], warnings }
   }
-  if (cols.price === undefined) warnings.push('No price column found; prices default to 0.')
+  if (cols.price === undefined) {
+    warnings.push('No price column found; prices were not found, so nothing was imported.')
+    return { items: [], warnings }
+  }
 
   const items: HcpPricebookItem[] = []
   const cell = (r: string[], f: Field) => (cols[f] === undefined ? '' : (r[cols[f]!] ?? '').trim())
@@ -127,17 +130,19 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
     const name = cell(r, 'name')
     if (!name) { warnings.push(`Row ${line}: missing name, skipped.`); return }
 
-    let price = 0
     const rawPrice = cell(r, 'price')
-    if (rawPrice) {
-      const p = parseMoneyDetailed(rawPrice)
-      if (p === null) {
-        warnings.push(`Row ${line} (${name}): invalid price "${rawPrice}", row skipped.`)
-        return
-      }
-      price = p.value
-      if (p.rounded) warnings.push(`Row ${line} (${name}): price "${rawPrice}" rounded to ${price.toFixed(2)}.`)
+    if (!rawPrice) {
+      warnings.push(`Row ${line} (${name}): no price, row skipped.`)
+      return
     }
+    const p = parseMoneyDetailed(rawPrice)
+    if (p === null) {
+      warnings.push(`Row ${line} (${name}): invalid price "${rawPrice}", row skipped.`)
+      return
+    }
+    const price = p.value
+    if (p.rounded) warnings.push(`Row ${line} (${name}): price "${rawPrice}" rounded to ${price.toFixed(2)}.`)
+    if (price < 0) warnings.push(`Row ${line} (${name}): negative price "${rawPrice}".`)
     let cost: number | undefined
     const rawCost = cell(r, 'cost')
     if (rawCost) {
@@ -145,6 +150,7 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
       if (c === null) warnings.push(`Row ${line} (${name}): invalid cost "${rawCost}", ignored.`)
       else {
         cost = c.value
+        if (cost < 0) warnings.push(`Row ${line} (${name}): negative cost "${rawCost}".`)
         if (c.rounded) warnings.push(`Row ${line} (${name}): cost "${rawCost}" rounded to ${cost.toFixed(2)}.`)
       }
     }
