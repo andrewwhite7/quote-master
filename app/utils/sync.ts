@@ -23,6 +23,7 @@
 
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { setWriteStopped } from './writeGate'
 import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
@@ -268,6 +269,7 @@ export class Sync {
       for (let i = t.length - 1; i >= 0; i--) if (now.has(t[i]!)) t.splice(i, 1)
       this.known.set(table, now)
     }
+    if (!this.canWrite()) return
     this.saveMeta()
     this.status.pending = this.countDirty()
     if (this.pausing || !this.status.pending) return
@@ -282,7 +284,7 @@ export class Sync {
    * over the server.
    */
   persist() {
-    if (this.stopped || !this.writable()) return
+    if (!this.canWrite()) return
     this.saveMeta()
   }
 
@@ -301,10 +303,16 @@ export class Sync {
   /** Drop timers and abort the request in flight. The page is leaving or no longer the writer. */
   stop() {
     this.stopped = true
+    setWriteStopped(true)
     this.pausing = true
     clearTimeout(this.timer)
     clearTimeout(this.retryTimer)
     this.ac.abort()
+  }
+
+  /** The one write gate, plus this instance's own stop flag. */
+  private canWrite() {
+    return !this.stopped && this.writable()
   }
 
   /**
@@ -320,7 +328,7 @@ export class Sync {
 
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
   run(): Promise<void> {
-    if (this.stopped) return Promise.resolve()
+    if (!this.canWrite()) return Promise.resolve()
     if (this.pausing) return this.running ?? Promise.resolve()
     if (this.running) { this.again = true; return this.running }
     // The body must not start until `running` is set. When offline it would
@@ -348,6 +356,7 @@ export class Sync {
           this.status.state = 'idle'
           this.status.error = ''
           this.status.lastSynced = new Date().toISOString()
+          if (!this.canWrite()) return
           localStorage.setItem(this.metaKey + '.at', this.status.lastSynced)
         } while (this.again)
       } catch (e) {
@@ -746,7 +755,7 @@ export class Sync {
     // (Safari before 17.4). The run can still reach here; writing the log
     // after this tab was told to stop puts a stale log under the new holder's
     // lists. Same after a sign-out wipe.
-    if (this.stopped || !this.writable()) return
+    if (!this.canWrite()) return
     // Data first, then the log that describes it, in the same turn. Two ways
     // they can disagree, and both lose data: the log ahead of the lists looks
     // like deletions; lists from this tab under a log another tab just wrote
@@ -756,7 +765,7 @@ export class Sync {
     this.flush()
     // stop() or a lost lock can land while flush() is writing. Check again
     // immediately before the log, or a stale log lands under the new holder.
-    if (this.stopped || !this.writable()) return
+    if (!this.canWrite()) return
     localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
   }
 }

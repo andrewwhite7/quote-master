@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
 import { deletePhoto, listPhotos, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '~/utils/photoStore'
+import { bindWrites, photoTick, writable } from '~/utils/writeGate'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
 import { useStore } from './useStore'
 import { useSession } from './useSession'
@@ -68,7 +69,7 @@ function updateTimer() {
     stopTimer()
     return
   }
-  if (timer === undefined) timer = setInterval(() => { if (active) void pump() }, 15_000)
+  if (timer === undefined) timer = setInterval(() => photoTick(), 15_000)
 }
 
 function stopTimer() {
@@ -114,7 +115,7 @@ async function ensureLoaded(orgId: string): Promise<void> {
 }
 
 function onOnline() {
-  if (!active) return
+  if (!active || !writable()) return
   void retryFailedOnline()
 }
 
@@ -135,6 +136,7 @@ export async function startPhotoSync(client: SupabaseClient, orgId: string) {
     try { await pumping } catch { /* the upload records its own failure */ }
   }
   active = true
+  bindWrites({ photoPump: () => { if (active && writable()) void pump() } })
   loadGen++
   loaded = false
   loadPromise = null
@@ -146,18 +148,18 @@ export async function startPhotoSync(client: SupabaseClient, orgId: string) {
   if (!active || orgRef !== orgId || !storeRef) return
   const dead = storeRef.sync.tombstoneIds('photos')
   for (const record of uploadsToRequeue(records.value, dead)) {
-    if (!active) return
+    if (!active || !writable()) return
     record.status = 'queued'
     record.error = undefined
     try { await putPhoto({ ...record }) } catch { /* memory is already queued; the pump retries */ }
   }
   for (const record of uploadedMissingFromState(records.value, storeRef.state.photos, dead)) {
-    if (!active || !storeRef || !record.path) return
+    if (!active || !writable() || !storeRef || !record.path) return
     storeRef.addPhoto(metadataFor(record, record.path))
     record.rowPending = false
     try { await putPhoto({ ...record }) } catch { /* the row is in the store; the flag clears on the next save */ }
   }
-  void pump()
+  if (writable()) void pump()
 }
 
 /** Stop the queue. Call when this tab gives up the lock, before its store is dropped. */
@@ -173,11 +175,12 @@ export function stopPhotoSync() {
 
 /** Failed uploads get another chance when signal comes back. */
 async function retryFailedOnline() {
-  if (!active) return
+  if (!active || !writable()) return
   const orgId = orgRef
   if (!orgId) return
   await ensureLoaded(orgId)
   for (const r of records.value) {
+    if (!writable()) return
     if (r.orgId !== orgId || r.status !== 'failed') continue
     r.status = 'queued'
     r.error = undefined
@@ -187,6 +190,7 @@ async function retryFailedOnline() {
       // The in-memory state is already queued; the next save will retry.
     }
     // It may have been removed while IndexedDB was saving.
+    if (!writable()) return
     if (!records.value.some((x) => x.id === r.id && x.orgId === orgId)) {
       try { await deletePhoto(orgId, r.id) } catch { /* already gone */ }
     }
@@ -273,7 +277,7 @@ function mergePhotos(storePhotos: Photo[], orgId: string): PhotoView[] {
  * it is busy schedule another pass so newly queued photos are not stranded.
  */
 async function pump(): Promise<void> {
-  if (!active) return
+  if (!active || !writable()) return
   if (pumping) {
     pumpAgain = true
     return pumping
@@ -290,13 +294,14 @@ async function pump(): Promise<void> {
       pumpAgain = false
       const batch = records.value.filter((r) => r.orgId === orgId && r.status === 'queued')
       for (const record of batch) {
-        if (!active) break
+        if (!active || !writable()) break
         if (record.status !== 'queued' || !records.value.includes(record)) continue
         const path = `${orgId}/${record.jobId}/${record.id}.${extensionFor(record.contentType, record.blob)}`
         const forgotten = () => shouldForgetPhoto(record.id, [...deletedIds], storeRef?.sync.tombstoneIds('photos') ?? [])
         // Only an explicit delete removes the file. Losing the object from the
         // cache (the lock moved and IndexedDB was re-read) is not a delete.
         const forget = async (storedPath?: string) => {
+          if (!writable()) return
           try {
             await deletePhoto(orgId, record.id)
           } catch {
@@ -310,9 +315,11 @@ async function pump(): Promise<void> {
           }
         }
         try {
+          if (!writable()) break
           record.status = 'uploading'
           record.error = undefined
           await putPhoto({ ...record })
+          if (!active || !writable()) { record.status = 'queued'; break }
           if (forgotten()) {
             await forget(record.path)
           } else {
@@ -329,14 +336,15 @@ async function pump(): Promise<void> {
             record.status = 'uploaded'
             record.path = path
             record.error = undefined
+            if (!writable()) break
             if (forgotten()) {
               record.rowPending = false
               await forget(path)
-            } else if (active && storeRef && !storeRef.sync.tombstoneIds('photos').includes(record.id)) {
+            } else if (active && writable() && storeRef && !storeRef.sync.tombstoneIds('photos').includes(record.id)) {
               storeRef.addPhoto(metadataFor(record, path))
               record.rowPending = false
-              await putPhoto({ ...record })
-            } else {
+              if (writable()) await putPhoto({ ...record })
+            } else if (writable()) {
               record.rowPending = true
               await putPhoto({ ...record })
             }
@@ -348,7 +356,7 @@ async function pump(): Promise<void> {
             record.status = 'failed'
             record.error = errorMessage(e)
             try {
-              await putPhoto({ ...record })
+              if (writable()) await putPhoto({ ...record })
             } catch {
               // Memory still has the failed state; retry can persist it later.
             }
@@ -368,7 +376,7 @@ async function pump(): Promise<void> {
     const rerun = pumpAgain
     pumpAgain = false
     updateTimer()
-    if (rerun && active) void pump()
+    if (rerun && active && writable()) void pump()
   }
 }
 
@@ -418,7 +426,9 @@ export function usePhotos() {
     if (tooBig) throw new Error(`"${tooBig.name}" is larger than 25 MB.`)
     if (!list.length) return
 
+    if (!writable()) return
     await ensureLoaded(orgId)
+    if (!writable()) return
     orgRef = orgId
     const now = new Date().toISOString()
     for (const file of list) {
@@ -437,6 +447,7 @@ export function usePhotos() {
         status: 'queued',
         blob: file,
       }
+      if (!writable()) return
       // Store the original File/Blob untouched, then show it immediately.
       await putPhoto(record)
       records.value = [record, ...records.value]
@@ -446,16 +457,18 @@ export function usePhotos() {
   }
 
   async function retry(id: string): Promise<void> {
+    if (!writable()) return
     const orgId = session.member?.orgId ?? orgRef
     await ensureLoaded(orgId)
     const record = records.value.find((r) => r.id === id && r.orgId === orgId)
     if (!record) return
+    if (!writable()) return
     record.status = 'queued'
     record.error = undefined
     await putPhoto({ ...record })
     // A delete may have happened while the status was being saved.
     if (shouldForgetPhoto(id, [...deletedIds], storeRef?.sync.tombstoneIds('photos') ?? [])) {
-      try { await deletePhoto(orgId, id) } catch { /* already gone */ }
+      try { if (writable()) await deletePhoto(orgId, id) } catch { /* already gone */ }
       return
     }
     touch()
@@ -467,6 +480,7 @@ export function usePhotos() {
   async function remove(
     photo: Pick<PhotoView, 'id' | 'path'> & { status?: PhotoUploadStatus },
   ): Promise<void> {
+    if (!writable()) return
     const orgId = session.member?.orgId ?? orgRef
     const local = records.value.find((r) => r.id === photo.id && r.orgId === orgId)
     const stored = store.state.photos.find((p) => p.id === photo.id)
@@ -477,13 +491,13 @@ export function usePhotos() {
     records.value = records.value.filter((r) => !(r.id === photo.id && r.orgId === orgId))
     updateTimer()
     try {
-      if (orgId) await deletePhoto(orgId, photo.id)
+      if (orgId && writable()) await deletePhoto(orgId, photo.id)
     } catch {
       // The record is already gone from the visible queue.
     }
 
     if (!wasUploaded) return
-    if (path) {
+    if (path && writable()) {
       try {
         await clientRef?.storage.from(BUCKET).remove([path])
       } catch {
@@ -491,7 +505,7 @@ export function usePhotos() {
       }
     }
     try {
-      store.deletePhoto(photo.id)
+      if (writable()) store.deletePhoto(photo.id)
     } catch {
       // Ignore a store that has already closed during sign-out.
     }

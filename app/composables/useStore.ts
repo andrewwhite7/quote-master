@@ -7,6 +7,7 @@ import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
+import { bindWrites, clearSuspect, isSuspect, markSuspect, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
 import { startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -41,6 +42,35 @@ let currentOrg = ''
 let currentRole: Membership['role'] | '' = ''
 /** This tab holds the company lock and is the only one allowed to write. */
 let holding = false
+const saveTimers = new Set<ReturnType<typeof setTimeout>>()
+
+function hold(on: boolean) {
+  holding = on
+  setWriteHolding(on)
+}
+
+function clearSaveTimers() {
+  for (const t of saveTimers) clearTimeout(t)
+  saveTimers.clear()
+}
+
+/** Last flush, then no list, sync log, or photo write until resume confirms the lock. */
+function background() {
+  if (writable()) sync?.persist()
+  markSuspect()
+  clearSaveTimers()
+}
+
+async function resumeAfterShow() {
+  if (!holding || typeof document === 'undefined' || document.visibilityState === 'hidden') return
+  if (isSuspect()) {
+    const ok = await confirmStillHolder()
+    if (!ok || !holding) return
+    clearSuspect()
+  }
+  sync?.run()
+  photoTick()
+}
 let generation = 0
 let lastMembership: Membership | null = null
 let inflight: Promise<void> | null = null
@@ -73,8 +103,9 @@ function ensureLife() {
   // Coming back from the back-forward cache: claim again if this page gave
   // the lock up when it was frozen and nobody else is queued.
   addEventListener('pageshow', () => {
+    if (holding) { void resumeAfterShow(); return }
     const m = lastMembership
-    if (!m || holding || tabClaimPending()) return
+    if (!m || tabClaimPending()) return
     void initStore(m)
   })
 }
@@ -116,7 +147,7 @@ async function doInit(m: Membership) {
       if (!flush) {
         // Another tab already took over (a stale leader key). Writing now
         // would put this tab's old lists on top of theirs.
-        holding = false
+        hold(false)
         sync?.stop()
         detach(false)
         otherTab.value = true
@@ -140,7 +171,9 @@ async function doInit(m: Membership) {
 /** Load from storage and start sync. Only called while this tab holds the lock. */
 function begin(m: Membership, db: SupabaseClient, gen: number) {
   if (gen !== generation || (state && holding)) return
-  holding = true
+  hold(true)
+  setWriteStopped(false)
+  clearSuspect()
   const k = (c: string) => keyFor(m.orgId, c)
   const who = `${m.userId}:${m.role}`
   confirmed.value = localStorage.getItem(k('syncedFor')) === who
@@ -149,7 +182,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   if (!localStorage.getItem(k('quotes')) && localStorage.getItem(LEGACY.quotes) !== null) {
     for (const c of COLLECTIONS) {
       const v = localStorage.getItem(LEGACY[c])
-      if (v !== null) localStorage.setItem(k(c), v)
+      if (v !== null && writable()) localStorage.setItem(k(c), v)
       localStorage.removeItem(LEGACY[c])
     }
   }
@@ -177,36 +210,45 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   // under another tab's newer log, and the next reload uploads records this
   // tab never edited.
   const saveAll = () => {
+    if (!writable()) return
     for (const c of COLLECTIONS) {
-      if (!holding) return
+      if (!writable()) return
       localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
     }
   }
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll, () => holding)
+  }, saveAll, writable)
+  bindWrites({
+    syncRun: () => sync?.run(),
+    persist: () => sync?.persist(),
+  })
   const syncer = sync
   stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
-    if (!at || at === before || !holding) return
+    if (!at || at === before || !writable()) return
     confirmed.value = true
     localStorage.setItem(k('syncedFor'), who)
   }))
 
   for (const c of COLLECTIONS) {
     let t: ReturnType<typeof setTimeout> | undefined
-    const save = () => { if (holding) sync?.persist() }
+    const save = () => {
+      if (t) saveTimers.delete(t)
+      pendingSave()
+    }
     stops.push(watch(() => s[c], () => {
-      if (!holding) return
+      sync?.changed()
+      if (!writable()) return
       clearTimeout(t)
       t = setTimeout(save, 250)
-      sync?.changed()
+      saveTimers.add(t)
     }, { deep: true, immediate: true }))
   }
   // A signature or payment can land in storage as the lock moves (Present
   // taken over in the other tab). Fold it into this copy, then upload.
   const onStorage = (e: StorageEvent) => {
-    if (!holding || !e.newValue || (e.key !== k('quotes') && e.key !== k('invoices'))) return
+    if (!writable() || !e.newValue || (e.key !== k('quotes') && e.key !== k('invoices'))) return
     let theirs: Array<{ id: string }>
     try { theirs = JSON.parse(e.newValue) } catch { return }
     let took = false
@@ -223,46 +265,44 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
         took ||= !!mine?.payment && !before
       }
     }
-    if (took) { settleJobs(s); sync?.run() }
+    if (took) { settleJobs(s); storageSync() }
   }
   addEventListener('storage', onStorage)
   stops.push(() => removeEventListener('storage', onStorage))
   // Background and close still save, and only from the tab that holds the lock.
-  const onVisHide = () => { if (holding && document.visibilityState === 'hidden') sync?.persist() }
+  // After that flush the tab is suspect until resume proves it still holds the lock.
+  const onVis = () => {
+    if (document.visibilityState === 'hidden') { background(); return }
+    void resumeAfterShow()
+  }
   const onPageHide = (e: PageTransitionEvent) => {
-    if (!holding) return
+    if (!holding) { markSuspect(); return }
     // bfcache keeps this JavaScript and, on some engines, the lock. Hand the
-    // lock off so a paused tab can take it. A normal close just saves: the
-    // lock dies with the document, and stopping sync here would leave a tab
-    // that only got pagehide (iOS backgrounding) unable to sync when it returns.
-    if (e.persisted) { void handoffTab(); return }
-    sync?.persist()
+    // lock off so a paused tab can take it. A normal close or iOS background
+    // just saves, then stays suspect so a stolen lock cannot write on wake.
+    if (e.persisted) { void handoffTab().finally(() => markSuspect()); return }
+    background()
   }
   const onFreeze = () => { if (holding) void handoffTab() }
   addEventListener('pagehide', onPageHide)
-  document.addEventListener('visibilitychange', onVisHide)
+  document.addEventListener('visibilitychange', onVis)
   document.addEventListener('freeze', onFreeze)
   stops.push(() => {
     removeEventListener('pagehide', onPageHide)
-    document.removeEventListener('visibilitychange', onVisHide)
+    document.removeEventListener('visibilitychange', onVis)
     document.removeEventListener('freeze', onFreeze)
   })
 
-  // Pull other devices' changes: now, when the app comes back on screen, when
-  // signal returns, and every minute while open.
+  // Pull other devices' changes when signal returns and every minute while open.
+  // Coming back on screen goes through resumeAfterShow, which clears suspect
+  // only after the lock check. run() itself refuses while the gate is shut.
   const kick = () => {
-    if (!holding || document.visibilityState === 'hidden') return
-    // A suspended tab can miss the steal. Don't sync until the browser still
-    // lists this tab as the lock holder.
-    void confirmStillHolder().then((ok) => {
-      if (ok && holding && document.visibilityState === 'visible') sync?.run()
-    })
+    if (document.visibilityState === 'hidden') return
+    sync?.run()
   }
-  document.addEventListener('visibilitychange', kick)
   addEventListener('online', kick)
   const every = setInterval(kick, 60_000)
   stops.push(() => {
-    document.removeEventListener('visibilitychange', kick)
     removeEventListener('online', kick)
     clearInterval(every)
   })
@@ -283,7 +323,9 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
 }
 
 function detach(wipe: boolean) {
-  holding = false
+  hold(false)
+  setWriteStopped(true)
+  clearSaveTimers()
   stopPhotoSync()
   stops.splice(0).forEach((f) => f())
   sync?.stop()
