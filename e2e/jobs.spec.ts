@@ -277,11 +277,17 @@ test('new job form can pick a quote, which fills in customer, items and total', 
   const row = (await dbQuote(team.orgId, qid))!
   await admin.from('quotes').update({ data: { ...row.data, status: 'approved' } }).eq('org_id', team.orgId).eq('id', qid)
   await page.goto('/jobs/new')
+  // The page only learns about the edit made behind its back when it syncs, so
+  // retry: close the picker if a previous attempt left it open (it covers the
+  // "Choose a quote" button), ask for a sync, reopen, and look for the quote.
+  const sheet = page.locator('.sheet')
   await expect(async () => {
+    if (await sheet.isVisible()) await sheet.getByRole('button', { name: 'Cancel' }).click()
+    await expect(sheet).toBeHidden({ timeout: 2000 })
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await page.getByRole('button', { name: /Choose a quote/ }).click()
-    await expect(page.locator('.sheet').getByRole('button', { name: /Picker Person/ })).toBeVisible({ timeout: 1500 })
-  }).toPass({ timeout: 15_000 })
+    await page.getByRole('button', { name: /Choose a quote/ }).click({ timeout: 3000 })
+    await expect(sheet.getByRole('button', { name: /Picker Person/ })).toBeVisible({ timeout: 3000 })
+  }).toPass({ timeout: 30_000 })
   await page.locator('.sheet').getByRole('button', { name: /Picker Person/ }).click()
   await page.getByRole('button', { name: /Lifetime DuraMaster/ }).click()
   await expect(page.getByTestId('linked-quote')).toContainText('Picker Person')
