@@ -7,6 +7,7 @@ import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import { claimTab, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
+import { startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -110,10 +111,19 @@ async function doInit(m: Membership) {
 
   await claimTab(m.orgId, {
     onGranted: () => { if (gen === generation) begin(m, db, gen) },
-    onLost: async () => {
+    onLost: async ({ flush }) => {
       if (gen !== generation) return
-      // Finish the upload already in flight, then let the screen unmount
-      // (it may still touch a quote) and write that final copy before the
+      if (!flush) {
+        // Another tab already took over (a stale leader key). Writing now
+        // would put this tab's old lists on top of theirs.
+        holding = false
+        sync?.stop()
+        detach(false)
+        otherTab.value = true
+        return
+      }
+      // Use here: finish the upload already in flight, let the screen unmount
+      // (it may still touch a quote), and write that final copy before the
       // other tab reads storage.
       if (sync) { sync.pause(); await sync.drain() }
       if (gen !== generation) return
@@ -254,6 +264,8 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   sync.run().then(link)
 
   if (gen !== generation) { detach(false); return }
+  // Adopt photo files already in Storage whose row never synced, then pump.
+  void startPhotoSync(db, m.orgId)
   // The screen mounts only after state exists, so useStore() doesn't throw.
   otherTab.value = false
 
@@ -263,6 +275,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
 
 function detach(wipe: boolean) {
   holding = false
+  stopPhotoSync()
   stops.splice(0).forEach((f) => f())
   sync?.stop()
   if (wipe && state) {

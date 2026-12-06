@@ -24,6 +24,12 @@ export interface PhotoRecord {
   blob: Blob
 }
 
+/** Uploaded files whose metadata row is missing from the store (the uploader lost the tab lock). */
+export function uploadedMissingFromState(rows: readonly { id: string, status: string, path?: string }[], photos: readonly { id: string }[]) {
+  const have = new Set(photos.map((p) => p.id))
+  return rows.filter((r) => r.status === 'uploaded' && !!r.path && !have.has(r.id))
+}
+
 const DB_NAME = 'qm-photos'
 const STORE_NAME = 'photos'
 

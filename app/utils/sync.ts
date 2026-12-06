@@ -69,12 +69,6 @@ const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs
 /** Pull/push order: what others refer to goes first. */
 const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'equipment', 'quotes', 'jobs', 'invoices', 'photos']
 
-/**
- * Every database call gives up after 20s. Bad signal can leave a request
- * hanging forever, and a hung request would block every sync after it (they
- * run one at a time) until the app is restarted.
- */
-
 export interface SyncStatus {
   state: 'idle' | 'syncing' | 'offline' | 'error'
   lastSynced: string | null
@@ -306,6 +300,11 @@ export class Sync {
     this.ac.abort()
   }
 
+  /**
+   * Every database call gives up after 20s. Bad signal can leave a request
+   * hanging forever, and a hung request would block every sync after it (they
+   * run one at a time) until the app is restarted.
+   */
   private limit() {
     if (this.stopped) return AbortSignal.abort()
     const timeout = AbortSignal.timeout(20_000)

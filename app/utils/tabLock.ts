@@ -21,8 +21,12 @@ const HEARTBEAT_MS = 1000
 interface Hold { orgId: string, release: () => void }
 interface Hooks {
   onGranted: () => void
-  /** Flush, let the screen unmount, then drop in-memory state. */
-  onLost: () => void | Promise<void>
+  /**
+   * `flush` is true for a voluntary handoff (Use here, back-forward cache):
+   * write this tab's copy, then step aside. False when another tab already
+   * took the lock: do not write, or the stale copy lands on top of theirs.
+   */
+  onLost: (reason: { flush: boolean }) => void | Promise<void>
 }
 
 interface Leader { id: string, ts: number }
@@ -42,6 +46,8 @@ let heartbeat: ReturnType<typeof setInterval> | undefined
 let followTimer: ReturnType<typeof setInterval> | undefined
 let sawOther = false
 let storageHooked = false
+/** Bumps when a new channel claim starts, so an older re-check can't also become holder. */
+let claimSeq = 0
 
 const leaderKey = (orgId: string) => `qm.${orgId}.leader`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -76,19 +82,19 @@ function hookStorage() {
     // or a handoff ping when BroadcastChannel is missing, arrives this way.
     const e = ev as StorageEvent
     if (hold && e.key === `qm.${hold.orgId}.handoff` && e.newValue) void handoffTab()
-    if (!hold && mode === 'channel' && wantedOrg && e.key === leaderKey(wantedOrg) && !e.newValue) takeChannel(wantedOrg)
+    if (!hold && mode === 'channel' && wantedOrg && e.key === leaderKey(wantedOrg) && !e.newValue) void takeChannel(wantedOrg)
   })
 }
 
 function onMessage(e: MessageEvent) {
   const d = e.data as { type?: string, org?: string, id?: string } | null
   if (!d?.type || !d.org || d.id === tabId) return
-  if (d.type === 'who' && mode === 'channel' && hold?.orgId === d.org) {
+  if (d.type === 'who' && hold?.orgId === d.org) {
     bus()?.postMessage({ type: 'leader', org: d.org, id: tabId })
   }
   if (d.type === 'leader' && d.org === wantedOrg) sawOther = true
   if (d.type === 'release' && hold?.orgId === d.org) void handoffTab()
-  if (d.type === 'released' && mode === 'channel' && !hold && d.org === wantedOrg) takeChannel(wantedOrg)
+  if (d.type === 'released' && mode === 'channel' && !hold && d.org === wantedOrg) void takeChannel(wantedOrg)
 }
 
 function askRelease(orgId: string) {
@@ -155,15 +161,25 @@ function queueLock(orgId: string): Promise<boolean> {
     }
     // A free lock is granted in a task. If that doesn't happen, another tab
     // has it: show the pause, but stay queued (don't abort) so a close or
-    // "Use here" hands it over. Some Safari builds never grant; the catch
-    // below drops to the channel fallback.
-    const timer = setTimeout(() => finish(false), 250)
+    // "Use here" hands it over. If the request never settles and nobody
+    // answers, locks are stuck (some Safari builds): fall back to the channel.
+    const pauseTimer = setTimeout(() => finish(false), 250)
+    const hungTimer = setTimeout(() => {
+      if (hold || ac.signal.aborted) return
+      sawOther = false
+      bus()?.postMessage({ type: 'who', org: orgId, id: tabId })
+      setTimeout(() => {
+        if (hold || ac.signal.aborted || sawOther) return
+        ac.abort()
+      }, 300)
+    }, 2000)
+    const clearWait = () => { clearTimeout(pauseTimer); clearTimeout(hungTimer) }
     let releaseFn = () => {}
     const released = new Promise<void>((r) => { releaseFn = r })
     let request: Promise<unknown>
     try {
       request = navigator.locks.request(name, { signal: ac.signal }, async () => {
-      clearTimeout(timer)
+      clearWait()
       if (ac.signal.aborted) return
       lockQueued = false
       hold = { orgId, release: releaseFn }
@@ -176,11 +192,13 @@ function queueLock(orgId: string): Promise<boolean> {
       request = Promise.reject(new Error('locks unavailable'))
     }
     request.catch(() => {
-      clearTimeout(timer)
+      clearWait()
       lockQueued = false
-      if (!settled && !hold && wantedOrg === orgId && mode === 'locks') {
+      // The pause may already be showing (settled). A lone tab whose lock
+      // request never grants still needs the channel path.
+      if (!hold && wantedOrg === orgId && mode === 'locks') {
         mode = 'channel'
-        void claimChannel(orgId).then((ok) => finish(ok))
+        void claimChannel(orgId).then((ok) => { if (!settled) finish(ok) })
         return
       }
       finish(false)
@@ -204,15 +222,21 @@ async function claimChannel(orgId: string): Promise<boolean> {
   return takeChannel(orgId)
 }
 
-function takeChannel(orgId: string): boolean {
+async function takeChannel(orgId: string): Promise<boolean> {
   if (mode !== 'channel') return false
   if (hold?.orgId === orgId) return true
+  const seq = ++claimSeq
   writeLeader(orgId)
+  // A same-turn read sees only this tab's write. Wait, then check again, so
+  // two tabs that claim together don't both call onGranted.
+  await sleep(50 + Math.floor(Math.random() * 101))
+  if (seq !== claimSeq || wantedOrg !== orgId || mode !== 'channel') return false
   if (readLeader(orgId)?.id !== tabId) {
     otherTab.value = true
     startFollower(orgId)
     return false
   }
+  if (hold?.orgId === orgId) return true
   stopFollower()
   hold = {
     orgId,
@@ -231,11 +255,11 @@ function startHeartbeat(orgId: string) {
     if (!hold || hold.orgId !== orgId || mode !== 'channel') return
     const cur = readLeader(orgId)
     if (cur && cur.id !== tabId) {
-      // Another tab took a stale key (this one was suspended).
+      // Another tab already owns the key. Don't flush: our lists are stale.
       hold = null
       stopHeartbeat()
       otherTab.value = true
-      void hooks?.onLost()
+      void hooks?.onLost({ flush: false })
       if (wantedOrg) startFollower(wantedOrg)
       return
     }
@@ -248,7 +272,7 @@ function startFollower(orgId: string) {
   followTimer = setInterval(() => {
     if (hold || mode !== 'channel' || wantedOrg !== orgId) return
     const cur = readLeader(orgId)
-    if (!cur || Date.now() - cur.ts >= STALE_MS) takeChannel(orgId)
+    if (!cur || Date.now() - cur.ts >= STALE_MS) void takeChannel(orgId)
   }, HEARTBEAT_MS)
 }
 
@@ -261,7 +285,7 @@ export async function handoffTab() {
   handing = true
   const release = hold.release
   try {
-    await hooks?.onLost()
+    await hooks?.onLost({ flush: true })
   } catch (err) { console.error(err) }
   hold = null
   try { release() } catch { /* already released */ }

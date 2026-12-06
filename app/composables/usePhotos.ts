@@ -8,7 +8,7 @@ import { computed, shallowRef } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
-import { deletePhoto, listPhotos, putPhoto } from '~/utils/photoStore'
+import { deletePhoto, listPhotos, putPhoto, uploadedMissingFromState } from '~/utils/photoStore'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
 import { useStore } from './useStore'
 import { useSession } from './useSession'
@@ -46,6 +46,8 @@ let pumping: Promise<void> | null = null
 let pumpAgain = false
 let autoInstalled = false
 let timer: ReturnType<typeof setInterval> | undefined
+/** Only the tab that holds the company lock may upload or touch photo rows. */
+let active = false
 
 const errorMessage = (e: unknown) => e instanceof Error ? e.message : typeof e === 'string' ? e : 'Upload failed'
 
@@ -59,12 +61,11 @@ function hasPending() {
 
 function updateTimer() {
   if (typeof window === 'undefined') return
-  if (hasPending() && timer === undefined) {
-    timer = setInterval(() => { void pump() }, 15_000)
-  } else if (!hasPending() && timer !== undefined) {
-    clearInterval(timer)
-    timer = undefined
+  if (!active || !hasPending()) {
+    stopTimer()
+    return
   }
+  if (timer === undefined) timer = setInterval(() => { if (active) void pump() }, 15_000)
 }
 
 function stopTimer() {
@@ -108,15 +109,50 @@ async function ensureLoaded(orgId: string): Promise<void> {
   }
 }
 
+function onOnline() {
+  if (!active) return
+  void retryFailedOnline()
+}
+
 function installAutoPump() {
-  if (autoInstalled || typeof window === 'undefined') return
+  if (!active || autoInstalled || typeof window === 'undefined') return
   autoInstalled = true
-  window.addEventListener('online', () => { void retryFailedOnline() })
+  window.addEventListener('online', onOnline)
   updateTimer()
+}
+
+/** This tab is the writer. Load the local queue, adopt orphaned uploads, and pump. */
+export async function startPhotoSync(client: SupabaseClient, orgId: string) {
+  if (!orgId) return
+  active = true
+  clientRef = client
+  try { storeRef = useStore() } catch { return }
+  orgRef = orgId
+  installAutoPump()
+  await ensureLoaded(orgId)
+  if (!active || orgRef !== orgId || !storeRef) return
+  for (const record of records.value) {
+    if (!active) return
+    if (!uploadedMissingFromState([record], storeRef.state.photos).length || !record.path) continue
+    storeRef.addPhoto(metadataFor(record, record.path))
+  }
+  void pump()
+}
+
+/** Stop the queue. Call when this tab gives up the lock, before its store is dropped. */
+export function stopPhotoSync() {
+  active = false
+  pumpAgain = false
+  stopTimer()
+  if (autoInstalled && typeof window !== 'undefined') {
+    window.removeEventListener('online', onOnline)
+    autoInstalled = false
+  }
 }
 
 /** Failed uploads get another chance when signal comes back. */
 async function retryFailedOnline() {
+  if (!active) return
   const orgId = orgRef
   if (!orgId) return
   await ensureLoaded(orgId)
@@ -216,6 +252,7 @@ function mergePhotos(storePhotos: Photo[], orgId: string): PhotoView[] {
  * it is busy schedule another pass so newly queued photos are not stranded.
  */
 async function pump(): Promise<void> {
+  if (!active) return
   if (pumping) {
     pumpAgain = true
     return pumping
@@ -232,6 +269,7 @@ async function pump(): Promise<void> {
       pumpAgain = false
       const batch = records.value.filter((r) => r.orgId === orgId && r.status === 'queued')
       for (const record of batch) {
+        if (!active) break
         if (record.status !== 'queued' || !records.value.includes(record)) continue
         const path = `${orgId}/${record.jobId}/${record.id}.${extensionFor(record.contentType, record.blob)}`
         const stillThere = () => records.value.includes(record)
@@ -270,7 +308,7 @@ async function pump(): Promise<void> {
             record.error = undefined
             await putPhoto({ ...record })
             if (!stillThere()) await forget(path)
-            else store.addPhoto(metadataFor(record, path))
+            else if (active) store.addPhoto(metadataFor(record, path))
           }
         } catch (e) {
           if (!stillThere()) {
@@ -299,7 +337,7 @@ async function pump(): Promise<void> {
     const rerun = pumpAgain
     pumpAgain = false
     updateTimer()
-    if (rerun) void pump()
+    if (rerun && active) void pump()
   }
 }
 
@@ -317,7 +355,7 @@ export function usePhotos() {
   } else if (!session.member) {
     orgRef = ''
   }
-  installAutoPump()
+  if (active) installAutoPump()
 
   function photosForJob(jobId: string) {
     return computed(() => {

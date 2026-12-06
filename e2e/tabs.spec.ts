@@ -103,3 +103,36 @@ test('an online edit in the other tab survives the offline tab reconnecting and 
   expect(after.updated_at).toBe(before.updated_at)
   expect((await dbQuote(team.orgId, id))?.data.note).toContain('offline note from A')
 })
+
+test('losing the fallback lock does not write over the new holder', async ({ page, context, team }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, get: () => undefined })
+  })
+  await page.goto('/quotes')
+  await expect(page.getByRole('heading', { name: 'Quotes' })).toBeVisible()
+  // Let the first sync finish so a later save is this tab losing the lock, not startup.
+  let last = ''
+  await expect.poll(async () => {
+    const cur = await page.evaluate((org) => localStorage.getItem(`qm.${org}.sync.at`), team.orgId)
+    const stable = !!cur && cur === last
+    last = cur ?? ''
+    return stable
+  }, { timeout: 15_000, intervals: [500] }).toBe(true)
+
+  await page.evaluate(() => {
+    const orig = localStorage.setItem.bind(localStorage)
+    const writes: string[] = []
+    localStorage.setItem = (key: string, value: string) => {
+      if (/\.(quotes|customers|sync|settings)$/.test(key)) writes.push(key)
+      return orig(key, value)
+    }
+    ;(window as unknown as { __qmWrites?: string[] }).__qmWrites = writes
+  })
+  await page.evaluate((org) => {
+    localStorage.setItem(`qm.${org}.leader`, JSON.stringify({ id: 'other-tab', ts: Date.now() }))
+  }, team.orgId)
+
+  await expect(page.getByRole('alertdialog', { name: 'SquatchFlow is open in another tab' })).toBeVisible({ timeout: 5_000 })
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => (window as unknown as { __qmWrites?: string[] }).__qmWrites ?? [])).toEqual([])
+})
