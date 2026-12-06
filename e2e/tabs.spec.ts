@@ -60,10 +60,10 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   // Suspect stays set until the lock check finishes. That check starts a sync.
   // Wait until that sync records a time from this wake, then go offline.
   await expect.poll(() => page.evaluate(() => (window as unknown as { __qmSuspect?: boolean }).__qmSuspect)).toBe(false)
-  await expect.poll(() => page.evaluate((org) => {
-    const at = localStorage.getItem(`qm.${org}.sync.at`)
-    return !!at && Date.parse(at) >= shownAt
-  }, team.orgId), { timeout: 15_000 }).toBe(true)
+  await expect.poll(() => page.evaluate((arg: { org: string, shownAt: number }) => {
+    const at = localStorage.getItem(`qm.${arg.org}.sync.at`)
+    return !!at && Date.parse(at) >= arg.shownAt
+  }, { org: team.orgId, shownAt }), { timeout: 15_000 }).toBe(true)
 
   await setPageOffline(page, true)
   await page.locator('#q-note').fill('offline note from A')
@@ -100,7 +100,7 @@ test('a save shows the offline toast within 3s when requests hang', async ({ pag
   })
   await page.locator('#q-note').fill('hung save')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText(/uploads when there's signal/)).toBeVisible({ timeout: 3_000 })
+  await expect(page.getByText(/Uploading now\./)).toBeVisible({ timeout: 3_000 })
   console.log('hung save trace', await page.evaluate(() => (window as unknown as { __qmSaveTrace?: unknown }).__qmSaveTrace))
   expect(await page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('hung save')
   hold = false

@@ -209,6 +209,16 @@ export function saveMark(step: string) {
   if (step === 'toast') w.__qmSaveT0 = undefined
 }
 
+/** A safety refusal, recorded even when no Save tap is open. Capped like the tap trace. */
+function traceAlways(step: string) {
+  if (typeof window === 'undefined') return
+  const w = window as unknown as { __qmSaveTrace?: { step: string, ms: number }[], __qmSaveT0?: number }
+  const t0 = w.__qmSaveT0
+  const trace = (w.__qmSaveTrace ??= [])
+  trace.push({ step, ms: t0 == null ? 0 : Math.round(performance.now() - t0) })
+  if (trace.length > TRACE_CAP) trace.splice(0, trace.length - TRACE_CAP)
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
   private meta: Meta
@@ -818,7 +828,16 @@ export class Sync {
         }
       }
 
-      if (removed.length) {
+      // A sign-out wipes the lists in place and leaves the synced-id record.
+      // Those missing ids are not a user delete. Skip a soft-delete of an
+      // empty list, or of more than half of what was synced, unless a tombstone
+      // from an explicit delete is behind it.
+      const explicit = removed.some((id) => this.tombs(table).includes(id))
+      const syncedCount = Object.keys(synced).length
+      const suspicious = list.length === 0 || (syncedCount > 0 && removed.length * 2 > syncedCount)
+      if (removed.length && suspicious && !explicit) {
+        traceAlways(`skip-delete:${table}:${removed.length}`)
+      } else if (removed.length) {
         if (!this.gate()) return
         let error: { message?: string } | null = null
         if (!this.canManage && table === 'quotes') {
