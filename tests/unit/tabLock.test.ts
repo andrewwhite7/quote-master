@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { claimTab, holdsTabLock, lockIsHeldOrPending } from '../../app/utils/tabLock'
+import { claimTab, handoffTab, holdsTabLock, lockIsHeldOrPending, otherTab, releaseTabLock } from '../../app/utils/tabLock'
 
 describe('lock query before a channel fallback', () => {
   const name = 'qm-org'
@@ -53,6 +53,63 @@ describe('lock query before a channel fallback', () => {
     expect(owner).toBe(true)
     expect(holdsTabLock()).toBe(true)
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('a steal during a slow handoff leaves the lock with the new tab', async () => {
+    releaseTabLock()
+    otherTab.value = false
+    const calls: { steal?: boolean, signal?: AbortSignal }[] = []
+    let rejectHeld: (e: unknown) => void = () => {}
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    })
+    vi.stubGlobal('navigator', {
+      locks: {
+        query: async () => ({ held: [{ name: 'qm-co', clientId: 'us' }], pending: [] }),
+        request(lockName: string, opts: { steal?: boolean, signal?: AbortSignal } | ((lock: { name: string }) => unknown), cb?: (lock: { name: string }) => unknown) {
+          const options = typeof opts === 'function' ? {} : opts
+          const callback = (typeof opts === 'function' ? opts : cb)!
+          calls.push({ steal: !!options.steal, signal: options.signal })
+          if (options.steal) return Promise.resolve(callback({ name: lockName }))
+          return new Promise((resolve, reject) => {
+            rejectHeld = reject
+            options.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+            let release: () => void = () => {}
+            const released = new Promise<void>((r) => { release = r })
+            void Promise.resolve(callback({ name: lockName })).then(() => released).then(resolve, reject)
+            void release
+          })
+        },
+      },
+    })
+    let finishFlush: () => void = () => {}
+    const flushing = new Promise<void>((r) => { finishFlush = r })
+    let flushStarted = false
+    await claimTab('co', {
+      onGranted() {},
+      onLost({ flush }) {
+        if (!flush) return
+        flushStarted = true
+        return flushing
+      },
+    })
+    expect(holdsTabLock()).toBe(true)
+    const handoff = handoffTab()
+    for (let i = 0; i < 20 && !flushStarted; i++) await Promise.resolve()
+    expect(flushStarted).toBe(true)
+    rejectHeld(new DOMException('stolen', 'AbortError'))
+    await Promise.resolve()
+    finishFlush()
+    await handoff
+    // The original hold is the only request this tab made. A steal must not queue another.
+    expect(calls.filter((c) => !c.steal)).toHaveLength(1)
+    expect(holdsTabLock()).toBe(false)
+    expect(otherTab.value).toBe(true)
+    releaseTabLock()
+    expect(calls.filter((c) => !c.steal)).toHaveLength(1)
     vi.unstubAllGlobals()
   })
 })

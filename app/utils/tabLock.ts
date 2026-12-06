@@ -209,12 +209,12 @@ async function stealLock(orgId: string) {
 function onLockRejected(orgId: string) {
   if (stealing && !hold) return
   if (hold) {
+    // Stolen. Stay on the pause screen until this tab's own Use here.
     const release = hold.release
     hold = null
     void hooks?.onLost({ flush: false })
     try { release() } catch { /* already released */ }
     otherTab.value = true
-    if (wantedOrg && !stealing) queueLock(wantedOrg)
     return
   }
   if (!stealing && wantedOrg === orgId && mode === 'locks') {
@@ -239,9 +239,13 @@ async function recoverHungLock(ac: AbortController) {
 
 function queueLock(orgId: string): Promise<boolean> {
   const name = `qm-${orgId}`
+  // One waiter. Cancel the previous request before starting another, so a
+  // handoff and a steal can't each leave a request nothing else can abort.
+  const previous = waitAbort
   const ac = new AbortController()
   waitAbort = ac
   lockQueued = true
+  if (previous && !previous.signal.aborted) previous.abort()
   return new Promise((resolve) => {
     let settled = false
     const finish = (ok: boolean) => {
@@ -277,6 +281,8 @@ function queueLock(orgId: string): Promise<boolean> {
     }
     request.catch(() => {
       clearWait()
+      // A newer queueLock already replaced this waiter.
+      if (waitAbort !== ac) return
       lockQueued = false
       onLockRejected(orgId)
       finish(false)
@@ -373,16 +379,18 @@ export async function handoffTab() {
         await hooks?.onLost({ flush: false })
         try { release() } catch { /* already released */ }
         otherTab.value = true
-        if (wantedOrg) queueLock(wantedOrg)
         return
       }
     } catch { /* if we can't tell, a live Use here still flushes */ }
   }
   if (!hold) { handing = false; return }
-  const release = hold.release
+  const held = hold
+  const release = held.release
   try {
     await hooks?.onLost({ flush: true })
   } catch (err) { console.error(err) }
+  // A steal during the flush already paused this tab and must not queue again.
+  if (hold !== held) { handing = false; return }
   hold = null
   try { release() } catch { /* already released */ }
   otherTab.value = true
