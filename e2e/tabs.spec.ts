@@ -92,7 +92,11 @@ test('a save says Uploading now. while requests hang', async ({ page, team }) =>
   // same run uploads once the requests are allowed through.
   let hold = true
   const waiting: Array<() => void> = []
-  await page.route('**/*', async (route) => {
+  // page.route does not see fetches the service worker has already touched.
+  // On WebKit those Supabase calls still return 200, the sync finishes inside
+  // the 2.5s cap (sync.ts settledWithin), and the toast is "Saved".
+  // context.route sits in front of the worker, so the request actually hangs.
+  await page.context().route('**/*', async (route) => {
     const url = route.request().url()
     if (/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url)) return route.continue()
     if (hold) await new Promise<void>((resolve) => waiting.push(resolve))
@@ -100,8 +104,13 @@ test('a save says Uploading now. while requests hang', async ({ page, team }) =>
   })
   await page.locator('#q-note').fill('hung save')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText(/Uploading now\./)).toBeVisible({ timeout: 5_000 })
-  console.log('hung save trace', await page.evaluate(() => (window as unknown as { __qmSaveTrace?: unknown }).__qmSaveTrace))
+  const browserName = page.context().browser()?.browserType().name()
+  const timeout = browserName === 'webkit' ? 5_000 : 3_000
+  try {
+    await expect(page.getByText('Saved on this device. Uploading now.', { exact: true })).toBeVisible({ timeout })
+  } finally {
+    console.log('hung save trace', await page.evaluate(() => (window as unknown as { __qmSaveTrace?: unknown }).__qmSaveTrace))
+  }
   expect(await page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('hung save')
   hold = false
   for (const release of waiting) release()
