@@ -148,7 +148,7 @@ function pay() {
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px)">
       <div class="card head">
         <div class="row">
           <StatusBadge :status="INVOICE_STATUS[inv.status]" size="lg" data-testid="invoice-status" />
@@ -163,8 +163,7 @@ function pay() {
           <div v-if="equipment" class="muted">Equipment: {{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}<template v-if="equipment.size"> · {{ equipment.size }}</template></div>
           <div v-if="inv.customer.phone || inv.customer.email" class="muted">{{ [inv.customer.phone, inv.customer.email].filter(Boolean).join(' · ') }}</div>
         </div>
-        <UButton v-if="inv.status !== 'paid'" color="success" block size="xl" icon="i-lucide-circle-dollar-sign" class="next" @click="paying = true">Record payment{{ balance ? ` · ${money(balance)} due` : '' }}</UButton>
-        <UButton v-if="inv.status !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" style="margin-top:8px" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
+        <UButton v-if="inv.status !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
         <div v-else class="paid-banner">
           <UIcon name="i-lucide-badge-check" class="size-6" /> Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
           <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
@@ -213,9 +212,11 @@ function pay() {
         </div>
         <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular">{{ money(inv.total) }}</strong></div>
       </div>
-      <UButton v-if="can.manage" color="error" variant="soft" block size="lg" style="margin-top:28px" @click="remove">Delete invoice</UButton>
+      <UButton v-if="can.manage" color="error" variant="outline" size="lg" icon="i-lucide-trash-2" class="del-btn" @click="remove">Delete invoice</UButton>
       <p v-if="can.manage" class="muted" style="font-size:13px;margin:6px 4px 0;text-align:center">For mistakes and tests. The job goes back to Completed.</p>
     </div>
+
+    <MoneyBar v-if="inv && inv.status !== 'paid'" label="Record payment" :amount="balance ? money(balance) : undefined" @click="paying = true" />
 
     <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
       <div class="sheet" role="alertdialog" aria-labelledby="del-h">
@@ -281,6 +282,7 @@ function pay() {
 .bill { display: grid; gap: 2px; margin-bottom: 16px; }
 .next { min-height: 56px; font-size: var(--qm-text-lg); font-weight: 800; border-radius: var(--qm-radius-lg); }
 .sheet-cta { min-height: 54px; }
+.del-btn { margin-top: 28px; min-height: 44px; }
 .paid-banner { padding: 16px; border-radius: var(--qm-radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--qm-text-xl); font-weight: 800; text-align: center; }
 .paid-sub { font-size: var(--text-md); font-weight: 600; margin-top: 4px; }
 .methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
