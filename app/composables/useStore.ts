@@ -167,7 +167,9 @@ async function doInit(m: Membership) {
       }
       // Use here: finish the upload already in flight, let the screen unmount
       // (it may still touch a quote), and write that final copy before the
-      // other tab reads storage.
+      // other tab reads storage. A photo add still waiting on the resume
+      // check must reject now, or it hangs on the pause screen.
+      failPhotoWork()
       if (sync) { sync.pause(); await sync.drain() }
       if (gen !== generation) return
       otherTab.value = true

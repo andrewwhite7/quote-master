@@ -119,6 +119,17 @@ describe('write gate', () => {
     expect(saved).toBe(1)
   })
 
+  it('a voluntary Use here handoff rejects a queued photo add', async () => {
+    let saved = 0
+    const pending = enqueuePhotoWork(async () => { saved += 1 })
+    // The flush:true handoff calls failPhotoWork() before it shows the pause screen.
+    failPhotoWork()
+    await expect(pending).rejects.toThrow(PHOTO_NOT_SAVED)
+    expect(photoHoldError.value).toBe(PHOTO_NOT_SAVED)
+    await replayPhotoWork()
+    expect(saved).toBe(0)
+  })
+
   it('a run already in progress does not push once the gate closes', async () => {
     storage()
     vi.stubGlobal('navigator', { onLine: true })
