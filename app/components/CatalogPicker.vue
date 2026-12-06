@@ -2,7 +2,8 @@
 import type { CatalogItem } from '~/utils/types'
 import { money, catalogPrice } from '~/utils/helpers'
 
-const props = defineProps<{ title?: string }>()
+// allowCustom: false hides "Custom item" (techs can't set their own prices on quotes).
+const props = withDefaults(defineProps<{ title?: string, showPrices?: boolean, allowCustom?: boolean }>(), { showPrices: true, allowCustom: true })
 const emit = defineEmits<{ pick: [item: CatalogItem | null, variantId?: string], close: [] }>()
 const { state } = useStore()
 
@@ -37,9 +38,9 @@ function tap(c: CatalogItem) {
       </div>
 
       <div class="list">
-        <button class="list-row custom" @click="emit('pick', null)">
+        <button v-if="allowCustom" class="list-row custom" @click="emit('pick', null)">
           <span class="plus">+</span>
-          <span class="grow"><strong>Custom item</strong><div class="sub">Type your own name and price</div></span>
+          <span class="grow"><strong>Custom item</strong><div class="sub">{{ showPrices ? 'Type your own name and price' : 'Type your own item' }}</div></span>
         </button>
         <template v-for="c in list" :key="c.id">
           <button class="list-row" @click="tap(c)">
@@ -47,13 +48,13 @@ function tap(c: CatalogItem) {
               <strong>{{ c.name }}</strong>
               <div class="sub">{{ c.category }}<template v-if="c.variants?.length"> · {{ c.variants.length }} options</template></div>
             </span>
-            <span class="tabular price">{{ catalogPrice(c) }}</span>
+            <span v-if="showPrices" class="tabular price">{{ catalogPrice(c) }}</span>
             <span v-if="c.variants?.length" class="chev" :class="{ flip: open === c.id }">⌄</span>
           </button>
           <div v-if="open === c.id" class="variants">
             <button v-for="v in c.variants" :key="v.id" class="variant" @click="emit('pick', c, v.id)">
               <span>{{ v.name }}</span>
-              <span class="tabular">{{ money(v.price) }}</span>
+              <span v-if="showPrices" class="tabular">{{ money(v.price) }}</span>
             </button>
           </div>
         </template>
@@ -64,15 +65,15 @@ function tap(c: CatalogItem) {
 </template>
 
 <style scoped>
-.price { font-weight: 700; font-size: 15px; }
-.plus { width: 32px; height: 32px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); display: grid; place-items: center; font-size: 22px; font-weight: 600; }
+.price { font-weight: 700; font-size: var(--text-body); }
+.plus { width: 32px; height: 32px; border-radius: var(--qm-radius-md); background: var(--blue-soft); color: var(--blue); display: grid; place-items: center; font-size: var(--qm-text-2xl); font-weight: 600; }
 .custom strong { color: var(--blue); }
 .chev { transition: transform .2s; }
 .chev.flip { transform: rotate(180deg); }
 .variants { background: var(--bg); padding: 6px 12px 10px 28px; display: grid; gap: 6px; border-bottom: 1px solid var(--line-2); }
 .variant {
   display: flex; justify-content: space-between; align-items: center; min-height: 46px; padding: 0 14px;
-  background: #fff; border: 1px solid var(--line); border-radius: 11px; font-size: 15px; font-weight: 600;
+  background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-md); font-size: var(--text-body); font-weight: 600;
 }
 .variant:active { border-color: var(--blue); background: var(--blue-soft); }
 </style>

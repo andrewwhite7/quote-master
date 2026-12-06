@@ -25,3 +25,15 @@ Open the site in Safari > Share > Add to Home Screen.
 ## Later: HousecallPro
 
 Put the API call in `server/api/` with the key in a Vercel env var, never in the client.
+
+## Dev quick login
+
+On Preview and Development only, `/dev-login` signs an allowlisted owner in without an email code. Production returns 404. Details: [docs/DEV-QUICK-LOGIN.md](docs/DEV-QUICK-LOGIN.md).
+
+Set these in Vercel for **Preview** and **Development** only (never Production):
+
+- `DEV_QUICK_LOGIN_ENABLED` = `true`
+- `DEV_QUICK_LOGIN_PASSPHRASE` = a secret of 24 or more characters
+- `DEV_QUICK_LOGIN_EMAILS` = comma-separated owner emails, for example `owner@example.com`
+
+No database migration. The dev Supabase project needs no new setting: the route uses that environment’s existing `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. `VERCEL_ENV` must not be `production`, and `SUPABASE_URL` must not be the production project.

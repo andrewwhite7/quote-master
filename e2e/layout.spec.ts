@@ -20,7 +20,7 @@ async function overflow(page: Page) {
   })
 }
 
-for (const path of ['/', '/customers', '/pricebook', '/pricebook?tab=templates', '/settings', '/team', '/deleted']) {
+for (const path of ['/', '/quotes', '/more', '/customers', '/pricebook', '/pricebook?tab=templates', '/settings', '/team', '/deleted']) {
   test(`${path} fits the screen`, async ({ page }) => {
     await page.goto(path)
     await expect(page.locator('h1').first()).toBeVisible()
@@ -57,6 +57,28 @@ test('presenting: every option card stays inside the screen, even with a long na
   }
 })
 
+// Equal-height walkthrough cards used to stretch "Choose this option" with the
+// card. It stays a normal button: at most 64px, same height on every option.
+test('presenting: Choose this option stays at most 64px tall', async ({ page }) => {
+  const id = await newQuote(page)
+  await page.goto(`/q/${id}/present`)
+  const cards = page.locator('.slide .big')
+  await expect(cards.first().getByRole('button', { name: 'Choose this option' })).toBeVisible()
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const heights = await cards.evaluateAll((els) => els.map((card) => {
+      const btn = card.querySelector('button.take')!
+      return btn.getBoundingClientRect().height
+    }))
+    expect(heights.length, `options at ${width}px`).toBeGreaterThan(1)
+    for (const h of heights) {
+      expect(h, `button height at ${width}px`).toBeGreaterThanOrEqual(44)
+      expect(h, `button height at ${width}px`).toBeLessThanOrEqual(64)
+    }
+    expect(Math.max(...heights) - Math.min(...heights), `button heights differ at ${width}px`).toBeLessThanOrEqual(1)
+  }
+})
+
 test('iPad: one option at a time fits without scrolling', async ({ page }, info) => {
   test.skip(info.project.name !== 'iPad', 'phones may scroll a long option')
   const id = await newQuote(page)
@@ -74,3 +96,24 @@ test('main buttons are at least 40px for fingers', async ({ page }) => {
     .map(({ e, r }) => `${(e.textContent || '').trim().slice(0, 20)} ${Math.round(r.width)}x${Math.round(r.height)}`))
   expect(small).toEqual([])
 })
+
+// Option card: nothing wider than the card, and the line name keeps its width.
+for (const width of [375, 768, 1280]) {
+  test(`option card has no horizontal overflow at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await newQuote(page)
+    await page.locator('.opt-ed .summary').first().click()
+    await page.getByPlaceholder('e.g. Protect').fill('Bobs Premium Garage Door Piece of Mind package with everything included')
+    await page.getByPlaceholder('e.g. 5-year spring warranty').fill('Lifetime on springs and rollers; 5-year on cables, drums and bearings; 1-year labor')
+    const card = page.locator('.opt-ed').first()
+    const m = await card.evaluate((c) => ({
+      card: c.scrollWidth - c.clientWidth,
+      inner: [...c.querySelectorAll('.body *')].filter((e) => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1).length,
+    }))
+    expect(m.card).toBeLessThanOrEqual(0)
+    expect(m.inner).toBe(0)
+    const name = card.locator('.item .iname').first()
+    const [nb, ib] = await Promise.all([name.boundingBox(), card.locator('.item').first().boundingBox()])
+    expect(nb!.width).toBeGreaterThan(ib!.width * 0.6)
+  })
+}

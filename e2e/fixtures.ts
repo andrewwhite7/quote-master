@@ -6,7 +6,7 @@
 // - The company and its accounts are deleted when the worker finishes.
 // - Sign-in emails are never sent: the "send code" request is answered by the
 //   test, and the real code comes from Supabase's admin API.
-import { test as base, expect, type Browser, type Page } from '@playwright/test'
+import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { mkdirSync } from 'node:fs'
 
@@ -22,14 +22,71 @@ export interface Team {
   users: string[]
 }
 
-/** Answer the "email me a code" call without sending an email. */
+/**
+ * Stop the production service worker from registering on this page.
+ * On WebKit a controlling worker hides fetches from page.route, so a stub
+ * never runs. Call this before the first navigation. Offline and update
+ * tests use other pages and still get the real worker.
+ */
+export async function skipServiceWorker(page: Page) {
+  await page.addInitScript(() => {
+    const sw = navigator.serviceWorker
+    if (!sw) return
+    sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  })
+}
+
+/**
+ * Answer the "email me a code" call without sending an email.
+ * The reply echoes back whatever the browser asked permission for. WebKit
+ * (iPad/iPhone) does not treat `Access-Control-Allow-Headers: *` as covering
+ * `authorization`, so a wildcard reply makes it block the request and the
+ * login screen never reaches the code step. Registration is skipped here so
+ * every caller gets it, before that caller navigates.
+ */
 export async function stubCodeEmail(page: Page) {
-  await page.route('**/auth/v1/otp*', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
-    body: '{}',
-  }))
+  await skipServiceWorker(page)
+  await page.route('**/auth/v1/otp**', (route) => {
+    const req = route.request()
+    const origin = req.headers()['origin']
+    // Name the headers Supabase actually sends (including its API version).
+    // A fulfilled 204 drops those CORS headers on WebKit, so the preflight is 200.
+    const asked = req.headers()['access-control-request-headers']
+    const headers: Record<string, string> = {
+      'Access-Control-Allow-Origin': origin || '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': asked || 'authorization, apikey, content-type, x-client-info, x-supabase-api-version',
+      'Access-Control-Max-Age': '600',
+      'Vary': 'Origin',
+    }
+    if (origin) headers['Access-Control-Allow-Credentials'] = 'true'
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers, body: '' })
+    return route.fulfill({ status: 200, contentType: 'application/json', headers, body: '{}' })
+  })
+}
+
+/** The sign-in code field, found by its label (waits for the code step to show). */
+export function codeField(page: Page) {
+  return page.getByLabel('Code', { exact: true })
+}
+
+/**
+ * Enter a whole sign-in code and submit it.
+ * Pasting the code is supposed to submit on its own. On WebKit that paste is
+ * not one change, so the watcher never runs and the page stays on the code
+ * step. Typing it and pressing Sign in is the path both browsers finish.
+ */
+export async function submitCode(page: Page, code: string) {
+  const field = codeField(page)
+  await expect(field).toBeVisible({ timeout: 15_000 })
+  await field.pressSequentially(code)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}
+
+/** Sundays ask before a job is scheduled. Confirm that when the sheet is up. */
+export async function confirmClosedDay(page: Page) {
+  const closedDay = page.getByRole('alertdialog').getByRole('button', { name: /anyway$/ })
+  if (await closedDay.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) await closedDay.click()
 }
 
 /** Sign in through the real login screen with a real one-time code. */
@@ -40,9 +97,7 @@ export async function signIn(page: Page, email: string) {
   await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
   const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
   if (error) throw error
-  // Pasting/autofilling the whole code submits it on its own (like iPhone's
-  // "From Mail" code suggestion), so there's no button to tap.
-  await page.locator('input[autocomplete="one-time-code"]').fill(data.properties.email_otp)
+  await submitCode(page, data.properties.email_otp)
   await expect(page).toHaveURL('/')
 }
 
@@ -61,8 +116,12 @@ export async function createUser(team: Team, role: 'owner' | 'admin' | 'tech', l
 /** A second "device" signed in as the same person (fresh browser, own storage). */
 export async function newDevice(browser: Browser, statePath: string, use: Record<string, unknown>) {
   const ctx = await browser.newContext({ ...use, storageState: statePath })
+  devices.push(ctx)
   return ctx.newPage()
 }
+// Closed when the test ends: a device left open keeps syncing on the worker's
+// team and can change the next test's quotes (e.g. linking customers).
+const devices: BrowserContext[] = []
 
 export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam: Team }>({
   /** test.use({ signedIn: false }) to start on a fresh, signed-out device. */
@@ -97,11 +156,16 @@ export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam:
     // Signed PDFs live in storage, which the database cascade doesn't reach.
     const { data: pdfs } = await admin.storage.from('agreements').list(team.orgId, { limit: 1000 })
     if (pdfs?.length) await admin.storage.from('agreements').remove(pdfs.map((f) => `${team.orgId}/${f.name}`))
+    const { data: logos } = await admin.storage.from('logos').list(team.orgId, { limit: 1000 })
+    if (logos?.length) await admin.storage.from('logos').remove(logos.map((f) => `${team.orgId}/${f.name}`))
     await admin.from('organizations').delete().eq('id', team.orgId) // cascades to all its data
     for (const id of team.users) await admin.auth.admin.deleteUser(id)
   }, { scope: 'worker', timeout: 60_000 }],
 
-  team: async ({ workerTeam }, use) => use(workerTeam),
+  team: async ({ workerTeam }, use) => {
+    await use(workerTeam)
+    await Promise.all(devices.splice(0).map((d) => d.close().catch(() => {})))
+  },
   storageState: async ({ workerTeam, signedIn }, use) => use(signedIn ? workerTeam.statePath : { cookies: [], origins: [] }),
 })
 
@@ -111,8 +175,8 @@ export { expect }
 
 /** Start a quote from the first template. Returns its id. */
 export async function newQuote(page: Page) {
-  await page.goto('/')
-  await page.getByRole('button', { name: '+ New quote' }).click()
+  await page.goto('/quotes')
+  await page.getByRole('button', { name: 'New quote', exact: true }).first().click()
   await page.locator('.tpl', { hasText: 'Spring Replacement' }).click()
   await page.getByRole('button', { name: 'Create quote' }).click()
   await expect(page).toHaveURL(/\/q\/.+/)

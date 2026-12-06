@@ -9,8 +9,13 @@
 // "dirty" and gets uploaded; a remembered id that's gone locally was deleted
 // here and is marked deleted in the database (never hard-deleted).
 //
-// Conflicts (same record edited on two devices before either synced): the
-// device that uploads last wins. Fine for a small team, and records are small.
+// Conflicts (same record edited on two devices before either synced): quotes,
+// jobs and invoices carry a revision the server bumps on every change, and an
+// upload names the revision its copy is based on. If someone else saved since,
+// the server skips it; this device downloads the newer copy, puts its own
+// changes on top (merge3: both sides' changes kept, this device wins where
+// both changed the same value) and uploads again. Other tables: the device
+// that uploads last wins.
 //
 // First sync of a device: records that exist in the database replace the
 // local copy; records only on this device (e.g. quotes made before sign-in)
@@ -18,15 +23,20 @@
 
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { CatalogItem, Invoice, Job, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
+import { setWriteStopped } from './writeGate'
+import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
+import { merge3, sameJson } from './merge3'
 
-type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices'
+type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices' | 'equipment' | 'photos'
 /** Tables whose rows get a number from the server (proposed by the device). */
 const numbered = (t: Table) => t === 'quotes' || t === 'invoices'
 /** Only owners/admins upload these; everyone uploads quotes and customers. */
 const managerOnly = (t: Table) => t === 'catalog_items' || t === 'templates'
 type Item = { id: string }
+/** Tables with server revisions (see the comment at the top). */
+const REV: Table[] = ['quotes', 'jobs', 'invoices']
+const hasRev = (t: Table) => REV.includes(t)
 
 export interface SyncState {
   quotes: Quote[]
@@ -37,6 +47,8 @@ export interface SyncState {
   templates: Template[]
   jobs: Job[]
   invoices: Invoice[]
+  equipment: Equipment[]
+  photos: Photo[]
   settings: Settings
 }
 
@@ -50,18 +62,13 @@ interface Meta {
    * id is here, nothing from the server can bring it back.
    */
   tomb?: Partial<Record<Table, string[]>>
+  /** The server revision each quote/job/invoice copy here is based on. */
+  rev?: Partial<Record<Table, Record<string, number>>>
 }
 
-const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices']
+const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos']
 /** Pull/push order: what others refer to goes first. */
-const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'quotes', 'jobs', 'invoices']
-
-/**
- * Every database call gives up after 20s. Bad signal can leave a request
- * hanging forever, and a hung request would block every sync after it (they
- * run one at a time) until the app is restarted.
- */
-const limit = () => AbortSignal.timeout(20_000)
+const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'equipment', 'quotes', 'jobs', 'invoices', 'photos']
 
 export interface SyncStatus {
   state: 'idle' | 'syncing' | 'offline' | 'error'
@@ -138,11 +145,104 @@ const fp = (s: string) => {
   return (h >>> 0).toString(36) + s.length.toString(36)
 }
 
+function stripCosts(value: unknown) {
+  if (Array.isArray(value)) { for (const item of value) stripCosts(item); return }
+  if (!value || typeof value !== 'object') return
+  const record = value as Record<string, unknown>
+  delete record.cost
+  for (const child of Object.values(record)) stripCosts(child)
+}
+
+export function sanitizeTechState(s: SyncState) {
+  for (const item of [...s.catalog, ...s.templates, ...s.quotes]) stripCosts(item)
+  // A role downgrade must remove previously cached office-only invoices before
+  // any route can render them, even while offline.
+  s.invoices.splice(0, s.invoices.length)
+  for (const job of s.jobs) {
+    delete job.invoiceId
+    for (const item of job.items) {
+      delete item.cost
+      item.price = 0
+    }
+  }
+}
+
+/** What the Save button says once the upload attempt has settled. */
+export const SAVED_OFFLINE = 'Saved on this device. It uploads when there\'s signal.'
+export const SAVED_UPLOADING = 'Saved on this device. Uploading now.'
+export function saveNotice(state: string) {
+  return state === 'idle' ? 'Saved' : SAVED_OFFLINE
+}
+
+/** How long Save waits on the network before saying the edit is on this device. The run is left alone. */
+export const SAVE_UI_MS = 2_500
+
+/** True if `done` settled first. False if `ms` passed. `done` is never cancelled. */
+export function settledWithin(done: Promise<unknown>, ms = SAVE_UI_MS): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (value: boolean) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    done.then(() => finish(true), () => finish(true))
+    setTimeout(() => finish(false), ms)
+  })
+}
+
+/** One Save, from the tap to the toast. Milliseconds are from the tap. The e2e test reads this. */
+const TRACE_CAP = 50
+export function saveMark(step: string) {
+  if (typeof window === 'undefined' || typeof performance === 'undefined') return
+  const w = window as unknown as { __qmSaveTrace?: { step: string, ms: number }[], __qmSaveT0?: number }
+  if (step === 'tap') {
+    w.__qmSaveT0 = performance.now()
+    w.__qmSaveTrace = []
+  }
+  // Marks outside a tap (a background sync) are not recorded, so the list
+  // cannot grow for the life of an installed app.
+  if (w.__qmSaveT0 == null) return
+  const trace = (w.__qmSaveTrace ??= [])
+  trace.push({ step, ms: Math.round(performance.now() - w.__qmSaveT0) })
+  if (trace.length > TRACE_CAP) trace.splice(0, trace.length - TRACE_CAP)
+  if (step === 'toast') w.__qmSaveT0 = undefined
+}
+
+/** A safety refusal, recorded even when no Save tap is open. Capped like the tap trace. */
+function traceAlways(step: string) {
+  if (typeof window === 'undefined') return
+  const w = window as unknown as { __qmSaveTrace?: { step: string, ms: number }[], __qmSaveT0?: number }
+  const t0 = w.__qmSaveT0
+  const trace = (w.__qmSaveTrace ??= [])
+  trace.push({ step, ms: t0 == null ? 0 : Math.round(performance.now() - t0) })
+  if (trace.length > TRACE_CAP) trace.splice(0, trace.length - TRACE_CAP)
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
   private meta: Meta
   private running: Promise<void> | null = null
   private again = false
+  /** Retries after a skipped (out-of-date) upload, this run. */
+  private staleRetries = 0
+  /** Stale-revision retries gave up and left records dirty. Retry once the run goes idle. */
+  private staleLeftover = false
+  /** Sign-out, tab handoff, or the document going away: don't start or finish another push. */
+  private stopped = false
+  /** Handoff in progress: let the current run finish, but don't start the next one. */
+  private pausing = false
+  private ac = new AbortController()
+  /** True after noteOffline aborts the request, until that run finishes. */
+  private offlineAbort = false
+  /** Set when a pull or push does not finish, so the next Save can toast without waiting. */
+  private fetchFailedAt = 0
+  /**
+   * The server copy each record here is based on, as JSON: the common
+   * starting point when two devices' changes are combined. Memory only; after
+   * a restart an edited record with no base keeps this device's copy whole.
+   */
+  private bases = new Map<string, string>()
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -155,8 +255,16 @@ export class Sync {
     private seed: () => void,
     /** Write the app's data to storage right now (it's normally debounced). */
     private flush: () => void = () => {},
+    /** False once this tab has lost the company lock. */
+    private writable: () => boolean = () => true,
   ) {
     this.meta = this.readMeta()
+    if (!this.canManage) {
+      sanitizeTechState(this.s)
+      // Devices that previously received raw rows must replace them with the
+      // sanitized RPC copies even if no server record changed.
+      for (const table of ['quotes', 'jobs', 'catalog_items', 'templates'] as const) delete this.meta.lastPull[table]
+    }
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
     for (const table of ALL) this.remember(table)
@@ -190,8 +298,23 @@ export class Sync {
     return ((this.meta.tomb ??= {})[table] ??= [])
   }
 
+  /** Ids deleted on this device that the server has not confirmed yet. */
+  tombstoneIds(table: Table): readonly string[] {
+    return this.meta.tomb?.[table] ?? []
+  }
+
+  /**
+   * True if this item differs from the copy last synced with the server, i.e.
+   * it holds a local edit. False right after a pull rewrote it in place: a
+   * screen watching the item uses this to tell its own edits from the server's.
+   */
+  hasLocalEdits(table: Table, x: Item) {
+    return !!this.meta.synced[table] && this.isDirty(table, x)
+  }
+
   /** Upload soon (debounced). Call after any local change. */
   changed() {
+    if (this.stopped) return
     // Anything that vanished from a list since last time was deleted here.
     for (const table of ALL) {
       const now = new Set((this.list(table) as Item[]).map((x) => x.id))
@@ -202,15 +325,155 @@ export class Sync {
       for (let i = t.length - 1; i >= 0; i--) if (now.has(t[i]!)) t.splice(i, 1)
       this.known.set(table, now)
     }
+    if (!this.canWrite()) return
     this.saveMeta()
     this.status.pending = this.countDirty()
-    if (!this.status.pending) return
+    if (this.pausing || !this.status.pending) return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.run(), 1200)
   }
 
+  /**
+   * Write lists and the sync log now, from this same memory. Every save goes
+   * through here (not a single list on its own): a list saved under another
+   * tab's newer log looks like a local edit, and the next reload uploads it
+   * over the server.
+   */
+  persist() {
+    if (!this.canWrite()) return
+    this.saveMeta()
+  }
+
+  /** Let the current run finish, and don't start another until stop() or a new Sync. */
+  pause() {
+    this.pausing = true
+    clearTimeout(this.timer)
+    clearTimeout(this.retryTimer)
+  }
+
+  /** Resolves when no run is in flight. */
+  drain(): Promise<void> {
+    return this.running ?? Promise.resolve()
+  }
+
+  /**
+   * True when Save should say the edit is on this device and not wait for a pull.
+   * A dead network can leave `navigator.onLine` true; a fetch that just failed
+   * is the other signal.
+   */
+  knownOffline(): boolean {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
+    if (this.status.state === 'offline') return true
+    return this.fetchFailedAt > 0 && Date.now() - this.fetchFailedAt < 60_000
+  }
+
+  /**
+   * The connection is gone. Settle now instead of waiting out the request
+   * already in flight, and keep any local edit dirty so a later run uploads it.
+   */
+  noteOffline(): Promise<void> {
+    saveMark('noteOffline')
+    this.status.state = 'offline'
+    this.status.error = ''
+    this.fetchFailedAt = Date.now()
+    if (!this.running) {
+      this.status.pending = this.countDirty()
+      if (!this.stopped && !this.pausing) this.scheduleRetry()
+      saveMark('noteOffline:idle')
+      return Promise.resolve()
+    }
+    // The request may already be about to succeed. Without this, that pass
+    // ends idle, Save says "Saved", and scheduleRetry skips a dirty edit.
+    this.again = true
+    if (!this.offlineAbort) {
+      this.offlineAbort = true
+      const current = this.ac
+      this.ac = new AbortController()
+      current.abort()
+    }
+    // Save does not wait on this promise. `again` makes a pass that still
+    // succeeds recheck the connection, and the retry uploads what was missed.
+    saveMark('noteOffline:release')
+    return Promise.resolve()
+  }
+
+  /** Drop timers and abort the request in flight. The page is leaving or no longer the writer. */
+  stop() {
+    this.stopped = true
+    setWriteStopped(true)
+    this.pausing = true
+    clearTimeout(this.timer)
+    clearTimeout(this.retryTimer)
+    this.ac.abort()
+  }
+
+  /** Set for the upload that starts at hide. Null for every other run. */
+  private hiddenOk: (() => boolean) | null = null
+  /** Last time `gate()` ran. A multi-second gap means the tab was frozen. */
+  private lastBeat = 0
+  /** Stays set once a hide-time flush sees a freeze-sized gap. */
+  private froze = false
+
+  /** The one write gate, plus this instance's own stop flag. */
+  private canWrite() {
+    return !this.stopped && this.writable()
+  }
+
+  /**
+   * A hide-time upload uses `hiddenOk` instead of `writable()`, because the
+   * tab is already suspect. Every other run stays on the normal gate.
+   * A gap of more than 2s since the last check means this continuation woke
+   * from a freeze: do not push.
+   */
+  private gate() {
+    const now = Date.now()
+    if (this.hiddenOk && this.lastBeat > 0 && now - this.lastBeat > 2000) this.froze = true
+    this.lastBeat = now
+    if (this.hiddenOk && this.froze) return false
+    if (this.stopped) return false
+    if (this.hiddenOk) return this.hiddenOk()
+    return this.writable()
+  }
+
+  /**
+   * The sync log may be written on a normal save, or during a hide-time flush
+   * while the same gate that allowed the push still passes. Otherwise the next
+   * sync would upload those rows again.
+   */
+  private logWritable() {
+    if (this.stopped) return false
+    // The hide-time flush must use gate(), which includes the freeze gap.
+    if (this.hiddenOk) return this.gate()
+    return this.writable()
+  }
+
+  /**
+   * Every database call gives up after 20s. Bad signal can leave a request
+   * hanging forever, and a hung request would block every sync after it (they
+   * run one at a time) until the app is restarted.
+   */
+  private limit() {
+    if (this.stopped) return AbortSignal.abort()
+    const timeout = AbortSignal.timeout(20_000)
+    return typeof AbortSignal.any === 'function' ? AbortSignal.any([timeout, this.ac.signal]) : timeout
+  }
+
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
-  run(): Promise<void> {
+  run(hiddenOk?: () => boolean): Promise<void> {
+    if (hiddenOk) {
+      this.hiddenOk = hiddenOk
+      this.froze = false
+      this.lastBeat = Date.now()
+    } else if (!this.hiddenOk?.()) {
+      this.hiddenOk = null
+      this.froze = false
+    }
+    if (!this.gate()) { saveMark('run:gate-closed'); return Promise.resolve() }
+    // Offline is known before any request. Waiting on one that already left
+    // would hold Save on "Saving…" until the browser gives up (several
+    // seconds). Drop it and let the retry send the local copy later.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return this.noteOffline()
+    if (this.pausing) return this.running ?? Promise.resolve()
     if (this.running) { this.again = true; return this.running }
     // The body must not start until `running` is set. When offline it would
     // finish instantly, its cleanup would run first, and `running` would then
@@ -223,27 +486,53 @@ export class Sync {
 
   private async runLoop(): Promise<void> {
     {
+      this.staleRetries = 0
       try {
         do {
           this.again = false
-          if (!navigator.onLine) { this.status.state = 'offline'; return }
+          if (!this.gate()) return this.stopIfUnconfirmed()
+          if (!navigator.onLine) { this.status.state = 'offline'; saveMark('loop:offline'); return }
           this.status.state = 'syncing'
+          saveMark('pull:start')
           await this.pull()
+          saveMark('pull:end')
+          if (!this.gate()) return this.stopIfUnconfirmed()
+          saveMark('push:start')
           await this.push()
+          saveMark('push:end')
+          if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
+          this.fetchFailedAt = 0
           this.status.error = ''
           this.status.lastSynced = new Date().toISOString()
+          if (!this.gate()) return
           localStorage.setItem(this.metaKey + '.at', this.status.lastSynced)
         } while (this.again)
       } catch (e) {
+        if (this.stopped) return
+        // The offline path already set the state, then aborted the fetch.
+        // Leave it offline: the pass did not upload, so Save must not say it did.
+        const name = (e as Error)?.name ?? ''
         const msg = (e as Error)?.message ?? String(e)
-        const offline = !navigator.onLine || /fetch|network|load failed/i.test(msg)
-        this.status.state = offline ? 'offline' : 'error'
-        this.status.error = offline ? '' : msg
+        const network = name === 'TimeoutError' || name === 'AbortError'
+          || (typeof navigator !== 'undefined' && navigator.onLine === false)
+          || /fetch|network|load failed|failed to fetch|networkerror|aborted|timed out/i.test(msg)
+        if (name === 'AbortError' && !network) return
+        if (network) {
+          this.status.state = 'offline'
+          this.status.error = ''
+          this.fetchFailedAt = Date.now()
+          return
+        }
+        this.status.state = 'error'
+        this.status.error = msg
       } finally {
         this.status.pending = this.countDirty()
         this.running = null
-        this.scheduleRetry()
+        this.offlineAbort = false
+        this.hiddenOk = null
+        this.froze = false
+        if (!this.stopped && !this.pausing) this.scheduleRetry()
       }
     }
   }
@@ -257,7 +546,19 @@ export class Sync {
    */
   private scheduleRetry() {
     clearTimeout(this.retryTimer)
-    if (this.status.state === 'idle' || !this.status.pending) { this.retryDelay = 3000; return }
+    if (!this.status.pending) { this.staleLeftover = false; this.retryDelay = 3000; return }
+    // Stale-revision retries stop after three passes and the run ends idle,
+    // which used to skip the retry entirely. Those records are still dirty:
+    // pick them up on the next tick, then back off so a row the server keeps
+    // skipping can't spin.
+    if (this.staleLeftover) {
+      this.staleLeftover = false
+      const delay = this.retryDelay === 3000 ? 0 : this.retryDelay
+      this.retryTimer = setTimeout(() => this.run(), delay)
+      this.retryDelay = Math.min(Math.max(this.retryDelay, 3000) * 2, 60_000)
+      return
+    }
+    if (this.status.state === 'idle') { this.retryDelay = 3000; return }
     this.retryTimer = setTimeout(() => this.run(), this.retryDelay)
     this.retryDelay = Math.min(this.retryDelay * 2, 60_000)
   }
@@ -275,8 +576,9 @@ export class Sync {
 
     // Company settings + quote counter
     const { data: org, error: orgErr } = await this.db.from('organizations')
-      .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(limit()).single()
+      .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(this.limit()).single()
     if (orgErr) throw orgErr
+    if (!this.gate()) return
     this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
     this.s.settings.nextInvoiceNumber = Math.max(this.s.settings.nextInvoiceNumber || 0, org.next_invoice_number ?? 0)
     const remote = (org.settings ?? {}) as Partial<Settings>
@@ -289,11 +591,34 @@ export class Sync {
 
     let emptyPricebook = true
     for (const table of ORDER) {
+      if (!this.gate()) return
       const since = first ? null : this.meta.lastPull[table]
-      let q = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(limit())
-      // 5s overlap: a transaction that committed late can't slip past us.
-      if (since) q = q.gte('updated_at', new Date(Date.parse(since) - 5000).toISOString())
-      const { data: rows, error } = await q
+      const overlap = since ? new Date(Date.parse(since) - 5000).toISOString() : null
+      let rows: Array<{ id: string, data: Item, deleted: boolean, updated_at: string, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>
+      let error: { message?: string } | null
+      if (!this.canManage && table === 'quotes') {
+        const result = await this.db.rpc('tech_quote_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'jobs') {
+        const result = await this.db.rpc('tech_job_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'catalog_items') {
+        const result = await this.db.rpc('tech_catalog_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else if (!this.canManage && table === 'templates') {
+        const result = await this.db.rpc('tech_template_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      } else {
+        let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(this.limit())
+        if (overlap) query = query.gte('updated_at', overlap)
+        const result = await query
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
+      }
       if (error) throw error
       if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
       this.merge(table, rows, first)
@@ -314,10 +639,11 @@ export class Sync {
       }
       this.meta.first = false
     }
+    if (!this.gate()) return
     this.saveMeta()
   }
 
-  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null }>, first: boolean) {
+  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>, first: boolean) {
     if (table === 'quotes') {
       for (const r of rows) {
         if (r.deleted) { delete this.s.activity[r.id]; continue }
@@ -338,6 +664,10 @@ export class Sync {
       if (row.deleted) {
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
+        // Brought back here after the deletion reached the server (Undo):
+        // upload it against the deletion's revision so it isn't skipped.
+        if (local && dirty && !forced && hasRev(table) && row.rev != null) this.revs(table)[row.id] = row.rev
+        else this.forgetRev(table, row.id)
         continue
       }
       if (dirty && !forced) {
@@ -346,6 +676,20 @@ export class Sync {
         if (numbered(table) && row.number != null) (local as Quote | Invoice).number = row.number
         if (table === 'quotes') takeApproval(local as Quote, row.data as Quote)
         if (table === 'invoices') takePayment(local as Invoice, row.data as Invoice)
+        if (hasRev(table) && row.rev != null) {
+          const known = this.revs(table)[row.id]
+          if (known !== undefined && known !== row.rev) {
+            // Someone else saved since this copy's revision: put this device's
+            // changes on top of theirs, then upload against their revision.
+            const server = { ...row.data, id: row.id }
+            const base = this.bases.get(`${table}:${row.id}`)
+            const mine = JSON.parse(JSON.stringify(local))
+            reconcile(local as unknown as Record<string, unknown>, merge3(base ? JSON.parse(base) : server, mine, server) as Record<string, unknown>)
+            this.bases.set(`${table}:${row.id}`, JSON.stringify(server))
+            if (sameJson(local, server)) synced[row.id] = this.fpOf(local)
+          }
+          this.revs(table)[row.id] = row.rev
+        }
         continue
       }
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
@@ -358,6 +702,10 @@ export class Sync {
         if (this.fpOf(local) !== this.fpOf(data)) reconcile(local, data)
       } else list.push(data)
       synced[row.id] = this.fpOf(local ?? data)
+      if (hasRev(table) && row.rev != null) {
+        this.revs(table)[row.id] = row.rev
+        this.bases.set(`${table}:${row.id}`, JSON.stringify(data))
+      }
     }
     // First sync: lay pricebook/templates out in the order they were saved.
     if (first && managerOnly(table)) {
@@ -372,8 +720,15 @@ export class Sync {
 
   // ------------------------------------------------------------ push
 
+  /** Leave Syncing when this tab is no longer allowed to write mid-run. */
+  private stopIfUnconfirmed() {
+    if (this.status.state === 'syncing') this.status.state = 'idle'
+  }
+
   private async push() {
+    if (!this.gate()) return
     for (const table of ORDER) {
+      if (!this.gate()) return
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
@@ -392,12 +747,56 @@ export class Sync {
           id: x.id,
           data: JSON.parse(JSON.stringify(x)) as Item,
           deleted: false,
+          ...(hasRev(table) ? { rev: this.revs(table)[x.id] ?? 0 } : {}),
           ...(numbered(table) ? { number: (x as Quote | Invoice).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
-        const { data, error } = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(limit())
-          .select(table === 'quotes' || table === 'invoices' ? 'id, number, data' : 'id')
+        if (!this.gate()) return
+        let data: Array<{ id: string, number?: number, data?: Quote & Invoice, rev?: number }> = []
+        let error: { message?: string } | null = null
+        if (!this.canManage && table === 'quotes') {
+          for (const row of rows) {
+            if (!this.gate()) return
+            const result = await this.db.rpc('tech_upsert_quote', {
+              p_org_id: this.orgId, p_id: row.id, p_number: (row as { number?: number }).number ?? null, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+            }).abortSignal(this.limit())
+            if (result.error) { error = result.error; break }
+            data.push(...((result.data ?? []) as typeof data))
+          }
+        } else if (!this.canManage && table === 'jobs') {
+          for (const row of rows) {
+            if (!this.gate()) return
+            const result = await this.db.rpc('tech_upsert_job', {
+              p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+            }).abortSignal(this.limit())
+            if (result.error) { error = result.error; break }
+            data.push(...((result.data ?? []) as typeof data))
+          }
+        } else {
+          const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(this.limit())
+            .select(table === 'quotes' || table === 'invoices' ? 'id, number, data, rev' : hasRev(table) ? 'id, rev' : 'id')
+          data = (result.data ?? []) as unknown as typeof data
+          error = result.error
+        }
         if (error) throw error
-        for (const r of (data ?? []) as unknown as Array<{ id: string, number?: number, data?: Quote & Invoice }>) {
+        // The server skipped these: its copy is newer than the one they were
+        // based on. Download again (rewinding the pull a little so the newer
+        // copy is surely included), combine, and upload in the same run.
+        const saved = new Set(data.map((r) => r.id))
+        const skipped = hasRev(table) ? rows.filter((row) => !saved.has(row.id)) : []
+        if (skipped.length && this.staleRetries < 3) {
+          this.staleRetries++
+          this.again = true
+          const since = this.meta.lastPull[table]
+          if (since) this.meta.lastPull[table] = new Date(Date.parse(since) - 120_000).toISOString()
+        } else if (skipped.length) {
+          this.staleLeftover = true
+        }
+        for (const r of data) {
+          if (hasRev(table) && r.rev != null) {
+            this.revs(table)[r.id] = r.rev
+            const sentRow = rows.find((row) => row.id === r.id)!.data
+            this.bases.set(`${table}:${r.id}`, JSON.stringify(r.data ? { ...(r.data as object), id: r.id } : sentRow))
+          }
           const local = list.find((x) => x.id === r.id)
           const sent = rows.find((row) => row.id === r.id)!.data
           if (!local) {
@@ -429,25 +828,55 @@ export class Sync {
         }
       }
 
-      if (removed.length) {
-        const { error } = await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(limit())
+      // A sign-out wipes the lists in place and leaves the synced-id record.
+      // Those missing ids are not a user delete. An empty list, or a batch
+      // bigger than half of what was synced, is only deleted where an explicit
+      // delete left a tombstone. One pending tombstone must not carry the rest.
+      const tomb = this.tombs(table)
+      const syncedCount = Object.keys(synced).length
+      const suspicious = list.length === 0 || (syncedCount > 0 && removed.length * 2 > syncedCount)
+      const toDelete = suspicious ? removed.filter((id) => tomb.includes(id)) : removed
+      if (suspicious && toDelete.length < removed.length) {
+        traceAlways(`skip-delete:${table}:${removed.length - toDelete.length}`)
+        // Dropping them from the sync log is what lets the next full pull
+        // bring the rows back. A signed-out tab must not rewrite that log.
+        if (this.gate()) {
+          for (const id of removed) if (!tomb.includes(id)) delete synced[id]
+          delete this.meta.lastPull[table]
+        }
+      }
+      if (toDelete.length) {
+        if (!this.gate()) return
+        let error: { message?: string } | null = null
+        if (!this.canManage && table === 'quotes') {
+          error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: toDelete }).abortSignal(this.limit())).error
+        } else if (!this.canManage && table === 'jobs') {
+          error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: toDelete }).abortSignal(this.limit())).error
+        } else {
+          error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', toDelete).abortSignal(this.limit())).error
+        }
         if (error) throw error
-        const t = this.tombs(table)
-        for (const id of removed) {
+        for (const id of toDelete) {
           // Only forget it if it wasn't brought back (Undo) during the request.
           if (ids.has(id)) continue
           delete synced[id]
-          const i = t.indexOf(id)
-          if (i >= 0) t.splice(i, 1)
+          this.forgetRev(table, id)
+          const i = tomb.indexOf(id)
+          if (i >= 0) tomb.splice(i, 1)
         }
       }
+      // A later table can be aborted. Write the rows this table's response
+      // already accepted before that next request starts.
+      this.saveMeta()
     }
 
     if (this.canManage) {
+      if (!this.gate()) return
       const company = this.companySettings()
       const f = fp(JSON.stringify(company))
       if (f !== this.meta.settings) {
-        const { error } = await this.db.from('organizations').update({ settings: company }).eq('id', this.orgId).abortSignal(limit())
+        const { error } = await this.db.from('organizations').update({ settings: company }).eq('id', this.orgId).abortSignal(this.limit())
+        if (!this.gate()) return
         if (error) throw error
         this.meta.settings = f
       }
@@ -461,7 +890,18 @@ export class Sync {
     if (table === 'customers') return this.s.customers
     if (table === 'jobs') return this.s.jobs
     if (table === 'invoices') return this.s.invoices
+    if (table === 'equipment') return this.s.equipment
+    if (table === 'photos') return this.s.photos
     return table === 'quotes' ? this.s.quotes : table === 'catalog_items' ? this.s.catalog : this.s.templates
+  }
+
+  private revs(table: Table) {
+    return ((this.meta.rev ??= {})[table] ??= {})
+  }
+  private forgetRev(table: Table, id: string) {
+    if (!hasRev(table)) return
+    delete this.revs(table)[id]
+    this.bases.delete(`${table}:${id}`)
   }
 
   private fpOf(x: Item) {
@@ -496,18 +936,33 @@ export class Sync {
       if (m?.synced) {
         // Devices that synced before customers existed: start customers fresh.
         if (!m.synced.customers) { m.synced.customers = {}; delete m.lastPull.customers }
-        // Devices that synced before jobs and invoices existed.
-        for (const t of ['jobs', 'invoices'] as const) if (!m.synced[t]) { m.synced[t] = {}; delete m.lastPull[t] }
+        // Devices that synced before these existed: start them fresh.
+        for (const t of ['jobs', 'invoices', 'equipment', 'photos'] as const) if (!m.synced[t]) { m.synced[t] = {}; delete m.lastPull[t] }
+        // Devices that synced before revisions: download quotes, jobs and
+        // invoices once more to learn each one's revision.
+        if (!m.rev) { m.rev = {}; for (const t of REV) delete m.lastPull[t] }
         return m
       }
     } catch { /* fall through */ }
-    return { first: true, lastPull: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {} }, settings: '' }
+    return { first: true, lastPull: {}, rev: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }, settings: '' }
   }
 
   private saveMeta() {
-    // Data first, then the log that describes it, so they can never disagree
-    // in the dangerous direction if the app is closed in between.
+    // stop() does not cancel the request on browsers without AbortSignal.any
+    // (Safari before 17.4). The run can still reach here; writing the log
+    // after this tab was told to stop puts a stale log under the new holder's
+    // lists. Same after a sign-out wipe.
+    if (!this.logWritable()) return
+    // Data first, then the log that describes it, in the same turn. Two ways
+    // they can disagree, and both lose data: the log ahead of the lists looks
+    // like deletions; lists from this tab under a log another tab just wrote
+    // look like edits, so a reload uploads records this device never changed
+    // (a customer's notes wiped by a quote sync). Callers must not write a
+    // list without coming through here.
     this.flush()
+    // stop() or a lost lock can land while flush() is writing. Check again
+    // immediately before the log, or a stale log lands under the new holder.
+    if (!this.logWritable()) return
     localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
   }
 }

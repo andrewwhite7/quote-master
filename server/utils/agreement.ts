@@ -2,13 +2,14 @@
 // e-signature record (consent, time, IP, device, fingerprint of the version).
 // Stored privately (bucket "agreements") and emailed to the customer and you.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import { visibleFeatures } from '../../app/utils/features'
 
 interface Item { name: string, qty: number, price: number }
 interface Option { id: string, tier?: string, name: string, warranty?: string, features?: string[], items: Item[] }
 interface AddOn { id: string, name: string, price: number }
 interface Approval {
   optionId: string, addOnIds?: string[], total: number, signedName: string, signature?: string, at: string,
-  via?: 'device' | 'link', consent?: string, hash?: string, ip?: string, userAgent?: string
+  via?: 'device' | 'link' | 'owner', markedBy?: string, consent?: string, hash?: string, ip?: string, userAgent?: string
 }
 export interface QuoteData {
   number?: number, title?: string, note?: string, createdAt?: string
@@ -29,11 +30,16 @@ const safe = (s: unknown) => String(s ?? '')
 const money = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(n)
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'long', timeStyle: 'short' }) + ' (Central)'
 
+/** Marked approved by the office: nobody signed, so there's no signed agreement to make. */
+export function assertSigned(a: Approval | undefined): asserts a is Approval {
+  if (!a) throw createError({ statusCode: 409, statusMessage: 'This quote hasn’t been approved yet' })
+  if (a.via === 'owner') throw createError({ statusCode: 409, statusMessage: 'This quote was marked approved without a signature, so there’s no signed agreement' })
+}
 export async function buildAgreementPdf(o: {
   business: string, settings: OrgSettings, quote: QuoteData, linkViews?: string[], sentAt?: string
 }) {
   const a = o.quote.approval
-  if (!a) throw createError({ statusCode: 409, statusMessage: 'This quote hasn’t been approved yet' })
+  assertSigned(a)
   const opt = (o.quote.options ?? []).find((x) => x.id === a.optionId)
   const extras = (o.quote.addOns ?? []).filter((x) => (a.addOnIds ?? []).includes(x.id))
 
@@ -93,7 +99,7 @@ export async function buildAgreementPdf(o: {
   if (opt) {
     text(`${opt.tier ? opt.tier + ' - ' : ''}${opt.name}`, { size: 13, f: bold, gap: 6 })
     if (opt.warranty) text(`Warranty: ${opt.warranty}`)
-    for (const f of (opt.features ?? []).filter(Boolean)) text(`•  ${f}`, { x: M + 6 })
+    for (const f of visibleFeatures(opt)) text(`•  ${f}`, { x: M + 6 })
     y -= 4
     for (const it of opt.items) {
       need(16)
@@ -173,7 +179,7 @@ export async function deliverAgreement(orgId: string, quoteId: string, opts: { r
   const { data: q } = await db.from('quotes').select('number, data').eq('org_id', orgId).eq('id', quoteId).maybeSingle()
   if (!q) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
   const quote = { ...(q.data as QuoteData), number: q.number as number }
-  if (!quote.approval) throw createError({ statusCode: 409, statusMessage: 'This quote hasn’t been approved yet' })
+  assertSigned(quote.approval)
   const org = await getOrg(orgId)
 
   const { data: evs } = await db.from('quote_events').select('type, at, detail').eq('org_id', orgId).eq('quote_id', quoteId).order('at')
