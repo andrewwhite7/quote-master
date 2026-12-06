@@ -144,7 +144,8 @@ test('an online edit in the other tab survives the offline tab reconnecting and 
   await b.getByRole('button', { name: 'Save', exact: true }).click()
   // Use here may still be pulling. Save then says "Uploading now." instead of
   // "Saved", and the server checks below wait for the note either way.
-  await expect(b.getByText(/Saved$|Uploading now\./)).toBeVisible()
+  // Exact text: a hidden "Notification Saved" node also matches a bare /Saved/.
+  await expect(b.getByText('Saved', { exact: true }).or(b.getByText('Uploading now.'))).toBeVisible()
   await expect.poll(async () => (await customerRow(team.orgId, `c_${id}`))?.data.notes, { timeout: 15_000 }).toBe('gate code 2205')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 15_000 }).toContain('offline note from A')
 
