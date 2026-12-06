@@ -23,25 +23,29 @@ export interface Team {
 }
 
 /**
- * Answer the "email me a code" call without sending an email.
- * The reply echoes back whatever the browser asked permission for. WebKit
- * (iPad/iPhone) does not treat `Access-Control-Allow-Headers: *` as covering
- * `authorization`, so a wildcard reply makes it block the request and the
- * login screen never reaches the code step.
- *
- * The production build registers a service worker on load. On WebKit that
- * worker hides cross-origin fetches from page.route, so this stub never runs
- * and the code step never appears. Skip registration here, before the caller
- * navigates, so every OTP stub gets it. These pages only need the network.
- * Offline, update, and QA-login tests use other pages and still need the
- * real worker, so the suite does not block service workers globally.
+ * Stop the production service worker from registering on this page.
+ * On WebKit a controlling worker hides fetches from page.route, so a stub
+ * never runs. Call this before the first navigation. Offline and update
+ * tests use other pages and still get the real worker.
  */
-export async function stubCodeEmail(page: Page) {
+export async function skipServiceWorker(page: Page) {
   await page.addInitScript(() => {
     const sw = navigator.serviceWorker
     if (!sw) return
     sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
   })
+}
+
+/**
+ * Answer the "email me a code" call without sending an email.
+ * The reply echoes back whatever the browser asked permission for. WebKit
+ * (iPad/iPhone) does not treat `Access-Control-Allow-Headers: *` as covering
+ * `authorization`, so a wildcard reply makes it block the request and the
+ * login screen never reaches the code step. Registration is skipped here so
+ * every caller gets it, before that caller navigates.
+ */
+export async function stubCodeEmail(page: Page) {
+  await skipServiceWorker(page)
   await page.route('**/auth/v1/otp**', (route) => {
     const req = route.request()
     const origin = req.headers()['origin']

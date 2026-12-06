@@ -21,10 +21,33 @@ test('/version.json opened directly shows the version file, not the app, even wi
   expect(JSON.parse(await page.locator('body').innerText())).toHaveProperty('id')
 })
 
+/** WebKit's controlling worker hides these fetches from page.route. Answer them in the page. */
+async function webKitFetch(page: Page, decide: string) {
+  if (page.context().browser()?.browserType().name() !== 'webkit') return
+  await page.evaluate((mode) => {
+    const orig = window.fetch.bind(window)
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.includes('/api/version') || url.includes('__v=')) {
+        if (mode === 'down') return new Response('oops', { status: 500 })
+        if (mode === 'newer-api') return new Response('{"id":"newer123"}', { status: 200, headers: { 'content-type': 'application/json' } })
+        if (mode === 'html-newer' && url.includes('__v=')) {
+          const res = await orig(input, init)
+          const text = (await res.text()).replace(/appVersion:"[^"]+"/, 'appVersion:"newer456"')
+          return new Response(text, { status: 200, headers: { 'content-type': 'text/html' } })
+        }
+        if (mode === 'html-newer') return new Response(JSON.stringify({ id: (window as unknown as { __cur: string }).__cur }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return orig(input, init)
+    }
+  }, decide)
+}
+
 test('Check for updates says so when it can’t reach the server, instead of "latest"', async ({ page }) => {
   await underOfflineCache(page, '/settings')
   await page.route('**/api/version*', (r) => r.fulfill({ status: 500, body: 'oops' }))
   await page.context().route(/\/\?__v=/, (r) => r.fulfill({ status: 500, body: 'oops' }))
+  await webKitFetch(page, 'down')
   await page.getByRole('button', { name: 'Check for updates' }).click()
   await expect(page.getByText('Couldn’t reach the server to check')).toBeVisible()
   await expect(page.getByText(/You have the latest version/)).toHaveCount(0)
@@ -39,11 +62,13 @@ test('Check for updates with the current build says latest', async ({ page }) =>
 test('an old build updates when the page says newer even if the API still says current (Muse’s case)', async ({ page }) => {
   await underOfflineCache(page, '/settings')
   const current = await page.evaluate(() => (window as unknown as { __NUXT__: { config: { public: { appVersion: string } } } }).__NUXT__.config.public.appVersion)
+  await page.evaluate((id) => { (window as unknown as { __cur: string }).__cur = id }, current)
   await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: current }) }))
   await page.context().route(/\/\?__v=/, async (r) => {
     const res = await r.fetch()
     await r.fulfill({ response: res, body: (await res.text()).replace(/appVersion:"[^"]+"/, 'appVersion:"newer456"') })
   })
+  await webKitFetch(page, 'html-newer')
   await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
   await Promise.all([
     page.waitForEvent('load'),
@@ -63,6 +88,7 @@ test('Check for updates on an old build drops the cached app and reloads', async
   const before = await cachedEntries(page)
   expect(before).toBeGreaterThan(5) // the pre-cached app
   await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer123"}' }))
+  await webKitFetch(page, 'newer-api')
   await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
   await Promise.all([
     page.waitForEvent('load'),
