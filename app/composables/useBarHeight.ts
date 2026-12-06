@@ -1,0 +1,23 @@
+import type { Ref } from 'vue'
+
+/**
+ * Publishes a fixed bar's real height (safe area included) as a CSS variable
+ * on <html>, so pages can leave exactly that much room under their content
+ * and nothing ends up hidden behind the bar. 0px when the bar is hidden
+ * (e.g. the tab bar on iPad landscape) or gone.
+ */
+export function useBarHeight(el: Ref<HTMLElement | null | undefined>, name: string) {
+  const set = (px: number) => document.documentElement.style.setProperty(name, `${px}px`)
+  let ro: ResizeObserver | undefined
+  watch(el, (node) => {
+    ro?.disconnect()
+    if (!node) return set(0)
+    ro = new ResizeObserver(() => set(node.offsetHeight))
+    ro.observe(node)
+    set(node.offsetHeight)
+  }, { immediate: true, flush: 'post' })
+  onBeforeUnmount(() => {
+    ro?.disconnect()
+    set(0)
+  })
+}

@@ -1,0 +1,56 @@
+// Closed days are a company setting (Settings.closedDays, weekday numbers
+// 0 = Sunday … 6 = Saturday). Missing means Sundays, so a company that never
+// touches the setting keeps the original behavior. An empty list means no
+// closed days and no warnings anywhere.
+import { describe, expect, it } from 'vitest'
+import { closedDaysOf, isClosedDay, weekdayName } from '../../app/utils/jobs'
+import { seedSettings } from '../../app/utils/seed'
+
+const SUNDAY = '2026-12-06'
+const MONDAY = '2026-12-07'
+const WEDNESDAY = '2026-12-09'
+
+describe('closedDaysOf', () => {
+  it('defaults to Sundays when the setting is missing', () => {
+    expect(closedDaysOf({})).toEqual([0])
+    expect(seedSettings().closedDays).toEqual([0])
+  })
+
+  it('returns the company’s own days when set', () => {
+    expect(closedDaysOf({ closedDays: [3] })).toEqual([3])
+    expect(closedDaysOf({ closedDays: [] })).toEqual([])
+  })
+})
+
+describe('isClosedDay', () => {
+  it('closes Sundays under the default, and only Sundays', () => {
+    const days = closedDaysOf({})
+    expect(isClosedDay(SUNDAY, days)).toBe(true)
+    expect(isClosedDay(MONDAY, days)).toBe(false)
+    expect(isClosedDay(WEDNESDAY, days)).toBe(false)
+  })
+
+  it('closes a custom day (Wednesday) when the company picks it', () => {
+    const days = closedDaysOf({ closedDays: [3] })
+    expect(isClosedDay(WEDNESDAY, days)).toBe(true)
+    expect(isClosedDay(SUNDAY, days)).toBe(false)
+  })
+
+  it('closes nothing when the list is empty', () => {
+    expect(isClosedDay(SUNDAY, [])).toBe(false)
+    expect(isClosedDay(WEDNESDAY, [])).toBe(false)
+  })
+
+  it('never closes an invalid or empty date', () => {
+    expect(isClosedDay('', [0])).toBe(false)
+    expect(isClosedDay('not-a-date', [0])).toBe(false)
+  })
+})
+
+describe('weekdayName', () => {
+  it('names the weekday of a day key', () => {
+    expect(weekdayName(SUNDAY)).toBe('Sunday')
+    expect(weekdayName(WEDNESDAY)).toBe('Wednesday')
+    expect(weekdayName('')).toBe('')
+  })
+})

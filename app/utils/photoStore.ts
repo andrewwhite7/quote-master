@@ -1,0 +1,197 @@
+// Original job photos waiting to upload (or kept for offline viewing).
+//
+// Metadata lives in the normal store/sync path; the full-resolution File/Blob
+// lives here so a photo taken without signal survives reloads and is never
+// recompressed. Records are scoped by org and keyed `${orgId}/${id}`.
+
+export type PhotoUploadStatus = 'queued' | 'uploading' | 'uploaded' | 'failed'
+
+export interface PhotoRecord {
+  key: string
+  orgId: string
+  id: string
+  jobId: string
+  customerId?: string
+  equipmentId?: string
+  path?: string
+  contentType: string
+  size: number
+  takenAt: string
+  createdAt: string
+  status: PhotoUploadStatus
+  error?: string
+  /**
+   * The file is in storage but the photos row was not saved yet (the tab lost
+   * the lock between the two). Cleared once the row is in the store. Uploaded
+   * records without this flag are kept for offline viewing and must not be
+   * re-added: a missing row can mean another device deleted the photo.
+   */
+  rowPending?: boolean
+  /** The original file, exactly as picked. Never resized or recompressed. */
+  blob: Blob
+}
+
+/**
+ * Uploads that finished in storage but never got a photos row. Skip anything
+ * already in the store or deleted here (a tombstone). An uploaded record with
+ * no rowPending flag is not adopted: the row may have been deleted on purpose.
+ */
+/**
+ * The file is in storage. Mark the row write BEFORE status becomes `uploaded`,
+ * so a hide in between cannot leave an uploaded record that nobody will adopt.
+ */
+export function markRowReady<T extends { status: string, path?: string, rowPending?: boolean, error?: string }>(record: T, path: string): T {
+  record.path = path
+  record.error = undefined
+  record.rowPending = true
+  record.status = 'uploaded'
+  return record
+}
+
+export function uploadedMissingFromState<T extends { id: string, status: string, path?: string, rowPending?: boolean }>(
+  rows: readonly T[],
+  photos: readonly { id: string }[],
+  tombstones: readonly string[] = [],
+): T[] {
+  const have = new Set(photos.map((p) => p.id))
+  const dead = new Set(tombstones)
+  return rows.filter((r) => r.status === 'uploaded' && r.rowPending && !!r.path && !have.has(r.id) && !dead.has(r.id))
+}
+
+/** An upload was in flight when this tab lost the lock. Skip ids deleted here. */
+export function uploadsToRequeue<T extends { id: string, status: string }>(rows: readonly T[], tombstones: readonly string[] = []): T[] {
+  const dead = new Set(tombstones)
+  return rows.filter((r) => r.status === 'uploading' && !dead.has(r.id))
+}
+
+/**
+ * Drop a file only when this device deleted that photo. A record missing from
+ * the in-memory cache is not a delete: the cache is re-read when the lock moves.
+ */
+export function shouldForgetPhoto(id: string, deletedIds: readonly string[], tombstones: readonly string[] = []) {
+  return deletedIds.includes(id) || tombstones.includes(id)
+}
+
+const DB_NAME = 'qm-photos'
+const STORE_NAME = 'photos'
+
+let dbPromise: Promise<IDBDatabase> | null = null
+let activeDb: IDBDatabase | null = null
+let memoryOnly = false
+const memory = new Map<string, PhotoRecord>()
+
+function discardDb(db: IDBDatabase) {
+  if (activeDb === db) {
+    activeDb = null
+    dbPromise = null
+  }
+  try { db.close() } catch { /* already closed */ }
+}
+
+function openDb(): Promise<IDBDatabase> {
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: 'key' })
+        }
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        activeDb = db
+        db.onversionchange = () => discardDb(db)
+        db.onclose = () => {
+          if (activeDb === db) {
+            activeDb = null
+            dbPromise = null
+          }
+        }
+        resolve(db)
+      }
+      req.onerror = () => reject(req.error)
+      req.onblocked = () => reject(new Error('Photo storage is blocked by another tab'))
+    })
+  }
+  return dbPromise
+}
+
+async function database(): Promise<IDBDatabase | null> {
+  if (memoryOnly || typeof indexedDB === 'undefined') {
+    memoryOnly = true
+    return null
+  }
+  try {
+    return await openDb()
+  } catch {
+    // Private browsing / locked-down webviews can expose indexedDB but refuse
+    // to open it. Keep the queue usable for this page's lifetime.
+    memoryOnly = true
+    return null
+  }
+}
+
+function copy(record: PhotoRecord): PhotoRecord {
+  // Spread makes a plain object (safe for IndexedDB even if a caller passed a
+  // reactive record); the Blob itself is kept by reference, never re-encoded.
+  return { ...record, blob: record.blob }
+}
+
+const connectionClosing = (error: unknown) => {
+  const e = error as { name?: string, message?: string } | null
+  return e?.name === 'InvalidStateError' || /connection is closing|database.*clos/i.test(e?.message ?? '')
+}
+
+/** Retry once with a fresh connection if WebKit closes IndexedDB mid-action. */
+async function withDatabase<T>(run: (db: IDBDatabase) => Promise<T>, fallback: () => T | Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const db = await database()
+    if (!db) return fallback()
+    try {
+      return await run(db)
+    } catch (error) {
+      if (attempt === 0 && connectionClosing(error)) {
+        discardDb(db)
+        continue
+      }
+      throw error
+    }
+  }
+  throw new Error('Photo storage did not reopen')
+}
+
+export async function putPhoto(record: PhotoRecord): Promise<void> {
+  const value = copy({ ...record, key: `${record.orgId}/${record.id}` })
+  await withDatabase((db) => new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.objectStore(STORE_NAME).put(value)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
+  }), () => { memory.set(value.key, value) })
+}
+
+export async function listPhotos(orgId: string): Promise<PhotoRecord[]> {
+  return withDatabase((db) => new Promise<PhotoRecord[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly')
+    const req = tx.objectStore(STORE_NAME).getAll()
+    req.onsuccess = () => {
+      const rows = (req.result as PhotoRecord[]).filter((r) => r.orgId === orgId)
+      resolve(rows.map(copy))
+    }
+    req.onerror = () => reject(req.error)
+    tx.onabort = () => reject(tx.error)
+  }), () => [...memory.values()].filter((r) => r.orgId === orgId).map(copy))
+}
+
+export async function deletePhoto(orgId: string, id: string): Promise<void> {
+  const key = `${orgId}/${id}`
+  await withDatabase((db) => new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.objectStore(STORE_NAME).delete(key)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
+  }), () => { memory.delete(key) })
+}

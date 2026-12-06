@@ -1,0 +1,22 @@
+// The app's toast ("Quote deleted · Undo"), drawn by Nuxt UI's toaster.
+// One at a time: a new one replaces the last. A toast with an action (Undo)
+// stays 10s: 6s was gone before a person had read it and reached for it (QA). It survives navigation, so
+// Undo still shows after leaving the quote screen. The toaster sits above the
+// tab bar or the quote editor's action bar (app.vue).
+let current: string | number | undefined
+
+export function useAppToast() {
+  const toast = useToast()
+  function show(text: string, action?: { label: string, run: () => void }, ms = action ? 10_000 : 2400) {
+    if (current !== undefined) toast.remove(current)
+    current = toast.add({
+      title: text,
+      duration: ms,
+      close: false,
+      progress: false,
+      class: 'app-toast',
+      actions: action ? [{ label: action.label, color: 'primary', variant: 'soft', size: 'lg', onClick: () => action.run() }] : undefined,
+    }).id
+  }
+  return { show }
+}

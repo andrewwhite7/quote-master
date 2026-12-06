@@ -1,11 +1,17 @@
-import { reactive, watch, toRaw } from 'vue'
-import type { AddOn, CatalogItem, Customer, Invoice, Job, LineItem, PaymentMethod, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
+import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
+import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
-import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle } from '~/utils/helpers'
+import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal } from '~/utils/helpers'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
-import { Sync, takeApproval, takePayment } from '~/utils/sync'
+import { applyBrand } from '~/utils/brand'
+import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
+import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
+import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
+import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
+import { startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import type { Membership } from './useSession'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 // The app reads and writes a local copy of the company's data (localStorage,
 // one key per collection, per company), so everything is instant and works
@@ -19,12 +25,14 @@ interface State {
   catalog: CatalogItem[]
   jobs: Job[]
   invoices: Invoice[]
+  equipment: Equipment[]
+  photos: Photo[]
   settings: Settings
 }
 
-const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'settings'] as const
+const COLLECTIONS = ['quotes', 'activity', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos', 'settings'] as const
 /** Keys used before sign-in existed. Adopted by the first company signed into on this device. */
-const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', jobs: 'qm.jobs', invoices: 'qm.invoices', settings: 'qm.settings' }
+const LEGACY: Record<(typeof COLLECTIONS)[number], string> = { quotes: 'qm.quotes', activity: 'qm.activity', customers: 'qm.customers', templates: 'qm.templates', catalog: 'qm.catalog', jobs: 'qm.jobs', invoices: 'qm.invoices', equipment: 'qm.equipment', photos: 'qm.photos', settings: 'qm.settings' }
 
 let state: State | null = null
 let sync: Sync | null = null
@@ -32,6 +40,80 @@ let sync: Sync | null = null
 let openQuoteId = ''
 export function setOpenQuote(id: string) { openQuoteId = id }
 let currentOrg = ''
+let currentRole: Membership['role'] | '' = ''
+/** This tab holds the company lock and is the only one allowed to write. */
+let holding = false
+const saveTimers = new Set<ReturnType<typeof setTimeout>>()
+
+function hold(on: boolean) {
+  holding = on
+  setWriteHolding(on)
+}
+
+function clearSaveTimers() {
+  for (const t of saveTimers) clearTimeout(t)
+  saveTimers.clear()
+}
+
+/** Save the open quote's customer, write the lists, then stop every other write. All before any await. */
+function background() {
+  // A second hide while we are already suspect (the resume check is in flight)
+  // must not start another upload. Only a tab that can write right now may.
+  const couldWrite = writable()
+  if (couldWrite && state && openQuoteId) {
+    const q = state.quotes.find((item) => item.id === openQuoteId)
+    if (q) saveCustomerOf(state, q)
+  }
+  if (couldWrite) sync?.persist()
+  markSuspect()
+  clearSaveTimers()
+  if (!couldWrite) return
+  const gen = currentHideGen()
+  const stillHidden = () => hiddenFlushMayWrite(gen, vis() === 'hidden')
+  void sync?.run(stillHidden)
+}
+
+const vis = () => (typeof document === 'undefined' ? 'visible' : document.visibilityState)
+
+async function resumeAfterShow() {
+  // Cut off the hide-time upload before the lock check. It must not push on wake.
+  const gen = currentHideGen()
+  bumpHideGen()
+  if (!holding || vis() === 'hidden') return
+  const ok = await confirmStillHolder()
+  if (!ok || !holding) {
+    // The pause screen replaces the app, so nothing else can be edited here.
+    dropDeferredSave()
+    failPhotoWork()
+    otherTab.value = true
+    return
+  }
+  // Hidden again during the check, or frozen: stay suspect and do not sync.
+  // Read through `vis` so this check is not narrowed to the value from before the await.
+  if (vis() === 'hidden') return
+  if (currentHideGen() !== gen + 1) return
+  clearSuspect()
+  // Edits made while the check was in flight are still only in memory.
+  commitHeldEdits()
+  void replayPhotoWork()
+  sync?.run()
+  photoTick()
+}
+
+/** The real hide and resume path, so tests can drive it without a second copy. */
+export function backgroundTab() { background() }
+export function resumeTab() { return resumeAfterShow() }
+export function attachWriter(next: Sync | null, on: boolean) {
+  sync = next
+  hold(on)
+  setWriteStopped(false)
+}
+
+let generation = 0
+let lastMembership: Membership | null = null
+let inflight: Promise<void> | null = null
+let inflightKey = ''
+let lifeHooked = false
 const stops: Array<() => void> = []
 
 const keyFor = (org: string, k: string) => `qm.${org}.${k}`
@@ -45,18 +127,105 @@ function read<T>(key: string): T | null {
   }
 }
 
-/** Set up (or switch to) the local store and sync for a company. Called after sign-in. */
-export function initStore(m: Membership) {
-  if (state && currentOrg === m.orgId) return
-  closeStore()
+/**
+ * False while this device's copy was last synced for someone else (another
+ * person, or the same person in another role) and hasn't synced since: e.g.
+ * a tech's copy has no invoices, so an owner signing in on that phone would
+ * briefly see wrong money totals. Screens that show money wait for it.
+ */
+const confirmed = ref(true)
+
+function ensureLife() {
+  if (lifeHooked || typeof window === 'undefined') return
+  lifeHooked = true
+  // Coming back from the back-forward cache: claim again if this page gave
+  // the lock up when it was frozen and nobody else is queued.
+  addEventListener('pageshow', () => {
+    if (holding) { void resumeAfterShow(); return }
+    const m = lastMembership
+    if (!m || tabClaimPending()) return
+    void initStore(m)
+  })
+}
+
+/**
+ * Set up (or switch to) the local store and sync for a company. Called after sign-in.
+ * Only the tab that holds this company's lock loads the lists and writes them.
+ */
+export function initStore(m: Membership): Promise<void> {
+  ensureLife()
+  const key = `${m.orgId}:${m.role}`
+  if (state && holding && currentOrg === m.orgId && currentRole === m.role) return Promise.resolve()
+  if (!state && otherTab.value && currentOrg === m.orgId && currentRole === m.role && tabClaimPending()) return Promise.resolve()
+  if (inflight && inflightKey === key) return inflight
+  inflightKey = key
+  const run = doInit(m).finally(() => { if (inflightKey === key) inflight = null })
+  inflight = run
+  return run
+}
+
+async function doInit(m: Membership) {
+  const gen = ++generation
+  const db = useSupabaseClient()
+  if (state && currentOrg === m.orgId && m.role === 'tech' && currentRole !== 'tech') {
+    sanitizeTechState(state)
+    sync?.persist()
+  }
+  detach(false)
+  releaseTabLock()
+  if (gen !== generation) return
   currentOrg = m.orgId
+  currentRole = m.role
+  lastMembership = m
+
+  await claimTab(m.orgId, {
+    onGranted: () => { if (gen === generation) begin(m, db, gen) },
+    onLost: async ({ flush }) => {
+      if (gen !== generation) return
+      if (!flush) {
+        // Another tab already took over (a stale leader key). Writing now
+        // would put this tab's old lists on top of theirs.
+        hold(false)
+        dropDeferredSave()
+        failPhotoWork()
+        sync?.stop()
+        detach(false)
+        otherTab.value = true
+        return
+      }
+      // Use here: finish the upload already in flight, let the screen unmount
+      // (it may still touch a quote), and write that final copy before the
+      // other tab reads storage. A photo add still waiting on the resume
+      // check must reject now, or it hangs on the pause screen.
+      failPhotoWork()
+      if (sync) { sync.pause(); await sync.drain() }
+      if (gen !== generation) return
+      otherTab.value = true
+      await nextTick()
+      if (gen !== generation) return
+      if (holding) sync?.persist()
+      detach(false)
+      otherTab.value = true
+    },
+  })
+}
+
+/** Load from storage and start sync. Only called while this tab holds the lock. */
+function begin(m: Membership, db: SupabaseClient, gen: number) {
+  if (gen !== generation || (state && holding)) return
+  hold(true)
+  setWriteStopped(false)
+  clearSuspect()
+  clearPhotoHoldError()
   const k = (c: string) => keyFor(m.orgId, c)
+  const who = `${m.userId}:${m.role}`
+  confirmed.value = localStorage.getItem(k('syncedFor')) === who
 
   // Data made on this device before sign-in moves into the first company.
   if (!localStorage.getItem(k('quotes')) && localStorage.getItem(LEGACY.quotes) !== null) {
     for (const c of COLLECTIONS) {
       const v = localStorage.getItem(LEGACY[c])
-      if (v !== null) localStorage.setItem(k(c), v)
+      if (v !== null && writable()) localStorage.setItem(k(c), v)
       localStorage.removeItem(LEGACY[c])
     }
   }
@@ -69,34 +238,63 @@ export function initStore(m: Membership) {
     catalog: read<CatalogItem[]>(k('catalog')) ?? [],
     jobs: read<Job[]>(k('jobs')) ?? [],
     invoices: read<Invoice[]>(k('invoices')) ?? [],
+    equipment: read<Equipment[]>(k('equipment')) ?? [],
+    photos: read<Photo[]>(k('photos')) ?? [],
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
   })
   state = s
 
   migrateWarranties(s)
+  // The company's brand color, now and whenever it syncs from another device.
+  stops.push(watch(() => s.settings.brand, applyBrand, { immediate: true }))
 
   const canManage = m.role === 'owner' || m.role === 'admin'
-  const saveAll = () => { for (const c of COLLECTIONS) localStorage.setItem(k(c), JSON.stringify(toRaw(s[c]))) }
-  sync = new Sync(useSupabaseClient(), m.orgId, canManage, s, k('sync'), () => {
+  // Lists and the sync log go out together. A list written on its own can sit
+  // under another tab's newer log, and the next reload uploads records this
+  // tab never edited.
+  const saveAll = () => {
+    if (!writable()) return
+    for (const c of COLLECTIONS) {
+      if (!writable()) return
+      localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
+    }
+  }
+  sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll)
+  }, saveAll, writable)
+  bindWrites({
+    syncRun: () => sync?.run(),
+    persist: () => sync?.persist(),
+  })
+  const syncer = sync
+  stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
+    if (!at || at === before || !writable()) return
+    confirmed.value = true
+    localStorage.setItem(k('syncedFor'), who)
+  }))
 
   for (const c of COLLECTIONS) {
     let t: ReturnType<typeof setTimeout> | undefined
-    const save = () => localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
+    const save = () => {
+      if (t) saveTimers.delete(t)
+      pendingSave()
+    }
     stops.push(watch(() => s[c], () => {
+      sync?.changed()
+      if (!writable()) {
+        if (deferInput()) noteDeferredSave()
+        return
+      }
       clearTimeout(t)
       t = setTimeout(save, 250)
-      sync?.changed()
+      saveTimers.add(t)
     }, { deep: true, immediate: true }))
   }
-  // Another tab of the app on this device saved (e.g. Present opened in a
-  // second tab and signed there). Each tab keeps its own copy and saves the
-  // whole list, so without this the other tab's next save would write over a
-  // signature or payment that hadn't uploaded yet. Take them in, then upload.
+  // A signature or payment can land in storage as the lock moves (Present
+  // taken over in the other tab). Fold it into this copy, then upload.
   const onStorage = (e: StorageEvent) => {
-    if (!e.newValue || (e.key !== k('quotes') && e.key !== k('invoices'))) return
+    if (!writable() || !e.newValue || (e.key !== k('quotes') && e.key !== k('invoices'))) return
     let theirs: Array<{ id: string }>
     try { theirs = JSON.parse(e.newValue) } catch { return }
     let took = false
@@ -113,46 +311,104 @@ export function initStore(m: Membership) {
         took ||= !!mine?.payment && !before
       }
     }
-    if (took) { settleJobs(s); sync?.run() }
+    if (took) { settleJobs(s); storageSync() }
   }
   addEventListener('storage', onStorage)
   stops.push(() => removeEventListener('storage', onStorage))
-  // Flush pending writes if the app is backgrounded or closed mid-edit.
-  const onHide = () => { if (document.visibilityState === 'hidden') saveAll() }
-  addEventListener('pagehide', saveAll)
-  document.addEventListener('visibilitychange', onHide)
-  stops.push(() => { removeEventListener('pagehide', saveAll); document.removeEventListener('visibilitychange', onHide) })
+  // Background and close still save, and only from the tab that holds the lock.
+  // After that flush the tab is suspect until resume proves it still holds the lock.
+  const onVis = () => {
+    if (document.visibilityState === 'hidden') { background(); return }
+    void resumeAfterShow()
+  }
+  const onPageHide = (e: PageTransitionEvent) => {
+    if (!holding) { markSuspect(); return }
+    // bfcache keeps this JavaScript and, on some engines, the lock. Hand the
+    // lock off so a paused tab can take it. A normal close or iOS background
+    // just saves, then stays suspect so a stolen lock cannot write on wake.
+    if (e.persisted) {
+      background()
+      bumpHideGen()
+      void handoffTab()
+      return
+    }
+    background()
+  }
+  const onFreeze = () => {
+    bumpHideGen()
+    if (holding) void handoffTab()
+  }
+  addEventListener('pagehide', onPageHide)
+  document.addEventListener('visibilitychange', onVis)
+  document.addEventListener('freeze', onFreeze)
+  stops.push(() => {
+    removeEventListener('pagehide', onPageHide)
+    document.removeEventListener('visibilitychange', onVis)
+    document.removeEventListener('freeze', onFreeze)
+  })
 
-  // Pull other devices' changes: now, when the app comes back on screen, when
-  // signal returns, and every minute while open.
-  const kick = () => { if (document.visibilityState === 'visible') sync?.run() }
-  document.addEventListener('visibilitychange', kick)
+  // Pull other devices' changes when signal returns and every minute while open.
+  // Coming back on screen goes through resumeAfterShow, which clears suspect
+  // only after the lock check. run() itself refuses while the gate is shut.
+  const kick = () => {
+    if (document.visibilityState === 'hidden') return
+    sync?.run()
+  }
   addEventListener('online', kick)
+  const onOffline = () => { sync?.noteOffline() }
+  addEventListener('offline', onOffline)
   const every = setInterval(kick, 60_000)
   stops.push(() => {
-    document.removeEventListener('visibilitychange', kick)
     removeEventListener('online', kick)
+    removeEventListener('offline', onOffline)
     clearInterval(every)
   })
   // Quotes written before Customers existed (or on a device that hasn't seen
   // the customer yet) get linked to a saved customer. Runs after every sync.
-  const link = () => { linkUnsavedCustomers(s); settleJobs(s) }
+  const link = () => { if (!holding || !state) return; linkUnsavedCustomers(s); settleJobs(s) }
   stops.push(watch(() => sync?.status.lastSynced, link))
   sync.run().then(link)
+
+  if (gen !== generation) { detach(false); return }
+  // Adopt photo files already in Storage whose row never synced, then pump.
+  void startPhotoSync(db, m.orgId)
+  // The screen mounts only after state exists, so useStore() doesn't throw.
+  otherTab.value = false
 
   // Ask the browser not to evict our data under storage pressure.
   navigator.storage?.persist?.()
 }
 
-/** Stop syncing (sign-out). With wipe, removes this company's data from the device. */
-export function closeStore(wipe = false) {
+function detach(wipe: boolean) {
+  hold(false)
+  setWriteStopped(true)
+  clearSaveTimers()
+  stopPhotoSync()
   stops.splice(0).forEach((f) => f())
+  sync?.stop()
+  if (wipe && state) {
+    for (const collection of ['quotes', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos'] as const) state[collection].splice(0)
+    for (const id of Object.keys(state.activity)) delete state.activity[id]
+  }
   if (wipe && currentOrg) {
     for (const key of Object.keys(localStorage)) if (key.startsWith(`qm.${currentOrg}.`)) localStorage.removeItem(key)
   }
   state = null
   sync = null
+  applyBrand(null)
+}
+
+/** Stop syncing (sign-out). With wipe, removes this company's data from the device. A paused tab never wipes: the holder owns what's stored. */
+export function closeStore(wipe = false) {
+  generation++
+  inflight = null
+  inflightKey = ''
+  detach(wipe && holding)
+  releaseTabLock()
+  otherTab.value = false
   currentOrg = ''
+  currentRole = ''
+  lastMembership = null
 }
 
 /**
@@ -164,8 +420,13 @@ export function closeStore(wipe = false) {
 function saveCustomerOf(s: State, q: Quote, update = true): SavedCustomer | undefined {
   if (!hasCustomerDetails(q.customer)) return
   const details = pickDetails(q.customer)
-  let c = q.customerId ? s.customers.find((x) => x.id === q.customerId) : undefined
-  if (!c) {
+  let c: SavedCustomer | undefined
+  if (q.customerId) {
+    c = s.customers.find((x) => x.id === q.customerId)
+    // A kept historical quote can still point at an intentionally deleted
+    // customer. Never recreate that customer merely because the quote opened.
+    if (!c) return
+  } else {
     c = findCustomer(s.customers, details)
     if (!c) {
       c = { id: `c_${q.id}`, ...details, notes: '', createdAt: q.createdAt || new Date().toISOString() }
@@ -228,14 +489,20 @@ function migrateWarranties(s: State) {
 }
 
 const addOnFromCatalog = (c: CatalogItem, variantId?: string): AddOn => {
-  const { name, description, price, cost } = lineFromCatalog(c, variantId)
-  return { id: uid(), name, description, price, cost, selected: false }
+  const { name, description, price, cost, catalogId, variantId: v } = lineFromCatalog(c, variantId)
+  return { id: uid(), name, description, price, cost, selected: false, catalogId, variantId: v }
 }
 
 export function useStore() {
   if (!state || !sync) throw new Error('useStore() called before sign-in')
   const s = state
   const syncer = sync
+
+  const defaultEquipmentId = (customerId?: string) => {
+    if (!customerId) return undefined
+    const equipment = s.equipment.filter((e) => e.customerId === customerId)
+    return equipment.length === 1 ? equipment[0]!.id : undefined
+  }
 
   function newQuote(templateId?: string, customerId?: string): Quote {
     const tpl = s.templates.find((t) => t.id === templateId)
@@ -251,6 +518,7 @@ export function useStore() {
       updatedAt: now,
       customer: cust ? pickDetails(cust) : { name: '', phone: '', email: '', address: '' },
       customerId: cust?.id,
+      equipmentId: defaultEquipmentId(cust?.id),
       title: cust?.name.trim() ? customerQuoteTitle(cust.name) : autoTitle,
       autoTitle,
       note: '',
@@ -274,21 +542,32 @@ export function useStore() {
   function useCustomerOnQuote(q: Quote, c: SavedCustomer) {
     q.customerId = c.id
     Object.assign(q.customer, pickDetails(c))
+    if (!s.equipment.some((e) => e.id === q.equipmentId && e.customerId === c.id)) {
+      q.equipmentId = defaultEquipmentId(c.id)
+    }
   }
   /** Quote typed a new customer? Save or link them. */
   function saveQuoteCustomer(q: Quote) {
     return saveCustomerOf(s, q)
   }
-  /** Soft delete; their quotes keep the details. Returns undo. */
+  /** Soft delete without orphaning jobs; quote snapshots keep the history. */
   function deleteCustomer(id: string) {
     const i = s.customers.findIndex((c) => c.id === id)
     if (i < 0) return () => {}
     const [removed] = s.customers.splice(i, 1)
-    const linked = s.quotes.filter((q) => q.customerId === id)
-    for (const q of linked) q.customerId = undefined
+    // Quotes retain the historical id so opening one cannot silently recreate
+    // the deleted customer. Jobs/invoices lose their dead navigation link but
+    // keep the copied customer details.
+    const jobs = s.jobs.filter((j) => j.customerId === id)
+    const invoices = s.invoices.filter((invoice) => invoice.customerId === id)
+    for (const job of jobs) job.customerId = undefined
+    for (const invoice of invoices) invoice.customerId = undefined
+    const equipmentUndos = s.equipment.filter((item) => item.customerId === id).map((item) => deleteEquipment(item.id))
     return () => {
       if (!s.customers.some((c) => c.id === id)) s.customers.splice(Math.min(i, s.customers.length), 0, removed!)
-      for (const q of linked) q.customerId = id
+      for (const job of jobs) job.customerId = id
+      for (const invoice of invoices) invoice.customerId = id
+      for (const undo of equipmentUndos.reverse()) undo()
     }
   }
 
@@ -406,11 +685,53 @@ export function useStore() {
     return {
       ...blankJob(),
       customer: pickDetails(q.customer), customerId: q.customerId, serviceAddress: q.customer.address,
-      ...fromQuoteOption(q, optionId), quoteId: q.id,
+      ...fromQuoteOption(q, optionId), quoteId: q.id, equipmentId: q.equipmentId,
     }
   }
-  /** Quotes a job can be made from: approved first, then sent. */
-  const jobableQuotes = () => s.quotes.filter((q) => q.approval || q.status === 'approved' || q.status === 'sent')
+  /** A signed approval creates one unscheduled job, locally and offline. */
+  function ensureJobForApproval(q: Quote): Job | undefined {
+    if (!q.approval) return
+    const active = s.jobs.find((j) => j.quoteId === q.id && j.status !== 'cancelled')
+    if (active) return active
+    const job = jobFromQuote(q, q.approval.optionId)
+    job.id = `j_${q.id}`
+    job.scheduledDate = ''
+    job.arrivalWindow = ''
+    const cancelled = s.jobs.findIndex((j) => j.id === job.id)
+    if (cancelled >= 0) {
+      s.jobs.splice(cancelled, 1, job)
+      return job
+    }
+    return addJob(job)
+  }
+  /**
+   * Owner/admin override: the customer said yes (at the door, on the phone)
+   * without signing. Records who marked it and creates the job exactly like a
+   * signed approval. The ticked extras are the ones they agreed to.
+   */
+  function markApproved(q: Quote, optionId: string, by: { userId: string, name: string }): Job | undefined {
+    if (q.approval) return ensureJobForApproval(q)
+    const opt = q.options.find((o) => o.id === optionId)
+    if (!opt) throw new Error('Pick which option they chose')
+    const extras = q.addOns.filter((a) => a.selected)
+    const now = new Date().toISOString()
+    q.approval = {
+      optionId,
+      addOnIds: extras.map((a) => a.id),
+      total: optionTotal(opt) + extras.reduce((t, a) => t + a.price, 0),
+      signedName: q.customer.name.trim(),
+      at: now,
+      via: 'owner',
+      markedBy: by.name,
+      markedById: by.userId,
+    }
+    q.status = 'approved'
+    q.declinedAt = null
+    q.updatedAt = now
+    return ensureJobForApproval(q)
+  }
+  /** Quotes a job can be made from: signed or explicitly approved. */
+  const jobableQuotes = () => s.quotes.filter((q) => q.approval || q.status === 'approved')
     .sort((a, b) => Number(!!b.approval || b.status === 'approved') - Number(!!a.approval || a.status === 'approved') || b.createdAt.localeCompare(a.createdAt))
   const jobForQuote = (quoteId: string) => s.jobs.find((j) => j.quoteId === quoteId && j.status !== 'cancelled')
   /** Add a job made in the form. Saves (or links) its customer too. */
@@ -430,7 +751,7 @@ export function useStore() {
     const items = j.items.map((i) => ({ ...structuredClone(toRaw(i)), id: uid() }))
     const inv: Invoice = {
       id: uid(), number: s.settings.nextInvoiceNumber++, createdAt: now, updatedAt: now, status: 'unpaid',
-      jobId: j.id, quoteId: j.quoteId, customer: { ...toRaw(j.customer) }, customerId: j.customerId,
+      jobId: j.id, quoteId: j.quoteId, equipmentId: j.equipmentId, customer: { ...toRaw(j.customer) }, customerId: j.customerId,
       serviceAddress: j.serviceAddress, description: j.description, items,
       total: Math.round(items.reduce((t, i) => t + (Number(i.qty) || 0) * (Number(i.price) || 0), 0) * 100) / 100,
       payments: [],
@@ -440,6 +761,41 @@ export function useStore() {
     j.status = 'invoiced'
     j.updatedAt = now
     return s.invoices[0]!
+  }
+  // ---------------------------------------------------------- equipment
+  const equipmentFor = (customerId: string) => s.equipment.filter((e) => e.customerId === customerId)
+  function saveEquipment(e: Equipment) {
+    e.updatedAt = new Date().toISOString()
+    const i = s.equipment.findIndex((x) => x.id === e.id)
+    if (i >= 0) s.equipment.splice(i, 1, e)
+    else s.equipment.unshift(e)
+    return e
+  }
+  /** Soft delete; jobs/quotes/invoices keep their history but lose the link. */
+  function deleteEquipment(id: string) {
+    const i = s.equipment.findIndex((e) => e.id === id)
+    if (i < 0) return () => {}
+    const [removed] = s.equipment.splice(i, 1)
+    const linked = [
+      ...s.jobs.filter((j) => j.equipmentId === id).map((j) => ({ o: j as { equipmentId?: string }, k: 'equipmentId' as const })),
+      ...s.quotes.filter((q) => q.equipmentId === id).map((q) => ({ o: q as { equipmentId?: string }, k: 'equipmentId' as const })),
+      ...s.invoices.filter((v) => v.equipmentId === id).map((v) => ({ o: v as { equipmentId?: string }, k: 'equipmentId' as const })),
+    ]
+    for (const { o } of linked) o.equipmentId = undefined
+    return () => {
+      if (!s.equipment.some((e) => e.id === id)) s.equipment.splice(Math.min(i, s.equipment.length), 0, removed!)
+      for (const { o } of linked) o.equipmentId = id
+    }
+  }
+  // ---------------------------------------------------------- photo metadata
+  function addPhoto(p: Photo) {
+    if (!s.photos.some((x) => x.id === p.id)) s.photos.unshift(p)
+  }
+  function deletePhoto(id: string) {
+    const i = s.photos.findIndex((p) => p.id === id)
+    if (i < 0) return () => {}
+    const [removed] = s.photos.splice(i, 1)
+    return () => { if (!s.photos.some((p) => p.id === id)) s.photos.splice(Math.min(i, s.photos.length), 0, removed!) }
   }
   /**
    * Remove a job (and its invoice, if it has one). Marked deleted in the
@@ -531,9 +887,12 @@ export function useStore() {
   return {
     state: s,
     sync: syncer,
+    /** This device's copy is confirmed for the signed-in person and role (see `confirmed`). */
+    confirmed: readonly(confirmed),
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
-    blankJob, jobFromQuote, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
+    blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
+    equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }
 }

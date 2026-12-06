@@ -26,15 +26,21 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, statusMessage: 'This quote was just updated. Reload the page to see the latest version.' })
   }
   const snap = link.snapshot as Snapshot
+  const contentProblem = snapshotProblem(snap)
+  if (contentProblem) throw createError({ statusCode: 409, statusMessage: `This quote needs to be corrected before it can be approved. ${contentProblem}` })
   const option = snap.o.find((o) => o.id === body?.optionId)
   if (!option) throw createError({ statusCode: 400, statusMessage: 'Choose an option' })
   const addOnIds = Array.isArray(body?.addOnIds) ? body!.addOnIds.filter((x): x is string => typeof x === 'string' && snap.a.some((a) => a.id === x)) : []
   const total = optionPrice(option) + snap.a.filter((a) => addOnIds.includes(a.id)).reduce((s, a) => s + a.price, 0)
 
-  const { data: quote } = await db.from('quotes').select('data, deleted').eq('org_id', link.org_id).eq('id', link.quote_id).maybeSingle()
+  const { data: quote } = await db.from('quotes').select('data, deleted, updated_at').eq('org_id', link.org_id).eq('id', link.quote_id).maybeSingle()
   if (!quote || quote.deleted) throw createError({ statusCode: 410, statusMessage: 'This quote is no longer available' })
-  const data = quote.data as Record<string, unknown> & { approval?: unknown, addOns?: Array<{ id: string, selected: boolean }> }
+  const data = quote.data as Record<string, unknown> & { status?: string, approval?: unknown, addOns?: Array<{ id: string, selected: boolean }> }
   if (data.approval) throw createError({ statusCode: 409, statusMessage: 'This quote has already been approved' })
+  if (data.status === 'declined') throw createError({ statusCode: 409, statusMessage: 'This quote was declined and can no longer be approved. Ask us for a new version.' })
+  if (customerQuoteHash(quote.data) !== customerQuoteHash(link.snapshot)) {
+    throw createError({ statusCode: 409, statusMessage: 'This quote was updated after this link was sent. Ask us to send the latest version.' })
+  }
   if (quoteLinkExpired(link)) throw createError({ statusCode: 410, statusMessage: 'This quote has expired. Ask us for an updated quote.' })
 
   const { ip, userAgent } = clientInfo(event)
@@ -44,21 +50,19 @@ export default defineEventHandler(async (event) => {
     via: 'link', consent: CONSENT_TEXT, hash: link.snapshot_hash, ip, userAgent,
   }
 
-  // Event first: if anything below fails, the signed record still exists.
-  const { error: evErr } = await db.from('quote_events').insert({
-    org_id: link.org_id, quote_id: link.quote_id, token, type: 'approved', ip, user_agent: userAgent,
-    detail: { optionId: option.id, optionName: option.name, addOnIds, total, signedName, signature, consent: CONSENT_TEXT, hash: link.snapshot_hash, at },
+  const detail = { optionId: option.id, optionName: option.name, addOnIds, total, signedName, signature, consent: CONSENT_TEXT, hash: link.snapshot_hash, at }
+  const { data: saved, error } = await db.rpc('approve_quote_once', {
+    p_org_id: link.org_id,
+    p_quote_id: link.quote_id,
+    p_token: token,
+    p_approval: approval,
+    p_add_on_ids: addOnIds,
+    p_ip: ip,
+    p_user_agent: userAgent,
+    p_detail: detail,
   })
-  if (evErr) throw createError({ statusCode: 500, statusMessage: 'Could not save your approval. Please try again.' })
-
-  const next = {
-    ...data,
-    status: 'approved',
-    approval,
-    addOns: (data.addOns ?? []).map((a) => ({ ...a, selected: addOnIds.includes(a.id) })),
-  }
-  const { error } = await db.from('quotes').update({ data: next }).eq('org_id', link.org_id).eq('id', link.quote_id)
   if (error) throw createError({ statusCode: 500, statusMessage: 'Could not save your approval. Please try again.' })
+  if (!saved) throw createError({ statusCode: 409, statusMessage: 'This quote has already been approved or is no longer available.' })
 
   // Awaited (not fire-and-forget): Vercel can stop the function once it responds.
   // Failures are logged, never shown to the customer; the approval is already saved.

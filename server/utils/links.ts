@@ -31,18 +31,61 @@ export function stripPrivate(v: unknown): unknown {
   return v
 }
 
-export interface SnapshotOption { id: string, tier?: string, name: string, items: Array<{ qty: number, price: number }> }
+export interface SnapshotOption { id: string, tier?: string, name: string, items: Array<{ name: string, qty: number, price: number }> }
 export interface Snapshot { n: number, o: SnapshotOption[], a: Array<{ id: string, name: string, price: number }>, c?: { name?: string } }
 
 /** Minimal shape check of a snapshot sent by a device. */
 export function isSnapshot(s: unknown): s is Snapshot {
   const x = s as Snapshot
   return !!x && typeof x === 'object' && Array.isArray(x.o) && Array.isArray(x.a)
-    && x.o.every((o) => typeof o?.id === 'string' && Array.isArray(o.items) && o.items.every((i) => typeof i?.qty === 'number' && typeof i?.price === 'number'))
+    && x.o.every((o) => typeof o?.id === 'string' && typeof o?.name === 'string' && Array.isArray(o.items) && o.items.every((i) => typeof i?.name === 'string' && typeof i?.qty === 'number' && typeof i?.price === 'number'))
     && x.a.every((a) => typeof a?.id === 'string' && typeof a?.price === 'number')
 }
 
 export const optionPrice = (o: SnapshotOption) => o.items.reduce((s, i) => s + i.qty * i.price, 0)
+
+/** Stable customer-facing content, excluding organization settings and private fields. */
+export function customerQuoteContent(value: unknown) {
+  const q = value as Record<string, any>
+  const shared = Array.isArray(q.o)
+  const options = (shared ? q.o : q.options ?? []).map((option: Record<string, any>) => ({
+    id: option.id, tier: option.tier ?? '', name: option.name ?? '', tagline: option.tagline ?? '',
+    badge: option.badge ?? '', features: option.features ?? [], warranty: option.warranty ?? '',
+    items: (option.items ?? []).map((item: Record<string, any>) => ({
+      name: item.name ?? '', description: item.description, qty: item.qty, price: item.price,
+    })),
+  }))
+  const addOns = (shared ? q.a : q.addOns ?? []).map((item: Record<string, any>) => ({
+    id: item.id, name: item.name ?? '', description: item.description, price: item.price, selected: !!item.selected,
+  }))
+  const customer = shared ? q.c ?? {} : q.customer ?? {}
+  return {
+    v: q.v ?? 1,
+    n: q.n ?? q.number,
+    d: q.d ?? q.createdAt,
+    c: { name: customer.name ?? '', address: customer.address ?? '' },
+    t: q.t ?? q.title ?? '', note: q.note ?? '', si: q.si ?? q.showItems ?? false,
+    o: options, a: addOns,
+  }
+}
+export const customerQuoteHash = (value: unknown) => sha256(stableStringify(customerQuoteContent(value)))
+
+/** Reject empty or nonsensical work before a link can be sent or approved. */
+export function snapshotProblem(s: Snapshot): string | null {
+  if (!s.o.length) return 'Add at least one option before sending.'
+  for (const [index, option] of s.o.entries()) {
+    const label = option.name?.trim() || option.tier?.trim() || `option ${index + 1}`
+    if (!option.name?.trim()) return `Name the ${label} before sending.`
+    if (!option.items.length) return `Add at least one line item to ${label} before sending.`
+    for (const item of option.items) {
+      if (!item.name.trim()) return `Name every line item in ${label} before sending.`
+      if (!Number.isFinite(item.qty) || item.qty <= 0) return `Use a quantity greater than zero in ${label}.`
+      if (!Number.isFinite(item.price) || item.price < 0) return `Negative prices aren't allowed in ${label}.`
+    }
+  }
+  if (s.a.some((item) => !Number.isFinite(item.price) || item.price < 0)) return 'Optional extras cannot have negative prices.'
+  return null
+}
 
 export function clientInfo(event: H3Event) {
   const fwd = getHeader(event, 'x-forwarded-for')?.split(',')[0]?.trim()

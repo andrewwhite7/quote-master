@@ -5,7 +5,7 @@
 import { initStore } from '~/composables/useStore'
 
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
 const { load, session, signOut } = useSession()
@@ -68,7 +68,7 @@ async function finish() {
     step.value = 'email'
     return
   }
-  initStore(m)
+  await initStore(m)
   const next = String(route.query.next ?? '/')
   router.replace(next.startsWith('/') && !next.startsWith('//') ? next : '/')
 }
@@ -140,17 +140,17 @@ watch(code, (v, old) => {
     repeating-linear-gradient(180deg, transparent 0 46px, rgba(255, 255, 255, .035) 46px 48px),
     linear-gradient(165deg, var(--navy) 0%, var(--navy-ink) 100%);
 }
-.box { width: 100%; max-width: 400px; background: #fff; border-radius: 24px; padding: 32px 24px 24px; box-shadow: var(--shadow-lg); }
-.logo { display: block; margin: 0 auto 14px; border-radius: 16px; }
-h1 { text-align: center; font-size: 26px; font-weight: 800; }
+.box { width: 100%; max-width: 400px; background: var(--color-surface); border-radius: 24px; padding: 32px 24px 24px; box-shadow: var(--qm-shadow-lg); }
+.logo { display: block; margin: 0 auto 14px; border-radius: var(--qm-radius-lg); }
+h1 { text-align: center; font-size: var(--qm-text-3xl); font-weight: 800; }
 .sub { text-align: center; margin: 4px 0 24px; }
 form { display: grid; gap: 14px; }
-.big { min-height: 52px; font-size: 17px; border-radius: 14px; }
-.code { font-size: 26px; letter-spacing: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.big { min-height: 52px; font-size: var(--qm-text-lg); border-radius: var(--qm-radius-lg); }
+.code { font-size: var(--qm-text-3xl); letter-spacing: 6px; text-align: center; font-variant-numeric: tabular-nums; }
 .sent { margin: 0; color: var(--ink-2); line-height: 1.45; }
-.err { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--red-soft); color: var(--red); font-weight: 600; font-size: 14px; line-height: 1.4; }
-.or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--ink-3); font-size: 13px; }
+.err { margin: 14px 0 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; font-size: var(--text-md); line-height: 1.4; }
+.or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--ink-3); font-size: var(--qm-text-sm); }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .google { gap: 10px; }
-.hint { font-size: 13px; text-align: center; margin: 10px 0 0; }
+.hint { font-size: var(--qm-text-sm); text-align: center; margin: 10px 0 0; }
 </style>

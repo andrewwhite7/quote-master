@@ -12,10 +12,13 @@ export default defineEventHandler(async (event) => {
   const db = adminClient()
   const { data: link } = await db.from('quote_links').select('*').eq('token', token).maybeSingle()
   if (!link || link.revoked) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
-  const { data: quote } = await db.from('quotes').select('data, deleted').eq('org_id', link.org_id).eq('id', link.quote_id).maybeSingle()
+  const { data: quote } = await db.from('quotes').select('data, deleted, updated_at').eq('org_id', link.org_id).eq('id', link.quote_id).maybeSingle()
   if (!quote || quote.deleted) throw createError({ statusCode: 410, statusMessage: 'This quote is no longer available' })
 
-  const approval = (quote.data as { approval?: { optionId: string, addOnIds: string[], total: number, signedName: string, at: string } }).approval
+  const quoteData = quote.data as { status?: string, approval?: { optionId: string, addOnIds: string[], total: number, signedName: string, at: string } }
+  const approval = quoteData.approval
+  const declined = quoteData.status === 'declined'
+  const superseded = customerQuoteHash(quote.data) !== customerQuoteHash(link.snapshot)
   const { ip, userAgent } = clientInfo(event)
 
   const preview = getQuery(event).preview === '1' || await isTeamMember(event, link.org_id)
@@ -45,10 +48,16 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // The company's current logo and color, so a logo added after sending
+  // still shows (the snapshot keeps what it had at send time).
+  const look = orgLook(link.org_id, (await getOrg(link.org_id)).settings)
+  const snap = link.snapshot as { b?: Record<string, unknown> }
   return {
-    quote: link.snapshot,
+    quote: { ...snap, b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } },
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
+    declined,
+    superseded: !approval && superseded,
     expiresAt: quoteLinkExpiresAt(link),
     // An approval is forever, even after the quote's validity ran out.
     expired: !approval && quoteLinkExpired(link),
