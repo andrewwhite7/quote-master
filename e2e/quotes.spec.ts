@@ -1,4 +1,4 @@
-import { test, expect, admin, newQuote, dbQuote, pull, swipeLeft } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, pull, swipeLeft, skipServiceWorker } from './fixtures'
 
 test.describe('editing', () => {
   test('a new quote is saved with a server-confirmed number', async ({ page, team }) => {
@@ -194,6 +194,9 @@ test('address field still works when suggestions are unavailable', async ({ page
 })
 
 test('address suggestions: picking one fills the field', async ({ page }) => {
+  // The suggestion request is same-origin. A controlling worker hides it from
+  // page.route on WebKit, so the list never opens.
+  await skipServiceWorker(page)
   await page.route('**/api/address/suggestions*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available: true, suggestions: [{ placeId: 'p1', text: '742 Evergreen Terrace, Garland, TX' }] }) }))
   await page.route('**/api/address/details*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available: true, address: '742 Evergreen Terrace, Garland, TX 75040' }) }))
   await newQuote(page)

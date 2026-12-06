@@ -2,7 +2,7 @@
 // redesign to production. Muse's cloud browser is desktop-only and can't do
 // touch or offline, so these run here, on the iPhone profile.
 import type { Page } from '@playwright/test'
-import { test, expect, dbQuote, newQuote, swipeLeft } from './fixtures'
+import { test, expect, dbQuote, newQuote, swipeLeft, skipServiceWorker } from './fixtures'
 
 const rand = () => Math.random().toString(36).slice(2, 8)
 test.beforeEach(({ page: _ }, info) => test.skip(info.project.name !== 'iPhone', 'phone checks'))
@@ -175,6 +175,7 @@ test('5. delete toast sits above the tab bar, and Undo still works 8 seconds lat
 })
 
 test('6. “New version ready” shows at phone width when a newer build deploys mid-session', async ({ page }) => {
+  await skipServiceWorker(page)
   await page.clock.install()
   await page.goto('/')
   await page.clock.fastForward('00:05') // the launch check: still the current build
@@ -267,6 +268,7 @@ async function headerTargets(page: Page, widths: number[], kind: 'quote' | 'job'
 
 test('7. update pill, Present and option controls don’t overlap at 375, 393, 768 and 1280', async ({ page }) => {
   test.setTimeout(90_000)
+  await skipServiceWorker(page)
   await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer-overlap"}' }))
   const quoteId = await newQuote(page)
   await page.goto('/jobs/new')

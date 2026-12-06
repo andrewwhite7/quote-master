@@ -402,7 +402,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <h1>Quote #{{ q.number }}</h1>
       <div class="side end">
         <UButton size="md" class="min-h-[48px] min-w-[44px] justify-center" :loading="saveState === 'saving'" :icon="saveState === 'saved' ? 'i-lucide-check' : undefined" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save' }}</UButton>
-        <UButton size="md" color="neutral" variant="ghost" icon="i-lucide-ellipsis" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true">More</UButton>
+        <UButton size="md" color="neutral" variant="ghost" icon="i-lucide-ellipsis" aria-label="More" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true"><span class="more-word">More</span></UButton>
       </div>
     </header>
 
@@ -704,6 +704,10 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .ico { width: 36px; height: 36px; border-radius: var(--qm-radius-md); background: var(--bg); color: var(--ui-primary); display: grid; place-items: center; }
 .chev { color: var(--ink-3); }
 .topbar .back { padding-left: 0; padding-right: 8px; gap: 2px; }
+/* At 375 the title was ellipsized beside Save and More (phone layout test). */
+@media (max-width: 420px) {
+  .more-word { display: none; }
+}
 .list-row:disabled { opacity: .45; }
 .actionbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;

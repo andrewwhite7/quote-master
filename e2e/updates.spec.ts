@@ -21,10 +21,38 @@ test('/version.json opened directly shows the version file, not the app, even wi
   expect(JSON.parse(await page.locator('body').innerText())).toHaveProperty('id')
 })
 
+/** WebKit's controlling worker hides these fetches from page.route. Answer them in the page. */
+async function webKitFetch(page: Page, decide: string) {
+  if (page.context().browser()?.browserType().name() !== 'webkit') return
+  await page.evaluate((mode) => {
+    const orig = window.fetch.bind(window)
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.includes('/api/version') || url.includes('__v=')) {
+        // Survives the reload, so a test can still see unpin=1 after WebKit
+        // answers the fetch in the page (Playwright never sees that request).
+        const seen = JSON.parse(sessionStorage.getItem('__qmVersionUrls') || '[]') as string[]
+        seen.push(url)
+        sessionStorage.setItem('__qmVersionUrls', JSON.stringify(seen))
+        if (mode === 'down') return new Response('oops', { status: 500 })
+        if (mode === 'newer-api') return new Response('{"id":"newer123"}', { status: 200, headers: { 'content-type': 'application/json' } })
+        if (mode === 'html-newer' && url.includes('__v=')) {
+          const res = await orig(input, init)
+          const text = (await res.text()).replace(/appVersion:"[^"]+"/, 'appVersion:"newer456"')
+          return new Response(text, { status: 200, headers: { 'content-type': 'text/html' } })
+        }
+        if (mode === 'html-newer') return new Response(JSON.stringify({ id: (window as unknown as { __cur: string }).__cur }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return orig(input, init)
+    }
+  }, decide)
+}
+
 test('Check for updates says so when it can’t reach the server, instead of "latest"', async ({ page }) => {
   await underOfflineCache(page, '/settings')
   await page.route('**/api/version*', (r) => r.fulfill({ status: 500, body: 'oops' }))
   await page.context().route(/\/\?__v=/, (r) => r.fulfill({ status: 500, body: 'oops' }))
+  await webKitFetch(page, 'down')
   await page.getByRole('button', { name: 'Check for updates' }).click()
   await expect(page.getByText('Couldn’t reach the server to check')).toBeVisible()
   await expect(page.getByText(/You have the latest version/)).toHaveCount(0)
@@ -39,11 +67,13 @@ test('Check for updates with the current build says latest', async ({ page }) =>
 test('an old build updates when the page says newer even if the API still says current (Muse’s case)', async ({ page }) => {
   await underOfflineCache(page, '/settings')
   const current = await page.evaluate(() => (window as unknown as { __NUXT__: { config: { public: { appVersion: string } } } }).__NUXT__.config.public.appVersion)
+  await page.evaluate((id) => { (window as unknown as { __cur: string }).__cur = id }, current)
   await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: current }) }))
   await page.context().route(/\/\?__v=/, async (r) => {
     const res = await r.fetch()
     await r.fulfill({ response: res, body: (await res.text()).replace(/appVersion:"[^"]+"/, 'appVersion:"newer456"') })
   })
+  await webKitFetch(page, 'html-newer')
   await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
   await Promise.all([
     page.waitForEvent('load'),
@@ -56,6 +86,18 @@ test('the update check asks the server, which never lets a cache answer', async 
   const r = await request.get('/api/version')
   expect(r.headers()['cache-control']).toContain('no-store')
   expect((await r.json()).id).toBeTruthy()
+  // A plain check must not unpin the session. Clearing __vdpl while the old
+  // build is still on screen would send its chunks to the new deploy.
+  expect(r.headers()['set-cookie'] ?? '').not.toMatch(/__vdpl/i)
+})
+
+test('the skew cookie is cleared only when an update is applied', async ({ request }) => {
+  const plain = await request.get('/api/version?t=1&dpl=')
+  expect(plain.headers()['set-cookie'] ?? '').not.toMatch(/__vdpl/i)
+  const unpin = await request.get('/api/version?t=1&dpl=&unpin=1')
+  const cookie = unpin.headers()['set-cookie'] ?? ''
+  expect(cookie).toContain('__vdpl=')
+  expect(cookie.toLowerCase()).toContain('max-age=0')
 })
 
 test('Check for updates on an old build drops the cached app and reloads', async ({ page }) => {
@@ -63,14 +105,22 @@ test('Check for updates on an old build drops the cached app and reloads', async
   const before = await cachedEntries(page)
   expect(before).toBeGreaterThan(5) // the pre-cached app
   await page.route('**/api/version*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"newer123"}' }))
+  const versionUrls: string[] = []
+  page.on('request', (r) => { if (r.url().includes('/api/version')) versionUrls.push(r.url()) })
+  await webKitFetch(page, 'newer-api')
   await page.evaluate(() => { (window as unknown as { __old: boolean }).__old = true })
   await Promise.all([
-    page.waitForEvent('load'),
+    page.waitForURL((url) => url.searchParams.has('_v')),
     page.getByRole('button', { name: 'Check for updates' }).click(),
   ])
   expect(await page.evaluate(() => (window as unknown as { __old?: boolean }).__old)).toBeUndefined()
-  // The old pre-cache is gone; only what this load fetched is cached again.
-  expect(await cachedEntries(page)).toBeLessThan(before)
+  // The reload is a real page load (cache-busted), not the worker re-serving
+  // the shell it already had. The old pre-cache is gone; the new one may
+  // already have been rebuilt, so the count must not grow.
+  const inPage = await page.evaluate(() => JSON.parse(sessionStorage.getItem('__qmVersionUrls') || '[]') as string[])
+  expect([...versionUrls, ...inPage].some((u) => new URL(u, 'http://localhost').searchParams.get('unpin') === '1')).toBe(true)
+  expect(new URL(page.url()).searchParams.has('_v')).toBe(true)
+  expect(await cachedEntries(page)).toBeLessThanOrEqual(before)
 })
 
 // Vercel's skew protection pins a browser to the deployment it last loaded
