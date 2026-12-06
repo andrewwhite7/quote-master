@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { uploadedMissingFromState, uploadsToRequeue } from '../../app/utils/photoStore'
+import { shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '../../app/utils/photoStore'
 
 describe('photo handoff', () => {
   const row = (id: string, status: string, extra: { path?: string, rowPending?: boolean } = {}) => ({ id, status, ...extra })
@@ -30,5 +30,13 @@ describe('photo handoff', () => {
   it('re-queues an upload that was in flight, except ids deleted here', () => {
     const rows = [row('mid', 'uploading'), row('gone', 'uploading'), row('done', 'uploaded', { path: 'p', rowPending: true })]
     expect(uploadsToRequeue(rows, ['gone']).map((r) => r.id)).toEqual(['mid'])
+  })
+
+  it('regaining the lock mid-upload does not forget a photo just because the cache was re-read', () => {
+    // The record is gone from the in-memory list. That is not a delete.
+    expect(shouldForgetPhoto('mid', [])).toBe(false)
+    expect(shouldForgetPhoto('mid', [], [])).toBe(false)
+    expect(shouldForgetPhoto('mid', ['mid'])).toBe(true)
+    expect(shouldForgetPhoto('mid', [], ['mid'])).toBe(true)
   })
 })

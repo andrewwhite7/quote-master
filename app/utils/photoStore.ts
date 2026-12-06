@@ -52,6 +52,14 @@ export function uploadsToRequeue<T extends { id: string, status: string }>(rows:
   return rows.filter((r) => r.status === 'uploading' && !dead.has(r.id))
 }
 
+/**
+ * Drop a file only when this device deleted that photo. A record missing from
+ * the in-memory cache is not a delete: the cache is re-read when the lock moves.
+ */
+export function shouldForgetPhoto(id: string, deletedIds: readonly string[], tombstones: readonly string[] = []) {
+  return deletedIds.includes(id) || tombstones.includes(id)
+}
+
 const DB_NAME = 'qm-photos'
 const STORE_NAME = 'photos'
 

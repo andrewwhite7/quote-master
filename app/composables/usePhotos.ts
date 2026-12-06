@@ -8,7 +8,7 @@ import { computed, shallowRef } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
-import { deletePhoto, listPhotos, putPhoto, uploadedMissingFromState, uploadsToRequeue } from '~/utils/photoStore'
+import { deletePhoto, listPhotos, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '~/utils/photoStore'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
 import { useStore } from './useStore'
 import { useSession } from './useSession'
@@ -49,6 +49,8 @@ let autoInstalled = false
 let timer: ReturnType<typeof setInterval> | undefined
 /** Only the tab that holds the company lock may upload or touch photo rows. */
 let active = false
+/** Photos the user removed. A cache reload must not be treated as one of these. */
+const deletedIds = new Set<string>()
 
 const errorMessage = (e: unknown) => e instanceof Error ? e.message : typeof e === 'string' ? e : 'Upload failed'
 
@@ -126,7 +128,16 @@ function installAutoPump() {
 /** This tab is the writer. Load the local queue, adopt orphaned uploads, and pump. */
 export async function startPhotoSync(client: SupabaseClient, orgId: string) {
   if (!orgId) return
+  // Finish the upload that was running when the lock moved, before replacing
+  // the cache. Otherwise that upload looks at a new array, thinks the photo
+  // was deleted, and removes the file.
+  if (pumping) {
+    try { await pumping } catch { /* the upload records its own failure */ }
+  }
   active = true
+  loadGen++
+  loaded = false
+  loadPromise = null
   clientRef = client
   try { storeRef = useStore() } catch { return }
   orgRef = orgId
@@ -154,10 +165,6 @@ export function stopPhotoSync() {
   active = false
   pumpAgain = false
   stopTimer()
-  // Drop the cached queue so the next holder re-reads IndexedDB.
-  loadGen++
-  loaded = false
-  loadPromise = null
   if (autoInstalled && typeof window !== 'undefined') {
     window.removeEventListener('online', onOnline)
     autoInstalled = false
@@ -286,9 +293,9 @@ async function pump(): Promise<void> {
         if (!active) break
         if (record.status !== 'queued' || !records.value.includes(record)) continue
         const path = `${orgId}/${record.jobId}/${record.id}.${extensionFor(record.contentType, record.blob)}`
-        const stillThere = () => records.value.includes(record)
-        // The photo may be deleted while its upload is in flight. Don't let
-        // the finishing request put the local record or metadata back.
+        const forgotten = () => shouldForgetPhoto(record.id, [...deletedIds], storeRef?.sync.tombstoneIds('photos') ?? [])
+        // Only an explicit delete removes the file. Losing the object from the
+        // cache (the lock moved and IndexedDB was re-read) is not a delete.
         const forget = async (storedPath?: string) => {
           try {
             await deletePhoto(orgId, record.id)
@@ -306,7 +313,7 @@ async function pump(): Promise<void> {
           record.status = 'uploading'
           record.error = undefined
           await putPhoto({ ...record })
-          if (!stillThere()) {
+          if (forgotten()) {
             await forget(record.path)
           } else {
             touch()
@@ -316,23 +323,26 @@ async function pump(): Promise<void> {
             })
             if (error) throw error
 
-            // This line must stay after a successful storage upload. rowPending
-            // marks "file stored, row not saved yet" so a later holder can adopt
-            // it without resurrecting a photo that was deleted on purpose.
+            // One write after the file is stored. rowPending stays set only
+            // when the photos row could not be saved in this same step.
+            // Tombstones win: a deleted id is never turned back into a row.
             record.status = 'uploaded'
             record.path = path
-            record.rowPending = true
             record.error = undefined
-            await putPhoto({ ...record })
-            if (!stillThere()) await forget(path)
-            else if (active && storeRef) {
+            if (forgotten()) {
+              record.rowPending = false
+              await forget(path)
+            } else if (active && storeRef && !storeRef.sync.tombstoneIds('photos').includes(record.id)) {
               storeRef.addPhoto(metadataFor(record, path))
               record.rowPending = false
-              try { await putPhoto({ ...record }) } catch { /* row is saved; the flag retries next launch */ }
+              await putPhoto({ ...record })
+            } else {
+              record.rowPending = true
+              await putPhoto({ ...record })
             }
           }
         } catch (e) {
-          if (!stillThere()) {
+          if (forgotten()) {
             await forget(record.path ?? path)
           } else {
             record.status = 'failed'
@@ -444,7 +454,7 @@ export function usePhotos() {
     record.error = undefined
     await putPhoto({ ...record })
     // A delete may have happened while the status was being saved.
-    if (!records.value.some((r) => r.id === id && r.orgId === orgId)) {
+    if (shouldForgetPhoto(id, [...deletedIds], storeRef?.sync.tombstoneIds('photos') ?? [])) {
       try { await deletePhoto(orgId, id) } catch { /* already gone */ }
       return
     }
@@ -463,6 +473,7 @@ export function usePhotos() {
     const wasUploaded = local?.status === 'uploaded' || photo.status === 'uploaded' || !!stored
     const path = local?.path ?? photo.path ?? stored?.path
 
+    deletedIds.add(photo.id)
     records.value = records.value.filter((r) => !(r.id === photo.id && r.orgId === orgId))
     updateTimer()
     try {

@@ -48,6 +48,10 @@ let sawOther = false
 let storageHooked = false
 /** Bumps when a new channel claim starts, so an older re-check can't also become holder. */
 let claimSeq = 0
+/** Set while this tab is taking a lock with steal, so the aborted waiter does not start a second writer. */
+let stealing = false
+/** Client id from the last lock we were granted, so a stolen lock is visible on resume. */
+let ourClientId = ''
 
 const leaderKey = (orgId: string) => `qm.${orgId}.leader`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -151,29 +155,86 @@ export function claimTab(orgId: string, next: Hooks): Promise<boolean> {
   return claimChannel(orgId)
 }
 
+async function noteOurClient(name: string) {
+  try {
+    const snap = await navigator.locks?.query()
+    const id = snap?.held?.find((l) => l.name === name)?.clientId
+    if (id) ourClientId = id
+  } catch { /* a missing id just skips the resume check */ }
+}
+
 /**
- * A request that hasn't been granted after a couple of seconds. Stay queued
- * when this company lock is held or pending (including a suspended iOS tab).
- * Fall back to the channel only when Web Locks can't be asked, or the query fails.
+ * Take the company lock away from a holder that cannot answer (a suspended
+ * iOS tab, or a request that never grants). The previous holder's request
+ * promise rejects; that tab must treat it as an involuntary loss.
  */
-async function fallbackIfLocksUnusable(name: string, ac: AbortController) {
-  if (hold || ac.signal.aborted || !wantedOrg) return
-  if (typeof navigator === 'undefined' || !navigator.locks?.query) {
-    ac.abort()
+async function stealLock(orgId: string) {
+  if (!orgId || holdsTabLock() || !navigator.locks?.request) return
+  const name = `qm-${orgId}`
+  stealing = true
+  try { waitAbort?.abort() } catch { /* the waiter is replaced by the steal */ }
+  waitAbort = null
+  lockQueued = false
+  // Let the aborted waiter's rejection run before the steal is granted, so it
+  // is ignored instead of looking like someone stole the lock from us.
+  await Promise.resolve()
+  try {
+    await new Promise<void>((resolve) => {
+      let releaseFn = () => {}
+      const released = new Promise<void>((r) => { releaseFn = r })
+      let request: Promise<unknown>
+      try {
+        request = navigator.locks.request(name, { steal: true }, async () => {
+          mode = 'locks'
+          lockQueued = false
+          hold = { orgId, release: releaseFn }
+          void noteOurClient(name)
+          try { hooks?.onGranted() } catch (err) { console.error(err) }
+          resolve()
+          await released
+          if (hold?.release === releaseFn) hold = null
+        })
+      } catch {
+        resolve()
+        return
+      }
+      request.catch(() => { onLockRejected(orgId) })
+    })
+  } finally {
+    stealing = false
+  }
+}
+
+/** The browser took this lock away (steal) or the request failed. */
+function onLockRejected(orgId: string) {
+  if (stealing && !hold) return
+  if (hold) {
+    const release = hold.release
+    hold = null
+    void hooks?.onLost({ flush: false })
+    try { release() } catch { /* already released */ }
+    otherTab.value = true
+    if (wantedOrg && !stealing) queueLock(wantedOrg)
     return
   }
-  try {
-    const snap = await Promise.race([
-      navigator.locks.query(),
-      sleep(1000).then(() => { throw new Error('locks query hung') }),
-    ])
-    if (hold || ac.signal.aborted) return
-    if (lockIsHeldOrPending(snap, name)) return
-    // Query succeeded. A missing entry is not proof the lock is free: a live
-    // holder may not be listed. Stay on the pause screen.
-  } catch {
-    if (!hold && !ac.signal.aborted) ac.abort()
+  if (!stealing && wantedOrg === orgId && mode === 'locks') {
+    mode = 'channel'
+    void claimChannel(orgId)
   }
+}
+
+/**
+ * Nobody answered and the lock still hasn't been granted. Steal it so a lone
+ * tab (or a tab whose holder is suspended) becomes the writer. A live holder
+ * that answered `who` is left alone.
+ */
+async function recoverHungLock(ac: AbortController) {
+  if (hold || ac.signal.aborted || !wantedOrg) return
+  sawOther = false
+  bus()?.postMessage({ type: 'who', org: wantedOrg, id: tabId })
+  await sleep(400)
+  if (hold || ac.signal.aborted || sawOther || !wantedOrg) return
+  await stealLock(wantedOrg)
 }
 
 function queueLock(orgId: string): Promise<boolean> {
@@ -191,11 +252,10 @@ function queueLock(orgId: string): Promise<boolean> {
       resolve(ok)
     }
     // A free lock is granted in a task. If that doesn't happen, another tab
-    // has it: show the pause, but stay queued (don't abort) so a close or
-    // "Use here" hands it over. Fall back only when locks itself is unusable.
-    // A suspended holder (iOS) can't answer a ping, and still holds the lock.
+    // has it: show the pause, but stay queued. If nobody answers within a few
+    // seconds, steal so a lone or suspended-holder tab doesn't stay paused.
     const pauseTimer = setTimeout(() => finish(false), 250)
-    const hungTimer = setTimeout(() => { void fallbackIfLocksUnusable(name, ac) }, 2000)
+    const hungTimer = setTimeout(() => { void recoverHungLock(ac) }, 3000)
     const clearWait = () => { clearTimeout(pauseTimer); clearTimeout(hungTimer) }
     let releaseFn = () => {}
     const released = new Promise<void>((r) => { releaseFn = r })
@@ -206,6 +266,7 @@ function queueLock(orgId: string): Promise<boolean> {
       if (ac.signal.aborted) return
       lockQueued = false
       hold = { orgId, release: releaseFn }
+      void noteOurClient(name)
       try { hooks?.onGranted() } catch (err) { console.error(err) }
       finish(true)
       await released
@@ -217,13 +278,7 @@ function queueLock(orgId: string): Promise<boolean> {
     request.catch(() => {
       clearWait()
       lockQueued = false
-      // The pause may already be showing (settled). A lone tab whose lock
-      // request never grants still needs the channel path.
-      if (!hold && wantedOrg === orgId && mode === 'locks') {
-        mode = 'channel'
-        void claimChannel(orgId).then((ok) => { if (!settled) finish(ok) })
-        return
-      }
+      onLockRejected(orgId)
       finish(false)
     })
   })
@@ -306,6 +361,24 @@ function startFollower(orgId: string) {
 export async function handoffTab() {
   if (!hold || handing) return
   handing = true
+  if (mode === 'locks' && navigator.locks?.query) {
+    try {
+      const snap = await navigator.locks.query()
+      const row = snap.held?.find((l) => l.name === `qm-${hold?.orgId}`)
+      const stillOurs = !!row && (!ourClientId || !row.clientId || row.clientId === ourClientId)
+      if (!stillOurs && hold) {
+        handing = false
+        const release = hold.release
+        hold = null
+        await hooks?.onLost({ flush: false })
+        try { release() } catch { /* already released */ }
+        otherTab.value = true
+        if (wantedOrg) queueLock(wantedOrg)
+        return
+      }
+    } catch { /* if we can't tell, a live Use here still flushes */ }
+  }
+  if (!hold) { handing = false; return }
   const release = hold.release
   try {
     await hooks?.onLost({ flush: true })
@@ -351,7 +424,15 @@ export async function useHere() {
   try {
     askRelease(wantedOrg)
     const start = Date.now()
-    while (!holdsTabLock() && Date.now() - start < 5000) await sleep(50)
+    let stole = false
+    while (!holdsTabLock() && Date.now() - start < 5000) {
+      // A suspended holder can't flush and release. Steal after a short wait.
+      if (!stole && mode === 'locks' && Date.now() - start >= 3000) {
+        stole = true
+        await stealLock(wantedOrg)
+      }
+      if (!holdsTabLock()) await sleep(50)
+    }
     handoffFailed.value = !holdsTabLock()
   } finally {
     takingOver.value = false
