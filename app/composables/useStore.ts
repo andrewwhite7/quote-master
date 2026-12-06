@@ -55,9 +55,27 @@ function clearSaveTimers() {
   saveTimers.clear()
 }
 
-/** Last flush, then no list, sync log, or photo write until resume confirms the lock. */
+let hideGen = 0
+/**
+ * Last flush, then no list, sync log, or photo write until resume confirms the lock.
+ * Other hide listeners in this same event (the open quote saves its customer)
+ * run before the microtask, so their edit is what gets written and uploaded.
+ */
 function background() {
-  if (writable()) sync?.persist()
+  const gen = ++hideGen
+  queueMicrotask(() => { void finishBackground(gen) })
+}
+
+async function finishBackground(gen: number) {
+  if (gen !== hideGen) return
+  const hidden = typeof document === 'undefined' || document.visibilityState === 'hidden'
+  if (!hidden) return
+  if (holding && writable()) {
+    sync?.persist()
+    try { await sync?.run() } catch { /* resume retries whatever is still dirty */ }
+  }
+  if (gen !== hideGen || !holding) return
+  if (typeof document !== 'undefined' && document.visibilityState !== 'hidden') return
   markSuspect()
   clearSaveTimers()
 }

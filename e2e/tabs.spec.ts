@@ -47,6 +47,15 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   }, team.orgId)
   await b.goto('/quotes')
   await expect(b.getByRole('alertdialog', { name: 'SquatchFlow is open in another tab' })).toBeVisible()
+  // Opening B hides A. A real person edits the tab they are looking at, so
+  // bring A back before the offline save. Otherwise A stays suspect and the
+  // save never reaches the offline toast.
+  await page.bringToFront()
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForLoadState('networkidle')
 
   await setPageOffline(page, true)
   await page.locator('#q-note').fill('offline note from A')
