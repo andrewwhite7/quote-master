@@ -3,8 +3,12 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import {
   bindWrites,
+  bumpHideGen,
   clearSuspect,
   commitHeldEdits,
+  currentHideGen,
+  hiddenFlushMayWrite,
+  isSuspect,
   markSuspect,
   noteDeferredSave,
   pendingSave,
@@ -128,6 +132,57 @@ describe('write gate', () => {
     expect(photoHoldError.value).toBe(PHOTO_NOT_SAVED)
     await replayPhotoWork()
     expect(saved).toBe(0)
+  })
+
+  it('a freeze or resume sets suspect before any await and blocks the hide flush until confirm', async () => {
+    storage()
+    vi.stubGlobal('navigator', { onLine: true })
+    setWriteHolding(true)
+    setWriteStopped(false)
+    const captured = currentHideGen()
+    // Hide: the lists are written, then suspect is set, and only then may the upload start.
+    markSuspect()
+    expect(isSuspect()).toBe(true)
+    expect(writable()).toBe(false)
+    expect(hiddenFlushMayWrite(captured, true)).toBe(true)
+
+    let pushes = 0
+    let releasePull: (value: unknown) => void = () => {}
+    const chain = () => {
+      const b: Record<string, unknown> = {}
+      const self = () => b
+      b.select = () => self()
+      b.eq = () => self()
+      b.order = () => self()
+      b.limit = () => self()
+      b.gte = () => self()
+      b.in = () => self()
+      b.abortSignal = () => self()
+      b.upsert = () => { pushes += 1; return self() }
+      b.update = () => { pushes += 1; return self() }
+      b.single = () => new Promise((resolve) => { releasePull = resolve })
+      b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res, rej)
+      return b
+    }
+    const state = {
+      quotes: [{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z' }],
+      activity: {}, customers: [], catalog: [], templates: [],
+      jobs: [], invoices: [], equipment: [], photos: [],
+      settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
+    } as unknown as SyncState
+    const sync = new Sync({ from: () => chain() } as unknown as SupabaseClient, 'org', true, state, 'qm.hide.sync', () => {}, () => {}, writable)
+    const running = sync.run(() => hiddenFlushMayWrite(captured, true))
+    // Resume or freeze: the in-flight run must not push, and a later run stays blocked while suspect.
+    bumpHideGen()
+    expect(hiddenFlushMayWrite(captured, true)).toBe(false)
+    releasePull({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
+    await running
+    expect(pushes).toBe(0)
+    expect(writable()).toBe(false)
+    await sync.run()
+    expect(pushes).toBe(0)
+    clearSuspect()
+    sync.stop()
   })
 
   it('a run already in progress does not push once the gate closes', async () => {

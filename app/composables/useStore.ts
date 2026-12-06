@@ -7,7 +7,7 @@ import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
-import { bindWrites, clearSuspect, commitHeldEdits, deferInput, dropDeferredSave, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
+import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
 import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
 import { startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import type { Membership } from './useSession'
@@ -55,47 +55,36 @@ function clearSaveTimers() {
   saveTimers.clear()
 }
 
-let hideGen = 0
-/**
- * Last flush, then no list, sync log, or photo write until resume confirms the lock.
- * Other hide listeners in this same event (the open quote saves its customer)
- * run before the microtask, so their edit is what gets written and uploaded.
- */
+/** Save the open quote's customer, write the lists, then stop every other write. All before any await. */
 function background() {
-  const gen = ++hideGen
-  queueMicrotask(() => { void finishBackground(gen) })
-}
-
-async function finishBackground(gen: number) {
-  if (gen !== hideGen) return
-  const hidden = typeof document === 'undefined' || document.visibilityState === 'hidden'
-  if (!hidden) return
-  if (holding && writable()) {
-    sync?.persist()
-    try { await sync?.run() } catch { /* resume retries whatever is still dirty */ }
+  if (state && openQuoteId) {
+    const q = state.quotes.find((item) => item.id === openQuoteId)
+    if (q) saveCustomerOf(state, q)
   }
-  if (gen !== hideGen || !holding) return
-  if (typeof document !== 'undefined' && document.visibilityState !== 'hidden') return
+  if (holding) sync?.persist()
   markSuspect()
   clearSaveTimers()
+  const gen = currentHideGen()
+  const stillHidden = () => hiddenFlushMayWrite(gen, typeof document !== 'undefined' && document.visibilityState === 'hidden')
+  void sync?.run(stillHidden)
 }
 
 async function resumeAfterShow() {
+  // Cut off the hide-time upload before the lock check. It must not push on wake.
+  bumpHideGen()
   if (!holding || typeof document === 'undefined' || document.visibilityState === 'hidden') return
-  if (isSuspect()) {
-    const ok = await confirmStillHolder()
-    if (!ok || !holding) {
-      // The pause screen replaces the app, so nothing else can be edited here.
-      dropDeferredSave()
-      failPhotoWork()
-      otherTab.value = true
-      return
-    }
-    clearSuspect()
-    // Edits made while the check was in flight are still only in memory.
-    commitHeldEdits()
-    void replayPhotoWork()
+  const ok = await confirmStillHolder()
+  if (!ok || !holding) {
+    // The pause screen replaces the app, so nothing else can be edited here.
+    dropDeferredSave()
+    failPhotoWork()
+    otherTab.value = true
+    return
   }
+  clearSuspect()
+  // Edits made while the check was in flight are still only in memory.
+  commitHeldEdits()
+  void replayPhotoWork()
   sync?.run()
   photoTick()
 }
@@ -316,10 +305,18 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
     // bfcache keeps this JavaScript and, on some engines, the lock. Hand the
     // lock off so a paused tab can take it. A normal close or iOS background
     // just saves, then stays suspect so a stolen lock cannot write on wake.
-    if (e.persisted) { void handoffTab().finally(() => markSuspect()); return }
+    if (e.persisted) {
+      background()
+      bumpHideGen()
+      void handoffTab()
+      return
+    }
     background()
   }
-  const onFreeze = () => { if (holding) void handoffTab() }
+  const onFreeze = () => {
+    bumpHideGen()
+    if (holding) void handoffTab()
+  }
   addEventListener('pagehide', onPageHide)
   document.addEventListener('visibilitychange', onVis)
   document.addEventListener('freeze', onFreeze)

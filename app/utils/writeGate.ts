@@ -10,6 +10,19 @@ let suspect = false
 let stopped = false
 /** A save was asked for while the gate was shut. Replayed after a confirmed hold. */
 let saveDue = false
+/** Bumps when the tab is shown or frozen, so a hide-time upload cannot continue. */
+let hideGen = 0
+
+export function bumpHideGen() { hideGen++ }
+export function currentHideGen() { return hideGen }
+
+/**
+ * The upload started at hide may keep going only while this tab is still
+ * hidden, still the holder, and nothing has resumed or frozen it.
+ */
+export function hiddenFlushMayWrite(captured: number, hidden: boolean) {
+  return captured === hideGen && hidden && holding && !stopped
+}
 
 const fns = {
   syncRun: () => {},
@@ -82,6 +95,7 @@ export function resetWriteGate() {
   suspect = false
   stopped = false
   saveDue = false
+  hideGen = 0
   fns.syncRun = () => {}
   fns.persist = () => {}
   fns.photoPump = () => {}

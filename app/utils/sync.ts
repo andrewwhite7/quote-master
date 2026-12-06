@@ -310,9 +310,22 @@ export class Sync {
     this.ac.abort()
   }
 
+  /** Set for the upload that starts at hide. Null for every other run. */
+  private hiddenOk: (() => boolean) | null = null
+
   /** The one write gate, plus this instance's own stop flag. */
   private canWrite() {
     return !this.stopped && this.writable()
+  }
+
+  /**
+   * A hide-time upload uses `hiddenOk` instead of `writable()`, because the
+   * tab is already suspect. Every other run stays on the normal gate.
+   */
+  private gate() {
+    if (this.stopped) return false
+    if (this.hiddenOk) return this.hiddenOk()
+    return this.writable()
   }
 
   /**
@@ -327,8 +340,10 @@ export class Sync {
   }
 
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
-  run(): Promise<void> {
-    if (!this.canWrite()) return Promise.resolve()
+  run(hiddenOk?: () => boolean): Promise<void> {
+    if (hiddenOk) this.hiddenOk = hiddenOk
+    else if (!this.hiddenOk?.()) this.hiddenOk = null
+    if (!this.gate()) return Promise.resolve()
     if (this.pausing) return this.running ?? Promise.resolve()
     if (this.running) { this.again = true; return this.running }
     // The body must not start until `running` is set. When offline it would
@@ -346,17 +361,17 @@ export class Sync {
       try {
         do {
           this.again = false
-          if (!this.canWrite()) return this.stopIfUnconfirmed()
+          if (!this.gate()) return this.stopIfUnconfirmed()
           if (!navigator.onLine) { this.status.state = 'offline'; return }
           this.status.state = 'syncing'
           await this.pull()
-          if (!this.canWrite()) return this.stopIfUnconfirmed()
+          if (!this.gate()) return this.stopIfUnconfirmed()
           await this.push()
-          if (!this.canWrite()) return this.stopIfUnconfirmed()
+          if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
           this.status.error = ''
           this.status.lastSynced = new Date().toISOString()
-          if (!this.canWrite()) return
+          if (!this.gate()) return
           localStorage.setItem(this.metaKey + '.at', this.status.lastSynced)
         } while (this.again)
       } catch (e) {
@@ -368,6 +383,7 @@ export class Sync {
       } finally {
         this.status.pending = this.countDirty()
         this.running = null
+        this.hiddenOk = null
         if (!this.stopped && !this.pausing) this.scheduleRetry()
       }
     }
@@ -559,9 +575,9 @@ export class Sync {
   }
 
   private async push() {
-    if (!this.canWrite()) return
+    if (!this.gate()) return
     for (const table of ORDER) {
-      if (!this.canWrite()) return
+      if (!this.gate()) return
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
@@ -583,10 +599,12 @@ export class Sync {
           ...(hasRev(table) ? { rev: this.revs(table)[x.id] ?? 0 } : {}),
           ...(numbered(table) ? { number: (x as Quote | Invoice).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
+        if (!this.gate()) return
         let data: Array<{ id: string, number?: number, data?: Quote & Invoice, rev?: number }> = []
         let error: { message?: string } | null = null
         if (!this.canManage && table === 'quotes') {
           for (const row of rows) {
+            if (!this.gate()) return
             const result = await this.db.rpc('tech_upsert_quote', {
               p_org_id: this.orgId, p_id: row.id, p_number: (row as { number?: number }).number ?? null, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
             }).abortSignal(this.limit())
@@ -595,6 +613,7 @@ export class Sync {
           }
         } else if (!this.canManage && table === 'jobs') {
           for (const row of rows) {
+            if (!this.gate()) return
             const result = await this.db.rpc('tech_upsert_job', {
               p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
             }).abortSignal(this.limit())
@@ -659,6 +678,7 @@ export class Sync {
       }
 
       if (removed.length) {
+        if (!this.gate()) return
         let error: { message?: string } | null = null
         if (!this.canManage && table === 'quotes') {
           error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: removed }).abortSignal(this.limit())).error
