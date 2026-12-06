@@ -1,5 +1,5 @@
 // Field foundations: equipment history, offline photos, role permissions.
-import { test, expect, admin, newQuote, dbQuote, signIn, createUser } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, signIn, createUser, confirmClosedDay } from './fixtures'
 
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const rand = () => Math.random().toString(36).slice(2, 8)
@@ -14,6 +14,7 @@ async function directJob(page: import('@playwright/test').Page, name: string) {
   await page.getByRole('spinbutton', { name: 'Price' }).last().fill('1149')
   await page.locator('#job-date').fill(day(new Date()))
   await page.getByRole('button', { name: 'Create job' }).click()
+  await confirmClosedDay(page)
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   return page.url().split('/jobs/')[1]!
 }

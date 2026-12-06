@@ -74,3 +74,24 @@ test('main buttons are at least 40px for fingers', async ({ page }) => {
     .map(({ e, r }) => `${(e.textContent || '').trim().slice(0, 20)} ${Math.round(r.width)}x${Math.round(r.height)}`))
   expect(small).toEqual([])
 })
+
+// Option card: nothing wider than the card, and the line name keeps its width.
+for (const width of [375, 768, 1280]) {
+  test(`option card has no horizontal overflow at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await newQuote(page)
+    await page.locator('.opt-ed .summary').first().click()
+    await page.getByPlaceholder('e.g. Protect').fill('Bobs Premium Garage Door Piece of Mind package with everything included')
+    await page.getByPlaceholder('e.g. 5-year spring warranty').fill('Lifetime on springs and rollers; 5-year on cables, drums and bearings; 1-year labor')
+    const card = page.locator('.opt-ed').first()
+    const m = await card.evaluate((c) => ({
+      card: c.scrollWidth - c.clientWidth,
+      inner: [...c.querySelectorAll('.body *')].filter((e) => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1).length,
+    }))
+    expect(m.card).toBeLessThanOrEqual(0)
+    expect(m.inner).toBe(0)
+    const name = card.locator('.item .iname').first()
+    const [nb, ib] = await Promise.all([name.boundingBox(), card.locator('.item').first().boundingBox()])
+    expect(nb!.width).toBeGreaterThan(ib!.width * 0.6)
+  })
+}

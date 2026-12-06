@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { test, expect, admin, createUser, signIn, stubCodeEmail } from './fixtures'
+import { test, expect, admin, createUser, stubCodeEmail, codeField, submitCode } from './fixtures'
 
 test.describe('signed out', () => {
   test.use({ signedIn: false })
@@ -18,7 +18,7 @@ test.describe('signed out', () => {
     await page.getByPlaceholder('you@email.com').fill(tech.email)
     await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
     const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
-    await page.locator('input[autocomplete="one-time-code"]').fill(data.properties.email_otp)
+    await submitCode(page, data.properties.email_otp)
     await expect(page).toHaveURL('/customers')
     await expect(page.getByRole('heading', { name: 'Customers', level: 1 })).toBeVisible()
   })
@@ -35,15 +35,15 @@ test.describe('signed out', () => {
 
   test('a wrong code is rejected', async ({ page, team }) => {
     const tech = await createUser(team, 'tech', 'badcode')
-    await page.route('**/auth/v1/otp*', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' }))
+    await stubCodeEmail(page)
     await page.goto('/login')
     await page.getByPlaceholder('you@email.com').fill(tech.email)
     await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
-    await page.locator('input[autocomplete="one-time-code"]').fill('00000000')
+    await submitCode(page, '00000000')
     await expect(page.getByText('That code is wrong or expired')).toBeVisible()
     // Typing a code digit by digit needs the button instead.
-    await page.locator('input[autocomplete="one-time-code"]').fill('')
-    await page.locator('input[autocomplete="one-time-code"]').pressSequentially('11111111')
+    await codeField(page).fill('')
+    await codeField(page).pressSequentially('11111111')
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page.getByText('That code is wrong or expired')).toBeVisible()
     await expect(page).toHaveURL(/\/login/)
