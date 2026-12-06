@@ -23,7 +23,7 @@ defineEmits<{ (e: 'click'): void }>()
 .money-bar {
   position: fixed; left: 0; right: 0; z-index: 24;
   bottom: var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar)));
-  padding: 10px 16px;
+  padding: 10px 16px calc(var(--safe-bottom) + 10px);
   background: var(--color-surface);
   border-top: 1px solid var(--line);
 }
@@ -34,6 +34,6 @@ defineEmits<{ (e: 'click'): void }>()
 .money-cta { flex: 0 0 auto; min-height: 48px; padding: 0 20px; white-space: nowrap; font-weight: 800; font-size: var(--qm-text-lg); border-radius: var(--qm-radius-lg); }
 @media (max-width: 380px) { .money-cta { padding: 0 14px; } }
 @media (min-width: 1024px) {
-  .money-bar { left: 248px; bottom: 0; padding-bottom: calc(var(--safe-bottom) + 10px); }
+  .money-bar { left: 248px; bottom: 0; }
 }
 </style>

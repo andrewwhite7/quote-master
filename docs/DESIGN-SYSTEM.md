@@ -603,8 +603,9 @@ screens Claude's phase 3 doesn't touch.
   only place status is stated, and the date line renders only when a date
   exists (`e2e/jobs.spec.ts` now asserts the badge by testid). The invoice
   deposit button is demoted to the neutral outline style so Record payment
-  is the one primary action (same size and `.next` class, so the measured
-  button heights are unchanged). The job screen's Sunday warning names the
+  is the one primary action (the deposit button keeps its `.next` class;
+  Record payment now lives in the sticky `MoneyBar`, so the two heights are
+  no longer equal by design). The job screen's Sunday warning names the
   company from `settings.businessName` instead of a hard-coded name, with
   neutral wording when no name is set.
 
