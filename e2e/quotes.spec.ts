@@ -50,7 +50,8 @@ test.describe('editing', () => {
     await first.locator('.iname').nth(1).fill('Undo Me')
     await expect.poll(() => itemNames(team.orgId, id)).toContain('Undo Me')
     const before = await first.locator('.total').textContent()
-    await first.locator('.item', { has: page.locator('input[value="Undo Me"]') }).getByRole('button', { name: 'Remove item' }).click()
+    await expect(first.locator('.iname').nth(1)).toHaveValue('Undo Me')
+    await first.locator('.item').nth(1).getByRole('button', { name: 'Remove item' }).click()
     await expect(first.locator('.iname').nth(1)).toHaveCount(0)
     await expect.poll(() => itemNames(team.orgId, id)).not.toContain('Undo Me')
     await page.getByRole('button', { name: 'Undo' }).click()
@@ -77,7 +78,9 @@ test.describe('editing', () => {
     await page.reload()
     await expect.poll(() => itemNames(team.orgId, id)).not.toContain('Gone For Good')
     await page.locator('.opt-ed .summary').first().click()
-    await expect(page.locator('.opt-ed').first().locator('.iname')).not.toHaveValue('Gone For Good')
+    const names = await page.locator('.opt-ed').first().locator('.iname')
+      .evaluateAll(els => els.map(e => (e as HTMLInputElement).value))
+    expect(names).not.toContain('Gone For Good')
   })
 
   test('junk quote pricing is blocked while a named zero-dollar item is allowed', async ({ page }) => {
