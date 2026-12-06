@@ -8,7 +8,7 @@ export interface HcpJob {
   row: number
   imported: true
   externalId: string
-  customer: { externalId: string, name: string }
+  customer: Pick<HcpCustomer, 'externalId' | 'name'>
   status: string
   scheduledAt: string | null
   employees: string[]
@@ -170,3 +170,4 @@ export function parseHcpJobs(text: string): { jobs: HcpJob[], warnings: HcpJobWa
   }
   return { jobs, warnings }
 }
+import type { HcpCustomer } from './customers'

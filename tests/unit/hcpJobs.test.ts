@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { parseHcpCustomers } from '../../app/utils/hcpImport/customers'
 import { parseHcpJobs } from '../../app/utils/hcpImport/jobs'
 
 describe('parseHcpJobs', () => {
+  it('uses the same customer keys as the customer export', () => {
+    const customer = parseHcpCustomers('ID,First Name,Last Name\nFAKE-C1,Fake,Customer').customers[0]!
+    const job = parseHcpJobs('Invoice,Customer ID,First Name,Last Name\nFAKE-1,FAKE-C1,Fake,Customer').jobs[0]!
+    expect(job.customer).toEqual({ externalId: customer.externalId, name: customer.name })
+  })
+
   it('reads historical invoice data, CSV quoting and Chicago dates', () => {
     const csv = '\uFEFFInvoice,HCP ID,Customer ID,Customer,Job Status,Date,Employee,Job Tags,Description,Line Items,Materials,Tax,Discount,Amount,Paid Amount,Due,Payment History\r\n' +
       'FAKE-1,J-1,C-1,"Fake, Customer",Done,07/04/2026 2:30 PM,"Fake Tech; Fake Helper","fake; sample","A ""fake"" job","Fake service: $1,200.20\nFake part: $0.30",$10.00,$2.00,$1.00,"$1,211.50",$200.05,"$1,011.45","Fake payment"\r\n'
