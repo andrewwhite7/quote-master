@@ -2,7 +2,7 @@
 // Emails are written to e2e/.outbox (nothing is really sent).
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove, signIn } from './fixtures'
+import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove, signIn, confirmClosedDay } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string }
 const OUTBOX = 'e2e/.outbox'
@@ -173,6 +173,7 @@ async function directJob(page: Page, name: string, price: number) {
   await page.getByRole('spinbutton', { name: 'Price' }).last().fill(String(price))
   await page.locator('#job-date').fill(day(new Date()))
   await page.getByRole('button', { name: 'Create job' }).click()
+  await confirmClosedDay(page)
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   return page.url().split('/jobs/')[1]!
 }

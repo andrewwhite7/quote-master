@@ -98,7 +98,7 @@ async function confirmAgain() {
       <h1>{{ job.customer.name || 'Job' }}</h1>
       <div class="side end">
         <UButton :to="`/jobs/${job.id}/edit`" variant="ghost" size="lg">Edit</UButton>
-        <UButton variant="ghost" size="lg" @click="more = true">More</UButton>
+        <UButton variant="ghost" size="lg" icon="i-lucide-ellipsis" aria-label="More" @click="more = true"><span class="more-word">More</span></UButton>
       </div>
     </header>
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
@@ -214,6 +214,9 @@ async function confirmAgain() {
 <style scoped>
 .status-card { padding: 16px; margin-top: 4px; }
 .back-btn { padding-left: 4px; }
+@media (max-width: 420px) {
+  .more-word { display: none; }
+}
 .steps { display: flex; gap: 4px; list-style: none; padding: 0; margin: 14px 0; }
 .steps li { flex: 1; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
 .steps li.done { color: var(--green); border-color: var(--green); }
