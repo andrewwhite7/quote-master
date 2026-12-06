@@ -1,3 +1,5 @@
+import type { HcpCustomer } from './customers'
+
 export interface HcpJobWarning {
   row: number
   code: string
@@ -170,4 +172,3 @@ export function parseHcpJobs(text: string): { jobs: HcpJob[], warnings: HcpJobWa
   }
   return { jobs, warnings }
 }
-import type { HcpCustomer } from './customers'
