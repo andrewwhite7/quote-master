@@ -24,7 +24,7 @@ export default defineNuxtPlugin({
       refreshing = true
       try {
         const m = await load()
-        if (m) initStore(m)
+        if (m) await initStore(m)
         else {
           closeStore(true)
           if (!location.pathname.startsWith('/login')) await navigateTo('/login')
@@ -38,11 +38,11 @@ export default defineNuxtPlugin({
       const cached = cachedMembership()
       if (cached) {
         session.member = cached
-        initStore(cached)
+        await initStore(cached)
         void refreshMembership()
       } else {
         const m = await load()
-        if (m) initStore(m)
+        if (m) await initStore(m)
       }
     }
     session.ready = true
