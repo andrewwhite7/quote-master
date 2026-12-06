@@ -49,6 +49,19 @@ let timer: ReturnType<typeof setInterval> | undefined
 
 const errorMessage = (e: unknown) => e instanceof Error ? e.message : typeof e === 'string' ? e : 'Upload failed'
 
+/**
+ * Best-effort local save. The in-memory record is the source of truth for the
+ * upload, so a failed IndexedDB write (full device, WebKit abort) must never
+ * stop the upload or the metadata insert.
+ */
+export async function persist(record: PhotoRecord): Promise<void> {
+  try {
+    await putPhoto({ ...record })
+  } catch {
+    // Memory still has the state.
+  }
+}
+
 function touch() {
   records.value = [...records.value]
 }
@@ -253,7 +266,7 @@ async function pump(): Promise<void> {
         try {
           record.status = 'uploading'
           record.error = undefined
-          await putPhoto({ ...record })
+          await persist(record)
           if (!stillThere()) {
             await forget(record.path)
           } else {
@@ -268,7 +281,7 @@ async function pump(): Promise<void> {
             record.status = 'uploaded'
             record.path = path
             record.error = undefined
-            await putPhoto({ ...record })
+            await persist(record)
             if (!stillThere()) await forget(path)
             else store.addPhoto(metadataFor(record, path))
           }
@@ -386,7 +399,7 @@ export function usePhotos() {
     if (!record) return
     record.status = 'queued'
     record.error = undefined
-    await putPhoto({ ...record })
+    await persist(record)
     // A delete may have happened while the status was being saved.
     if (!records.value.some((r) => r.id === id && r.orgId === orgId)) {
       try { await deletePhoto(orgId, id) } catch { /* already gone */ }

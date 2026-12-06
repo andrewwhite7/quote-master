@@ -144,6 +144,22 @@ export function takePayment(local: Invoice, server: Invoice) {
   else if (local.status !== 'paid') delete local.payment
 }
 
+/**
+ * Settings keys that differ between two local snapshots, taken from local
+ * state so keys the server doesn't have yet (a first brand or logo) count.
+ */
+export function changedKeys(before: Record<string, unknown>, now: Record<string, unknown>): string[] {
+  return [...new Set([...Object.keys(before), ...Object.keys(now)])]
+    .filter((k) => JSON.stringify(now[k]) !== JSON.stringify(before[k]))
+}
+
+/** The settings as if the remote copy had been applied but `kept` keys were not. */
+export function withoutKept(applied: Record<string, unknown>, before: Record<string, unknown>, kept: string[]) {
+  const out = { ...applied }
+  for (const k of kept) { if (k in before) out[k] = before[k]; else delete out[k] }
+  return out
+}
+
 const fp = (s: string) => {
   // FNV-1a, 32-bit: short fingerprint so we don't store every record twice.
   let h = 0x811c9dc5
@@ -346,17 +362,15 @@ export class Sync {
     const localDirty = fp(JSON.stringify(this.companySettings())) !== this.meta.settings
     if (hasRemote && (first || !localDirty)) {
       const now = this.companySettings() as Record<string, unknown>
-      const kept: string[] = []
+      const kept = this.canManage ? changedKeys(before, now) : []
       for (const [k, v] of Object.entries(remote)) {
-        // Keep a key the user changed during the request; it still pushes below.
-        if (JSON.stringify(now[k]) !== JSON.stringify(before[k])) { kept.push(k); continue }
+        // Keep keys edited during the request; they still push below.
+        if (kept.includes(k)) continue
         Object.assign(this.s.settings, { [k]: v })
       }
       // Remember the state as if only the remote had been applied, so local
       // edits stay "dirty" and are sent on this same sync.
-      const applied = this.companySettings() as Record<string, unknown>
-      for (const k of kept) { if (k in before) applied[k] = before[k]; else delete applied[k] }
-      this.meta.settings = fp(JSON.stringify(applied))
+      this.meta.settings = fp(JSON.stringify(withoutKept(this.companySettings(), before, kept)))
     }
 
     let emptyPricebook = true
