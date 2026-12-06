@@ -237,7 +237,7 @@ async function headerTargets(page: Page, widths: number[], kind: 'quote' | 'job'
   await expect(page.getByRole('button', { name: /New version ready/ })).toBeVisible({ timeout: 12_000 })
   await expect.poll(async () => (await page.getByRole('button', { name: /New version ready/ }).boundingBox())?.y).toBeGreaterThanOrEqual(24)
   const actions = kind === 'quote'
-    ? [header.getByRole('button', { name: 'Save', exact: true }), header.getByRole('button', { name: 'More', exact: true })]
+    ? [header.getByRole('button', { name: /^(Save|Saving…|Saved)$/ }), header.getByRole('button', { name: 'More', exact: true })]
     : [header.getByRole('link', { name: 'Edit', exact: true }), header.getByRole('button', { name: 'More', exact: true })]
   if (kind === 'job') {
     for (const action of actions) await expect(action.locator('.iconify')).toBeVisible()
@@ -290,7 +290,7 @@ test('7. update pill, Present and option controls don’t overlap at 375, 393, 7
   await page.setViewportSize({ width: 393, height: 852 })
   await page.evaluate(() => window.scrollTo(0, 0))
   const banner = (await page.getByRole('button', { name: /New version ready/ }).boundingBox())!
-  const save = (await page.getByRole('button', { name: 'Save', exact: true }).boundingBox())!
+  const save = (await page.getByRole('button', { name: /^(Save|Saving…|Saved)$/ }).boundingBox())!
   expect(overlaps(banner, save)).toBe(false)
   const present = page.getByRole('link', { name: 'Present' })
   const pb = (await present.boundingBox())!
