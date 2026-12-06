@@ -90,11 +90,17 @@ body {
 .btn.icon { width: 44px; padding: 0; }
 .btn.sm.icon { width: 44px; }
 .btn.block { width: 100%; }
-.btn:disabled { opacity: .4; pointer-events: none; }
+/* Disabled: not faded to nothing. Solid neutral fill, outlined, label in
+   on-surface-variant (AA in light and dark), and no tap/hover/shadow. */
+.btn:disabled, .btn.primary:disabled, .btn.blue:disabled, .btn.green:disabled, .btn.ghost:disabled, .btn.soft:disabled {
+  opacity: 1; pointer-events: none; cursor: not-allowed; box-shadow: none;
+  background: var(--color-surface-container); border-color: var(--color-outline); border-style: dashed;
+  color: var(--color-on-surface-variant);
+}
 
 .card { background: var(--color-surface); border-radius: var(--qm-radius-lg); border: 1px solid var(--line); box-shadow: var(--qm-shadow-sm); }
 .pad { padding: var(--space-4); }
-.section-title { font-size: var(--qm-text-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: var(--space-6) var(--space-1) var(--space-2); display: flex; align-items: center; gap: var(--space-2); }
+.section-title { font-size: var(--qm-text-section); font-weight: 600; line-height: 1.2; color: var(--ink); margin: var(--space-6) var(--space-1) var(--space-2); display: flex; align-items: center; gap: var(--space-2); }
 
 /* iOS-style grouped list */
 .list { background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); overflow: hidden; }

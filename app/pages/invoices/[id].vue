@@ -277,7 +277,7 @@ function pay() {
 <style scoped>
 .head { padding: 18px; margin-top: 4px; }
 .back-btn { padding-left: 4px; }
-.amount { font-size: var(--text-display); font-weight: 800; letter-spacing: -.02em; color: var(--navy); margin: 12px 0 6px; }
+.amount { font-size: var(--text-display); font-weight: 800; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; margin: 12px 0 6px; }
 .bill { display: grid; gap: 2px; margin-bottom: 16px; }
 .next { min-height: 56px; font-size: var(--qm-text-lg); font-weight: 800; border-radius: var(--qm-radius-lg); }
 .sheet-cta { min-height: 54px; }
