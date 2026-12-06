@@ -62,6 +62,10 @@ async function invoiced(page: Page, price: number, email = '') {
   await page.locator('#job-date').fill(day(new Date()))
   if (email) await page.getByRole('checkbox', { name: /Send confirmation email/ }).uncheck()
   await page.getByRole('button', { name: 'Create job' }).click()
+  // On a closed day (Sundays by default) the form asks before scheduling.
+  // Confirm it, so these tests also pass when they happen to run on one.
+  const closedDay = page.getByRole('alertdialog').getByRole('button', { name: /anyway$/ })
+  if (await closedDay.waitFor({ timeout: 1500 }).then(() => true, () => false)) await closedDay.click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()
