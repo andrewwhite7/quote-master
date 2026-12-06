@@ -4,24 +4,44 @@ import type { H3Event } from 'h3'
 import { balanceOf, depositDue, paidTotal, paymentsOf } from '../../app/utils/payments'
 
 // Stripe, server side only. Keys live in Vercel env vars:
-//   STRIPE_SECRET_KEY      sk_test_... now; sk_live_... at go-live (no code change)
+//   STRIPE_SECRET_KEY      sk_test_/rk_test_ now; sk_live_/rk_live_ at go-live
 //   STRIPE_WEBHOOK_SECRET  whsec_... from the webhook endpoint in the Stripe dashboard
 //
 // STRIPE_API_BASE is for the e2e tests only (a local stand-in for Stripe's
 // API). It's ignored with a live key, and never set in Vercel.
+// A qa_sandbox company cannot start checkout with a live key. Test keys are allowed.
 
 let client: Stripe | null = null
 let clientKey = ''
 
 export const stripeKey = () => process.env.STRIPE_SECRET_KEY?.trim() || ''
-export const stripeEnabled = () => /^sk_(test|live)_/.test(stripeKey())
-export const stripeTestMode = () => stripeKey().startsWith('sk_test_')
+
+/** Test keys are sk_test / rk_test. Live keys are sk_live / rk_live. */
+export function stripeKeyMode(secretKey = stripeKey()): 'test' | 'live' | 'other' {
+  const key = secretKey.trim()
+  if (/^(?:sk|rk)_test(?:_|$)/i.test(key)) return 'test'
+  if (/^(?:sk|rk)_live(?:_|$)/i.test(key)) return 'live'
+  return 'other'
+}
+
+export const stripeEnabled = () => stripeKeyMode() !== 'other'
+export const stripeTestMode = () => stripeKeyMode() === 'test'
+
+/**
+ * QA sandbox companies cannot start a charge on a live key. Test keys are
+ * allowed. Returns the customer-facing message, or null when checkout may proceed.
+ * The message never includes the key.
+ */
+export function qaSandboxChargeRefusal(qaSandbox: boolean, secretKey: string): string | null {
+  if (!qaSandbox || stripeKeyMode(secretKey) !== 'live') return null
+  return 'This QA company can’t take live card payments. Use a Stripe test key.'
+}
 
 export function stripe(): Stripe {
   const key = stripeKey()
   if (!stripeEnabled()) throw createError({ statusCode: 503, statusMessage: 'Online card payments aren’t set up yet. Please call us to pay.' })
   if (client && clientKey === key) return client
-  const base = process.env.STRIPE_API_BASE && !key.startsWith('sk_live_') ? new URL(process.env.STRIPE_API_BASE) : null
+  const base = process.env.STRIPE_API_BASE && stripeKeyMode(key) !== 'live' ? new URL(process.env.STRIPE_API_BASE) : null
   client = new Stripe(key, {
     maxNetworkRetries: 2,
     timeout: 20_000,

@@ -27,7 +27,7 @@ export default defineEventHandler(async (event) => {
   if (order === 'low-high') shown.sort((x, y) => optionPrice(x) - optionPrice(y))
   const optionRows = shown.map((o) => `<tr><td style="padding:8px 0;border-top:1px solid #eef1f5">${esc(o.tier ? `${o.tier} · ` : '')}<strong>${esc(o.name)}</strong></td><td style="padding:8px 0;border-top:1px solid #eef1f5;text-align:right;font-weight:700">${esc(usd(optionPrice(o)))}</td></tr>`).join('')
   await sendEmail({
-    to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
+    orgId, to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
     subject: `Your quote from ${org.business}${snap.t ? ` - ${snap.t}` : ''}`,
     text: `Hi ${fullName || 'there'},\n\nHere's your quote from ${org.business}: ${range}.\n\nSee your options and approve: ${url}\n\nThanks,\n${from}\n${org.settings.phone ?? ''}`,
     html: emailLayout({ business: org.business, phone: org.settings.phone, website: org.settings.website, body: `

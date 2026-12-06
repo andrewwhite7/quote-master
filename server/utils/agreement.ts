@@ -199,7 +199,7 @@ export async function deliverAgreement(orgId: string, quoteId: string, opts: { r
     const first = (quote.customer?.name || quote.approval.signedName).trim().split(/\s+/)[0]
     if (isEmail(custEmail)) {
       await sendEmail({
-        to: custEmail, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
+        orgId, to: custEmail, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
         subject: `Your signed agreement - Quote #${quote.number}`,
         text: `Hi ${first}, thanks for choosing ${org.business}. Your signed agreement for quote #${quote.number} (${usd(quote.approval.total)}) is attached. Questions? Call ${org.settings.phone ?? ''}.`,
         html: emailLayout({ business: org.business, phone: org.settings.phone, website: org.settings.website, body:
@@ -212,7 +212,7 @@ export async function deliverAgreement(orgId: string, quoteId: string, opts: { r
     }
     if (isEmail(org.settings.email) && org.settings.email.toLowerCase() !== custEmail?.toLowerCase()) {
       await sendEmail({
-        to: org.settings.email, fromName: org.business,
+        orgId, to: org.settings.email, fromName: org.business,
         subject: `Signed: quote #${quote.number} - ${quote.customer?.name || quote.approval.signedName} - ${usd(quote.approval.total)}`,
         text: `Signed agreement for quote #${quote.number} attached.`,
         html: emailLayout({ business: org.business, body: `<p style="margin:0">Signed agreement for quote #${esc(quote.number)} (${esc(quote.customer?.name || quote.approval.signedName)}, ${esc(usd(quote.approval.total))}) is attached.</p>` }),

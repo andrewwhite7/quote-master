@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
   const table = rows.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;color:#667085;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:8px 0;font-weight:700">${esc(v)}</td></tr>`).join('')
   const phone = org.settings.phone ?? ''
   await sendEmail({
-    to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
+    orgId, to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
     subject: `You're booked with ${org.business} - ${date}`,
     text: `Hi ${name || 'there'},\n\nYou're booked with ${org.business}.\n\n${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\nWe'll call if anything changes.${phone ? ` Questions? Call ${phone}.` : ''}\n\nThanks,\n${org.business}`,
     html: emailLayout({ business: org.business, phone, website: org.settings.website, body: `
