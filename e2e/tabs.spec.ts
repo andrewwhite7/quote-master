@@ -83,7 +83,7 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 20_000 }).toContain('offline note from A')
 })
 
-test('a save shows the offline toast within 3s when requests hang', async ({ page, team }) => {
+test('a save says Uploading now. within 3s when requests hang', async ({ page, team }) => {
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Hung Net')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Hung Net')

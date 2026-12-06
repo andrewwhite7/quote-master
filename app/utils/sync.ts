@@ -829,33 +829,40 @@ export class Sync {
       }
 
       // A sign-out wipes the lists in place and leaves the synced-id record.
-      // Those missing ids are not a user delete. Skip a soft-delete of an
-      // empty list, or of more than half of what was synced, unless a tombstone
-      // from an explicit delete is behind it.
-      const explicit = removed.some((id) => this.tombs(table).includes(id))
+      // Those missing ids are not a user delete. An empty list, or a batch
+      // bigger than half of what was synced, is only deleted where an explicit
+      // delete left a tombstone. One pending tombstone must not carry the rest.
+      const tomb = this.tombs(table)
       const syncedCount = Object.keys(synced).length
       const suspicious = list.length === 0 || (syncedCount > 0 && removed.length * 2 > syncedCount)
-      if (removed.length && suspicious && !explicit) {
-        traceAlways(`skip-delete:${table}:${removed.length}`)
-      } else if (removed.length) {
+      const toDelete = suspicious ? removed.filter((id) => tomb.includes(id)) : removed
+      if (suspicious && toDelete.length < removed.length) {
+        traceAlways(`skip-delete:${table}:${removed.length - toDelete.length}`)
+        // Dropping them from the sync log is what lets the next full pull
+        // bring the rows back. A signed-out tab must not rewrite that log.
+        if (this.gate()) {
+          for (const id of removed) if (!tomb.includes(id)) delete synced[id]
+          delete this.meta.lastPull[table]
+        }
+      }
+      if (toDelete.length) {
         if (!this.gate()) return
         let error: { message?: string } | null = null
         if (!this.canManage && table === 'quotes') {
-          error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: removed }).abortSignal(this.limit())).error
+          error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: toDelete }).abortSignal(this.limit())).error
         } else if (!this.canManage && table === 'jobs') {
-          error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: removed }).abortSignal(this.limit())).error
+          error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: toDelete }).abortSignal(this.limit())).error
         } else {
-          error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', removed).abortSignal(this.limit())).error
+          error = (await this.db.from(table).update({ deleted: true }).eq('org_id', this.orgId).in('id', toDelete).abortSignal(this.limit())).error
         }
         if (error) throw error
-        const t = this.tombs(table)
-        for (const id of removed) {
+        for (const id of toDelete) {
           // Only forget it if it wasn't brought back (Undo) during the request.
           if (ids.has(id)) continue
           delete synced[id]
           this.forgetRev(table, id)
-          const i = t.indexOf(id)
-          if (i >= 0) t.splice(i, 1)
+          const i = tomb.indexOf(id)
+          if (i >= 0) tomb.splice(i, 1)
         }
       }
       // A later table can be aborted. Write the rows this table's response

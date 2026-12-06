@@ -19,6 +19,7 @@ afterEach(() => {
   resetWriteGate()
   mem.clear()
   trace.splice(0)
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -98,6 +99,7 @@ function start(ids: string[], deletes: { table: string, ids: string[] }[], phase
 describe('a wiped list is not a mass soft-delete', () => {
   it('a refresh 400 wipe during a pull does not soft-delete on the 401 retry', async () => {
     install()
+    vi.useFakeTimers()
     const ids = ['c1', 'c2', 'c3', 'c4']
     remember(ids)
     const deletes: { table: string, ids: string[] }[] = []
@@ -105,7 +107,7 @@ describe('a wiped list is not a mass soft-delete', () => {
     const release: { fn: ((v: unknown) => void) | null } = { fn: null }
     const s = start(ids, deletes, phase, release)
     const running = current!.run()
-    for (let i = 0; i < 20 && !release.fn; i++) await new Promise((r) => setTimeout(r, 0))
+    for (let i = 0; i < 20 && !release.fn; i++) await vi.advanceTimersByTimeAsync(0)
     expect(release.fn).toBeTypeOf('function')
     // Sign-out splices every collection. The sync object still holds this array
     // and its synced ids. No tombstones: nothing called changed().
@@ -113,13 +115,32 @@ describe('a wiped list is not a mass soft-delete', () => {
     release.fn!({ data: null, error: { message: 'JWT expired', code: '401' } })
     await running
     phase.v = 'session'
-    const deadline = Date.now() + 6000
-    while (!trace.some((t) => t.step.startsWith('skip-delete:customers')) && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 50))
-    }
+    await vi.advanceTimersByTimeAsync(3000)
     expect(deletes).toEqual([])
     expect(trace.some((t) => t.step === 'skip-delete:customers:4')).toBe(true)
-  }, 12_000)
+    const meta = JSON.parse(mem.get('qm.z.sync')!)
+    expect(meta.synced.customers).toEqual({})
+    expect(meta.lastPull.customers).toBeUndefined()
+  })
+
+  it('one tombstone plus a wiped list', async () => {
+    install()
+    const ids = ['c1', 'c2', 'c3', 'c4']
+    remember(ids)
+    const deletes: { table: string, ids: string[] }[] = []
+    const s = start(ids, deletes, { v: 'session' }, { fn: null })
+    // One offline delete records a tombstone. The refresh wipe then empties
+    // the list without recording the other three.
+    s.customers.splice(s.customers.findIndex((c) => c.id === 'c1'), 1)
+    current!.changed()
+    s.customers.splice(0)
+    await current!.run()
+    expect(deletes).toEqual([{ table: 'customers', ids: ['c1'] }])
+    const meta = JSON.parse(mem.get('qm.z.sync')!)
+    expect(meta.synced.customers.c1).toBeUndefined()
+    expect(meta.synced.customers.c2).toBeUndefined()
+    expect(meta.lastPull.customers).toBeUndefined()
+  })
 
   it('refuses a soft-delete of more than half the synced rows when nothing was explicitly deleted', async () => {
     install()
