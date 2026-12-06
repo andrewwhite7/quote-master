@@ -83,7 +83,13 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 20_000 }).toContain('offline note from A')
 })
 
-test('a save says Uploading now. while requests hang', async ({ page, team }) => {
+test.describe('a hung connection', () => {
+  // A controlling service worker hides fetches from page.route and from
+  // context.route (Playwright does not intercept worker-handled requests).
+  // Blocking registration lets the route below stall the real Supabase fetch.
+  // The page timer still runs, so the 2.5s Save cap can fire.
+  test.use({ serviceWorkers: 'block' })
+  test('a save says Uploading now. while requests hang', async ({ page, team }) => {
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Hung Net')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Hung Net')
@@ -92,10 +98,9 @@ test('a save says Uploading now. while requests hang', async ({ page, team }) =>
   // same run uploads once the requests are allowed through.
   let hold = true
   const waiting: Array<() => void> = []
-  // page.route does not see fetches the service worker has already touched.
-  // On WebKit those Supabase calls still return 200, the sync finishes inside
-  // the 2.5s cap (sync.ts settledWithin), and the toast is "Saved".
-  // context.route sits in front of the worker, so the request actually hangs.
+  // With a worker controlling the page, context.route never sees the fetch
+  // (held count stays 0 and the call returns). serviceWorkers: 'block' on
+  // this describe is what makes the stall real.
   await page.context().route('**/*', async (route) => {
     const url = route.request().url()
     if (/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url)) return route.continue()
@@ -115,6 +120,7 @@ test('a save says Uploading now. while requests hang', async ({ page, team }) =>
   hold = false
   for (const release of waiting) release()
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 20_000 }).toContain('hung save')
+  })
 })
 
 test('an already-offline save shows the offline toast within 3s', async ({ page, team }) => {
