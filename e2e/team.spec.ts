@@ -1,4 +1,4 @@
-import { test, expect, admin, stubCodeEmail } from './fixtures'
+import { test, expect, admin, stubCodeEmail, submitCode } from './fixtures'
 
 test('owner adds a tech; the tech can quote but not change the pricebook or settings', async ({ page, browser, team }, info) => {
   const email = `e2e-invite-${Date.now()}@example.com`
@@ -20,7 +20,7 @@ test('owner adds a tech; the tech can quote but not change the pricebook or sett
   await expect(tech.getByPlaceholder('you@email.com')).toHaveValue(email)
   await tech.getByRole('button', { name: 'Email me a sign-in code' }).click()
   const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
-  await tech.locator('input[autocomplete="one-time-code"]').fill(data.properties.email_otp)
+  await submitCode(tech, data.properties.email_otp)
   await expect(tech).toHaveURL('/')
 
   await expect(tech.getByRole('navigation').getByRole('link', { name: 'Pricebook' })).toHaveCount(0)
