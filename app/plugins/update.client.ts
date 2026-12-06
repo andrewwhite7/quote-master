@@ -9,8 +9,9 @@ import { ref } from 'vue'
 // check() answers 'ready' (a newer build is deployed), 'current', or
 // 'unknown' (the server couldn't be reached or answered oddly). 'unknown' must
 // never be shown as "latest": a phone stuck on an old build would never know.
-// applyUpdate() is the only way to move to the new build: a plain reload can
-// be answered by the offline cache with the old app shell.
+// applyUpdate() is the only way to move to the new build. A plain reload is
+// intercepted by the service worker, which fetch()es "/" — a subresource Vercel
+// pins to this tab's deployment — so the reload was the same build again.
 export type UpdateCheck = 'ready' | 'current' | 'unknown'
 /** The build the server reported at the last check, shown in Settings. */
 export const serverBuild = ref('')
@@ -56,14 +57,22 @@ export default defineNuxtPlugin(() => {
   }
 
   async function applyUpdate() {
-    // Let the service worker pick up any change to itself, drop the old app
-    // shell (which would keep showing the previous build), then reload.
+    // Leave the pinned deployment. unpin=1 is sent only here, not on a plain
+    // check: clearing __vdpl while the old build is still on screen would send
+    // its chunk requests to the new deploy. /api/ is not handled by the worker,
+    // so the response can clear the HttpOnly cookie. A worker that still answers
+    // the next load then cannot be sent back to this build.
+    // Unregistering makes that load a real document navigation, which Vercel
+    // does not pin. The query avoids a cached copy of this page.
     try {
-      const reg = await navigator.serviceWorker?.getRegistration()
-      await reg?.update().catch(() => {})
+      await fetch(`/api/version?t=${Date.now()}&dpl=&unpin=1`, { cache: 'no-store' }).catch(() => {})
+      const regs = (await navigator.serviceWorker?.getRegistrations()) ?? []
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)))
       if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k)
     } catch { /* reload anyway */ }
-    location.reload()
+    const u = new URL(location.href)
+    u.searchParams.set('_v', Date.now().toString(36))
+    location.replace(u.toString())
   }
 
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
