@@ -7,10 +7,10 @@ import { photoHoldError } from '~/utils/photoDefer'
   <div class="tab-lock" role="alertdialog" aria-modal="true" aria-labelledby="tab-lock-title">
     <h1 id="tab-lock-title" class="large-title">SquatchFlow is open in another tab</h1>
     <p>This tab is paused so it doesn't overwrite changes from the other one.</p>
+    <p v-if="photoHoldError" class="warn-box" role="status">{{ photoHoldError }}</p>
     <button type="button" class="btn primary" :disabled="takingOver" @click="useHere">
       {{ takingOver ? 'Taking over…' : 'Use here' }}
     </button>
-    <p v-if="photoHoldError" class="warn-box" role="status">{{ photoHoldError }}</p>
     <p v-if="handoffFailed" class="warn-box" role="status">The other tab didn't answer. Close it, then try Use here again.</p>
   </div>
 </template>

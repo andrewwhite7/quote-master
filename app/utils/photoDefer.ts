@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 
 /** Shown when a photo arrived while this tab was unconfirmed and the hold was then lost. */
-export const PHOTO_NOT_SAVED = "This photo wasn't saved. SquatchFlow is open in another tab. Use that tab to add it."
+export const PHOTO_NOT_SAVED = "That photo wasn't saved. Tap Use here, then add it again."
 
 export const photoHoldError = ref('')
 
