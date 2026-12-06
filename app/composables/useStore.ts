@@ -69,15 +69,17 @@ function background() {
   clearSaveTimers()
   if (!couldWrite) return
   const gen = currentHideGen()
-  const stillHidden = () => hiddenFlushMayWrite(gen, typeof document !== 'undefined' && document.visibilityState === 'hidden')
+  const stillHidden = () => hiddenFlushMayWrite(gen, vis() === 'hidden')
   void sync?.run(stillHidden)
 }
+
+const vis = () => (typeof document === 'undefined' ? 'visible' : document.visibilityState)
 
 async function resumeAfterShow() {
   // Cut off the hide-time upload before the lock check. It must not push on wake.
   const gen = currentHideGen()
   bumpHideGen()
-  if (!holding || typeof document === 'undefined' || document.visibilityState === 'hidden') return
+  if (!holding || vis() === 'hidden') return
   const ok = await confirmStillHolder()
   if (!ok || !holding) {
     // The pause screen replaces the app, so nothing else can be edited here.
@@ -87,7 +89,8 @@ async function resumeAfterShow() {
     return
   }
   // Hidden again during the check, or frozen: stay suspect and do not sync.
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  // Read through `vis` so this check is not narrowed to the value from before the await.
+  if (vis() === 'hidden') return
   if (currentHideGen() !== gen + 1) return
   clearSuspect()
   // Edits made while the check was in flight are still only in memory.
@@ -96,6 +99,16 @@ async function resumeAfterShow() {
   sync?.run()
   photoTick()
 }
+
+/** The real hide and resume path, so tests can drive it without a second copy. */
+export function backgroundTab() { background() }
+export function resumeTab() { return resumeAfterShow() }
+export function attachWriter(next: Sync | null, on: boolean) {
+  sync = next
+  hold(on)
+  setWriteStopped(false)
+}
+
 let generation = 0
 let lastMembership: Membership | null = null
 let inflight: Promise<void> | null = null

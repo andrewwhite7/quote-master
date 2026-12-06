@@ -345,8 +345,9 @@ export class Sync {
    */
   private logWritable() {
     if (this.stopped) return false
-    if (this.writable()) return true
-    return this.hiddenOk?.() === true
+    // The hide-time flush must use gate(), which includes the freeze gap.
+    if (this.hiddenOk) return this.gate()
+    return this.writable()
   }
 
   /**
@@ -458,6 +459,7 @@ export class Sync {
     const { data: org, error: orgErr } = await this.db.from('organizations')
       .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(this.limit()).single()
     if (orgErr) throw orgErr
+    if (!this.gate()) return
     this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
     this.s.settings.nextInvoiceNumber = Math.max(this.s.settings.nextInvoiceNumber || 0, org.next_invoice_number ?? 0)
     const remote = (org.settings ?? {}) as Partial<Settings>
@@ -470,6 +472,7 @@ export class Sync {
 
     let emptyPricebook = true
     for (const table of ORDER) {
+      if (!this.gate()) return
       const since = first ? null : this.meta.lastPull[table]
       const overlap = since ? new Date(Date.parse(since) - 5000).toISOString() : null
       let rows: Array<{ id: string, data: Item, deleted: boolean, updated_at: string, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>
@@ -517,6 +520,7 @@ export class Sync {
       }
       this.meta.first = false
     }
+    if (!this.gate()) return
     this.saveMeta()
   }
 
