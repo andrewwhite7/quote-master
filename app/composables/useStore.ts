@@ -355,9 +355,12 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
     sync?.run()
   }
   addEventListener('online', kick)
+  const onOffline = () => { sync?.noteOffline() }
+  addEventListener('offline', onOffline)
   const every = setInterval(kick, 60_000)
   stops.push(() => {
     removeEventListener('online', kick)
+    removeEventListener('offline', onOffline)
     clearInterval(every)
   })
   // Quotes written before Customers existed (or on a device that hasn't seen

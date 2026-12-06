@@ -4,6 +4,7 @@ import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs
 import { balanceOf, paymentsOf } from '~/utils/payments'
 import { quotesForCustomer, digits } from '~/utils/customers'
 import type { Quote } from '~/utils/types'
+import { saveNotice } from '~/utils/sync'
 
 definePageMeta({ layout: false })
 
@@ -73,7 +74,7 @@ async function saveNow() {
   saveState.value = 'saving'
   await sync.run()
   saveState.value = 'saved'
-  show(sync.status.state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.')
+  show(saveNotice(sync.status.state))
   clearTimeout(savedT)
   savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
 }

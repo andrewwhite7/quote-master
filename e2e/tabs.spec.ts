@@ -50,17 +50,20 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   // Opening B hides A and marks it suspect. Bring A back so the lock check
   // can clear that before the offline save.
   await page.bringToFront()
+  // Taken before the visibility event, so a sync that finished during a poll
+  // gap still counts. Comparing to a later read can miss that write.
+  const shownAt = await page.evaluate(() => Date.now())
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  // Suspect stays set until the lock check finishes. That check then starts
-  // a sync while this tab is still online. Saving during that run joins it,
-  // and the toast follows the online result. Wait until that run records a
-  // new sync time, then go offline so the save starts its own run.
+  // Suspect stays set until the lock check finishes. That check starts a sync.
+  // Wait until that sync records a time from this wake, then go offline.
   await expect.poll(() => page.evaluate(() => (window as unknown as { __qmSuspect?: boolean }).__qmSuspect)).toBe(false)
-  const syncedAt = await page.evaluate((org) => localStorage.getItem(`qm.${org}.sync.at`), team.orgId)
-  await expect.poll(() => page.evaluate((org) => localStorage.getItem(`qm.${org}.sync.at`), team.orgId), { timeout: 15_000 }).not.toBe(syncedAt)
+  await expect.poll(() => page.evaluate((org) => {
+    const at = localStorage.getItem(`qm.${org}.sync.at`)
+    return !!at && Date.parse(at) >= shownAt
+  }, team.orgId), { timeout: 15_000 }).toBe(true)
 
   await setPageOffline(page, true)
   await page.locator('#q-note').fill('offline note from A')

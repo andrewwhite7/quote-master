@@ -167,6 +167,11 @@ export function sanitizeTechState(s: SyncState) {
   }
 }
 
+/** What the Save button says once the upload attempt has settled. */
+export function saveNotice(state: string) {
+  return state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.'
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
   private meta: Meta
@@ -181,6 +186,8 @@ export class Sync {
   /** Handoff in progress: let the current run finish, but don't start the next one. */
   private pausing = false
   private ac = new AbortController()
+  /** True after noteOffline aborts the request, until that run finishes. */
+  private offlineAbort = false
   /**
    * The server copy each record here is based on, as JSON: the common
    * starting point when two devices' changes are combined. Memory only; after
@@ -300,6 +307,27 @@ export class Sync {
     return this.running ?? Promise.resolve()
   }
 
+  /**
+   * The connection is gone. Settle now instead of waiting out the request
+   * already in flight, and keep any local edit dirty so a later run uploads it.
+   */
+  noteOffline(): Promise<void> {
+    this.status.state = 'offline'
+    this.status.error = ''
+    if (!this.running) {
+      this.status.pending = this.countDirty()
+      if (!this.stopped && !this.pausing) this.scheduleRetry()
+      return Promise.resolve()
+    }
+    if (!this.offlineAbort) {
+      this.offlineAbort = true
+      const current = this.ac
+      this.ac = new AbortController()
+      current.abort()
+    }
+    return this.running
+  }
+
   /** Drop timers and abort the request in flight. The page is leaving or no longer the writer. */
   stop() {
     this.stopped = true
@@ -372,6 +400,10 @@ export class Sync {
       this.froze = false
     }
     if (!this.gate()) return Promise.resolve()
+    // Offline is known before any request. Waiting on one that already left
+    // would hold Save on "Saving…" until the browser gives up (several
+    // seconds). Drop it and let the retry send the local copy later.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return this.noteOffline()
     if (this.pausing) return this.running ?? Promise.resolve()
     if (this.running) { this.again = true; return this.running }
     // The body must not start until `running` is set. When offline it would
@@ -403,14 +435,24 @@ export class Sync {
           localStorage.setItem(this.metaKey + '.at', this.status.lastSynced)
         } while (this.again)
       } catch (e) {
-        if (this.stopped || (e as Error)?.name === 'AbortError') return
+        if (this.stopped) return
+        // The offline path already set the state, then aborted the fetch.
+        // Leave it offline: the pass did not upload, so Save must not say it did.
+        if ((e as Error)?.name === 'AbortError') {
+          if (this.offlineAbort || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+            this.status.state = 'offline'
+            this.status.error = ''
+          }
+          return
+        }
         const msg = (e as Error)?.message ?? String(e)
-        const offline = !navigator.onLine || /fetch|network|load failed/i.test(msg)
+        const offline = !navigator.onLine || /fetch|network|load failed|failed to fetch|networkerror|aborted/i.test(msg)
         this.status.state = offline ? 'offline' : 'error'
         this.status.error = offline ? '' : msg
       } finally {
         this.status.pending = this.countDirty()
         this.running = null
+        this.offlineAbort = false
         this.hiddenOk = null
         this.froze = false
         if (!this.stopped && !this.pausing) this.scheduleRetry()

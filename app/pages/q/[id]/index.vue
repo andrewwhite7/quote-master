@@ -8,6 +8,7 @@ import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
+import { saveNotice } from '~/utils/sync'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -288,7 +289,7 @@ async function saveNow() {
   saveCustomerNow()
   await sync.run()
   saveState.value = 'saved'
-  say(sync.status.state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.')
+  say(saveNotice(sync.status.state))
   clearTimeout(savedT)
   savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
 }
