@@ -57,6 +57,28 @@ test('presenting: every option card stays inside the screen, even with a long na
   }
 })
 
+// Equal-height walkthrough cards used to stretch "Choose this option" with the
+// card. It stays a normal button: at most 64px, same height on every option.
+test('presenting: Choose this option stays at most 64px tall', async ({ page }) => {
+  const id = await newQuote(page)
+  await page.goto(`/q/${id}/present`)
+  const cards = page.locator('.slide .big')
+  await expect(cards.first().getByRole('button', { name: 'Choose this option' })).toBeVisible()
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const heights = await cards.evaluateAll((els) => els.map((card) => {
+      const btn = card.querySelector('button.take')!
+      return btn.getBoundingClientRect().height
+    }))
+    expect(heights.length, `options at ${width}px`).toBeGreaterThan(1)
+    for (const h of heights) {
+      expect(h, `button height at ${width}px`).toBeGreaterThanOrEqual(44)
+      expect(h, `button height at ${width}px`).toBeLessThanOrEqual(64)
+    }
+    expect(Math.max(...heights) - Math.min(...heights), `button heights differ at ${width}px`).toBeLessThanOrEqual(1)
+  }
+})
+
 test('iPad: one option at a time fits without scrolling', async ({ page }, info) => {
   test.skip(info.project.name !== 'iPad', 'phones may scroll a long option')
   const id = await newQuote(page)

@@ -99,6 +99,7 @@
   --qm-text-lg: 17px;
   --qm-text-xl: 20px;
   --qm-text-2xl: 24px;
+  --qm-text-section: 22px; /* section title, DESIGN-SYSTEM 4.3 */
   --qm-text-3xl: 32px;
   --text-display: 40px;
 

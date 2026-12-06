@@ -1,5 +1,6 @@
 <template>
-  <UApp :toaster="toaster">
+  <OtherTab v-if="otherTab" />
+  <UApp v-else :toaster="toaster">
     <UpdateBanner />
     <NuxtLayout>
       <NuxtPage />
@@ -8,6 +9,7 @@
 </template>
 
 <script setup lang="ts">
+import { otherTab } from '~/utils/tabLock'
 // Toasts sit just above whichever bottom bar is showing (the tab bar, or the
 // quote editor's Send / Present bar); both publish their height.
 const toaster = {
