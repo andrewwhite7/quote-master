@@ -185,7 +185,8 @@ onBeforeUnmount(() => {
         type="file"
         accept="image/*"
         multiple
-        hidden
+        tabindex="-1"
+        aria-hidden="true"
         @change="addPhotos"
       >
     </div>
@@ -254,8 +255,21 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .photos { margin-top: var(--space-3); }
-.photo-actions { display: flex; justify-content: flex-end; margin-bottom: var(--space-3); }
-.photo-file-input { display: none; }
+.photo-actions { position: relative; display: flex; justify-content: flex-end; margin-bottom: var(--space-3); }
+/* Not display:none: WebKit will not open a file input, or fire its change
+   event, when the control is hidden that way. The button is what people see. */
+.photo-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  opacity: 0;
+  border: 0;
+}
 .photo-alert {
   margin: 0 0 var(--space-3);
   padding: var(--space-3) var(--space-4);

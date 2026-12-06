@@ -105,18 +105,11 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
 // stored, not a recompressed thumbnail.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP8z8Dwn4EIwDiqEAACqAABL2dWJwAAAABJRU5ErkJggg==', 'base64')
 
-/** Pick a photo. WebKit does not fire change for a display:none file input. */
+/** Pick a photo the way a person does: the Add photos button opens the file chooser. */
 async function choosePhoto(page: import('@playwright/test').Page, file: { name: string, mimeType: string, buffer: Buffer }) {
-  const input = page.locator('.photo-file-input')
-  await input.evaluate((el: HTMLInputElement) => {
-    el.hidden = false
-    el.style.display = 'block'
-  })
-  await input.setInputFiles(file)
-  const shown = page.locator('.photo-state, .photo-alert')
-  if (!(await shown.first().waitFor({ state: 'visible', timeout: 2_000 }).then(() => true, () => false))) {
-    await input.evaluate((el: HTMLInputElement) => el.dispatchEvent(new Event('change', { bubbles: true })))
-  }
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add photos' }).click()
+  await (await chooser).setFiles(file)
 }
 
 test('photos queue offline, survive a reload, then upload at full resolution', async ({ page, context, team }) => {

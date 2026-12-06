@@ -37,7 +37,7 @@ onMounted(async () => {
     await signOut()
     return fail(session.error || 'This Google account is not on a team. Ask your admin to add your email, or sign in with an email code.')
   }
-  initStore(m)
+  await initStore(m)
   const next = String(route.query.next ?? '/')
   router.replace(next.startsWith('/') && !next.startsWith('//') ? next : '/')
 })
