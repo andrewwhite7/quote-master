@@ -11,7 +11,7 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "test:e2e": "npm run build && npx -y node@24 node_modules/@playwright/test/cli.js test",
+    "test:e2e": "E2E_HTTP=1 npm run build && npx -y node@24 node_modules/@playwright/test/cli.js test",
     "db:push:dev": "node --env-file=.env scripts/db-target.mjs cotooydvktvngmtwahmg && npx --yes supabase@2.122.1 db push --db-url \"$(node --env-file=.env scripts/db-url.mjs)\" --yes",
     "db:push:prod": "node --env-file=.env.production.local scripts/db-target.mjs jsmzrhfyskidhjndpmzv && npx --yes supabase@2.122.1 db push --db-url \"$(node --env-file=.env.production.local scripts/db-url.mjs)\"",
     "env:pull": "npx --yes vercel env pull .env --environment=development --yes",
