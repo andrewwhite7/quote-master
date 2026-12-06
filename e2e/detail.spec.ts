@@ -3,7 +3,7 @@
 // badge from the one table, Nuxt UI actions, Lucide instead of emoji, and
 // the device dark mode (these screens are not forced light).
 import type { Page } from '@playwright/test'
-import { test, expect } from './fixtures'
+import { test, expect, confirmClosedDay } from './fixtures'
 
 const rand = () => Math.random().toString(36).slice(2, 8)
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate())}`
@@ -20,6 +20,7 @@ async function directJob(page: Page, name: string, price: number) {
   await page.getByRole('spinbutton', { name: 'Price' }).last().fill(String(price))
   await page.locator('#job-date').fill(day(new Date()))
   await page.getByRole('button', { name: 'Create job' }).click()
+  await confirmClosedDay(page)
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   return page.url().split('/jobs/')[1]!
 }

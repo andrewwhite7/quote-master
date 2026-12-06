@@ -22,14 +22,71 @@ export interface Team {
   users: string[]
 }
 
-/** Answer the "email me a code" call without sending an email. */
+/**
+ * Stop the production service worker from registering on this page.
+ * On WebKit a controlling worker hides fetches from page.route, so a stub
+ * never runs. Call this before the first navigation. Offline and update
+ * tests use other pages and still get the real worker.
+ */
+export async function skipServiceWorker(page: Page) {
+  await page.addInitScript(() => {
+    const sw = navigator.serviceWorker
+    if (!sw) return
+    sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  })
+}
+
+/**
+ * Answer the "email me a code" call without sending an email.
+ * The reply echoes back whatever the browser asked permission for. WebKit
+ * (iPad/iPhone) does not treat `Access-Control-Allow-Headers: *` as covering
+ * `authorization`, so a wildcard reply makes it block the request and the
+ * login screen never reaches the code step. Registration is skipped here so
+ * every caller gets it, before that caller navigates.
+ */
 export async function stubCodeEmail(page: Page) {
-  await page.route('**/auth/v1/otp*', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
-    body: '{}',
-  }))
+  await skipServiceWorker(page)
+  await page.route('**/auth/v1/otp**', (route) => {
+    const req = route.request()
+    const origin = req.headers()['origin']
+    // Name the headers Supabase actually sends (including its API version).
+    // A fulfilled 204 drops those CORS headers on WebKit, so the preflight is 200.
+    const asked = req.headers()['access-control-request-headers']
+    const headers: Record<string, string> = {
+      'Access-Control-Allow-Origin': origin || '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': asked || 'authorization, apikey, content-type, x-client-info, x-supabase-api-version',
+      'Access-Control-Max-Age': '600',
+      'Vary': 'Origin',
+    }
+    if (origin) headers['Access-Control-Allow-Credentials'] = 'true'
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers, body: '' })
+    return route.fulfill({ status: 200, contentType: 'application/json', headers, body: '{}' })
+  })
+}
+
+/** The sign-in code field, found by its label (waits for the code step to show). */
+export function codeField(page: Page) {
+  return page.getByLabel('Code', { exact: true })
+}
+
+/**
+ * Enter a whole sign-in code and submit it.
+ * Pasting the code is supposed to submit on its own. On WebKit that paste is
+ * not one change, so the watcher never runs and the page stays on the code
+ * step. Typing it and pressing Sign in is the path both browsers finish.
+ */
+export async function submitCode(page: Page, code: string) {
+  const field = codeField(page)
+  await expect(field).toBeVisible({ timeout: 15_000 })
+  await field.pressSequentially(code)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}
+
+/** Sundays ask before a job is scheduled. Confirm that when the sheet is up. */
+export async function confirmClosedDay(page: Page) {
+  const closedDay = page.getByRole('alertdialog').getByRole('button', { name: /anyway$/ })
+  if (await closedDay.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) await closedDay.click()
 }
 
 /** Sign in through the real login screen with a real one-time code. */
@@ -40,9 +97,7 @@ export async function signIn(page: Page, email: string) {
   await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
   const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
   if (error) throw error
-  // Pasting/autofilling the whole code submits it on its own (like iPhone's
-  // "From Mail" code suggestion), so there's no button to tap.
-  await page.locator('input[autocomplete="one-time-code"]').fill(data.properties.email_otp)
+  await submitCode(page, data.properties.email_otp)
   await expect(page).toHaveURL('/')
 }
 
