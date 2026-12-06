@@ -1,6 +1,5 @@
 import process from 'node:process'
 import { createError } from 'h3'
-import { adminClient } from './team'
 
 // Sends email through Resend (the same account as sign-in codes), from the
 // verified truesafegaragedoors.com domain. RESEND_API_KEY is set in Vercel.
@@ -35,14 +34,18 @@ export function planOutboundEmail(opts: {
   }
 }
 
-/** Server-side read. A missing or failed read refuses the send. */
-async function orgIsQaSandbox(orgId: string): Promise<boolean> {
-  const { data, error } = await adminClient().from('organizations').select('qa_sandbox').eq('id', orgId).maybeSingle()
-  if (error || !data || typeof data.qa_sandbox !== 'boolean') {
-    console.error('[email] could not read qa_sandbox; not sending', { orgId, error: error?.message })
-    throw createError({ statusCode: 503, statusMessage: 'Couldn’t check this company before sending email' })
-  }
-  return data.qa_sandbox
+export type EmailDelivery = 'sent' | 'skipped' | 'redirected'
+
+/** History label. A QA skip or redirect is not recorded as emailed or notified. */
+export function emailLogType(delivery: EmailDelivery, whenSent: 'emailed' | 'notified'): 'emailed' | 'notified' | 'skipped' | 'redirected' {
+  return delivery === 'sent' ? whenSent : delivery
+}
+
+/** Put an address on the list that matches what actually happened. */
+export function noteQaDelivery(delivery: EmailDelivery, address: string, lists: { emailed: string[], skipped: string[], redirected: string[] }) {
+  if (delivery === 'skipped') lists.skipped.push(address)
+  else if (delivery === 'redirected') lists.redirected.push(address)
+  else lists.emailed.push(address)
 }
 
 export async function sendEmail(opts: {
@@ -53,9 +56,11 @@ export async function sendEmail(opts: {
   fromName: string
   replyTo?: string
   attachments?: EmailAttachment[]
-  /** Company this message is for. Looked up here; the client's flag is ignored. */
-  orgId?: string
-}): Promise<{ id: string, skipped?: boolean }> {
+  /** Company this message is for. Required so a caller cannot skip the QA check. */
+  orgId: string
+  /** From getOrg().qaSandbox. The server already loaded it; this does not read the database again. */
+  qaSandbox: boolean
+}): Promise<{ id: string, delivery: EmailDelivery }> {
   // Tests: write the email to a folder instead of sending it. Never set in Vercel.
   if (process.env.EMAIL_OUTBOX_DIR) {
     const { mkdirSync, writeFileSync } = await import('node:fs')
@@ -65,23 +70,22 @@ export async function sendEmail(opts: {
       ...opts, to: Array.isArray(opts.to) ? opts.to : [opts.to],
       attachments: opts.attachments?.map((a) => ({ filename: a.filename, bytes: a.content.length, pdfHeader: Buffer.from(a.content).subarray(0, 5).toString() })),
     }))
-    return { id }
+    return { id, delivery: 'sent' }
   }
   // Dev and Preview: every email goes to one test inbox instead of the real
   // recipients (who are named in the subject). Never set in Production.
   // A QA sandbox company never emails the customer, including in Production.
-  let qaSandbox = false
-  if (opts.orgId) qaSandbox = await orgIsQaSandbox(opts.orgId)
+  // qaSandbox comes from getOrg, so a real company does not take a second read.
   const plan = planOutboundEmail({
     to: opts.to,
     subject: opts.subject,
-    qaSandbox,
+    qaSandbox: opts.qaSandbox,
     redirectTo: process.env.EMAIL_REDIRECT_TO,
   })
   if (plan.action === 'skip') {
     const to = Array.isArray(opts.to) ? opts.to : [opts.to]
     console.warn('[email] skipped send for QA sandbox company', { orgId: opts.orgId, to })
-    return { id: 'qa-sandbox-skipped', skipped: true }
+    return { id: 'qa-sandbox-skipped', delivery: 'skipped' }
   }
   if (plan.action === 'redirect') opts = { ...opts, to: plan.to, subject: plan.subject }
   const key = process.env.RESEND_API_KEY
@@ -106,7 +110,12 @@ export async function sendEmail(opts: {
     console.error('[email] Resend refused:', res.status, detail.slice(0, 300))
     throw createError({ statusCode: 502, statusMessage: 'The email couldn’t be sent. Try again in a minute.' })
   }
-  return (await res.json()) as { id: string }
+  const body = (await res.json()) as { id: string }
+  if (plan.action === 'redirect' && opts.qaSandbox) {
+    console.info('[email] redirected send for QA sandbox company', { orgId: opts.orgId })
+    return { id: body.id, delivery: 'redirected' }
+  }
+  return { id: body.id, delivery: 'sent' }
 }
 
 export const isEmail = (s: unknown): s is string => typeof s === 'string' && s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)

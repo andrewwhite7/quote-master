@@ -110,11 +110,14 @@ export async function notifyTeam(orgId: string, quoteId: string, subject: string
       if (data?.active && isEmail(data.email)) to.add(data.email.toLowerCase())
     }
     if (!to.size) return
-    await sendEmail({
-      orgId, to: [...to], subject, fromName: org.business, text: bodyText,
+    const mailed = await sendEmail({
+      orgId, qaSandbox: org.qaSandbox, to: [...to], subject, fromName: org.business, text: bodyText,
       html: emailLayout({ business: org.business, phone: org.settings.phone, website: org.settings.website, body: bodyHtml }),
     })
-    await db.from('quote_events').insert({ org_id: orgId, quote_id: quoteId, type: 'notified', detail: { to: [...to], subject } })
+    await db.from('quote_events').insert({
+      org_id: orgId, quote_id: quoteId, type: emailLogType(mailed.delivery, 'notified'),
+      detail: { to: [...to], subject, delivery: mailed.delivery },
+    })
   } catch (e) {
     console.error('[notify] failed:', (e as Error).message)
   }

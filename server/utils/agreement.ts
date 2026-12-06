@@ -191,15 +191,21 @@ export async function deliverAgreement(orgId: string, quoteId: string, opts: { r
   const up = await db.storage.from('agreements').upload(path, pdf, { contentType: 'application/pdf', upsert: true })
   if (up.error) throw createError({ statusCode: 500, statusMessage: `Couldn’t save the agreement: ${up.error.message}` })
 
-  const already = (evs ?? []).some((e) => e.type === 'agreement' && (e.detail as { emailed?: string[] })?.emailed?.length)
+  const already = (evs ?? []).some((e) => {
+    if (e.type !== 'agreement') return false
+    const d = (e.detail ?? {}) as { emailed?: string[], skipped?: string[], redirected?: string[] }
+    return Boolean(d.emailed?.length || d.skipped?.length || d.redirected?.length)
+  })
   const emailed: string[] = []
+  const skipped: string[] = []
+  const redirected: string[] = []
   if (!already || opts.resend) {
     const filename = `${safe(org.business).replace(/[^A-Za-z0-9]+/g, '-')}-Quote-${quote.number}-signed.pdf`
     const custEmail = quote.customer?.email
     const first = (quote.customer?.name || quote.approval.signedName).trim().split(/\s+/)[0]
     if (isEmail(custEmail)) {
-      await sendEmail({
-        orgId, to: custEmail, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
+      const customerCopy = await sendEmail({
+        orgId, qaSandbox: org.qaSandbox, to: custEmail, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
         subject: `Your signed agreement - Quote #${quote.number}`,
         text: `Hi ${first}, thanks for choosing ${org.business}. Your signed agreement for quote #${quote.number} (${usd(quote.approval.total)}) is attached. Questions? Call ${org.settings.phone ?? ''}.`,
         html: emailLayout({ business: org.business, phone: org.settings.phone, website: org.settings.website, body:
@@ -208,19 +214,22 @@ export async function deliverAgreement(orgId: string, quoteId: string, opts: { r
            <p style="margin:0;color:#475467">Questions? Call ${esc(org.settings.phone ?? '')}.</p>` }),
         attachments: [{ filename, content: pdf }],
       })
-      emailed.push(custEmail)
+      noteQaDelivery(customerCopy.delivery, custEmail, { emailed, skipped, redirected })
     }
     if (isEmail(org.settings.email) && org.settings.email.toLowerCase() !== custEmail?.toLowerCase()) {
-      await sendEmail({
-        orgId, to: org.settings.email, fromName: org.business,
+      const businessCopy = await sendEmail({
+        orgId, qaSandbox: org.qaSandbox, to: org.settings.email, fromName: org.business,
         subject: `Signed: quote #${quote.number} - ${quote.customer?.name || quote.approval.signedName} - ${usd(quote.approval.total)}`,
         text: `Signed agreement for quote #${quote.number} attached.`,
         html: emailLayout({ business: org.business, body: `<p style="margin:0">Signed agreement for quote #${esc(quote.number)} (${esc(quote.customer?.name || quote.approval.signedName)}, ${esc(usd(quote.approval.total))}) is attached.</p>` }),
         attachments: [{ filename, content: pdf }],
       })
-      emailed.push(org.settings.email)
+      noteQaDelivery(businessCopy.delivery, org.settings.email, { emailed, skipped, redirected })
     }
   }
-  await db.from('quote_events').insert({ org_id: orgId, quote_id: quoteId, type: 'agreement', detail: { path, emailed, bytes: pdf.length } })
+  await db.from('quote_events').insert({
+    org_id: orgId, quote_id: quoteId, type: 'agreement',
+    detail: { path, emailed, ...(skipped.length ? { skipped } : {}), ...(redirected.length ? { redirected } : {}), bytes: pdf.length },
+  })
   return { path, emailed, alreadySent: already && !opts.resend }
 }

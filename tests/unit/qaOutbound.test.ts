@@ -1,43 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-const lookup = vi.hoisted(() => ({
-  qaSandbox: true as boolean | 'error',
-  orgId: '',
-}))
-
-vi.mock('../../server/utils/team', () => ({
-  adminClient: () => ({
-    from: (table: string) => {
-      if (table !== 'organizations') throw new Error(`unexpected table ${table}`)
-      return {
-        select: (columns: string) => {
-          if (columns !== 'qa_sandbox') throw new Error(`unexpected columns ${columns}`)
-          return {
-            eq: (column: string, id: string) => ({
-              maybeSingle: async () => {
-                lookup.orgId = `${column}:${id}`
-                if (lookup.qaSandbox === 'error') return { data: null, error: { message: 'db down' } }
-                return { data: { qa_sandbox: lookup.qaSandbox }, error: null }
-              },
-            }),
-          }
-        },
-      }
-    },
-  }),
-}))
-
-import { planOutboundEmail, sendEmail } from '../../server/utils/email'
-import { qaSandboxChargeRefusal, stripeEnabled, stripeKeyMode, stripeTestMode } from '../../server/utils/stripe'
+import { emailLogType, noteQaDelivery, planOutboundEmail, sendEmail } from '../../server/utils/email'
+import { qaSandboxChargeRefusal, stripeEnabled, stripeTestMode } from '../../server/utils/stripe'
 
 const ORG = '11111111-1111-4111-8111-111111111111'
 const CUSTOMER = 'customer@example.com'
 const REDIRECT = 'qa-inbox@example.com'
 
+const mail = { to: CUSTOMER, subject: 'Invoice', html: '<p>Hi</p>', text: 'Hi', fromName: 'QA Sandbox', orgId: ORG }
+
 describe('QA sandbox email', () => {
   beforeEach(() => {
-    lookup.qaSandbox = true
-    lookup.orgId = ''
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
   })
@@ -96,16 +68,10 @@ describe('QA sandbox email', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const result = await sendEmail({
-      to: CUSTOMER,
-      subject: 'Invoice',
-      html: '<p>Hi</p>',
-      text: 'Hi',
-      fromName: 'QA Sandbox',
-      orgId: ORG,
-    })
-    expect(result).toEqual({ id: 'qa-sandbox-skipped', skipped: true })
-    expect(lookup.orgId).toBe(`id:${ORG}`)
+    const result = await sendEmail({ ...mail, qaSandbox: true })
+    expect(result).toEqual({ id: 'qa-sandbox-skipped', delivery: 'skipped' })
+    expect(emailLogType(result.delivery, 'emailed')).toBe('skipped')
+    expect(emailLogType(result.delivery, 'notified')).toBe('skipped')
     expect(fetchMock).not.toHaveBeenCalled()
     expect(JSON.stringify(warn.mock.calls)).toContain(CUSTOMER)
     expect(JSON.stringify(warn.mock.calls)).not.toContain('sk_live')
@@ -117,15 +83,10 @@ describe('QA sandbox email', () => {
     vi.stubEnv('RESEND_API_KEY', 're_unit_test_not_a_real_key')
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 'email_1' }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const result = await sendEmail({
-      to: CUSTOMER,
-      subject: 'Invoice',
-      html: '<p>Hi</p>',
-      text: 'Hi',
-      fromName: 'QA Sandbox',
-      orgId: ORG,
-    })
-    expect(result).toEqual({ id: 'email_1' })
+    const result = await sendEmail({ ...mail, qaSandbox: true })
+    expect(result).toEqual({ id: 'email_1', delivery: 'redirected' })
+    expect(emailLogType(result.delivery, 'emailed')).toBe('redirected')
+    expect(emailLogType(result.delivery, 'notified')).toBe('redirected')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))
     expect(body.to).toEqual([REDIRECT])
@@ -134,40 +95,25 @@ describe('QA sandbox email', () => {
   })
 
   it('still posts to the customer when the company is not a QA sandbox', async () => {
-    lookup.qaSandbox = false
     vi.stubEnv('EMAIL_REDIRECT_TO', '')
     vi.stubEnv('EMAIL_OUTBOX_DIR', '')
     vi.stubEnv('RESEND_API_KEY', 're_unit_test_not_a_real_key')
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 'email_2' }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const result = await sendEmail({
-      to: CUSTOMER,
-      subject: 'Invoice',
-      html: '<p>Hi</p>',
-      text: 'Hi',
-      fromName: 'True Safe',
-      orgId: ORG,
-    })
-    expect(result).toEqual({ id: 'email_2' })
+    const result = await sendEmail({ ...mail, fromName: 'True Safe', qaSandbox: false })
+    expect(result).toEqual({ id: 'email_2', delivery: 'sent' })
+    expect(emailLogType(result.delivery, 'emailed')).toBe('emailed')
+    expect(emailLogType(result.delivery, 'notified')).toBe('notified')
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))
     expect(body.to).toEqual([CUSTOMER])
   })
 
-  it('does not call Resend when the company lookup fails', async () => {
-    lookup.qaSandbox = 'error'
-    vi.stubEnv('EMAIL_OUTBOX_DIR', '')
-    vi.stubEnv('RESEND_API_KEY', 're_unit_test_not_a_real_key')
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-    await expect(sendEmail({
-      to: CUSTOMER,
-      subject: 'Invoice',
-      html: '<p>Hi</p>',
-      text: 'Hi',
-      fromName: 'QA Sandbox',
-      orgId: ORG,
-    })).rejects.toMatchObject({ statusCode: 503 })
-    expect(fetchMock).not.toHaveBeenCalled()
+  it('records a real send on the emailed list and a QA skip or redirect on their own lists', () => {
+    const lists = { emailed: [] as string[], skipped: [] as string[], redirected: [] as string[] }
+    noteQaDelivery('sent', CUSTOMER, lists)
+    noteQaDelivery('skipped', 'other@example.com', lists)
+    noteQaDelivery('redirected', 'biz@example.com', lists)
+    expect(lists).toEqual({ emailed: [CUSTOMER], skipped: ['other@example.com'], redirected: ['biz@example.com'] })
   })
 })
 
@@ -189,17 +135,17 @@ describe('QA sandbox card payments', () => {
     expect(qaSandboxChargeRefusal(false, restricted)).toBeNull()
   })
 
-  it('treats sk_ and rk_ test keys as test mode and live keys as live', () => {
-    expect(stripeKeyMode('sk_test_e2e_local_only')).toBe('test')
-    expect(stripeKeyMode('rk_test_unit_test')).toBe('test')
-    expect(stripeKeyMode('sk_live_unit_test')).toBe('live')
-    expect(stripeKeyMode('rk_live_unit_test')).toBe('live')
-    expect(stripeKeyMode('not-a-key')).toBe('other')
-    vi.stubEnv('STRIPE_SECRET_KEY', 'rk_test_unit_test')
+  it('keeps card payments on sk_ keys and leaves rk_ keys off for every company', () => {
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_unit_test')
     expect(stripeEnabled()).toBe(true)
     expect(stripeTestMode()).toBe(true)
-    vi.stubEnv('STRIPE_SECRET_KEY', 'rk_live_unit_test')
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_unit_test')
     expect(stripeEnabled()).toBe(true)
     expect(stripeTestMode()).toBe(false)
+    vi.stubEnv('STRIPE_SECRET_KEY', 'rk_test_unit_test')
+    expect(stripeEnabled()).toBe(false)
+    expect(stripeTestMode()).toBe(false)
+    vi.stubEnv('STRIPE_SECRET_KEY', 'rk_live_unit_test')
+    expect(stripeEnabled()).toBe(false)
   })
 })
