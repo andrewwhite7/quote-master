@@ -41,6 +41,8 @@ function completeAndInvoice() {
 }
 
 /** The one big button: whatever comes next for this job. */
+const isMoney = computed(() => job.value?.status === 'invoiced')
+const dueNow = computed(() => money(invoice.value ? balanceOf(invoice.value) : total.value))
 const next = computed<{ label: string, icon: string, color: 'secondary' | 'success', run: () => void } | null>(() => {
   const j = job.value
   if (!j) return null
@@ -50,7 +52,7 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
       ? { label: 'Complete & invoice', icon: 'i-lucide-check', color: 'success', run: completeAndInvoice }
       : { label: 'Mark completed', icon: 'i-lucide-check', color: 'success', run: () => setStatus('completed') }
     case 'completed': return can.revenue ? { label: 'Create invoice', icon: 'i-lucide-receipt', color: 'success', run: completeAndInvoice } : null
-    case 'invoiced': return can.revenue ? { label: `Record payment · ${money(invoice.value ? balanceOf(invoice.value) : total.value)} due`, icon: 'i-lucide-circle-dollar-sign', color: 'success', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) } : null
+    case 'invoiced': return can.revenue ? { label: 'Record payment', icon: 'i-lucide-banknote', color: 'success', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) } : null
     case 'cancelled': return { label: 'Reopen job', icon: 'i-lucide-rotate-ccw', color: 'secondary', run: () => setStatus('scheduled') }
     default: return null
   }
@@ -101,7 +103,7 @@ async function confirmAgain() {
         <UButton variant="ghost" size="lg" icon="i-lucide-ellipsis" aria-label="More" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true" />
       </div>
     </header>
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px)">
       <!-- Status: where the job is, and the next step -->
       <div class="card status-card">
         <div class="row">
@@ -112,7 +114,7 @@ async function confirmAgain() {
         <ol class="steps" aria-label="Job progress">
           <li v-for="(s, i) in JOB_FLOW" :key="s" :class="{ done: stepIndex >= 0 && i < stepIndex, now: i === stepIndex, paid: s === 'paid' }">{{ JOB_STATUS[s].label }}</li>
         </ol>
-        <UButton v-if="next" block size="xl" :color="next.color" :icon="next.icon" class="next" @click="next.run">{{ next.label }}</UButton>
+        <UButton v-if="next && !isMoney" block size="xl" :color="next.color" :icon="next.icon" class="next" @click="next.run">{{ next.label }}</UButton>
         <div v-else-if="job.status === 'paid'" class="paid-banner"><UIcon name="i-lucide-badge-check" class="size-6" /> Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
         <UButton v-if="can.revenue && job.status === 'scheduled'" variant="ghost" block size="lg" class="mt-1.5" @click="completeAndInvoice">Complete & invoice now</UButton>
         <UButton v-if="can.revenue && job.status === 'in_progress'" variant="ghost" block size="lg" class="mt-1.5" @click="setStatus('completed')">Mark completed (invoice later)</UButton>
@@ -202,6 +204,8 @@ async function confirmAgain() {
         </div>
       </div>
     </div>
+
+    <MoneyBar v-if="next && isMoney" :label="next.label" :icon="next.icon" :amount="dueNow" @click="next.run" />
   </div>
   <div v-else class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <EmptyState icon="i-lucide-search-x" title="Job not found">
