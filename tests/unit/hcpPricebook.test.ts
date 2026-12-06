@@ -52,6 +52,15 @@ describe('HCP materials import', () => {
   })
 })
 
+describe('item ids', () => {
+  it('are unique within and across parses', () => {
+    const a = parseHcpPricebook(services).items
+    const b = parseHcpPricebook(services).items
+    const ids = [...a, ...b].map(i => i.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
 describe('edge cases', () => {
   it('handles empty input', () => {
     expect(parseHcpPricebook('').items).toEqual([])

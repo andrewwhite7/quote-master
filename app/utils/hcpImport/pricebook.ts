@@ -90,8 +90,6 @@ function detectKind(headers: string[]): HcpPricebookKind {
   return 'services'
 }
 
-let idCounter = 0
-
 export function parseHcpPricebook(csvText: string): HcpPricebookResult {
   const warnings: string[] = []
   const rows = parseCsv(csvText ?? '')
@@ -143,7 +141,7 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
     }
 
     const item: HcpPricebookItem = {
-      id: `hcp-${kind}-${++idCounter}`,
+      id: `hcp-${kind}-${globalThis.crypto.randomUUID()}`,
       kind,
       category: cell(r, 'category') || (kind === 'services' ? 'Services' : 'Materials'),
       name,
