@@ -23,6 +23,24 @@ test.describe('signed out', () => {
     await expect(page.getByRole('heading', { name: 'Customers', level: 1 })).toBeVisible()
   })
 
+  // Paste or iPhone "From Mail" autofill drops the whole code in at once and
+  // login.vue submits it with no button press. Everything else signs in by
+  // typing the code and tapping Sign in, so this is the only test of that path.
+  test('a pasted or autofilled code signs in on its own', async ({ page, team, browserName }) => {
+    // #70: WebKit's fill() is not one change, so the watcher never runs there.
+    // That may be a harness quirk or a real Safari bug; check "From Mail" on an iPhone.
+    test.fixme(browserName === 'webkit', 'Auto-submit on paste does not fire under Playwright WebKit (#70)')
+    const tech = await createUser(team, 'tech', 'paste')
+    await stubCodeEmail(page)
+    await page.goto('/login')
+    await page.getByPlaceholder('you@email.com').fill(tech.email)
+    await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
+    const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
+    await expect(codeField(page)).toBeVisible({ timeout: 15_000 })
+    await codeField(page).fill(data.properties.email_otp)
+    await expect(page).toHaveURL('/')
+  })
+
   test('an email that is not on any team is refused, and no account is created', async ({ page }) => {
     const email = `nobody-${Date.now()}@example.com`
     await page.goto('/login')
