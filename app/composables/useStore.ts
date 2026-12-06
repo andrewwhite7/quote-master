@@ -6,7 +6,7 @@ import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
-import { claimTab, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
+import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
 import { startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -177,13 +177,15 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   // under another tab's newer log, and the next reload uploads records this
   // tab never edited.
   const saveAll = () => {
-    if (!holding) return
-    for (const c of COLLECTIONS) localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
+    for (const c of COLLECTIONS) {
+      if (!holding) return
+      localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
+    }
   }
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll)
+  }, saveAll, () => holding)
   const syncer = sync
   stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
     if (!at || at === before || !holding) return
@@ -248,7 +250,14 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
 
   // Pull other devices' changes: now, when the app comes back on screen, when
   // signal returns, and every minute while open.
-  const kick = () => { if (holding && document.visibilityState === 'visible') sync?.run() }
+  const kick = () => {
+    if (!holding || document.visibilityState === 'hidden') return
+    // A suspended tab can miss the steal. Don't sync until the browser still
+    // lists this tab as the lock holder.
+    void confirmStillHolder().then((ok) => {
+      if (ok && holding && document.visibilityState === 'visible') sync?.run()
+    })
+  }
   document.addEventListener('visibilitychange', kick)
   addEventListener('online', kick)
   const every = setInterval(kick, 60_000)

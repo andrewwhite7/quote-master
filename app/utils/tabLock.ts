@@ -155,6 +155,39 @@ export function claimTab(orgId: string, next: Hooks): Promise<boolean> {
   return claimChannel(orgId)
 }
 
+/** True when the query snapshot still shows this tab holding `qm-<org>`. */
+function stillOwnsLock(row: { clientId?: string } | undefined) {
+  if (!row) return false
+  if (ourClientId && row.clientId !== ourClientId) return false
+  return true
+}
+
+/**
+ * A resume can run while `holding` is still true even though another tab stole
+ * the lock (the rejection never arrived). If we no longer own it, drop the
+ * lock without writing and stay paused.
+ */
+export async function confirmStillHolder(): Promise<boolean> {
+  if (!hold) return false
+  if (mode !== 'locks' || typeof navigator === 'undefined' || !navigator.locks?.query) return true
+  const orgId = hold.orgId
+  try {
+    const snap = await navigator.locks.query()
+    if (!hold || hold.orgId !== orgId) return false
+    const row = snap.held?.find((l) => l.name === `qm-${orgId}`)
+    if (stillOwnsLock(row)) return true
+  } catch {
+    return !!hold
+  }
+  if (!hold) return false
+  const release = hold.release
+  hold = null
+  try { await hooks?.onLost({ flush: false }) } catch { /* still drop it */ }
+  try { release() } catch { /* already released */ }
+  otherTab.value = true
+  return false
+}
+
 async function noteOurClient(name: string) {
   try {
     const snap = await navigator.locks?.query()

@@ -112,4 +112,19 @@ describe('stale-revision retries', () => {
       sync.stop()
     }
   })
+
+  it('a saveMeta racing stop() writes nothing', () => {
+    store.clear()
+    const metaKey = 'qm.race.sync'
+    const state = {
+      quotes: [], activity: {}, customers: [], catalog: [], templates: [],
+      jobs: [], invoices: [], equipment: [], photos: [],
+      settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
+    } as unknown as SyncState
+    let sync!: Sync
+    sync = new Sync({} as SupabaseClient, 'org', true, state, metaKey, () => {}, () => { sync.stop() }, () => true)
+    sync.persist()
+    expect(store.has(metaKey)).toBe(false)
+    expect([...store.keys()].filter((k) => k.startsWith('qm.race'))).toEqual([])
+  })
 })

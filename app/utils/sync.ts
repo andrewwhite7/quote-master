@@ -198,6 +198,8 @@ export class Sync {
     private seed: () => void,
     /** Write the app's data to storage right now (it's normally debounced). */
     private flush: () => void = () => {},
+    /** False once this tab has lost the company lock. */
+    private writable: () => boolean = () => true,
   ) {
     this.meta = this.readMeta()
     if (!this.canManage) {
@@ -280,7 +282,7 @@ export class Sync {
    * over the server.
    */
   persist() {
-    if (this.stopped) return
+    if (this.stopped || !this.writable()) return
     this.saveMeta()
   }
 
@@ -744,7 +746,7 @@ export class Sync {
     // (Safari before 17.4). The run can still reach here; writing the log
     // after this tab was told to stop puts a stale log under the new holder's
     // lists. Same after a sign-out wipe.
-    if (this.stopped) return
+    if (this.stopped || !this.writable()) return
     // Data first, then the log that describes it, in the same turn. Two ways
     // they can disagree, and both lose data: the log ahead of the lists looks
     // like deletions; lists from this tab under a log another tab just wrote
@@ -752,6 +754,9 @@ export class Sync {
     // (a customer's notes wiped by a quote sync). Callers must not write a
     // list without coming through here.
     this.flush()
+    // stop() or a lost lock can land while flush() is writing. Check again
+    // immediately before the log, or a stale log lands under the new holder.
+    if (this.stopped || !this.writable()) return
     localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
   }
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { claimTab, handoffTab, holdsTabLock, lockIsHeldOrPending, otherTab, releaseTabLock, useHere } from '../../app/utils/tabLock'
+import { claimTab, confirmStillHolder, handoffTab, holdsTabLock, lockIsHeldOrPending, otherTab, releaseTabLock, useHere } from '../../app/utils/tabLock'
 
 afterEach(() => {
   releaseTabLock()
@@ -198,5 +198,49 @@ describe('lock query before a channel fallback', () => {
     expect(grants).toBe(2)
     expect(holdsTabLock()).toBe(true)
     heard.close()
+  })
+
+  it('resume after a silent steal does not keep the lock or write', async () => {
+    releaseTabLock()
+    otherTab.value = false
+    const writes: string[] = []
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: (k: string) => { writes.push(k) },
+      removeItem: () => {},
+    })
+    let client = 'us'
+    vi.stubGlobal('navigator', {
+      locks: {
+        query: async () => ({ held: [{ name: 'qm-resume', clientId: client }], pending: [] }),
+        request(lockName: string, opts: { signal?: AbortSignal } | ((lock: { name: string }) => unknown), cb?: (lock: { name: string }) => unknown) {
+          const options = typeof opts === 'function' ? {} : opts
+          const callback = (typeof opts === 'function' ? opts : cb)!
+          return new Promise((resolve, reject) => {
+            options.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+            let release: () => void = () => {}
+            const released = new Promise<void>((r) => { release = r })
+            void Promise.resolve(callback({ name: lockName })).then(() => released).then(resolve, reject)
+            void release
+          })
+        },
+      },
+    })
+    let ran = false
+    let flush: boolean | null = null
+    await claimTab('resume', {
+      onGranted() {},
+      onLost(reason) { flush = reason.flush },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    client = 'other'
+    const owns = await confirmStillHolder()
+    if (owns) ran = true
+    expect(owns).toBe(false)
+    expect(ran).toBe(false)
+    expect(flush).toBe(false)
+    expect(holdsTabLock()).toBe(false)
+    expect(otherTab.value).toBe(true)
+    expect(writes.filter((k) => k.includes('.sync'))).toEqual([])
   })
 })
