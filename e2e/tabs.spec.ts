@@ -83,6 +83,24 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 20_000 }).toContain('offline note from A')
 })
 
+test('a save shows the offline toast within 3s when requests are blocked', async ({ page, team }) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Blocked Net')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Blocked Net')
+  // Fail the API the way a dead radio does, without forcing navigator.onLine.
+  // DevTools offline can leave onLine true while every fetch hangs or dies.
+  await page.route('**/*', (route) => {
+    const url = route.request().url()
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url)) return route.continue()
+    return route.abort('internetdisconnected')
+  })
+  await page.locator('#q-note').fill('blocked save')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText(/uploads when there's signal/)).toBeVisible({ timeout: 3_000 })
+  console.log('blocked save trace', await page.evaluate(() => (window as unknown as { __qmSaveTrace?: unknown }).__qmSaveTrace))
+  expect(await page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('blocked save')
+})
+
 test('an already-offline save shows the offline toast within 3s', async ({ page, team }) => {
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Already Offline')

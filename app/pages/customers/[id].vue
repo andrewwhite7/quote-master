@@ -4,7 +4,7 @@ import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs
 import { balanceOf, paymentsOf } from '~/utils/payments'
 import { quotesForCustomer, digits } from '~/utils/customers'
 import type { Quote } from '~/utils/types'
-import { saveNotice } from '~/utils/sync'
+import { saveMark, saveNotice } from '~/utils/sync'
 
 definePageMeta({ layout: false })
 
@@ -71,11 +71,24 @@ const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
 let savedT: ReturnType<typeof setTimeout> | undefined
 async function saveNow() {
   if (saveState.value === 'saving') return
+  saveMark('tap')
   saveState.value = 'saving'
   sync.persist()
+  saveMark('persisted')
+  if (sync.knownOffline()) {
+    void sync.run()
+    saveState.value = 'saved'
+    show(saveNotice('offline'))
+    saveMark('toast')
+    clearTimeout(savedT)
+    savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
+    return
+  }
   await sync.run()
+  saveMark('run:back')
   saveState.value = 'saved'
   show(saveNotice(sync.status.state))
+  saveMark('toast')
   clearTimeout(savedT)
   savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
 }

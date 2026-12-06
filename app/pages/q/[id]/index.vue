@@ -292,6 +292,18 @@ async function saveNow() {
   // hung session refresh cannot delay the copy on this device.
   sync.persist()
   saveMark('persisted')
+  // The lists are already on disk. A pull that is stuck in the session
+  // refresh must not hold the toast: when we already know the network is
+  // down, say so and let that pull finish behind the button.
+  if (sync.knownOffline()) {
+    void sync.run()
+    saveState.value = 'saved'
+    say(saveNotice('offline'))
+    saveMark('toast')
+    clearTimeout(savedT)
+    savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
+    return
+  }
   await sync.run()
   saveMark('run:back')
   saveState.value = 'saved'

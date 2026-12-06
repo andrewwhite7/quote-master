@@ -173,6 +173,7 @@ export function saveNotice(state: string) {
 }
 
 /** One Save, from the tap to the toast. Milliseconds are from the tap. The e2e test reads this. */
+const TRACE_CAP = 50
 export function saveMark(step: string) {
   if (typeof window === 'undefined' || typeof performance === 'undefined') return
   const w = window as unknown as { __qmSaveTrace?: { step: string, ms: number }[], __qmSaveT0?: number }
@@ -180,8 +181,13 @@ export function saveMark(step: string) {
     w.__qmSaveT0 = performance.now()
     w.__qmSaveTrace = []
   }
-  const start = w.__qmSaveT0 ?? performance.now()
-  ;(w.__qmSaveTrace ??= []).push({ step, ms: Math.round(performance.now() - start) })
+  // Marks outside a tap (a background sync) are not recorded, so the list
+  // cannot grow for the life of an installed app.
+  if (w.__qmSaveT0 == null) return
+  const trace = (w.__qmSaveTrace ??= [])
+  trace.push({ step, ms: Math.round(performance.now() - w.__qmSaveT0) })
+  if (trace.length > TRACE_CAP) trace.splice(0, trace.length - TRACE_CAP)
+  if (step === 'toast') w.__qmSaveT0 = undefined
 }
 
 export class Sync {
@@ -200,6 +206,10 @@ export class Sync {
   private ac = new AbortController()
   /** True after noteOffline aborts the request, until that run finishes. */
   private offlineAbort = false
+  /** Set when a pull or push does not finish, so the next Save can toast without waiting. */
+  private fetchFailedAt = 0
+  /** Resolves the in-flight pull/push wait when the page goes offline. */
+  private wakeOffline: (() => void) | null = null
   /**
    * The server copy each record here is based on, as JSON: the common
    * starting point when two devices' changes are combined. Memory only; after
@@ -320,6 +330,17 @@ export class Sync {
   }
 
   /**
+   * True when Save should say the edit is on this device and not wait for a pull.
+   * A dead network can leave `navigator.onLine` true; a fetch that just failed
+   * is the other signal.
+   */
+  knownOffline(): boolean {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
+    if (this.status.state === 'offline') return true
+    return this.fetchFailedAt > 0 && Date.now() - this.fetchFailedAt < 60_000
+  }
+
+  /**
    * The connection is gone. Settle now instead of waiting out the request
    * already in flight, and keep any local edit dirty so a later run uploads it.
    */
@@ -327,6 +348,8 @@ export class Sync {
     saveMark('noteOffline')
     this.status.state = 'offline'
     this.status.error = ''
+    this.fetchFailedAt = Date.now()
+    this.wakeOffline?.()
     if (!this.running) {
       this.status.pending = this.countDirty()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
@@ -342,11 +365,9 @@ export class Sync {
       this.ac = new AbortController()
       current.abort()
     }
-    // Do not hand Save the in-flight promise. pull() awaits the client's
-    // session fetch before our abort signal exists, so that promise stays
-    // pending until the browser gives up on the refresh (a few seconds,
-    // sometimes longer). The run finishes in the background; again makes
-    // the next pass see that we are offline and schedule the retry.
+    // The abort can't take effect until the client's session fetch settles.
+    // Save must not wait on that. The run ends in the background, and `again`
+    // makes the next pass see that we are offline and schedule the retry.
     saveMark('noteOffline:release')
     return Promise.resolve()
   }
@@ -408,8 +429,37 @@ export class Sync {
    */
   private limit() {
     if (this.stopped) return AbortSignal.abort()
-    const timeout = AbortSignal.timeout(20_000)
+    const timeout = AbortSignal.timeout(5_000)
     return typeof AbortSignal.any === 'function' ? AbortSignal.any([timeout, this.ac.signal]) : timeout
+  }
+
+  /**
+   * Stop waiting on `work` after 5s, or as soon as `noteOffline` runs.
+   * The session refresh inside the client does not use `limit()`, so a
+   * timeout on the query alone would not end this wait.
+   */
+  private async bound<T>(work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let wake: (() => void) | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const current = this.ac
+        this.ac = new AbortController()
+        current.abort()
+        reject(new DOMException('The operation timed out.', 'TimeoutError'))
+      }, 5_000)
+    })
+    const offline = new Promise<never>((_, reject) => {
+      wake = () => reject(new DOMException('The operation was aborted.', 'AbortError'))
+      this.wakeOffline = wake
+    })
+    void work.catch(() => {})
+    try {
+      return await Promise.race([work, timeout, offline])
+    } finally {
+      clearTimeout(timer)
+      if (wake && this.wakeOffline === wake) this.wakeOffline = null
+    }
   }
 
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
@@ -448,14 +498,15 @@ export class Sync {
           if (!navigator.onLine) { this.status.state = 'offline'; saveMark('loop:offline'); return }
           this.status.state = 'syncing'
           saveMark('pull:start')
-          await this.pull()
+          await this.bound(this.pull())
           saveMark('pull:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
           saveMark('push:start')
-          await this.push()
+          await this.bound(this.push())
           saveMark('push:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
+          this.fetchFailedAt = 0
           this.status.error = ''
           this.status.lastSynced = new Date().toISOString()
           if (!this.gate()) return
@@ -465,17 +516,20 @@ export class Sync {
         if (this.stopped) return
         // The offline path already set the state, then aborted the fetch.
         // Leave it offline: the pass did not upload, so Save must not say it did.
-        if ((e as Error)?.name === 'AbortError') {
-          if (this.offlineAbort || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-            this.status.state = 'offline'
-            this.status.error = ''
-          }
+        const name = (e as Error)?.name ?? ''
+        const msg = (e as Error)?.message ?? String(e)
+        const network = name === 'TimeoutError' || name === 'AbortError'
+          || (typeof navigator !== 'undefined' && navigator.onLine === false)
+          || /fetch|network|load failed|failed to fetch|networkerror|aborted|timed out/i.test(msg)
+        if (name === 'AbortError' && !network) return
+        if (network) {
+          this.status.state = 'offline'
+          this.status.error = ''
+          this.fetchFailedAt = Date.now()
           return
         }
-        const msg = (e as Error)?.message ?? String(e)
-        const offline = !navigator.onLine || /fetch|network|load failed|failed to fetch|networkerror|aborted/i.test(msg)
-        this.status.state = offline ? 'offline' : 'error'
-        this.status.error = offline ? '' : msg
+        this.status.state = 'error'
+        this.status.error = msg
       } finally {
         this.status.pending = this.countDirty()
         this.running = null
