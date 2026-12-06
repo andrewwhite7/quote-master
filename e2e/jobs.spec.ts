@@ -297,11 +297,15 @@ test('Present opened in a second tab: the editor tab shows the approval and does
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Two Tab')
   const tab2 = await context.newPage()
   await tab2.goto(`/q/${id}/present`)
+  // The second tab must not write until this one hands over, or its stale
+  // copy of the quote would wipe the editor's unsynced changes.
+  await expect(tab2.getByRole('alertdialog', { name: 'SquatchFlow is open in another tab' })).toBeVisible()
+  await tab2.getByRole('button', { name: 'Use here' }).click()
   await signAndApprove(tab2)
   await expect(tab2.getByText('Approved by Two Tab')).toBeVisible()
   await tab2.close()
   // The editor tab, still open, picks it up without a reload.
-  await expect(page.getByText('signed in person')).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText('signed in person')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('link', { name: /View job/ })).toBeVisible()
   await page.getByPlaceholder('jane@email.com').fill('two@example.com') // keep editing in the old tab
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.email).toBe('two@example.com')

@@ -68,7 +68,7 @@ async function finish() {
     step.value = 'email'
     return
   }
-  initStore(m)
+  await initStore(m)
   const next = String(route.query.next ?? '/')
   router.replace(next.startsWith('/') && !next.startsWith('//') ? next : '/')
 }
