@@ -8,7 +8,7 @@ import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
-import { saveMark, saveNotice, settledWithin } from '~/utils/sync'
+import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -296,10 +296,13 @@ async function saveNow() {
   // refresh must not hold the toast: when we already know the network is
   // down, say so and let that pull finish behind the button.
   const done = sync.run()
-  const waited = sync.knownOffline() ? false : await settledWithin(done)
+  const offline = sync.knownOffline()
+  const waited = offline ? false : await settledWithin(done)
   saveMark(waited ? 'run:back' : 'run:ui')
   saveState.value = 'saved'
-  say(waited ? saveNotice(sync.status.state) : saveNotice('offline'))
+  // The cap only covers the button. The run keeps going, so a slow connection
+  // is still uploading, not waiting on signal.
+  say(offline ? saveNotice('offline') : waited ? saveNotice(sync.status.state) : SAVED_UPLOADING)
   saveMark('toast')
   clearTimeout(savedT)
   savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { saveNotice, Sync, type SyncState } from '../../app/utils/sync'
+import { SAVED_UPLOADING, saveNotice, settledWithin, Sync, type SyncState } from '../../app/utils/sync'
 import { resetWriteGate } from '../../app/utils/writeGate'
 
 const mem = new Map<string, string>()
@@ -307,4 +307,48 @@ describe('offline save', () => {
     expect(sync.status.state).toBe('offline')
     sync.stop()
   })
+
+  it('a 10s auth refresh still finishes the sync, and the toast does not wait', async () => {
+    storage()
+    const s = state()
+    let waited = false
+    const sync = new Sync({
+      from(table: string) {
+        const b: Record<string, unknown> = {}
+        const self = () => b
+        let uploading = false
+        b.select = () => self()
+        b.eq = () => self()
+        b.order = () => self()
+        b.limit = () => self()
+        b.gte = () => self()
+        b.in = () => self()
+        b.abortSignal = () => self()
+        b.upsert = () => { uploading = true; return self() }
+        b.update = () => self()
+        b.single = () => {
+          if (waited) return Promise.resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
+          waited = true
+          return new Promise((resolve) => {
+            setTimeout(() => resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null }), 10_000)
+          })
+        }
+        b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => {
+          const body = uploading && table === 'quotes'
+            ? { data: [{ id: 'q1', rev: 1 }], error: null }
+            : { data: [], error: null }
+          return Promise.resolve(body).then(res, rej)
+        }
+        return b
+      },
+    } as unknown as SupabaseClient, 'off', true, s, 'qm.off.sync', () => {}, () => {}, () => true)
+    const done = sync.run()
+    const started = Date.now()
+    expect(await settledWithin(done)).toBe(false)
+    expect(Date.now() - started).toBeLessThan(3_000)
+    expect(SAVED_UPLOADING).toBe('Saved on this device. Uploading now.')
+    await done
+    expect(sync.status.state).toBe('idle')
+    sync.stop()
+  }, 20_000)
 })

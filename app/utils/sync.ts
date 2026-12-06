@@ -24,7 +24,6 @@
 import { reactive, toRaw } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { setWriteStopped } from './writeGate'
-import { abortSessionFetches } from './sessionFetch'
 import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template } from './types'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
@@ -169,8 +168,10 @@ export function sanitizeTechState(s: SyncState) {
 }
 
 /** What the Save button says once the upload attempt has settled. */
+export const SAVED_OFFLINE = 'Saved on this device. It uploads when there\'s signal.'
+export const SAVED_UPLOADING = 'Saved on this device. Uploading now.'
 export function saveNotice(state: string) {
-  return state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.'
+  return state === 'idle' ? 'Saved' : SAVED_OFFLINE
 }
 
 /** How long Save waits on the network before saying the edit is on this device. The run is left alone. */
@@ -365,7 +366,6 @@ export class Sync {
     this.status.state = 'offline'
     this.status.error = ''
     this.fetchFailedAt = Date.now()
-    abortSessionFetches()
     if (!this.running) {
       this.status.pending = this.countDirty()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
