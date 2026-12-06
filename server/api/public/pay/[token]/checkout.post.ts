@@ -17,6 +17,9 @@ export default defineEventHandler(async (event) => {
   if (cents > toCents(inv.balance)) throw createError({ statusCode: 409, statusMessage: `Only ${inv.balance.toFixed(2)} is left to pay on this invoice.` })
   const kind = body?.kind === 'deposit' || body?.kind === 'balance' || body?.kind === 'custom' ? body.kind : (cents === toCents(inv.balance) ? 'balance' : 'partial')
   const org = await getOrg(link.org_id)
+  // Company comes from the pay link row on the server, never from the request body.
+  const blocked = qaSandboxChargeRefusal(org.qaSandbox, stripeKey())
+  if (blocked) throw createError({ statusCode: 403, statusMessage: blocked })
   const s = stripe()
   const db = adminClient()
 
