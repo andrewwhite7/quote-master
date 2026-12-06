@@ -170,4 +170,40 @@ describe('offline save', () => {
     expect(calls).toBeGreaterThan(reads)
     sync.stop()
   })
+
+  it('an already-offline save does not wait for a session fetch the abort cannot cancel', async () => {
+    storage()
+    const s = state()
+    let release: (value: unknown) => void = () => {}
+    const sync = new Sync({
+      from() {
+        const b: Record<string, unknown> = {}
+        const self = () => b
+        const hang = new Promise((resolve) => { release = resolve })
+        b.select = () => self()
+        b.eq = () => self()
+        b.order = () => self()
+        b.limit = () => self()
+        b.gte = () => self()
+        b.in = () => self()
+        b.abortSignal = () => self() // ignore abort: this is the session fetch before the signal applies
+        b.single = () => hang
+        b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => hang.then(res, rej)
+        return b
+      },
+    } as unknown as SupabaseClient, 'off', true, s, 'qm.off.sync', () => {}, () => { mem.set('qm.off.quotes', JSON.stringify(s.quotes)) }, () => true)
+    const hung = sync.run()
+    await Promise.resolve()
+    net.onLine = false
+    sync.persist()
+    const started = Date.now()
+    await sync.run()
+    expect(Date.now() - started).toBeLessThan(200)
+    expect(saveNotice(sync.status.state)).toBe(OFFLINE)
+    expect(mem.get('qm.off.quotes')).toContain('offline note')
+    expect(sync.hasLocalEdits('quotes', s.quotes[0]!)).toBe(true)
+    sync.stop()
+    void hung
+    void release
+  })
 })

@@ -172,6 +172,18 @@ export function saveNotice(state: string) {
   return state === 'idle' ? 'Saved' : 'Saved on this device. It uploads when there\'s signal.'
 }
 
+/** One Save, from the tap to the toast. Milliseconds are from the tap. The e2e test reads this. */
+export function saveMark(step: string) {
+  if (typeof window === 'undefined' || typeof performance === 'undefined') return
+  const w = window as unknown as { __qmSaveTrace?: { step: string, ms: number }[], __qmSaveT0?: number }
+  if (step === 'tap') {
+    w.__qmSaveT0 = performance.now()
+    w.__qmSaveTrace = []
+  }
+  const start = w.__qmSaveT0 ?? performance.now()
+  ;(w.__qmSaveTrace ??= []).push({ step, ms: Math.round(performance.now() - start) })
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
   private meta: Meta
@@ -312,11 +324,13 @@ export class Sync {
    * already in flight, and keep any local edit dirty so a later run uploads it.
    */
   noteOffline(): Promise<void> {
+    saveMark('noteOffline')
     this.status.state = 'offline'
     this.status.error = ''
     if (!this.running) {
       this.status.pending = this.countDirty()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
+      saveMark('noteOffline:idle')
       return Promise.resolve()
     }
     // The request may already be about to succeed. Without this, that pass
@@ -328,7 +342,13 @@ export class Sync {
       this.ac = new AbortController()
       current.abort()
     }
-    return this.running
+    // Do not hand Save the in-flight promise. pull() awaits the client's
+    // session fetch before our abort signal exists, so that promise stays
+    // pending until the browser gives up on the refresh (a few seconds,
+    // sometimes longer). The run finishes in the background; again makes
+    // the next pass see that we are offline and schedule the retry.
+    saveMark('noteOffline:release')
+    return Promise.resolve()
   }
 
   /** Drop timers and abort the request in flight. The page is leaving or no longer the writer. */
@@ -402,7 +422,7 @@ export class Sync {
       this.hiddenOk = null
       this.froze = false
     }
-    if (!this.gate()) return Promise.resolve()
+    if (!this.gate()) { saveMark('run:gate-closed'); return Promise.resolve() }
     // Offline is known before any request. Waiting on one that already left
     // would hold Save on "Saving…" until the browser gives up (several
     // seconds). Drop it and let the retry send the local copy later.
@@ -425,11 +445,15 @@ export class Sync {
         do {
           this.again = false
           if (!this.gate()) return this.stopIfUnconfirmed()
-          if (!navigator.onLine) { this.status.state = 'offline'; return }
+          if (!navigator.onLine) { this.status.state = 'offline'; saveMark('loop:offline'); return }
           this.status.state = 'syncing'
+          saveMark('pull:start')
           await this.pull()
+          saveMark('pull:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
+          saveMark('push:start')
           await this.push()
+          saveMark('push:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
           this.status.error = ''

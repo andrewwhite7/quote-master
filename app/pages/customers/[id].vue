@@ -72,6 +72,7 @@ let savedT: ReturnType<typeof setTimeout> | undefined
 async function saveNow() {
   if (saveState.value === 'saving') return
   saveState.value = 'saving'
+  sync.persist()
   await sync.run()
   saveState.value = 'saved'
   show(saveNotice(sync.status.state))

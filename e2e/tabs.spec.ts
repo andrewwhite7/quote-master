@@ -68,7 +68,8 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   await setPageOffline(page, true)
   await page.locator('#q-note').fill('offline note from A')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText(/uploads when there's signal/)).toBeVisible()
+  await expect(page.getByText(/uploads when there's signal/)).toBeVisible({ timeout: 3_000 })
+  console.log('two-tab save trace', await page.evaluate(() => (window as unknown as { __qmSaveTrace?: unknown }).__qmSaveTrace))
   // The holder's list landing in storage is the debounced save. The paused tab
   // shares that moment, so its spy must still be empty once the note is stored.
   await expect.poll(() => page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('offline note from A')
@@ -80,6 +81,19 @@ test('an offline edit survives a second tab and uploads after reconnect', async 
   await page.evaluate(() => dispatchEvent(new Event('online')))
   await b.evaluate(() => dispatchEvent(new Event('online')))
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 20_000 }).toContain('offline note from A')
+})
+
+test('an already-offline save shows the offline toast within 3s', async ({ page, team }) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Already Offline')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Already Offline')
+  await setPageOffline(page, true)
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
+  await page.locator('#q-note').fill('saved while offline')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText(/uploads when there's signal/)).toBeVisible({ timeout: 3_000 })
+  console.log('one-tab save trace', await page.evaluate(() => (window as unknown as { __qmSaveTrace?: unknown }).__qmSaveTrace))
+  expect(await page.evaluate((org) => localStorage.getItem(`qm.${org}.quotes`) ?? '', team.orgId)).toContain('saved while offline')
 })
 
 test('an online edit in the other tab survives the offline tab reconnecting and reloading', async ({ page, context, team }) => {

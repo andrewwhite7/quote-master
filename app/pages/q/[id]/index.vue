@@ -8,7 +8,7 @@ import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
-import { saveNotice } from '~/utils/sync'
+import { saveMark, saveNotice } from '~/utils/sync'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -285,11 +285,18 @@ const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
 let savedT: ReturnType<typeof setTimeout> | undefined
 async function saveNow() {
   if (!q.value || saveState.value === 'saving') return
+  saveMark('tap')
   saveState.value = 'saving'
   saveCustomerNow()
+  // The note is already in memory. Write it before any upload attempt, so a
+  // hung session refresh cannot delay the copy on this device.
+  sync.persist()
+  saveMark('persisted')
   await sync.run()
+  saveMark('run:back')
   saveState.value = 'saved'
   say(saveNotice(sync.status.state))
+  saveMark('toast')
   clearTimeout(savedT)
   savedT = setTimeout(() => { saveState.value = 'idle' }, 1600)
 }
