@@ -28,10 +28,15 @@ export function orgLook(orgId: string, s: OrgSettings) {
 }
 
 export async function getOrg(orgId: string) {
-  const { data, error } = await adminClient().from('organizations').select('name, settings').eq('id', orgId).single()
+  const { data, error } = await adminClient().from('organizations').select('name, settings, qa_sandbox').eq('id', orgId).single()
   if (error || !data) throw createError({ statusCode: 404, statusMessage: 'Company not found' })
   const s = (data.settings ?? {}) as OrgSettings
-  return { name: data.name as string, settings: s, business: s.businessName || (data.name as string) }
+  return {
+    name: data.name as string,
+    settings: s,
+    business: s.businessName || (data.name as string),
+    qaSandbox: data.qa_sandbox === true,
+  }
 }
 
 /** When a sent quote stops accepting approvals, based on its issue date. */
@@ -105,11 +110,14 @@ export async function notifyTeam(orgId: string, quoteId: string, subject: string
       if (data?.active && isEmail(data.email)) to.add(data.email.toLowerCase())
     }
     if (!to.size) return
-    await sendEmail({
-      to: [...to], subject, fromName: org.business, text: bodyText,
+    const mailed = await sendEmail({
+      orgId, qaSandbox: org.qaSandbox, to: [...to], subject, fromName: org.business, text: bodyText,
       html: emailLayout({ business: org.business, phone: org.settings.phone, website: org.settings.website, body: bodyHtml }),
     })
-    await db.from('quote_events').insert({ org_id: orgId, quote_id: quoteId, type: 'notified', detail: { to: [...to], subject } })
+    await db.from('quote_events').insert({
+      org_id: orgId, quote_id: quoteId, type: emailLogType(mailed.delivery, 'notified'),
+      detail: { to: [...to], subject, delivery: mailed.delivery },
+    })
   } catch (e) {
     console.error('[notify] failed:', (e as Error).message)
   }
