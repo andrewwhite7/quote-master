@@ -185,6 +185,12 @@ test('a save that lands during this device’s upload isn’t overwritten', asyn
   })
   await page.reload()
   await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Race Check')
+  // The merge base lives in memory only (sync.ts), so the reload dropped it
+  // and an edit with no base keeps this device's copy whole. Upload once more
+  // so the app learns the server copy again before the race is set up.
+  await page.getByPlaceholder('469-555-0100').fill('972-555-0100')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.phone, { timeout: 20_000 }).toBe('972-555-0100')
+  await page.waitForTimeout(2500)
   // The next upload of this quote waits until another device has saved a
   // change to it, then goes out based on the copy from before that change.
   let raced = false
