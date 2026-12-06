@@ -19,15 +19,22 @@ describe('parseMoney', () => {
     expect(parseMoney('19.99')).toBe(19.99)
     expect(parseMoney('(5.00)')).toBe(-5)
   })
+  it('rounds extra decimals half-up to the cent', () => {
+    expect(parseMoney('0.125')).toBe(0.13)
+    expect(parseMoney('1.005')).toBe(1.01)
+    expect(parseMoney('12.3456')).toBe(12.35)
+    expect(parseMoney('$1,234.5649')).toBe(1234.56)
+    expect(parseMoney('0.999')).toBe(1)
+  })
   it('rejects junk', () => {
-    for (const bad of ['', 'abc', '$', '1.234', '1,23', 'NaN', '1e5']) expect(parseMoney(bad)).toBeNull()
+    for (const bad of ['', 'abc', '$', '1,23', 'NaN', '1e5']) expect(parseMoney(bad)).toBeNull()
   })
 })
 
 describe('HCP services import', () => {
   const { items, warnings } = parseHcpPricebook(services)
   it('maps fields', () => {
-    expect(items).toHaveLength(3)
+    expect(items).toHaveLength(2)
     expect(items[0]).toMatchObject({
       kind: 'services', name: 'Fake Spring Swap', description: 'Replace springs, fake only',
       category: 'Springs', price: 1234.5, taxable: false, hcpId: 'SVC-001',
@@ -37,7 +44,9 @@ describe('HCP services import', () => {
   it('warns once on unknown columns and on bad money', () => {
     expect(warnings.filter(w => w.includes('unknown columns'))).toEqual(['Ignored unknown columns: Favorite Color.'])
     expect(warnings.some(w => w.includes('invalid price "abc"'))).toBe(true)
-    expect(items[2].price).toBe(0)
+    expect(items.map(i => i.name)).not.toContain('Bad Price Job')
+    expect(items).toHaveLength(2)
+    expect(warnings.some(w => w.includes('row skipped'))).toBe(true)
     expect(items.every(i => !Number.isNaN(i.price))).toBe(true)
   })
 })
@@ -49,6 +58,16 @@ describe('HCP materials import', () => {
     expect(items[0]).toMatchObject({ kind: 'materials', price: 12.1, cost: 4.05, sku: 'FAKE-R1', unit: 'each', taxable: true })
     expect(items[1].cost).toBeUndefined()
     expect(items[1].price).toBe(0.3)
+  })
+})
+
+describe('price rounding and bad prices', () => {
+  const csv = 'Service Name,Price,Taxable\nA,0.125,No\nB,1.005,No\nC,12.3456,No\nD,abc,No\n'
+  const { items, warnings } = parseHcpPricebook(csv)
+  it('rounds and warns, and never zeroes an unparseable price', () => {
+    expect(items.map(i => [i.name, i.price])).toEqual([['A', 0.13], ['B', 1.01], ['C', 12.35]])
+    expect(warnings.filter(w => w.includes('rounded'))).toHaveLength(3)
+    expect(warnings.some(w => w.includes('"abc"') && w.includes('skipped'))).toBe(true)
   })
 })
 

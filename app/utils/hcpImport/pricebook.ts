@@ -59,22 +59,30 @@ export function parseCsv(text: string): string[][] {
 
 /**
  * Parse a money string like "$1,234.50", "(5.00)" or "-3" to dollars without
- * float drift (works in integer cents). Returns null if it isn't a valid amount.
+ * float drift (works in integer cents). Amounts with more than 2 decimals are
+ * rounded half-up to the cent (`rounded` is true). Returns null if it isn't a valid amount.
  */
-export function parseMoney(raw: string): number | null {
+export function parseMoneyDetailed(raw: string): { value: number, rounded: boolean } | null {
   let s = raw.trim()
   if (!s) return null
   let negative = false
   if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1).trim() }
   s = s.replace(/^\$\s*/, '')
   if (s.startsWith('-')) { negative = !negative; s = s.slice(1).trim().replace(/^\$\s*/, '') }
-  const m = /^(\d{1,3}(?:,\d{3})+|\d+)?(?:\.(\d{1,2}))?$/.exec(s)
+  const m = /^(\d{1,3}(?:,\d{3})+|\d+)?(?:\.(\d+))?$/.exec(s)
   if (!m || (m[1] === undefined && m[2] === undefined)) return null
   const dollars = Number((m[1] ?? '0').replace(/,/g, ''))
-  const cents = Number((m[2] ?? '').padEnd(2, '0'))
+  const decimals = m[2] ?? ''
+  const rounded = decimals.length > 2
+  let cents = Number(decimals.slice(0, 2).padEnd(2, '0'))
+  if (rounded && Number(decimals[2]) >= 5) cents++
   const total = dollars * 100 + cents
   if (!Number.isSafeInteger(total)) return null
-  return (negative ? -total : total) / 100
+  return { value: (negative ? -total : total) / 100, rounded }
+}
+
+export function parseMoney(raw: string): number | null {
+  return parseMoneyDetailed(raw)?.value ?? null
 }
 
 function parseTaxable(raw: string): boolean | null {
@@ -122,16 +130,23 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
     let price = 0
     const rawPrice = cell(r, 'price')
     if (rawPrice) {
-      const p = parseMoney(rawPrice)
-      if (p === null) warnings.push(`Row ${line} (${name}): invalid price "${rawPrice}", set to 0.`)
-      else price = p
+      const p = parseMoneyDetailed(rawPrice)
+      if (p === null) {
+        warnings.push(`Row ${line} (${name}): invalid price "${rawPrice}", row skipped.`)
+        return
+      }
+      price = p.value
+      if (p.rounded) warnings.push(`Row ${line} (${name}): price "${rawPrice}" rounded to ${price.toFixed(2)}.`)
     }
     let cost: number | undefined
     const rawCost = cell(r, 'cost')
     if (rawCost) {
-      const c = parseMoney(rawCost)
+      const c = parseMoneyDetailed(rawCost)
       if (c === null) warnings.push(`Row ${line} (${name}): invalid cost "${rawCost}", ignored.`)
-      else cost = c
+      else {
+        cost = c.value
+        if (c.rounded) warnings.push(`Row ${line} (${name}): cost "${rawCost}" rounded to ${cost.toFixed(2)}.`)
+      }
     }
     const rawTax = cell(r, 'taxable')
     let taxable = parseTaxable(rawTax)
