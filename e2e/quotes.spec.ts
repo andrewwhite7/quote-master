@@ -221,8 +221,16 @@ test('a draft or sent quote past its valid-until date shows Expired in the list'
   await page.getByPlaceholder('Jane Smith').fill('Expiry Check Person')
   await page.goto('/quotes')
   await expect(page.locator('.qline', { hasText: 'Expiry Check Person' })).toBeVisible()
-  // Written 60 days ago (quotes are valid 30 days by default), as the server has it.
-  await expect.poll(async () => !!(await dbQuote(team.orgId, id))).toBe(true)
+  // Wait until the name has finished uploading and the server row is still.
+  // Backdating while that push is in flight lets the local copy win, and the
+  // list never shows Expired.
+  let updated = ''
+  await expect.poll(async () => {
+    const row = await dbQuote(team.orgId, id)
+    const stable = !!row && row.customer_name === 'Expiry Check Person' && !!row.updated_at && row.updated_at === updated
+    updated = row?.updated_at ?? ''
+    return stable
+  }, { timeout: 15_000 }).toBe(true)
   const row = (await dbQuote(team.orgId, id))!
   const at = new Date().toISOString()
   await admin.from('quotes').update({ data: { ...row.data, createdAt: new Date(Date.now() - 60 * 864e5).toISOString(), updatedAt: at }, updated_at: at } as never).eq('org_id', team.orgId).eq('id', id)
