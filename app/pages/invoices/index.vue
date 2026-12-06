@@ -6,6 +6,7 @@ import { INVOICE_STATUS } from '~/utils/status'
 
 const { state } = useStore()
 const { can } = useSession()
+const filters = { all: 'All', unpaid: 'Unpaid', paid: 'Paid' } as const
 const filter = ref<'all' | 'unpaid' | 'paid'>('all')
 const search = ref('')
 const invoices = computed(() => {
@@ -24,7 +25,7 @@ const invoices = computed(() => {
     <template v-if="can.revenue">
       <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search customer or invoice #" class="w-full" />
       <div class="pills" style="margin:12px 0 14px" role="group" aria-label="Show">
-        <button v-for="f in (['all', 'unpaid', 'paid'] as const)" :key="f" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">{{ f }}</button>
+        <button v-for="(label, f) in filters" :key="f" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">{{ label }}</button>
       </div>
       <EmptyState v-if="!state.invoices.length" icon="i-lucide-receipt" title="No invoices yet">
         Invoices appear here when a job is completed.

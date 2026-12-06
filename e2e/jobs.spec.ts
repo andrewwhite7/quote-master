@@ -195,9 +195,19 @@ test('invoice list shows balances, filters and opens an invoice', async ({ page 
   await expect(row).toContainText('$245.5')
   await expect(row).toContainText('Balance due $245.5')
   await expect(row).toContainText('Unpaid')
-  await page.getByRole('button', { name: 'Paid', exact: true }).click()
-  await expect(row).toHaveCount(0)
-  await page.getByRole('button', { name: 'Unpaid', exact: true }).click()
+  const filters = page.getByRole('group', { name: 'Show' })
+  for (const width of [375, 768]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const label of ['All', 'Unpaid', 'Paid']) {
+      await expect(filters.getByRole('button', { name: label, exact: true })).toBeVisible()
+    }
+    await filters.getByRole('button', { name: 'Paid', exact: true }).click()
+    await expect(filters.getByRole('button', { name: 'Paid', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(row).toHaveCount(0)
+    await filters.getByRole('button', { name: 'Unpaid', exact: true }).click()
+    await expect(filters.getByRole('button', { name: 'Unpaid', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(row).toBeVisible()
+  }
   await row.click()
   await expect(page).toHaveURL(`/invoices/${invoiceId}`)
   await pay(page, 'Cash', 45.5)
