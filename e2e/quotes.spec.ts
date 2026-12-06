@@ -38,6 +38,51 @@ test.describe('editing', () => {
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.options.length).toBe(2)
   })
 
+  const itemNames = async (orgId: string, id: string) =>
+    (await dbQuote(orgId, id))?.data.options[0].items.map((i: { name: string }) => i.name) as string[] | undefined
+
+  test('removing a line item offers Undo, and Undo brings it back after a reload', async ({ page, team }) => {
+    const id = await newQuote(page)
+    await page.locator('.opt-ed .summary').first().click()
+    const first = page.locator('.opt-ed').first()
+    await first.getByRole('button', { name: 'Add line item' }).click()
+    await page.getByRole('button', { name: /Custom item/ }).click()
+    await first.locator('.iname').nth(1).fill('Undo Me')
+    await expect.poll(() => itemNames(team.orgId, id)).toContain('Undo Me')
+    const before = await first.locator('.total').textContent()
+    await expect(first.locator('.iname').nth(1)).toHaveValue('Undo Me')
+    await first.locator('.item').nth(1).getByRole('button', { name: 'Remove item' }).click()
+    await expect(first.locator('.iname').nth(1)).toHaveCount(0)
+    await expect.poll(() => itemNames(team.orgId, id)).not.toContain('Undo Me')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(first.locator('.iname').nth(1)).toHaveValue('Undo Me')
+    await expect(first.locator('.total')).toHaveText(before!)
+    await expect.poll(() => itemNames(team.orgId, id)).toContain('Undo Me')
+    await page.reload()
+    await page.locator('.opt-ed .summary').first().click()
+    await expect(page.locator('.opt-ed').first().locator('.iname').nth(1)).toHaveValue('Undo Me')
+  })
+
+  test('a removed line item stays gone once the Undo toast expires', async ({ page, team }) => {
+    const id = await newQuote(page)
+    await page.locator('.opt-ed .summary').first().click()
+    const first = page.locator('.opt-ed').first()
+    await first.getByRole('button', { name: 'Add line item' }).click()
+    await page.getByRole('button', { name: /Custom item/ }).click()
+    await first.locator('.iname').nth(1).fill('Gone For Good')
+    await expect.poll(() => itemNames(team.orgId, id)).toContain('Gone For Good')
+    await first.locator('.item').nth(1).getByRole('button', { name: 'Remove item' }).click()
+    const undo = page.getByRole('button', { name: 'Undo' })
+    await expect(undo).toBeVisible()
+    await expect(undo).toHaveCount(0, { timeout: 15_000 }) // toast lasts ~10s
+    await page.reload()
+    await expect.poll(() => itemNames(team.orgId, id)).not.toContain('Gone For Good')
+    await page.locator('.opt-ed .summary').first().click()
+    const names = await page.locator('.opt-ed').first().locator('.iname')
+      .evaluateAll(els => els.map(e => (e as HTMLInputElement).value))
+    expect(names).not.toContain('Gone For Good')
+  })
+
   test('junk quote pricing is blocked while a named zero-dollar item is allowed', async ({ page }) => {
     await newQuote(page)
     await page.locator('.opt-ed .summary').first().click()
