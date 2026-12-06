@@ -8,7 +8,7 @@ import { computed, shallowRef } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
-import { deletePhoto, listPhotos, putPhoto, uploadedMissingFromState } from '~/utils/photoStore'
+import { deletePhoto, listPhotos, putPhoto, uploadedMissingFromState, uploadsToRequeue } from '~/utils/photoStore'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
 import { useStore } from './useStore'
 import { useSession } from './useSession'
@@ -37,6 +37,7 @@ const loadedOrg = shallowRef('')
 let loaded = false
 let loadOrg = ''
 let loadPromise: Promise<void> | null = null
+let loadGen = 0
 
 let storeRef: ReturnType<typeof useStore> | null = null
 let clientRef: SupabaseClient | null = null
@@ -88,6 +89,7 @@ async function ensureLoaded(orgId: string): Promise<void> {
   loaded = false
   records.value = []
   loadOrg = orgId
+  const gen = loadGen
   const run = (async () => {
     let rows: PhotoRecord[] = []
     try {
@@ -95,8 +97,8 @@ async function ensureLoaded(orgId: string): Promise<void> {
     } catch {
       rows = []
     }
-    // A newer company may have been opened while IndexedDB was reading.
-    if (loadedOrg.value !== orgId) return
+    // A newer company, or a lock handoff, may have started while IndexedDB was reading.
+    if (gen !== loadGen || loadedOrg.value !== orgId) return
     records.value = rows.filter((r) => r.orgId === orgId)
     loaded = true
     updateTimer()
@@ -131,10 +133,18 @@ export async function startPhotoSync(client: SupabaseClient, orgId: string) {
   installAutoPump()
   await ensureLoaded(orgId)
   if (!active || orgRef !== orgId || !storeRef) return
-  for (const record of records.value) {
+  const dead = storeRef.sync.tombstoneIds('photos')
+  for (const record of uploadsToRequeue(records.value, dead)) {
     if (!active) return
-    if (!uploadedMissingFromState([record], storeRef.state.photos).length || !record.path) continue
+    record.status = 'queued'
+    record.error = undefined
+    try { await putPhoto({ ...record }) } catch { /* memory is already queued; the pump retries */ }
+  }
+  for (const record of uploadedMissingFromState(records.value, storeRef.state.photos, dead)) {
+    if (!active || !storeRef || !record.path) return
     storeRef.addPhoto(metadataFor(record, record.path))
+    record.rowPending = false
+    try { await putPhoto({ ...record }) } catch { /* the row is in the store; the flag clears on the next save */ }
   }
   void pump()
 }
@@ -144,6 +154,10 @@ export function stopPhotoSync() {
   active = false
   pumpAgain = false
   stopTimer()
+  // Drop the cached queue so the next holder re-reads IndexedDB.
+  loadGen++
+  loaded = false
+  loadPromise = null
   if (autoInstalled && typeof window !== 'undefined') {
     window.removeEventListener('online', onOnline)
     autoInstalled = false
@@ -302,13 +316,20 @@ async function pump(): Promise<void> {
             })
             if (error) throw error
 
-            // This line must stay after a successful storage upload.
+            // This line must stay after a successful storage upload. rowPending
+            // marks "file stored, row not saved yet" so a later holder can adopt
+            // it without resurrecting a photo that was deleted on purpose.
             record.status = 'uploaded'
             record.path = path
+            record.rowPending = true
             record.error = undefined
             await putPhoto({ ...record })
             if (!stillThere()) await forget(path)
-            else if (active) store.addPhoto(metadataFor(record, path))
+            else if (active && storeRef) {
+              storeRef.addPhoto(metadataFor(record, path))
+              record.rowPending = false
+              try { await putPhoto({ ...record }) } catch { /* row is saved; the flag retries next launch */ }
+            }
           }
         } catch (e) {
           if (!stillThere()) {

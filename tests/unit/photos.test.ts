@@ -1,18 +1,34 @@
 import { describe, expect, it } from 'vitest'
-import { uploadedMissingFromState } from '../../app/utils/photoStore'
+import { uploadedMissingFromState, uploadsToRequeue } from '../../app/utils/photoStore'
 
-describe('uploaded photos missing from the store', () => {
-  const row = (id: string, status: string, path?: string) => ({ id, status, path })
+describe('photo handoff', () => {
+  const row = (id: string, status: string, extra: { path?: string, rowPending?: boolean } = {}) => ({ id, status, ...extra })
 
-  it('returns uploaded records that have a file but no store row', () => {
+  it('adopts only an uploaded file whose row was never saved', () => {
     const missing = uploadedMissingFromState(
-      [row('a', 'uploaded', 'org/job/a.jpg'), row('b', 'uploaded', 'org/job/b.jpg'), row('c', 'queued')],
-      [{ id: 'a' }],
+      [
+        row('a', 'uploaded', { path: 'org/job/a.jpg', rowPending: true }),
+        row('b', 'uploaded', { path: 'org/job/b.jpg' }),
+        row('c', 'uploaded', { path: 'org/job/c.jpg', rowPending: true }),
+        row('d', 'queued'),
+      ],
+      [{ id: 'c' }],
     )
-    expect(missing.map((r) => r.id)).toEqual(['b'])
+    expect(missing.map((r) => r.id)).toEqual(['a'])
   })
 
-  it('ignores an uploaded record with no storage path', () => {
-    expect(uploadedMissingFromState([row('a', 'uploaded')], [])).toEqual([])
+  it('does not re-add a deleted photo that is still in IndexedDB', () => {
+    const rows = [row('gone', 'uploaded', { path: 'org/job/gone.jpg' })]
+    expect(uploadedMissingFromState(rows, [])).toEqual([])
+    expect(uploadedMissingFromState(
+      [row('gone', 'uploaded', { path: 'org/job/gone.jpg', rowPending: true })],
+      [],
+      ['gone'],
+    )).toEqual([])
+  })
+
+  it('re-queues an upload that was in flight, except ids deleted here', () => {
+    const rows = [row('mid', 'uploading'), row('gone', 'uploading'), row('done', 'uploaded', { path: 'p', rowPending: true })]
+    expect(uploadsToRequeue(rows, ['gone']).map((r) => r.id)).toEqual(['mid'])
   })
 })

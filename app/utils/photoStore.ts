@@ -20,14 +20,36 @@ export interface PhotoRecord {
   createdAt: string
   status: PhotoUploadStatus
   error?: string
+  /**
+   * The file is in storage but the photos row was not saved yet (the tab lost
+   * the lock between the two). Cleared once the row is in the store. Uploaded
+   * records without this flag are kept for offline viewing and must not be
+   * re-added: a missing row can mean another device deleted the photo.
+   */
+  rowPending?: boolean
   /** The original file, exactly as picked. Never resized or recompressed. */
   blob: Blob
 }
 
-/** Uploaded files whose metadata row is missing from the store (the uploader lost the tab lock). */
-export function uploadedMissingFromState(rows: readonly { id: string, status: string, path?: string }[], photos: readonly { id: string }[]) {
+/**
+ * Uploads that finished in storage but never got a photos row. Skip anything
+ * already in the store or deleted here (a tombstone). An uploaded record with
+ * no rowPending flag is not adopted: the row may have been deleted on purpose.
+ */
+export function uploadedMissingFromState<T extends { id: string, status: string, path?: string, rowPending?: boolean }>(
+  rows: readonly T[],
+  photos: readonly { id: string }[],
+  tombstones: readonly string[] = [],
+): T[] {
   const have = new Set(photos.map((p) => p.id))
-  return rows.filter((r) => r.status === 'uploaded' && !!r.path && !have.has(r.id))
+  const dead = new Set(tombstones)
+  return rows.filter((r) => r.status === 'uploaded' && r.rowPending && !!r.path && !have.has(r.id) && !dead.has(r.id))
+}
+
+/** An upload was in flight when this tab lost the lock. Skip ids deleted here. */
+export function uploadsToRequeue<T extends { id: string, status: string }>(rows: readonly T[], tombstones: readonly string[] = []): T[] {
+  const dead = new Set(tombstones)
+  return rows.filter((r) => r.status === 'uploading' && !dead.has(r.id))
 }
 
 const DB_NAME = 'qm-photos'

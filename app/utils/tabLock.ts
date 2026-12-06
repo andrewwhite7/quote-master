@@ -52,6 +52,12 @@ let claimSeq = 0
 const leaderKey = (orgId: string) => `qm.${orgId}.leader`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/** True when this origin already holds or is waiting for the company lock. */
+export function lockIsHeldOrPending(snapshot: { held?: readonly { name?: string }[], pending?: readonly { name?: string }[] } | null | undefined, name: string) {
+  const rows = [...(snapshot?.held ?? []), ...(snapshot?.pending ?? [])]
+  return rows.some((l) => l.name === name)
+}
+
 export function holdsTabLock() {
   return !!hold
 }
@@ -145,6 +151,31 @@ export function claimTab(orgId: string, next: Hooks): Promise<boolean> {
   return claimChannel(orgId)
 }
 
+/**
+ * A request that hasn't been granted after a couple of seconds. Stay queued
+ * when this company lock is held or pending (including a suspended iOS tab).
+ * Fall back to the channel only when Web Locks can't be asked, or the query fails.
+ */
+async function fallbackIfLocksUnusable(name: string, ac: AbortController) {
+  if (hold || ac.signal.aborted || !wantedOrg) return
+  if (typeof navigator === 'undefined' || !navigator.locks?.query) {
+    ac.abort()
+    return
+  }
+  try {
+    const snap = await Promise.race([
+      navigator.locks.query(),
+      sleep(1000).then(() => { throw new Error('locks query hung') }),
+    ])
+    if (hold || ac.signal.aborted) return
+    if (lockIsHeldOrPending(snap, name)) return
+    // Query succeeded. A missing entry is not proof the lock is free: a live
+    // holder may not be listed. Stay on the pause screen.
+  } catch {
+    if (!hold && !ac.signal.aborted) ac.abort()
+  }
+}
+
 function queueLock(orgId: string): Promise<boolean> {
   const name = `qm-${orgId}`
   const ac = new AbortController()
@@ -161,18 +192,10 @@ function queueLock(orgId: string): Promise<boolean> {
     }
     // A free lock is granted in a task. If that doesn't happen, another tab
     // has it: show the pause, but stay queued (don't abort) so a close or
-    // "Use here" hands it over. If the request never settles and nobody
-    // answers, locks are stuck (some Safari builds): fall back to the channel.
+    // "Use here" hands it over. Fall back only when locks itself is unusable.
+    // A suspended holder (iOS) can't answer a ping, and still holds the lock.
     const pauseTimer = setTimeout(() => finish(false), 250)
-    const hungTimer = setTimeout(() => {
-      if (hold || ac.signal.aborted) return
-      sawOther = false
-      bus()?.postMessage({ type: 'who', org: orgId, id: tabId })
-      setTimeout(() => {
-        if (hold || ac.signal.aborted || sawOther) return
-        ac.abort()
-      }, 300)
-    }, 2000)
+    const hungTimer = setTimeout(() => { void fallbackIfLocksUnusable(name, ac) }, 2000)
     const clearWait = () => { clearTimeout(pauseTimer); clearTimeout(hungTimer) }
     let releaseFn = () => {}
     const released = new Promise<void>((r) => { releaseFn = r })

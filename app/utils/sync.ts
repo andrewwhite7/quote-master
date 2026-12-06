@@ -239,6 +239,11 @@ export class Sync {
     return ((this.meta.tomb ??= {})[table] ??= [])
   }
 
+  /** Ids deleted on this device that the server has not confirmed yet. */
+  tombstoneIds(table: Table): readonly string[] {
+    return this.meta.tomb?.[table] ?? []
+  }
+
   /**
    * True if this item differs from the copy last synced with the server, i.e.
    * it holds a local edit. False right after a pull rewrote it in place: a
@@ -735,6 +740,11 @@ export class Sync {
   }
 
   private saveMeta() {
+    // stop() does not cancel the request on browsers without AbortSignal.any
+    // (Safari before 17.4). The run can still reach here; writing the log
+    // after this tab was told to stop puts a stale log under the new holder's
+    // lists. Same after a sign-out wipe.
+    if (this.stopped) return
     // Data first, then the log that describes it, in the same turn. Two ways
     // they can disagree, and both lose data: the log ahead of the lists looks
     // like deletions; lists from this tab under a log another tab just wrote
