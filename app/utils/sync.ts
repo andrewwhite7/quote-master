@@ -319,6 +319,9 @@ export class Sync {
       if (!this.stopped && !this.pausing) this.scheduleRetry()
       return Promise.resolve()
     }
+    // The request may already be about to succeed. Without this, that pass
+    // ends idle, Save says "Saved", and scheduleRetry skips a dirty edit.
+    this.again = true
     if (!this.offlineAbort) {
       this.offlineAbort = true
       const current = this.ac

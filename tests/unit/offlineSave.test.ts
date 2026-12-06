@@ -115,4 +115,59 @@ describe('offline save', () => {
     expect(sync.hasLocalEdits('quotes', s.quotes[0]!)).toBe(true)
     sync.stop()
   })
+
+  it('an offline save during an in-flight upload keeps the offline notice and schedules a retry', async () => {
+    vi.useFakeTimers()
+    storage()
+    const s = state()
+    s.quotes[0]!.note = 'before'
+    let release: (value: unknown) => void = () => {}
+    let calls = 0
+    let held = false
+    const sync = new Sync({
+      from(table: string) {
+        calls += 1
+        const b: Record<string, unknown> = {}
+        const self = () => b
+        b.select = () => self()
+        b.eq = () => self()
+        b.order = () => self()
+        b.limit = () => self()
+        b.gte = () => self()
+        b.in = () => self()
+        b.abortSignal = () => self()
+        b.update = () => self()
+        let uploading = false
+        b.single = () => Promise.resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
+        b.upsert = () => { uploading = true; return self() }
+        b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => {
+          // The quote upload is already in flight, with a snapshot of the old note.
+          if (table === 'quotes' && uploading && !held) {
+            held = true
+            return new Promise((resolve) => { release = resolve }).then(res, rej)
+          }
+          return Promise.resolve({ data: [], error: null }).then(res, rej)
+        }
+        return b
+      },
+    } as unknown as SupabaseClient, 'off', true, s, 'qm.off.sync', () => {}, () => { mem.set('qm.off.quotes', JSON.stringify(s.quotes)) }, () => true)
+    const running = sync.run()
+    for (let i = 0; i < 20 && !held; i++) await vi.advanceTimersByTimeAsync(0)
+    expect(held).toBe(true)
+    s.quotes[0]!.note = 'offline note'
+    sync.persist()
+    net.onLine = false
+    const joined = sync.run()
+    release({ data: [{ id: 'q1', rev: 1 }], error: null })
+    await vi.advanceTimersByTimeAsync(0)
+    await running
+    await joined
+    expect(saveNotice(sync.status.state)).toBe(OFFLINE)
+    expect(sync.hasLocalEdits('quotes', s.quotes[0]!)).toBe(true)
+    const reads = calls
+    net.onLine = true
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(calls).toBeGreaterThan(reads)
+    sync.stop()
+  })
 })
