@@ -104,6 +104,7 @@ for (const width of [375, 768, 1280]) {
     await newQuote(page)
     await page.locator('.opt-ed .summary').first().click()
     await page.getByPlaceholder('e.g. Protect').fill('Bobs Premium Garage Door Piece of Mind package with everything included')
+    await page.getByRole('group', { name: 'Warranty' }).getByRole('button', { name: 'Custom…' }).click()
     await page.getByPlaceholder('e.g. 5-year spring warranty').fill('Lifetime on springs and rollers; 5-year on cables, drums and bearings; 1-year labor')
     const card = page.locator('.opt-ed').first()
     const m = await card.evaluate((c) => ({
