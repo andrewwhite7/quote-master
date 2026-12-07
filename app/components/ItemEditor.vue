@@ -82,7 +82,7 @@ function remove() {
         <template v-if="!hasVariants">
           <div class="grid2 prices">
             <label class="field"><span>Price</span><div class="money-in"><span>$</span><input :value="d.price" class="input" inputmode="decimal" @input="d.price = num(($event.target as HTMLInputElement).value) ?? 0"></div></label>
-            <label v-if="can.manage && state.settings.showMargins" class="field"><span>Your cost <em v-if="gm(d.price, d.cost) !== null" class="gm">{{ gm(d.price, d.cost) }}% GM</em></span><div class="money-in"><span>$</span><input :value="d.cost ?? ''" class="input" inputmode="decimal" placeholder="optional" @input="d.cost = num(($event.target as HTMLInputElement).value)"></div></label>
+            <label v-if="can.manage" class="field"><span>Your cost <em v-if="gm(d.price, d.cost) !== null" class="gm">{{ gm(d.price, d.cost) }}% GM</em></span><div class="money-in"><span>$</span><input :value="d.cost ?? ''" class="input" inputmode="decimal" placeholder="optional" @input="d.cost = num(($event.target as HTMLInputElement).value)"></div></label>
           </div>
         </template>
 
@@ -97,8 +97,8 @@ function remove() {
             <input v-model="v.name" class="input" placeholder="Option name, e.g. .225 x 2 x 30">
             <div class="v-nums">
               <div class="money-in"><span>$</span><input :value="v.price" class="input" inputmode="decimal" aria-label="Price" @input="v.price = num(($event.target as HTMLInputElement).value) ?? 0"></div>
-              <div v-if="can.manage && state.settings.showMargins" class="money-in cost"><span>$</span><input :value="v.cost ?? ''" class="input" inputmode="decimal" placeholder="cost" aria-label="Cost" @input="v.cost = num(($event.target as HTMLInputElement).value)"></div>
-              <span v-if="can.manage && state.settings.showMargins" class="gm-slot"><em v-if="gm(v.price, v.cost) !== null" class="gm">{{ gm(v.price, v.cost) }}%</em></span>
+              <div v-if="can.manage" class="money-in cost"><span>$</span><input :value="v.cost ?? ''" class="input" inputmode="decimal" placeholder="cost" aria-label="Cost" @input="v.cost = num(($event.target as HTMLInputElement).value)"></div>
+              <span v-if="can.manage" class="gm-slot"><em v-if="gm(v.price, v.cost) !== null" class="gm">{{ gm(v.price, v.cost) }}%</em></span>
               <UButton color="error" variant="ghost" size="xl" icon="i-lucide-x" aria-label="Remove option" @click="d.variants!.splice(i, 1)" />
             </div>
           </div>

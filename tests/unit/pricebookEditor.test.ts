@@ -42,10 +42,10 @@ async function renderEditor(manage: boolean, showMargins: boolean, variants: boo
 
 describe('pricebook editor cost visibility', () => {
   for (const variants of [false, true]) {
-    it(`shows costs only to managers with margins enabled (variants: ${variants})`, async () => {
+    it(`shows costs only to managers regardless of the margins setting (variants: ${variants})`, async () => {
       for (const [manage, showMargins] of [[true, true], [true, false], [false, true], [false, false]]) {
         const { html, item } = await renderEditor(manage!, showMargins!, variants)
-        const visible = manage && showMargins
+        const visible = manage
         expect(html.includes(variants ? 'aria-label="Cost"' : 'Your cost')).toBe(visible)
         expect(html.includes(variants ? '60%' : '60% GM')).toBe(visible)
         expect(html.includes('Delete item')).toBe(manage)
