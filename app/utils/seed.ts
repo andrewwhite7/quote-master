@@ -80,14 +80,6 @@ export const seedCatalog = (): CatalogItem[] => [
   { id: 'hw-cd', category: 'Repairs', name: 'Cable and Drum Labor', price: 130, cost: 27 },
   { id: 'hw-br', category: 'Repairs', name: 'Bearing Labor', price: 130, cost: 27 },
   { id: 'hw-bb', category: 'Repairs', name: 'Bottom Bracket Labor (Pair)', price: 110, cost: 22 },
-  // Andrew's settled prices (Dec 7, issue #113). Names match the quick-add chips (quickAddons.ts).
-  // Part costs are the midpoints/top of the ranges in the issue; the labor is the price.
-  { id: 'hw-orb', category: 'Repairs', name: 'Opener Reinforcement Bracket (ORB) - Installed', price: 149, cost: 19 },
-  { id: 'hw-bb-l', category: 'Repairs', name: 'Bottom Bracket Replacement - Single, Left', price: 149, cost: 15 },
-  { id: 'hw-bb-r', category: 'Repairs', name: 'Bottom Bracket Replacement - Single, Right', price: 149, cost: 15 },
-  { id: 'hw-tb', category: 'Repairs', name: 'Top Bracket Replacement - Single', price: 49, cost: 10 },
-  // Cost not confirmed yet: enter it in Pricebook so margins show.
-  { id: 'hw-roll-add', category: 'Repairs', name: 'Rollers - Add-On', description: 'Set of rollers replaced during this visit.', price: 299 },
   { id: 'hw-ta', category: 'Repairs', name: 'Track Adjustment / Realign', price: 145, cost: 31 },
   { id: 'hw-ws', category: 'Repairs', name: 'Weatherseal Labor', price: 85, cost: 18 },
 
