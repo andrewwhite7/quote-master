@@ -1,14 +1,22 @@
 // QA sign-in (/qa-login): passphrase → signed in to the QA test company, no
 // inbox. The flag-off case (the route isn't there at all) is checked by
 // curl in the release notes, since the test server runs with it on.
+//
+// The QA account is throwaway: e2e/qa-account.setup.ts (Playwright globalSetup)
+// creates one QA company, user and owner membership per run, with the email in
+// E2E_QA_EMAIL, which playwright.config.ts also gives the web server. It is
+// deleted when the run ends. The real /qa-login code path and real rows are
+// used; the shared QA Sandbox company is never read.
 import { createClient } from '@supabase/supabase-js'
 import { test, expect, admin } from './fixtures'
 
 const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
-// These are the only tests that sign into the shared QA Sandbox company.
-// Keep them in one worker so two sign-ins never run at the same time.
-test.describe.configure({ mode: 'serial' })
 test.use({ signedIn: false })
+// One QA account per run and the server takes one QA_LOGIN_EMAIL, so run these
+// in order in one worker: two sign-ins for the same user never overlap.
+test.describe.configure({ mode: 'serial' })
+
+const QA_EMAIL = process.env.E2E_QA_EMAIL!
 
 test('QA passphrase signs in to the QA company in under 10 seconds, no email', async ({ page }) => {
   const started = Date.now()
@@ -20,7 +28,7 @@ test('QA passphrase signs in to the QA company in under 10 seconds, no email', a
   expect(Date.now() - started).toBeLessThan(10_000)
   // Signed in as the QA owner, inside the QA company only.
   const m = await page.evaluate(() => JSON.parse(localStorage.getItem('qm.membership') || 'null'))
-  expect(m).toMatchObject({ email: 'truesafegaragedoors+qa@gmail.com', role: 'owner' })
+  expect(m).toMatchObject({ email: QA_EMAIL, role: 'owner' })
   const { data: org } = await admin.from('organizations').select('name, qa_sandbox').eq('id', m.orgId).single()
   expect(org).toMatchObject({ qa_sandbox: true })
   expect(org!.name).not.toMatch(/^TrueSafe Garage Door Repair$/)

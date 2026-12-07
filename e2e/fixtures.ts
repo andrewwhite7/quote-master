@@ -8,10 +8,9 @@
 // The company and its accounts are deleted when the worker finishes.
 // Sign-in emails are never sent: the "send code" request is answered by the
 // test, and the real code comes from Supabase's admin API.
-// The QA sign-in spec is the only one that uses the shared QA Sandbox company,
-// and those tests run one at a time. Every other test stays on its worker's
-// throwaway company on the dev project, so parallel workers never share
-// quotes, payments, or invoice totals. Never production.
+// The qa-login spec uses its own throwaway QA company and user per run, made
+// in e2e/qa-account.setup.ts. No test uses the shared QA Sandbox company.
+// Never production.
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { mkdirSync } from 'node:fs'
