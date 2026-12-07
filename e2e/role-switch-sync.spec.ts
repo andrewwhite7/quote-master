@@ -72,6 +72,6 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   // The person is told the edit was dropped. Checked after the server asserts so
   // those always run. Filtered to visible so the hidden role="alert" copy of the
   // text doesn't cause a strict-mode violation and DOM order doesn't matter.
-  await expect(page.getByText(/from your tech role/).filter({ visible: true })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('region', { name: /Notifications/ }).getByText(/Couldn't upload/)).toBeVisible({ timeout: 10_000 })
   await ctx.close()
 })
