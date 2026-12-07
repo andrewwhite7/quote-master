@@ -185,11 +185,8 @@ test('a save that lands during this device’s upload isn’t overwritten', asyn
   })
   await page.reload()
   await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Race Check')
-  // The merge base lives in memory only (sync.ts), so the reload dropped it
-  // and an edit with no base keeps this device's copy whole. Upload once more
-  // so the app learns the server copy again before the race is set up.
-  await page.getByPlaceholder('469-555-0100').fill('972-555-0100')
-  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.phone, { timeout: 20_000 }).toBe('972-555-0100')
+  // The merge base is saved with the sync log, so the reload kept it. Let the
+  // app settle on the server copy before the race is set up.
   await page.waitForTimeout(2500)
   // The next upload of this quote waits until another device has saved a
   // change to it, then goes out based on the copy from before that change.
@@ -207,4 +204,33 @@ test('a save that lands during this device’s upload isn’t overwritten', asyn
   expect(raced).toBe(true)
   expect((await dbQuote(team.orgId, id))!.data.note).toBe('Saved on the other device')
   await expect(page.getByPlaceholder(/What I found today/)).toHaveValue('Saved on the other device')
+})
+
+test('an edit made before an app restart still merges with another device’s edit', async ({ page, browser, team }, info) => {
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Restart Merge')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Restart Merge')
+  await page.waitForTimeout(2500)
+
+  // Device A edits with no signal, then the app is closed and reopened.
+  await skipServiceWorker(page)
+  await page.context().setOffline(true)
+  await page.getByPlaceholder('469-555-0100').fill('214-555-0123')
+  await page.waitForTimeout(500)
+
+  // Device B saves a different field of the same quote meanwhile.
+  const other = await newDevice(browser, team.statePath, use)
+  await other.goto(`/q/${id}`)
+  await expect(other.getByPlaceholder('Jane Smith')).toHaveValue('Restart Merge')
+  await other.getByPlaceholder(/What I found today/).fill('Note from device B')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note).toBe('Note from device B')
+
+  // Restart A (the page is reloaded with no memory), then signal returns.
+  await page.context().setOffline(false)
+  await page.reload()
+  await expect(page.getByPlaceholder('469-555-0100')).toHaveValue('214-555-0123')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.customer.phone, { timeout: 20_000 }).toBe('214-555-0123')
+  expect((await dbQuote(team.orgId, id))!.data.note).toBe('Note from device B')
+  await expect(page.getByPlaceholder(/What I found today/)).toHaveValue('Note from device B')
 })

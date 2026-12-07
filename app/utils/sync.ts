@@ -64,6 +64,12 @@ interface Meta {
   tomb?: Partial<Record<Table, string[]>>
   /** The server revision each quote/job/invoice copy here is based on. */
   rev?: Partial<Record<Table, Record<string, number>>>
+  /**
+   * The server copy (JSON) each quote/job/invoice here is based on: the common
+   * starting point when two devices' changes are combined. Kept with the log so
+   * it survives an app restart.
+   */
+  base?: Partial<Record<Table, Record<string, string>>>
 }
 
 const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos']
@@ -219,6 +225,11 @@ function traceAlways(step: string) {
   if (trace.length > TRACE_CAP) trace.splice(0, trace.length - TRACE_CAP)
 }
 
+function splitKey(key: string): [Table, string] {
+  const i = key.indexOf(':')
+  return [key.slice(0, i) as Table, key.slice(i + 1)]
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
   private meta: Meta
@@ -237,12 +248,22 @@ export class Sync {
   private offlineAbort = false
   /** Set when a pull or push does not finish, so the next Save can toast without waiting. */
   private fetchFailedAt = 0
-  /**
-   * The server copy each record here is based on, as JSON: the common
-   * starting point when two devices' changes are combined. Memory only; after
-   * a restart an edited record with no base keeps this device's copy whole.
-   */
-  private bases = new Map<string, string>()
+  /** Merge bases live in `meta.base`, so they are saved with the log and survive a restart. */
+  private bases = {
+    get: (key: string) => {
+      const [table, id] = splitKey(key)
+      return this.meta.base?.[table]?.[id]
+    },
+    set: (key: string, json: string) => {
+      const [table, id] = splitKey(key)
+      this.meta.base ??= {}
+      ;(this.meta.base[table] ??= {})[id] = json
+    },
+    delete: (key: string) => {
+      const [table, id] = splitKey(key)
+      if (this.meta.base?.[table]) delete this.meta.base[table]![id]
+    },
+  }
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -941,10 +962,11 @@ export class Sync {
         // Devices that synced before revisions: download quotes, jobs and
         // invoices once more to learn each one's revision.
         if (!m.rev) { m.rev = {}; for (const t of REV) delete m.lastPull[t] }
+        if (!m.base) m.base = {}
         return m
       }
     } catch { /* fall through */ }
-    return { first: true, lastPull: {}, rev: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }, settings: '' }
+    return { first: true, lastPull: {}, rev: {}, base: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }, settings: '' }
   }
 
   private saveMeta() {
