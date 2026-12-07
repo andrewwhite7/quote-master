@@ -1,6 +1,11 @@
 // QA sign-in (/qa-login): passphrase → signed in to the QA test company, no
 // inbox. The flag-off case (the route isn't there at all) is checked by
 // curl in the release notes, since the test server runs with it on.
+//
+// The QA account here is throwaway: each run creates its own QA company, user
+// and owner membership (email in E2E_QA_EMAIL, which playwright.config.ts also
+// gives the web server), and deletes them afterwards. The real /qa-login code
+// path and real rows are used; the shared QA Sandbox company is never read.
 import { createClient } from '@supabase/supabase-js'
 import { test, expect, admin } from './fixtures'
 
@@ -9,6 +14,41 @@ const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
 // Keep them in one worker so two sign-ins never run at the same time.
 test.describe.configure({ mode: 'serial' })
 test.use({ signedIn: false })
+test.describe.configure({ mode: 'serial' })
+
+const QA_EMAIL = process.env.E2E_QA_EMAIL!
+const RUN_ID = QA_EMAIL.split('@')[0]!.replace('e2e-qa-', '')
+let qaOrgId = ''
+let qaUserId = ''
+
+async function removeStale() {
+  const cutoff = Date.now() - 3 * 3600_000
+  const { data: orgs } = await admin.from('organizations').select('id, created_at').like('name', 'E2E QA Sandbox %').lt('created_at', new Date(cutoff).toISOString())
+  for (const o of orgs ?? []) await admin.from('organizations').delete().eq('id', o.id)
+  const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 })
+  for (const u of list?.users ?? []) {
+    if (u.email?.startsWith('e2e-qa-') && u.email.endsWith('@example.com') && new Date(u.created_at).getTime() < cutoff) await admin.auth.admin.deleteUser(u.id)
+  }
+}
+
+test.beforeAll(async () => {
+  expect(QA_EMAIL).toMatch(/^e2e-qa-.+@example\.com$/)
+  const { data: org, error: e1 } = await admin.from('organizations')
+    .insert({ name: `E2E QA Sandbox ${RUN_ID}`, qa_sandbox: true }).select('id').single()
+  if (e1) throw e1
+  qaOrgId = org.id
+  const { data: u, error: e2 } = await admin.auth.admin.createUser({ email: QA_EMAIL, email_confirm: true })
+  if (e2) throw e2
+  qaUserId = u.user.id
+  const { error: e3 } = await admin.from('members').insert({ org_id: qaOrgId, user_id: qaUserId, role: 'owner', email: QA_EMAIL, active: true })
+  if (e3) throw e3
+})
+
+test.afterAll(async () => {
+  if (qaOrgId) await admin.from('organizations').delete().eq('id', qaOrgId) // cascades to members
+  if (qaUserId) await admin.auth.admin.deleteUser(qaUserId)
+  await removeStale().catch(() => {})
+})
 
 test('QA passphrase signs in to the QA company in under 10 seconds, no email', async ({ page }) => {
   const started = Date.now()
@@ -20,7 +60,7 @@ test('QA passphrase signs in to the QA company in under 10 seconds, no email', a
   expect(Date.now() - started).toBeLessThan(10_000)
   // Signed in as the QA owner, inside the QA company only.
   const m = await page.evaluate(() => JSON.parse(localStorage.getItem('qm.membership') || 'null'))
-  expect(m).toMatchObject({ email: 'truesafegaragedoors+qa@gmail.com', role: 'owner' })
+  expect(m).toMatchObject({ email: QA_EMAIL, role: 'owner' })
   const { data: org } = await admin.from('organizations').select('name, qa_sandbox').eq('id', m.orgId).single()
   expect(org).toMatchObject({ qa_sandbox: true })
   expect(org!.name).not.toMatch(/^TrueSafe Garage Door Repair$/)

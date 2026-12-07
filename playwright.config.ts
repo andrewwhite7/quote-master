@@ -31,6 +31,10 @@ const PORT = 3456
 const STRIPE_PORT = 3457
 const STRIPE_WEBHOOK_SECRET = 'whsec_e2e_local_only'
 export const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
+// One throwaway QA account per run, so qa-login.spec.ts never reads the shared
+// QA Sandbox rows. Set before workers start so they inherit it (??= keeps the
+// value when this file is loaded again inside a worker).
+process.env.E2E_QA_EMAIL ??= `e2e-qa-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`
 
 function webkitSupported() {
   if (process.platform !== 'darwin') return true
@@ -93,7 +97,7 @@ export default defineConfig({
         // QA sign-in route on, with a passphrase that only exists here.
         QA_LOGIN_ENABLED: 'true',
         QA_LOGIN_SECRET: QA_SECRET,
-        QA_LOGIN_EMAIL: 'truesafegaragedoors+qa@gmail.com',
+        QA_LOGIN_EMAIL: process.env.E2E_QA_EMAIL,
         // Dev quick login stays off here, same as production: /dev-login is a 404.
         DEV_QUICK_LOGIN_ENABLED: 'false',
       },
