@@ -91,6 +91,81 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   await ctx.close()
 })
 
+test('server keeps tech uploads at office prices and refuses tech approvals without a signature', async ({ page, team }, info) => {
+  const qid = await savedQuote(page, team.orgId, `Tech Server ${rand()}`)
+  const tech = await createUser(team, 'tech', `tech-srv-${info.workerIndex}-${rand()}`)
+  const client = await techClientFor(tech.email)
+  const rows = (await client.rpc('tech_quote_rows', { p_org_id: team.orgId, p_since: null })).data!
+  const safe = rows.find((r: { id: string }) => r.id === qid)!
+  const upsert = (data: unknown, id = qid, number = safe.number) =>
+    client.rpc('tech_upsert_quote', { p_org_id: team.orgId, p_id: id, p_number: number, p_data: data })
+  // 1. Lowering an existing line's price (and a half quantity) doesn't stick.
+  const edited = structuredClone(safe.data)
+  edited.options[0].items[0].price = 749
+  edited.options[0].items[0].qty = 0.5
+  edited.addOns[0].price = 1
+  edited.note = 'tech edit'
+  expect((await upsert(edited)).error).toBeNull()
+  let saved = (await dbQuote(team.orgId, qid))!.data
+  expect(saved.note).toBe('tech edit')
+  expect(saved.options[0].items[0]).toMatchObject({ price: 799, qty: 1 })
+  expect(saved.addOns[0].price).toBe(safe.data.addOns[0].price)
+  expect(JSON.stringify(saved)).toContain('"cost"') // private costs still kept
+  // 2. A duplicated option (new line ids, same office prices) is fine.
+  const dup = structuredClone(saved)
+  dup.options.push({ ...structuredClone(dup.options[1]), id: `dup-${rand()}`, items: dup.options[1].items.map((i: object) => ({ ...i, id: `dupi-${rand()}` })) })
+  expect((await upsert(dup)).error).toBeNull()
+  saved = (await dbQuote(team.orgId, qid))!.data
+  expect(saved.options.at(-1).items[0].price).toBe(1149)
+  // 3. A new freeform line with a made-up price is refused.
+  const custom = structuredClone(saved)
+  custom.options[0].items.push({ id: `c-${rand()}`, name: `Made up ${rand()}`, qty: 1, price: -200 })
+  const refused = await upsert(custom)
+  expect(refused.error?.message).toMatch(/Only owners and admins can set prices/)
+  // 4. A pricebook line at a lowered price is put back to the pricebook price.
+  const fromBook = structuredClone(saved)
+  fromBook.options[0].items.push({ ...structuredClone(saved.options[1].items[0]), id: `pb-${rand()}`, price: 5 })
+  expect((await upsert(fromBook)).error).toBeNull()
+  saved = (await dbQuote(team.orgId, qid))!.data
+  expect(saved.options[0].items.at(-1).price).toBe(1149)
+  // 6. Never reduce a total: office lines, options and extras can't be removed
+  // or cut down. What the tech added themselves, they can.
+  const up = structuredClone(saved)
+  up.options[1].items[0].qty = 3
+  expect((await upsert(up)).error).toBeNull()
+  const own = { ...structuredClone(saved.options[1].items[0]), id: `own-${rand()}`, qty: 2, addedBy: tech.id }
+  delete own.cost
+  const cut = structuredClone((await dbQuote(team.orgId, qid))!.data)
+  const officeLine = cut.options[0].items[0].id
+  const officeOption = cut.options[2].id
+  cut.options[0].items = cut.options[0].items.slice(1) // remove an office line
+  cut.options[1].items[0].qty = 1 // lower an office quantity
+  cut.options.splice(2, 1) // remove an office option
+  cut.addOns = [] // remove the office extra
+  cut.options[1].items.push(own)
+  expect((await upsert(cut)).error).toBeNull()
+  saved = (await dbQuote(team.orgId, qid))!.data
+  expect(saved.options[0].items.map((i: { id: string }) => i.id)).toContain(officeLine)
+  expect(saved.options[1].items[0].qty).toBe(3)
+  expect(saved.options.map((o: { id: string }) => o.id)).toContain(officeOption)
+  expect(saved.addOns.length).toBe(safe.data.addOns.length)
+  expect(saved.options[1].items.find((i: { id: string }) => i.id === own.id)).toMatchObject({ qty: 2, addedBy: tech.id })
+  const undo = structuredClone(saved)
+  undo.options[1].items = undo.options[1].items.filter((i: { id: string }) => i.id !== own.id)
+  expect((await upsert(undo)).error).toBeNull()
+  saved = (await dbQuote(team.orgId, qid))!.data
+  expect(saved.options[1].items.some((i: { id: string }) => i.id === own.id)).toBe(false)
+  // 5. No mark-approved for techs: an unsigned approval or a bare status flip is dropped.
+  const marked = structuredClone(saved)
+  marked.status = 'approved'
+  marked.approval = { optionId: saved.options[0].id, addOnIds: [], total: 1, signedName: 'X', at: new Date().toISOString(), via: 'owner' }
+  expect((await upsert(marked)).error).toBeNull()
+  saved = (await dbQuote(team.orgId, qid))!.data
+  expect(saved.approval).toBeUndefined()
+  expect(saved.status).not.toBe('approved')
+  expect((await jobsFor(team.orgId, qid)).length).toBe(0)
+})
+
 test('people outside the company — never on it, or a removed tech — can’t read, save or delete its quotes and jobs', async ({ page, team }, info) => {
   const name = `Outsider Check ${rand()}`
   const qid = await savedQuote(page, team.orgId, name)
