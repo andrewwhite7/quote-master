@@ -21,8 +21,13 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   const tech = await createUser(team, 'tech', `tech-switch-${info.workerIndex}`)
   const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
   const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
+  // signIn() installs an init script that no-ops service worker registration on
+  // its page. Sign in on a throwaway page, then work on a fresh page in the same
+  // context (the session is per context) so the service worker can register.
+  const login = await ctx.newPage()
+  await signIn(login, tech.email)
+  await login.close()
   const page = await ctx.newPage()
-  await signIn(page, tech.email)
   await page.goto(`/jobs/${jobId}`)
   await expect(async () => { await page.reload(); await expect(page.getByTestId('job-status')).toBeVisible({ timeout: 2000 }) }).toPass({ timeout: 20_000 })
 
@@ -65,8 +70,8 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   expect(after.rev).toBe(reassigned.rev)
 
   // The person is told the edit was dropped. Checked after the server asserts so
-  // those always run. .first() because the toast text also sits in a hidden
-  // role="alert" span.
-  await expect(page.getByText(/from your tech role/).first()).toBeVisible({ timeout: 10_000 })
+  // those always run. Filtered to visible so the hidden role="alert" copy of the
+  // text doesn't cause a strict-mode violation and DOM order doesn't matter.
+  await expect(page.getByText(/from your tech role/).filter({ visible: true })).toBeVisible({ timeout: 10_000 })
   await ctx.close()
 })
