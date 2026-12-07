@@ -3,14 +3,14 @@
   <UApp v-else :toaster="toaster">
     <UpdateBanner />
     <NuxtLayout>
-      <NuxtPage />
+      <NuxtPage :page-key="String(storeGen)" />
     </NuxtLayout>
   </UApp>
 </template>
 
 <script setup lang="ts">
 import { otherTab } from '~/utils/tabLock'
-import { syncNotice } from '~/composables/useStore'
+import { syncNotice, storeGen } from '~/composables/useStore'
 const appToast = useAppToast()
 watch(syncNotice, (message) => {
   if (!message) return
