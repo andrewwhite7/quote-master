@@ -66,12 +66,31 @@ interface Meta {
   tomb?: Partial<Record<Table, string[]>>
   /** The server revision each quote/job/invoice copy here is based on. */
   rev?: Partial<Record<Table, Record<string, number>>>
+  /** The role this sync log was last used under. */
+  role?: 'tech' | 'manager'
+  /**
+   * Quote and job ids whose unsynced edits were captured while this account was
+   * a tech (prices zeroed, costs removed, assignment as the tech saw it). After
+   * a switch to owner/admin they must never go up the owner path: that would
+   * overwrite the server's prices and assignment. They are never uploaded; the
+   * server copy replaces them on the next pull.
+   */
+  techCaptured?: Partial<Record<'quotes' | 'jobs', string[]>>
+  /**
+   * Tables whose local copies may still be sanitized tech copies (set on a
+   * tech -> owner/admin switch). `push` skips them until a full pull has
+   * merged, and an edit made in that window is parked and replaced by the
+   * server row, so $0 prices and missing costs can never be uploaded.
+   */
+  refresh?: Table[]
   /**
    * New warranty ids the server refused (42501). Survives reload. Cleared
    * when that job is edited, or when a pull brings the row back.
    */
   refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean }>
 }
+
+const PAGE = 1000
 
 const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos', 'warranties']
 /** Pull/push order: what others refer to goes first. */
@@ -259,6 +278,7 @@ export class Sync {
    * a restart an edited record with no base keeps this device's copy whole.
    */
   private bases = new Map<string, string>()
+  private dropped: Array<{ name: string, deleted: boolean }> = []
   private timer: ReturnType<typeof setTimeout> | undefined
   /** Warranty ids the server refused during the table being uploaded now. */
   private refusedThisPush = new Set<string>()
@@ -280,8 +300,11 @@ export class Sync {
     private writable: () => boolean = () => true,
     /** A warranty write the server refused. Other uploads still go through. */
     private notice: (text: string) => void = () => {},
+    /** Tell the person something happened that they would otherwise not see. */
+    private notify: (message: string) => void = () => {},
   ) {
     this.meta = this.readMeta()
+    this.tagCapturedRole()
     if (!this.canManage) {
       sanitizeTechState(this.s)
       // Devices that previously received raw rows must replace them with the
@@ -291,6 +314,42 @@ export class Sync {
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
     for (const table of ALL) this.remember(table)
+  }
+
+  /**
+   * Remember which role the queued edits were made under. Coming back as an
+   * owner/admin to a log last used by a tech, every unsynced quote or job is a
+   * tech copy (sanitized), so it is tagged and kept off the owner upload path.
+   */
+  private tagCapturedRole() {
+    const was = this.meta.role
+    this.meta.role = this.canManage ? 'manager' : 'tech'
+    if (!this.canManage || was !== 'tech') return
+    // Every copy on this device is a sanitized tech copy ($0 prices, no costs,
+    // no invoiceId), including ones nobody edited. Pull everything again so the
+    // server rows replace them before any owner edit can upload one.
+    const stale = ['quotes', 'jobs', 'catalog_items', 'templates', 'invoices', 'warranties'] as const
+    for (const table of stale) delete this.meta.lastPull[table]
+    // Saved with the log: until the full pull has merged, `push` skips these.
+    this.meta.refresh = [...new Set([...(this.meta.refresh ?? []), ...stale])]
+    for (const table of ['quotes', 'jobs'] as const) {
+      const tagged = (this.meta.techCaptured ??= {})[table] ??= []
+      for (const x of this.list(table) as Item[]) {
+        // Records the tech created here have no server row to overwrite: they
+        // upload through the owner path like any new record.
+        const known = this.meta.synced[table][x.id] !== undefined || this.meta.rev?.[table]?.[x.id] !== undefined
+        if (known && this.meta.synced[table][x.id] !== this.fpOf(x) && !tagged.includes(x.id)) tagged.push(x.id)
+      }
+    }
+  }
+
+  private isTechCaptured(table: Table, id: string, local?: Item) {
+    if (!this.canManage) return false
+    if ((this.meta.techCaptured as Partial<Record<Table, string[]>> | undefined)?.[table]?.includes(id)) return true
+    // An owner edit made before the post-switch pull landed is built on a
+    // sanitized copy: treat it like a tech-captured one.
+    const base = this.meta.synced[table]?.[id]
+    return !!local && !!this.meta.refresh?.includes(table) && base !== undefined && base !== this.fpOf(local)
   }
 
   /**
@@ -636,11 +695,22 @@ export class Sync {
         rows = (result.data ?? []) as typeof rows
         error = result.error
       } else {
-        let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(this.limit())
-        if (overlap) query = query.gte('updated_at', overlap)
-        const result = await query
-        rows = (result.data ?? []) as typeof rows
-        error = result.error
+        const page = (from: number) => {
+          let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').order('id').abortSignal(this.limit())
+          if (overlap) query = query.gte('updated_at', overlap)
+          return from === 0 ? query.limit(PAGE) : query.range(from, from + PAGE - 1)
+        }
+        // Page past the row cap so a full pull can't leave stale copies behind.
+        rows = []
+        error = null
+        for (let from = 0; ; from += PAGE) {
+          const result = await page(from)
+          if (result.error) { error = result.error; break }
+          const got = (result.data ?? []) as typeof rows
+          rows.push(...got)
+          if (got.length < PAGE) break
+          if (!this.gate()) return
+        }
       }
       if (error) throw error
       if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
@@ -648,6 +718,9 @@ export class Sync {
       const last = rows.at(-1)?.updated_at
       if (last) this.meta.lastPull[table] = last
     }
+
+    // Every table has been merged: local copies are server copies again.
+    delete this.meta.refresh
 
     if (first) {
       // Brand-new company with nothing in it: owner/admin starts from the
@@ -664,6 +737,7 @@ export class Sync {
     }
     if (!this.gate()) return
     this.saveMeta()
+    this.announceDropped()
   }
 
   private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>, first: boolean) {
@@ -686,6 +760,7 @@ export class Sync {
       const dirty = !!local && !first && this.isDirty(table, local)
       if (table === 'warranties') delete this.meta.refusedWarranties?.[row.id]
       if (row.deleted) {
+        if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
         // Brought back here after the deletion reached the server (Undo):
@@ -719,6 +794,8 @@ export class Sync {
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
       if (!local && !forced && (this.tombs(table).includes(row.id) || (!first && synced[row.id]))) continue
       const data = { ...row.data, id: row.id } as Item
+      // JSON clone, not structuredClone: `local` is a Vue reactive proxy, which structuredClone rejects (DataCloneError) and aborts the whole pull.
+      if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local ? JSON.parse(JSON.stringify(local)) as Item : undefined, false)
       if (local) {
         // Update the existing object in place rather than swapping it: screens
         // that are open (e.g. the option editor) hold references into it, and
@@ -755,6 +832,8 @@ export class Sync {
       this.refusedThisPush = new Set()
       if (!this.gate()) return
       if (managerOnly(table) && !this.canManage) continue
+      // Local copies may still be sanitized tech copies until the full pull merges.
+      if (this.meta.refresh?.includes(table)) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
       const dirty = list.filter((x) => this.isDirty(table, x))
@@ -988,11 +1067,50 @@ export class Sync {
     this.bases.delete(`${table}:${id}`)
   }
 
+  /**
+   * Replace a tech-captured copy with the server row. The discarded copy is
+   * parked in storage (`<log>.parked`) so it can be recovered; the person is
+   * told which record, once per pull (see announceDropped).
+   */
+  private dropTechCopy(table: 'quotes' | 'jobs' | Table, id: string, local: Item | undefined, deleted: boolean) {
+    const ids = this.meta.techCaptured?.[table as 'quotes' | 'jobs']
+    const i = ids?.indexOf(id) ?? -1
+    if (i >= 0) ids!.splice(i, 1)
+    if (table === 'jobs') this.rollbackJobWarranty(id)
+    if (!local) return
+    try {
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
+      parked.push({ table, id, at: new Date().toISOString(), data: local })
+      localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
+    } catch { /* storage full: the toast still tells them */ }
+    const q = local as unknown as { number?: number, customer?: { name?: string }, scheduledDate?: string, serviceAddress?: string }
+    const who = q.customer?.name?.trim()
+    const name = table === 'warranties' ? 'A warranty' : table === 'quotes'
+      ? `Quote ${q.number ?? ''}${who ? ` for ${who}` : ''}`.trim()
+      : `Job for ${who || q.serviceAddress?.trim() || q.scheduledDate || 'an unnamed customer'}`
+    this.dropped.push({ name, deleted })
+  }
+
+  private announceDropped() {
+    if (!this.dropped.length) return
+    const names = this.dropped.map((d) => d.name)
+    const shown = names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(' and ')
+    const many = names.length > 1
+    const allDeleted = this.dropped.every((d) => d.deleted)
+    const kept = allDeleted ? `The office deleted ${many ? 'them' : 'it'}.`
+      : this.dropped.some((d) => d.deleted) ? 'Office copies were kept; deleted ones were removed.'
+        : `The office ${many ? 'copies were' : 'copy was'} kept.`
+    this.dropped = []
+    this.notify(`Couldn't upload ${names.length > 1 ? 'changes' : 'a change'} from your tech role: ${shown}. ${kept}`)
+  }
+
   private fpOf(x: Item) {
     return fp(JSON.stringify(x))
   }
 
   private isDirty(table: Table, x: Item) {
+    if (this.isTechCaptured(table, x.id, x)) return false
     return this.meta.synced[table][x.id] !== this.fpOf(x)
   }
 
@@ -1103,6 +1221,30 @@ export class Sync {
   }
 
   /**
+   * Undo what completing a job locally generated: its never-uploaded warranty,
+   * and the supersede marks it put on older coverage.
+   */
+  private rollbackJobWarranty(id: string) {
+    const wid = warrantyIdForJob(id)
+    const list = this.s.warranties
+    const wi = list.findIndex((w) => w.id === wid)
+    if (wi >= 0 && this.meta.synced.warranties[wid] === undefined) {
+      list.splice(wi, 1)
+      this.forgetRev('warranties', wid)
+      this.bases.delete(`warranties:${wid}`)
+      this.remember('warranties')
+    }
+    for (const w of list) {
+      for (const c of w.components ?? []) {
+        if (c.supersededByJobId === id) {
+          delete c.supersededAt
+          delete c.supersededByJobId
+        }
+      }
+    }
+  }
+
+  /**
    * A tech job write the server refused for permission (42501): the job is
    * not, or is no longer, this tech's to see. Techs have no SELECT on jobs,
    * so there is no server copy to roll back to: the job is removed from this
@@ -1120,25 +1262,7 @@ export class Sync {
     this.forgetRev('jobs', id)
     this.bases.delete(`jobs:${id}`)
     this.remember('jobs')
-    // Warranty coverage this device made from the rolled-back completion.
-    const wid = warrantyIdForJob(id)
-    const list = this.s.warranties
-    const wi = list.findIndex((w) => w.id === wid)
-    if (wi >= 0 && this.meta.synced.warranties[wid] === undefined) {
-      list.splice(wi, 1)
-      this.forgetRev('warranties', wid)
-      this.bases.delete(`warranties:${wid}`)
-      this.remember('warranties')
-    }
-    // Older coverage this device marked superseded by that job.
-    for (const w of list) {
-      for (const c of w.components ?? []) {
-        if (c.supersededByJobId === id) {
-          delete c.supersededAt
-          delete c.supersededByJobId
-        }
-      }
-    }
+    this.rollbackJobWarranty(id)
     if (!this.toldJobRefusal.has(id)) {
       this.toldJobRefusal.add(id)
       this.notice("Job reassigned. Your offline changes weren't saved.")

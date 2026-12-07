@@ -137,6 +137,15 @@ function read<T>(key: string): T | null {
  * briefly see wrong money totals. Screens that show money wait for it.
  */
 const confirmed = ref(true)
+/** A message from sync that the person has to see (app.vue shows it as a toast). */
+export const syncNotice = ref('')
+/** Bumped each time a new store state is built; app.vue keys the page on it. */
+export const storeGen = ref(0)
+// Suspected (not confirmed): two Sync instances can start on one reload (role
+// change) and both report the same dropped copy; show it once. The cause is
+// unverified, so this dedupes the symptom rather than fixing it.
+let lastNotice = ''
+let lastNoticeAt = 0
 
 function ensureLife() {
   if (lifeHooked || typeof window === 'undefined') return
@@ -247,6 +256,10 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
   })
   state = s
+  // A screen that is already open holds the previous state object (it grabbed
+  // it from useStore() when it mounted). Bumping this re-mounts the page so it
+  // reads the new one instead of editing a detached copy that never syncs.
+  storeGen.value++
 
   migrateWarranties(s)
   // The company's brand color, now and whenever it syncs from another device.
@@ -267,7 +280,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll, writable, (text) => toast.show(text))
+  }, saveAll, writable, (text) => toast.show(text), (message) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) syncNotice.value = message; lastNotice = message; lastNoticeAt = Date.now() })
   bindWrites({
     syncRun: () => sync?.run(),
     persist: () => sync?.persist(),
