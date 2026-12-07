@@ -159,7 +159,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
 </script>
 
 <template>
-  <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
+  <div class="page settings-page" style="padding-top:calc(var(--safe-top) + 16px)">
     <h1 class="large-title">Settings</h1>
 
     <h2 class="sec">Account</h2>
@@ -278,7 +278,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
             </div>
             <div class="flex min-w-56 flex-1 flex-wrap items-center gap-2">
               <label class="cursor-pointer">
-                <UButton as="span" size="xl" :loading="logoBusy" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
+                <UButton as="span" size="xl" class="tap-44" :loading="logoBusy" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
                 <input type="file" :accept="LOGO_TYPES.join(',')" class="sr-only" aria-label="Upload logo" :disabled="logoBusy" @change="pickLogo">
               </label>
               <UButton v-if="s.logo" size="xl" color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="clearLogo">Remove</UButton>
@@ -348,7 +348,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
     <template v-if="can.manage">
       <h2 class="sec">On This Device</h2>
       <UCard>
-        <USwitch v-model="s.showMargins" label="Show my costs and gross margin" description="Costs are never shown to customers or included in shared links." />
+        <USwitch v-model="s.showMargins" :ui="{ root: 'min-h-11 items-center' }" label="Show my costs and gross margin" description="Costs are never shown to customers or included in shared links." />
       </UCard>
     </template>
 
@@ -373,7 +373,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
         <div class="flex flex-wrap items-center gap-2">
           <UButton size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="download">Download backup</UButton>
           <label class="cursor-pointer">
-            <UButton as="span" size="xl" color="neutral" variant="outline" icon="i-lucide-upload">Restore backup</UButton>
+            <UButton as="span" size="xl" class="tap-44" color="neutral" variant="outline" icon="i-lucide-upload">Restore backup</UButton>
             <input type="file" accept="application/json,.json" class="sr-only" aria-label="Restore backup" @change="upload">
           </label>
           <span class="flex-1" />
@@ -388,6 +388,10 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
 </template>
 
 <style scoped>
+/* 44px minimum tap target for every control on this page (#105). */
+.settings-page :deep(button:not([role="switch"]):not([role="checkbox"]):not([role="radio"])),
+.settings-page :deep(input:not([type="file"])),
+.settings-page :deep(.tap-44) { min-height: 44px; }
 .sec { font-size: var(--qm-text-section); font-weight: 600; line-height: 1.2; margin: 24px 4px 8px; }
 .logo-box { width: 88px; height: 88px; border-radius: var(--qm-radius-lg); border: 1px solid var(--ui-border); background: #fff; display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; }
 .logo-box.empty { background: var(--ui-bg-muted); color: var(--ui-text-muted); border-style: dashed; }
