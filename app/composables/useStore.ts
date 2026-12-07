@@ -280,7 +280,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll, writable, (message) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) syncNotice.value = message; lastNotice = message; lastNoticeAt = Date.now() }, (text) => toast.show(text))
+  }, saveAll, writable, (text) => toast.show(text), (message) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) syncNotice.value = message; lastNotice = message; lastNoticeAt = Date.now() })
   bindWrites({
     syncRun: () => sync?.run(),
     persist: () => sync?.persist(),

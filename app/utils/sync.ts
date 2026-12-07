@@ -298,10 +298,10 @@ export class Sync {
     private flush: () => void = () => {},
     /** False once this tab has lost the company lock. */
     private writable: () => boolean = () => true,
-    /** Tell the person something happened that they would otherwise not see. */
-    private notify: (message: string) => void = () => {},
     /** A warranty write the server refused. Other uploads still go through. */
     private notice: (text: string) => void = () => {},
+    /** Tell the person something happened that they would otherwise not see. */
+    private notify: (message: string) => void = () => {},
   ) {
     this.meta = this.readMeta()
     this.tagCapturedRole()
@@ -328,7 +328,7 @@ export class Sync {
     // Every copy on this device is a sanitized tech copy ($0 prices, no costs,
     // no invoiceId), including ones nobody edited. Pull everything again so the
     // server rows replace them before any owner edit can upload one.
-    const stale = ['quotes', 'jobs', 'catalog_items', 'templates', 'invoices'] as const
+    const stale = ['quotes', 'jobs', 'catalog_items', 'templates', 'invoices', 'warranties'] as const
     for (const table of stale) delete this.meta.lastPull[table]
     // Saved with the log: until the full pull has merged, `push` skips these.
     this.meta.refresh = [...new Set([...(this.meta.refresh ?? []), ...stale])]
@@ -1076,6 +1076,7 @@ export class Sync {
     const ids = this.meta.techCaptured?.[table as 'quotes' | 'jobs']
     const i = ids?.indexOf(id) ?? -1
     if (i >= 0) ids!.splice(i, 1)
+    if (table === 'jobs') this.rollbackJobWarranty(id)
     if (!local) return
     try {
       const key = this.metaKey + '.parked'
@@ -1085,7 +1086,7 @@ export class Sync {
     } catch { /* storage full: the toast still tells them */ }
     const q = local as unknown as { number?: number, customer?: { name?: string }, scheduledDate?: string, serviceAddress?: string }
     const who = q.customer?.name?.trim()
-    const name = table === 'quotes'
+    const name = table === 'warranties' ? 'A warranty' : table === 'quotes'
       ? `Quote ${q.number ?? ''}${who ? ` for ${who}` : ''}`.trim()
       : `Job for ${who || q.serviceAddress?.trim() || q.scheduledDate || 'an unnamed customer'}`
     this.dropped.push({ name, deleted })
@@ -1220,6 +1221,30 @@ export class Sync {
   }
 
   /**
+   * Undo what completing a job locally generated: its never-uploaded warranty,
+   * and the supersede marks it put on older coverage.
+   */
+  private rollbackJobWarranty(id: string) {
+    const wid = warrantyIdForJob(id)
+    const list = this.s.warranties
+    const wi = list.findIndex((w) => w.id === wid)
+    if (wi >= 0 && this.meta.synced.warranties[wid] === undefined) {
+      list.splice(wi, 1)
+      this.forgetRev('warranties', wid)
+      this.bases.delete(`warranties:${wid}`)
+      this.remember('warranties')
+    }
+    for (const w of list) {
+      for (const c of w.components ?? []) {
+        if (c.supersededByJobId === id) {
+          delete c.supersededAt
+          delete c.supersededByJobId
+        }
+      }
+    }
+  }
+
+  /**
    * A tech job write the server refused for permission (42501): the job is
    * not, or is no longer, this tech's to see. Techs have no SELECT on jobs,
    * so there is no server copy to roll back to: the job is removed from this
@@ -1237,25 +1262,7 @@ export class Sync {
     this.forgetRev('jobs', id)
     this.bases.delete(`jobs:${id}`)
     this.remember('jobs')
-    // Warranty coverage this device made from the rolled-back completion.
-    const wid = warrantyIdForJob(id)
-    const list = this.s.warranties
-    const wi = list.findIndex((w) => w.id === wid)
-    if (wi >= 0 && this.meta.synced.warranties[wid] === undefined) {
-      list.splice(wi, 1)
-      this.forgetRev('warranties', wid)
-      this.bases.delete(`warranties:${wid}`)
-      this.remember('warranties')
-    }
-    // Older coverage this device marked superseded by that job.
-    for (const w of list) {
-      for (const c of w.components ?? []) {
-        if (c.supersededByJobId === id) {
-          delete c.supersededAt
-          delete c.supersededByJobId
-        }
-      }
-    }
+    this.rollbackJobWarranty(id)
     if (!this.toldJobRefusal.has(id)) {
       this.toldJobRefusal.add(id)
       this.notice("Job reassigned. Your offline changes weren't saved.")

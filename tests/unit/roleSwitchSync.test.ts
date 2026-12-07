@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { warrantyIdForJob } from '../../app/utils/warranty'
 import { Sync, type SyncState } from '../../app/utils/sync'
 
 // #106: unsynced tech edits (prices stripped) must not go up the owner path
@@ -39,13 +40,13 @@ const quote = (price: number, status: string) => ({
 const job = (price: number, assigneeId: string, status: string) => ({
   id: 'j1', status, assigneeId, items: [{ id: 'l1', name: 'Spring', qty: 1, price }],
 })
-const emptySynced = { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }
+const emptySynced = { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {}, warranties: {} }
 
 type Row = { id: string, data: unknown, deleted: boolean, updated_at: string, rev: number }
 async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], syncedItem?: unknown, rev?: number, server: Row[], afterInit?: (s: SyncState) => void, reactive?: boolean }) {
   store.clear()
   const metaKey = 'qm.org.sync'
-  const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
+  const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], warranties: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
   const fpOf = (probe as unknown as { fpOf: (x: unknown) => string }).fpOf.bind(probe)
   const id = (opts.local[0] as { id: string }).id
   store.set(metaKey, JSON.stringify({
@@ -76,7 +77,7 @@ async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], sync
     rpc: () => query(() => ({ data: [], error: null })),
   } as unknown as SupabaseClient
   const notes: string[] = []
-  const sync = new Sync(db, 'org', true, state, metaKey, () => {}, () => {}, () => true, (m) => notes.push(m))
+  const sync = new Sync(db, 'org', true, state, metaKey, () => {}, () => {}, () => true, () => {}, (m) => notes.push(m))
   opts.afterInit?.(state)
   await sync.run()
   return { state, upserts, notes, meta: JSON.parse(store.get(metaKey)!), parked: JSON.parse(store.get(metaKey + '.parked') || '[]') as Array<{ data: unknown }> }
@@ -157,7 +158,7 @@ describe('role switch with unsynced tech edits', () => {
   it('push skips a refresh-pending table when the pull cannot run', async () => {
     const synced = job(0, '', 'scheduled')
     store.clear()
-    const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
+    const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], warranties: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
     const fpOf = (probe as unknown as { fpOf: (x: unknown) => string }).fpOf.bind(probe)
     store.set('qm.org.sync', JSON.stringify({ first: false, lastPull: {}, rev: { jobs: { j1: 3 } }, role: 'manager', refresh: ['jobs'], synced: { ...emptySynced, jobs: { j1: fpOf(synced) } }, settings: '' }))
     const state = { quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [{ ...synced, status: 'completed' }], invoices: [], equipment: [], photos: [], settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 } } as unknown as SyncState
@@ -166,5 +167,21 @@ describe('role switch with unsynced tech edits', () => {
     const sync = new Sync(db, 'org', true, state, 'qm.org.sync', () => {}, () => {}, () => true)
     await (sync as unknown as { push: () => Promise<void> }).push()
     expect(sent).toEqual([])
+  })
+
+  it('rolls back the warranty a dropped completed job generated and un-supersedes older coverage', async () => {
+    const r = await scenario({
+      table: 'jobs', local: [job(0, '', 'completed')], syncedItem: job(0, '', 'scheduled'), rev: 3, server: [srv(job(500, 'other-tech', 'scheduled'))],
+      afterInit: (s) => {
+        s.warranties = [
+          { id: warrantyIdForJob('j1'), components: [] },
+          { id: 'w_older', components: [{ supersededAt: '2026-12-07T00:00:00Z', supersededByJobId: 'j1' }] },
+        ] as unknown as SyncState['warranties']
+      },
+    })
+    expect(r.upserts).toEqual([])
+    expect(r.state.jobs[0]!.status).toBe('scheduled')
+    expect(r.state.warranties.map((w) => w.id)).toEqual(['w_older'])
+    expect(r.state.warranties[0]!.components[0]).toEqual({})
   })
 })
