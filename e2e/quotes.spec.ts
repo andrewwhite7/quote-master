@@ -54,6 +54,15 @@ test.describe('editing', () => {
     await first.locator('.item').nth(1).getByRole('button', { name: 'Remove item' }).click()
     await expect(first.locator('.iname').nth(1)).toHaveCount(0)
     await expect.poll(() => itemNames(team.orgId, id)).not.toContain('Undo Me')
+    // The Undo toast rests above the Send / Present bar.
+    const toast = page.locator('.app-toast')
+    const action = page.locator('.actionbar')
+    await expect.poll(async () => {
+      const t = await toast.boundingBox()
+      const b = await action.boundingBox()
+      if (!t || !b) return -1
+      return b.y - (t.y + t.height)
+    }).toBeGreaterThanOrEqual(8)
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect(first.locator('.iname').nth(1)).toHaveValue('Undo Me')
     await expect(first.locator('.total')).toHaveText(before!)
