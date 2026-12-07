@@ -9,6 +9,26 @@ test('a new quote is saved with a server-confirmed number', async ({ page, team 
   await expect(page.getByRole('heading', { name: `Quote #${row.number}` })).toBeVisible()
 })
 
+test('the Undo toast rests above the Send / Present bar', async ({ page }) => {
+  await newQuote(page)
+  await page.locator('.opt-ed .summary').first().click()
+  const first = page.locator('.opt-ed').first()
+  await first.getByRole('button', { name: 'Add line item' }).click()
+  await page.getByRole('button', { name: /Custom item/ }).click()
+  await first.locator('.iname').nth(1).fill('Undo Me')
+  await expect(first.locator('.iname').nth(1)).toHaveValue('Undo Me')
+  await first.locator('.item').nth(1).getByRole('button', { name: 'Remove item' }).click()
+  const toast = page.locator('.app-toast')
+  const action = page.locator('.actionbar')
+  await expect(toast).toBeVisible()
+  await expect.poll(async () => {
+    const t = await toast.boundingBox()
+    const b = await action.boundingBox()
+    if (!t || !b) return -1
+    return b.y - (t.y + t.height)
+  }).toBeGreaterThanOrEqual(8)
+})
+
 test('changing the warranty badge keeps a term bullet in the editor and hides it on the customer page', async ({ page }) => {
   await newQuote(page)
   await expect(page).toHaveTitle('SquatchFlow')
