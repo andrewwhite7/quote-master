@@ -5,6 +5,9 @@ import { createClient } from '@supabase/supabase-js'
 import { test, expect, admin } from './fixtures'
 
 const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
+// These are the only tests that sign into the shared QA Sandbox company.
+// Keep them in one worker so two sign-ins never run at the same time.
+test.describe.configure({ mode: 'serial' })
 test.use({ signedIn: false })
 
 test('QA passphrase signs in to the QA company in under 10 seconds, no email', async ({ page }) => {

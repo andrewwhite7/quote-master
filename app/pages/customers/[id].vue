@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
+import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
 import { balanceOf, paymentsOf } from '~/utils/payments'
 import { quotesForCustomer, digits } from '~/utils/customers'
@@ -107,7 +108,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
       <div class="section-title">Details</div>
       <div class="card pad grid2">
-        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" maxlength="120" placeholder="Jane Smith" :autofocus="!c.name"><small v-if="c.name.length >= 100" class="name-limit" role="status">{{ c.name.length }}/120 characters</small></label>
+        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith" :autofocus="!c.name"><small v-if="c.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ c.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small></label>
         <label class="field"><span>Mobile</span><input v-model="c.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="c.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><AddressInput v-model="c.address" /></label>

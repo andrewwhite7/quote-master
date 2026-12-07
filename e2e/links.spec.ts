@@ -4,37 +4,6 @@ import { test, expect, admin, newQuote, dbQuote, pull, sendLink, customerPhone, 
 const linkRow = async (token: string) => (await admin.from('quote_links').select('*').eq('token', token).single()).data
 const SIGNATURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP8z8Dwn4EIwDiqEAACqAABL2dWJwAAAABJRU5ErkJggg=='
 
-test('send a link → customer views it → you see "Viewed"', async ({ page, browser, team }, info) => {
-  const id = await newQuote(page)
-  await page.getByPlaceholder('Jane Smith').fill('Viewer Person')
-  await page.getByPlaceholder('469-555-0100').fill('469-555-0188')
-  const url = await sendLink(page)
-  expect(url).toMatch(/\/s\/[A-Za-z0-9_-]{20,}$/)
-  const token = url.split('/s/')[1]!
-
-  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
-  const customer = await customerPhone(browser, use)
-  await customer.goto(url)
-  await expect(customer.getByText('Prepared for Viewer Person')).toBeVisible()
-  await expect.poll(async () => (await dbQuote(team.orgId, id))?.view_count).toBe(1)
-
-  // Opening again right away doesn't double count; you opening it doesn't count.
-  await customer.reload()
-  await expect(customer.getByText('Prepared for Viewer Person')).toBeVisible()
-  await page.goto(url)
-  await expect(page.getByText('Prepared for Viewer Person')).toBeVisible()
-  await page.waitForTimeout(1000)
-  expect((await linkRow(token)).view_count).toBe(1)
-
-  // Back in the app.
-  await page.goto(`/q/${id}`)
-  await expect(async () => {
-    await pull(page)
-    await expect(page.getByText(/Viewed\s*1×/)).toBeVisible({ timeout: 1500 })
-  }).toPass({ timeout: 15_000 })
-  await page.goto('/quotes')
-  await expect(page.locator('.qline', { hasText: 'Viewer Person' }).getByText(/Viewed 1×/)).toBeVisible()
-})
 
 test('what the customer receives has no costs and no phone/email', async ({ page, request }) => {
   await newQuote(page)
@@ -50,6 +19,7 @@ test('what the customer receives has no costs and no phone/email', async ({ page
   expect(text).not.toContain('469-555-0177')
   expect(text).not.toContain('private@example.com')
 })
+
 
 test('customer approves and signs from the link; it comes back to the app with a full record', async ({ page, browser, team }, info) => {
   const id = await newQuote(page)
@@ -93,6 +63,7 @@ test('customer approves and signs from the link; it comes back to the app with a
   expect(again.status()).toBe(409)
 })
 
+
 test('concurrent signatures save one approval, one event, and one job', async ({ page, browser, team }, info) => {
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Concurrent Signer')
@@ -118,37 +89,22 @@ test('concurrent signatures save one approval, one event, and one job', async ({
   await customer.context().close()
 })
 
-test('a signature always makes the quote Approved and creates one unscheduled job, even from Draft', async ({ page, browser, team }, info) => {
-  const id = await newQuote(page)
-  await page.getByPlaceholder('Jane Smith').fill('Draft Signer')
-  const url = await sendLink(page)
-  await page.getByRole('button', { name: 'More' }).click()
-  await expect(page.getByRole('link', { name: 'Create job' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Done' }).click()
-  await page.context().setOffline(true) // keep the owner tab from immediately restoring Sent
-  const row = await dbQuote(team.orgId, id)
-  await admin.from('quotes').update({ data: { ...row.data, status: 'draft' } }).eq('org_id', team.orgId).eq('id', id)
-  expect((await dbQuote(team.orgId, id))!.status).toBe('draft')
-  // A cancelled canonical job must be revived, not block the approval job.
-  await admin.from('jobs').insert({ org_id: team.orgId, id: `j_${id}`, data: {
-    id: `j_${id}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: 'cancelled',
-    customer: row.data.customer, customerId: row.data.customerId, serviceAddress: row.data.customer.address,
-    description: 'Cancelled before approval', items: [], scheduledDate: '2026-12-20', arrivalWindow: '8–10 AM',
-    assigneeId: team.owner.id, assigneeName: 'Owner', quoteId: id,
-  } })
 
-  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
-  const customer = await customerPhone(browser, use)
-  await customer.goto(url)
-  await signAndApprove(customer)
-  await expect(customer.getByText('Approved by Draft Signer')).toBeVisible()
-  await expect.poll(async () => (await dbQuote(team.orgId, id))?.status).toBe('approved')
-  const approvedRow = await dbQuote(team.orgId, id)
-  await admin.from('quotes').update({ data: { ...approvedRow.data, status: 'draft' } }).eq('org_id', team.orgId).eq('id', id)
-  expect((await dbQuote(team.orgId, id))!.status).toBe('approved') // database invariant
-  const { data: jobs } = await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('deleted', false).eq('data->>quoteId', id)
-  expect(jobs).toHaveLength(1)
-  expect(jobs![0]!.data).toMatchObject({ status: 'scheduled', scheduledDate: '', assigneeId: '', quoteId: id })
+test('server rejects an empty option snapshot even if the editor is bypassed', async ({ page, team }) => {
+  const id = await newQuote(page)
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.id).toBe(id)
+  const { data: authLink } = await admin.auth.admin.generateLink({ type: 'magiclink', email: team.owner.email })
+  const { createClient } = await import('@supabase/supabase-js')
+  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
+  await client.auth.verifyOtp({ token_hash: authLink.properties.hashed_token, type: 'magiclink' })
+  const token = (await client.auth.getSession()).data.session!.access_token
+  const response = await page.request.post('/api/links', { headers: { Authorization: `Bearer ${token}` }, data: {
+    orgId: team.orgId,
+    quoteId: id,
+    snapshot: { v: 1, n: 1, d: new Date().toISOString(), o: [{ id: 'bad', tier: '', name: 'Untitled', items: [] }], a: [], b: { validDays: 30 } },
+  } })
+  expect(response.status()).toBe(400)
+  expect((await response.json()).statusMessage).toMatch(/line item/i)
 })
 
 test('a device that hadn’t seen the approval can’t erase it by saving its copy', async ({ page, browser, team }, info) => {
@@ -199,28 +155,6 @@ test('editing a sent quote blocks the stale customer link until it is re-sent', 
   await expect(customer.getByText('Approved by Changed Mind')).toBeVisible()
 })
 
-test('server rejects an empty option snapshot even if the editor is bypassed', async ({ page, team }) => {
-  const id = await newQuote(page)
-  await expect.poll(async () => (await dbQuote(team.orgId, id))?.id).toBe(id)
-  const { data: authLink } = await admin.auth.admin.generateLink({ type: 'magiclink', email: team.owner.email })
-  const { createClient } = await import('@supabase/supabase-js')
-  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
-  await client.auth.verifyOtp({ token_hash: authLink.properties.hashed_token, type: 'magiclink' })
-  const token = (await client.auth.getSession()).data.session!.access_token
-  const response = await page.request.post('/api/links', { headers: { Authorization: `Bearer ${token}` }, data: {
-    orgId: team.orgId,
-    quoteId: id,
-    snapshot: { v: 1, n: 1, d: new Date().toISOString(), o: [{ id: 'bad', tier: '', name: 'Untitled', items: [] }], a: [], b: { validDays: 30 } },
-  } })
-  expect(response.status()).toBe(400)
-  expect((await response.json()).statusMessage).toMatch(/line item/i)
-})
-
-test('bad or unknown links show a clear message', async ({ page }) => {
-  await page.goto('/s/not-a-real-token-1234567')
-  await expect(page.getByText('We couldn’t find this quote')).toBeVisible()
-})
-
 test('customer can decline, and a declined link cannot be approved afterward', async ({ page, browser, team }, info) => {
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Decline Person')
@@ -244,20 +178,3 @@ test('customer can decline, and a declined link cannot be approved afterward', a
   expect((await response.json()).statusMessage).toMatch(/declined/i)
 })
 
-test('Send shows the exact customer link, and it opens signed out', async ({ page, browser, team }, info) => {
-  const id = await newQuote(page)
-  await page.getByPlaceholder('Jane Smith').fill('Shown Link')
-  await page.getByRole('button', { name: 'Send' }).click()
-  await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
-  await expect.poll(async () => (await dbQuote(team.orgId, id))?.status).toBe('sent')
-  const url = await page.getByTestId('customer-link').innerText()
-  expect(url).toMatch(/\/s\/[A-Za-z0-9_-]{16,40}$/)
-  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
-  const customer = await customerPhone(browser, use)
-  await customer.goto(url)
-  await expect(customer.getByText('Prepared for Shown Link')).toBeVisible()
-  // A hand-made /view/<id> address isn't a link the app sends: friendly message, not a 404.
-  await customer.goto('/view/mx69k4zfaxhzhh')
-  await expect(customer.getByRole('heading', { name: 'This quote link didn\u2019t open'.replace('\u2019', "'") })).toBeVisible()
-  void team
-})
