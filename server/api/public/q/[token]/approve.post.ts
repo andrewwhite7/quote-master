@@ -6,7 +6,7 @@
 // out here from the saved snapshot; whatever the browser says is ignored.
 //
 // Body: { optionId, addOnIds, signedName, signature (PNG data URL), consent: true, hash }
-import { clampCustomerName } from '../../../../../app/utils/names'
+import { clampCustomerName } from '#shared/utils/names'
 
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token') ?? ''

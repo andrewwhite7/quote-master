@@ -89,28 +89,21 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
 
   e2e:
-    name: Playwright (${{ matrix.name }})
+    # Job names stay "Playwright (chromium)" and "Playwright (webkit)", the
+    # same check names branch protection already requires. WebKit is
+    # report-only: a WebKit failure does not fail the workflow. Chromium does.
+    name: Playwright (${{ matrix.browser }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    # WebKit is report-only. The gate below still fails the Chromium job (and
-    # therefore the workflow) if the URL is production. A WebKit test failure
-    # does not. Chromium has report_only false, so it stays merge-blocking.
-    continue-on-error: ${{ matrix.report_only == true }}
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.browser == 'webkit' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # One Chromium job, not a shard matrix. After the suite is one
-          # project and one happy path per flow, job setup (~40s) is longer
-          # than a second machine would save: the slowest test is the long pole.
-          - name: chromium
-            browser: chromium
+          - browser: chromium
             args: --project=chromium
-            report_only: false
-          - name: webkit, report only
-            browser: webkit
+          - browser: webkit
             args: --project=iPhone --project=iPad
-            report_only: true
     steps:
       - uses: actions/checkout@v7
 

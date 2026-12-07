@@ -1,12 +1,18 @@
 // Card payments (Stripe Checkout, test mode). The app's server talks to a
 // local Stripe stand-in (e2e/fake-stripe.mjs) that behaves like Stripe's test
 // cards and signs webhooks the way Stripe does. Nothing reaches Stripe.
+import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import type { Browser, Page } from '@playwright/test'
-import { test, expect, admin, customerPhone, confirmClosedDay } from './fixtures'
+import { test, expect, admin, customerPhone, confirmClosedDay, holds } from './fixtures'
 
+const STRIPE = 'http://localhost:3457'
 const rand = () => Math.random().toString(36).slice(2, 8)
 const money = (s: string) => Number(s.replace(/[^\d.-]/g, ''))
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+interface Mail { to: string[], subject: string, text: string, html: string }
+const mailTo = (addr: string): Mail[] => existsSync('e2e/.outbox')
+  ? readdirSync('e2e/.outbox').map((f) => JSON.parse(readFileSync(`e2e/.outbox/${f}`, 'utf8')) as Mail).filter((m) => m.to.includes(addr))
+  : []
 
 const dbRow = async (table: 'jobs' | 'invoices', orgId: string, id: string) =>
   (await admin.from(table).select('*').eq('org_id', orgId).eq('id', id).maybeSingle()).data
@@ -20,10 +26,25 @@ async function dbPaidThisMonth(orgId: string) {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() ? t + p.amount : t
   }, 0) * 100) / 100
 }
+async function dbCollectedThisMonth(orgId: string) {
+  const { data } = await admin.from('invoices').select('data').eq('org_id', orgId).eq('deleted', false)
+  const now = new Date()
+  return Math.round((data ?? []).reduce((total, row) => {
+    const payments = row.data.payments?.length ? row.data.payments : row.data.payment ? [row.data.payment] : []
+    return total + payments.reduce((sum: number, payment: { amount: number, at: string }) => {
+      const date = new Date(payment.at)
+      return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() ? sum + payment.amount : sum
+    }, 0)
+  }, 0) * 100) / 100
+}
 async function paidThisMonth(page: Page) {
   await page.goto('/')
   return money(await page.getByTestId('paid-this-month').innerText())
 }
+const sessionsFor = async (invoiceId: string) =>
+  ((await (await fetch(`${STRIPE}/__test/sessions`)).json()) as Array<{ id: string, status: string, eventId: string | null, metadata: { invoiceId?: string } }>)
+    .filter((s) => s.metadata.invoiceId === invoiceId)
+
 /** A job with one line, invoiced. Returns ids, and leaves the page on the invoice. */
 async function invoiced(page: Page, price: number, email = '') {
   const name = `Card Payer ${rand()}`
@@ -68,6 +89,7 @@ async function enterCard(c: Page, card: string) {
   await c.getByRole('button', { name: 'Pay', exact: true }).click()
 }
 
+
 test('card 4242 pays: webhook marks invoice and job Paid, and Paid this month goes up by the total', async ({ page, browser, team }, info) => {
   const { jobId, invoiceId } = await invoiced(page, 1149)
   // From the database: the home screen may not have finished its first sync yet.
@@ -109,3 +131,63 @@ test('card 4242 pays: webhook marks invoice and job Paid, and Paid this month go
   const token = url.split('/pay/')[1]
   expect((await again.request.post(`/api/public/pay/${token}/checkout`)).status()).toBe(409)
 })
+
+
+test('the same webhook event delivered again doesn’t double-count; forged events are refused', async ({ page, browser, team }, info) => {
+  const { invoiceId } = await invoiced(page, 300)
+  const url = await payLink(page)
+  const c = await customer(browser, info)
+  await c.goto(url)
+  await c.getByRole('button', { name: 'Pay $300' }).click()
+  await enterCard(c, '4242424242424242')
+  await expect(c.getByTestId('pay-status')).toHaveText('Paid', { timeout: 15_000 })
+  const total = await dbPaidThisMonth(team.orgId)
+  const first = (await dbRow('invoices', team.orgId, invoiceId))!.data.payment
+
+  const [s] = await sessionsFor(invoiceId)
+  for (let i = 0; i < 3; i++) {
+    const r = await (await fetch(`${STRIPE}/__test/redeliver/${s!.eventId}`, { method: 'POST' })).json() as { status: number, body: string }
+    expect(r.status).toBe(200) // acknowledged, so Stripe stops retrying
+    expect(JSON.parse(r.body).outcome).toBe('replay')
+  }
+  expect(await dbPaidThisMonth(team.orgId)).toBe(total)
+  expect((await dbRow('invoices', team.orgId, invoiceId))!.data.payment).toEqual(first)
+  expect((await admin.from('stripe_events').select('outcome').eq('id', s!.eventId!).single()).data!.outcome).toBe('paid')
+
+  // Wrong signature: rejected before anything is read.
+  const forged = await (await fetch(`${STRIPE}/__test/forge/${s!.eventId}`, { method: 'POST' })).json() as { status: number }
+  expect(forged.status).toBe(400)
+  await expect.poll(() => paidThisMonth(page), { timeout: 20_000 }).toBe(total)
+})
+
+
+test('coming back with ?paid=1 alone doesn’t mark anything paid', async ({ page, browser, team }, info) => {
+  const { invoiceId } = await invoiced(page, 150)
+  const url = await payLink(page)
+  const c = await customer(browser, info)
+  await c.goto(`${url}?paid=1&session_id=cs_test_made_up`)
+  await expect(c.getByTestId('pay-status')).toHaveText('Due', { timeout: 15_000 })
+  await holds(async () => (await c.getByTestId('pay-status').innerText()).trim(), 'Due', 4_000)
+  expect((await dbRow('invoices', team.orgId, invoiceId))!.data.status).toBe('unpaid')
+})
+
+
+test('a made-up or other invoice’s session id doesn’t count as paid', async ({ page, browser }, info) => {
+  const a = await invoiced(page, 40)
+  const urlA = await payLink(page)
+  const c = await customer(browser, info)
+  await c.goto(urlA)
+  await c.getByRole('button', { name: 'Pay $40' }).click()
+  await enterCard(c, '4242424242424242')
+  await expect(c.getByTestId('pay-status')).toHaveText('Paid', { timeout: 15_000 })
+  const [paidSession] = await sessionsFor(a.invoiceId)
+  // Invoice B, with invoice A's paid session id in the return address.
+  await page.goto('/')
+  const b = await invoiced(page, 41)
+  const urlB = await payLink(page)
+  const token = urlB.split('/pay/')[1]
+  const r = await c.request.get(`/api/public/pay/${token}/session?id=${paidSession!.id}`)
+  expect(await r.json()).toMatchObject({ stripePaid: false })
+  void b
+})
+

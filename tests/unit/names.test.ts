@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX, clampCustomerName } from '../../app/utils/names'
+import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX, clampCustomerName } from '../../shared/utils/names'
 import { seedSettings } from '../../app/utils/seed'
 
 describe('customer names', () => {

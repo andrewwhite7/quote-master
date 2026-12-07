@@ -8,8 +8,10 @@
 // The company and its accounts are deleted when the worker finishes.
 // Sign-in emails are never sent: the "send code" request is answered by the
 // test, and the real code comes from Supabase's admin API.
-// The QA sign-in spec is the one that uses the QA Sandbox company. Everything
-// else stays on its throwaway company, still on the dev project, never production.
+// The QA sign-in spec is the only one that uses the shared QA Sandbox company,
+// and those tests run one at a time. Every other test stays on its worker's
+// throwaway company on the dev project, so parallel workers never share
+// quotes, payments, or invoice totals. Never production.
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { mkdirSync } from 'node:fs'
@@ -174,6 +176,19 @@ export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam:
 })
 
 export { expect }
+
+/**
+ * Keep reading `read` until `ms` has passed. Fails as soon as the value changes.
+ * Use this where a fixed sleep was only there to prove nothing else happened.
+ */
+export async function holds<T>(read: () => Promise<T>, expected: T, ms: number) {
+  const started = Date.now()
+  await expect.poll(async () => {
+    const got = await read()
+    if (got !== expected) return 'changed'
+    return Date.now() - started >= ms ? 'held' : 'waiting'
+  }, { timeout: ms + 5_000, intervals: [200] }).toBe('held')
+}
 
 // ------------------------------------------------------------------ helpers
 
