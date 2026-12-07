@@ -74,7 +74,16 @@ interface Meta {
    * server copy replaces them on the next pull.
    */
   techCaptured?: Partial<Record<'quotes' | 'jobs', string[]>>
+  /**
+   * Tables whose local copies may still be sanitized tech copies (set on a
+   * tech -> owner/admin switch). `push` skips them until a full pull has
+   * merged, and an edit made in that window is parked and replaced by the
+   * server row, so $0 prices and missing costs can never be uploaded.
+   */
+  refresh?: Table[]
 }
+
+const PAGE = 1000
 
 const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos']
 /** Pull/push order: what others refer to goes first. */
@@ -296,7 +305,10 @@ export class Sync {
     // Every copy on this device is a sanitized tech copy ($0 prices, no costs,
     // no invoiceId), including ones nobody edited. Pull everything again so the
     // server rows replace them before any owner edit can upload one.
-    for (const table of ['quotes', 'jobs', 'catalog_items', 'templates', 'invoices'] as const) delete this.meta.lastPull[table]
+    const stale = ['quotes', 'jobs', 'catalog_items', 'templates', 'invoices'] as const
+    for (const table of stale) delete this.meta.lastPull[table]
+    // Saved with the log: until the full pull has merged, `push` skips these.
+    this.meta.refresh = [...new Set([...(this.meta.refresh ?? []), ...stale])]
     for (const table of ['quotes', 'jobs'] as const) {
       const tagged = (this.meta.techCaptured ??= {})[table] ??= []
       for (const x of this.list(table) as Item[]) {
@@ -308,8 +320,13 @@ export class Sync {
     }
   }
 
-  private isTechCaptured(table: Table, id: string) {
-    return !!this.canManage && !!(this.meta.techCaptured as Partial<Record<Table, string[]>> | undefined)?.[table]?.includes(id)
+  private isTechCaptured(table: Table, id: string, local?: Item) {
+    if (!this.canManage) return false
+    if ((this.meta.techCaptured as Partial<Record<Table, string[]>> | undefined)?.[table]?.includes(id)) return true
+    // An owner edit made before the post-switch pull landed is built on a
+    // sanitized copy: treat it like a tech-captured one.
+    const base = this.meta.synced[table]?.[id]
+    return !!local && !!this.meta.refresh?.includes(table) && base !== undefined && base !== this.fpOf(local)
   }
 
   /**
@@ -655,11 +672,22 @@ export class Sync {
         rows = (result.data ?? []) as typeof rows
         error = result.error
       } else {
-        let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').limit(1000).abortSignal(this.limit())
-        if (overlap) query = query.gte('updated_at', overlap)
-        const result = await query
-        rows = (result.data ?? []) as typeof rows
-        error = result.error
+        const page = (from: number) => {
+          let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').order('id').abortSignal(this.limit())
+          if (overlap) query = query.gte('updated_at', overlap)
+          return from === 0 ? query.limit(PAGE) : query.range(from, from + PAGE - 1)
+        }
+        // Page past the row cap so a full pull can't leave stale copies behind.
+        rows = []
+        error = null
+        for (let from = 0; ; from += PAGE) {
+          const result = await page(from)
+          if (result.error) { error = result.error; break }
+          const got = (result.data ?? []) as typeof rows
+          rows.push(...got)
+          if (got.length < PAGE) break
+          if (!this.gate()) return
+        }
       }
       if (error) throw error
       if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
@@ -667,6 +695,9 @@ export class Sync {
       const last = rows.at(-1)?.updated_at
       if (last) this.meta.lastPull[table] = last
     }
+
+    // Every table has been merged: local copies are server copies again.
+    delete this.meta.refresh
 
     if (first) {
       // Brand-new company with nothing in it: owner/admin starts from the
@@ -705,7 +736,7 @@ export class Sync {
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
       if (row.deleted) {
-        if (this.isTechCaptured(table, row.id)) this.dropTechCopy(table, row.id, local, true)
+        if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
         // Brought back here after the deletion reached the server (Undo):
@@ -739,7 +770,7 @@ export class Sync {
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
       if (!local && !forced && (this.tombs(table).includes(row.id) || (!first && synced[row.id]))) continue
       const data = { ...row.data, id: row.id } as Item
-      if (this.isTechCaptured(table, row.id)) this.dropTechCopy(table, row.id, local ? structuredClone(local) : undefined, false)
+      if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local ? structuredClone(local) : undefined, false)
       if (local) {
         // Update the existing object in place rather than swapping it: screens
         // that are open (e.g. the option editor) hold references into it, and
@@ -775,6 +806,8 @@ export class Sync {
     for (const table of ORDER) {
       if (!this.gate()) return
       if (managerOnly(table) && !this.canManage) continue
+      // Local copies may still be sanitized tech copies until the full pull merges.
+      if (this.meta.refresh?.includes(table)) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
       const dirty = list.filter((x) => this.isDirty(table, x))
@@ -958,7 +991,6 @@ export class Sync {
     const ids = this.meta.techCaptured?.[table as 'quotes' | 'jobs']
     const i = ids?.indexOf(id) ?? -1
     if (i >= 0) ids!.splice(i, 1)
-    else return
     if (!local) return
     try {
       const key = this.metaKey + '.parked'
@@ -966,9 +998,11 @@ export class Sync {
       parked.push({ table, id, at: new Date().toISOString(), data: local })
       localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
     } catch { /* storage full: the toast still tells them */ }
-    const q = local as unknown as { number?: number, customer?: { name?: string } }
+    const q = local as unknown as { number?: number, customer?: { name?: string }, scheduledDate?: string, serviceAddress?: string }
     const who = q.customer?.name?.trim()
-    const name = table === 'quotes' ? `Quote ${q.number ?? ''}${who ? ` (${who})` : ''}`.trim() : `Job${who ? ` for ${who}` : ''}`
+    const name = table === 'quotes'
+      ? `Quote ${q.number ?? ''}${who ? ` for ${who}` : ''}`.trim()
+      : `Job for ${who || q.serviceAddress?.trim() || q.scheduledDate || 'an unnamed customer'}`
     this.dropped.push({ name, deleted })
   }
 
@@ -976,7 +1010,11 @@ export class Sync {
     if (!this.dropped.length) return
     const names = this.dropped.map((d) => d.name)
     const shown = names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(' and ')
-    const kept = this.dropped.every((d) => d.deleted) ? 'The office deleted it.' : this.dropped.some((d) => d.deleted) ? 'The office copy was kept, or it was deleted.' : 'The office copy was kept.'
+    const many = names.length > 1
+    const allDeleted = this.dropped.every((d) => d.deleted)
+    const kept = allDeleted ? `The office deleted ${many ? 'them' : 'it'}.`
+      : this.dropped.some((d) => d.deleted) ? 'Office copies were kept; deleted ones were removed.'
+        : `The office ${many ? 'copies were' : 'copy was'} kept.`
     this.dropped = []
     this.notify(`Couldn't upload ${names.length > 1 ? 'changes' : 'a change'} from your tech role: ${shown}. ${kept}`)
   }
@@ -986,7 +1024,7 @@ export class Sync {
   }
 
   private isDirty(table: Table, x: Item) {
-    if (this.isTechCaptured(table, x.id)) return false
+    if (this.isTechCaptured(table, x.id, x)) return false
     return this.meta.synced[table][x.id] !== this.fpOf(x)
   }
 

@@ -136,8 +136,9 @@ function read<T>(key: string): T | null {
 const confirmed = ref(true)
 /** A message from sync that the person has to see (app.vue shows it as a toast). */
 export const syncNotice = ref('')
-// Two Sync instances can start on one reload (role change) and both report the
-// same dropped copy; show it once.
+// Suspected (not confirmed): two Sync instances can start on one reload (role
+// change) and both report the same dropped copy; show it once. The cause is
+// unverified, so this dedupes the symptom rather than fixing it.
 let lastNotice = ''
 let lastNoticeAt = 0
 

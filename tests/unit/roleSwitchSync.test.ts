@@ -26,7 +26,7 @@ afterAll(() => {
 function query(result: () => { data: unknown, error: null }) {
   const b: Record<string, unknown> = {}
   const self = () => b
-  for (const m of ['select', 'eq', 'order', 'limit', 'gte', 'in', 'abortSignal']) b[m] = () => self()
+  for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'in', 'abortSignal']) b[m] = () => self()
   b.single = () => Promise.resolve(result())
   b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej)
   return b
@@ -41,7 +41,7 @@ const job = (price: number, assigneeId: string, status: string) => ({
 const emptySynced = { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }
 
 type Row = { id: string, data: unknown, deleted: boolean, updated_at: string, rev: number }
-async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], syncedItem?: unknown, rev?: number, server: Row[] }) {
+async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], syncedItem?: unknown, rev?: number, server: Row[], afterInit?: (s: SyncState) => void }) {
   store.clear()
   const metaKey = 'qm.org.sync'
   const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
@@ -75,6 +75,7 @@ async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], sync
   } as unknown as SupabaseClient
   const notes: string[] = []
   const sync = new Sync(db, 'org', true, state, metaKey, () => {}, () => {}, () => true, (m) => notes.push(m))
+  opts.afterInit?.(state)
   await sync.run()
   return { state, upserts, notes, meta: JSON.parse(store.get(metaKey)!), parked: JSON.parse(store.get(metaKey + '.parked') || '[]') as Array<{ data: unknown }> }
 }
@@ -99,7 +100,7 @@ describe('role switch with unsynced tech edits', () => {
     expect(r.upserts).toEqual([])
     expect((r.state.quotes[0] as unknown as ReturnType<typeof quote>).options[0]!.items[0]!.price).toBe(500)
     expect(r.notes.length).toBe(1)
-    expect(r.notes[0]).toMatch(/Quote 7 \(Pat\)/)
+    expect(r.notes[0]).toMatch(/Quote 7 for Pat/)
   })
 
   it('untouched sanitized copy is replaced by the server row (full re-pull)', async () => {
@@ -113,6 +114,11 @@ describe('role switch with unsynced tech edits', () => {
     const r = await scenario({ table: 'jobs', local: [job(0, '', 'scheduled')], server: [] })
     expect(r.meta.techCaptured.jobs).toEqual([])
     expect(r.upserts.length).toBeGreaterThan(0)
+    const sent = (r.upserts.flat() as Array<{ id: string, rev: number, data: ReturnType<typeof job> }>)
+    expect(new Set(sent.map((x) => x.id))).toEqual(new Set(['j1']))
+    expect(sent[0]!.rev).toBe(0)
+    expect(sent[0]!.data.status).toBe('scheduled')
+    expect(sent[0]!.data.items[0]!.qty).toBe(1)
     expect(r.notes).toEqual([])
   })
 
@@ -121,5 +127,32 @@ describe('role switch with unsynced tech edits', () => {
     expect(r.notes.length).toBe(1)
     expect(r.notes[0]).toMatch(/deleted/)
     expect(r.notes[0]).not.toMatch(/office copy was kept/)
+  })
+
+  it('an owner edit to an untouched sanitized job before the pull lands is never uploaded', async () => {
+    const synced = job(0, '', 'scheduled')
+    const r = await scenario({
+      table: 'jobs', local: [{ ...synced }], syncedItem: synced, rev: 3, server: [srv(job(500, 'other-tech', 'scheduled'))],
+      afterInit: (st) => { st.jobs[0]!.status = 'completed' },
+    })
+    expect(r.upserts).toEqual([])
+    expect(r.state.jobs[0]!.items[0]!.price).toBe(500)
+    expect(r.meta.refresh).toBeUndefined()
+    expect(r.parked.length).toBe(1)
+    expect(r.notes.length).toBe(1)
+  })
+
+  it('push skips a refresh-pending table when the pull cannot run', async () => {
+    const synced = job(0, '', 'scheduled')
+    store.clear()
+    const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
+    const fpOf = (probe as unknown as { fpOf: (x: unknown) => string }).fpOf.bind(probe)
+    store.set('qm.org.sync', JSON.stringify({ first: false, lastPull: {}, rev: { jobs: { j1: 3 } }, role: 'manager', refresh: ['jobs'], synced: { ...emptySynced, jobs: { j1: fpOf(synced) } }, settings: '' }))
+    const state = { quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [{ ...synced, status: 'completed' }], invoices: [], equipment: [], photos: [], settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 } } as unknown as SyncState
+    const sent: unknown[] = []
+    const db = { from: () => ({ upsert: (x: unknown) => { sent.push(x); return query(() => ({ data: [], error: null })) }, update: () => query(() => ({ data: null, error: null })) }) } as unknown as SupabaseClient
+    const sync = new Sync(db, 'org', true, state, 'qm.org.sync', () => {}, () => {}, () => true)
+    await (sync as unknown as { push: () => Promise<void> }).push()
+    expect(sent).toEqual([])
   })
 })
