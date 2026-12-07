@@ -3,7 +3,7 @@ import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 import { restoreLine } from '~/utils/lineUndo'
 import { visibleFeatures } from '~/utils/features'
-import { addonChips, nextOptionName } from '~/utils/quickAddons'
+import { addonChips, nextOptionName, isDuplicateChipTap, type AddonChip, type LastChipAdd } from '~/utils/quickAddons'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
@@ -26,6 +26,22 @@ function syncName(before: LineItem[]) {
   o.value.name = nextOptionName(o.value.name, before, o.value.items, state.catalog)
 }
 const chips = computed(() => addonChips(state.catalog))
+// A chip tap adds one line. A second tap on the same chip within a second is a
+// double tap and adds nothing. The chip shows a check for a moment either way.
+let lastChip: LastChipAdd | null = null
+const justAdded = ref<string | null>(null)
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(flashTimer))
+function tapChip(ch: AddonChip) {
+  const now = Date.now()
+  if (!isDuplicateChipTap(lastChip, ch.key, now)) {
+    lastChip = { key: ch.key, at: now }
+    addItem(ch.item, ch.variantId)
+  }
+  justAdded.value = ch.key
+  clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => { justAdded.value = null }, 900)
+}
 
 function addItem(c: CatalogItem | null, variantId?: string) {
   picking.value = false
@@ -208,13 +224,17 @@ function onQty(it: LineItem, e: Event, done: boolean) {
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
-            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="removeItem(i)" />
+            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm min-h-11 min-w-11" aria-label="Remove item" @click="removeItem(i)" />
           </div>
         </div>
-        <div v-if="chips.length" class="chips" role="group" aria-label="Quick add">
-          <button v-for="ch in chips" :key="ch.key" type="button" class="chip-btn" data-testid="addon-chip" @click="addItem(ch.item, ch.variantId)"><UIcon :name="ch.warranty ? 'i-lucide-shield-check' : 'i-lucide-plus'" class="size-4" />{{ ch.label }}</button>
+        <div v-if="chips.length" class="quick">
+          <span :id="`quick-${o.id}`" class="quick-lbl">Quick add</span>
+          <div class="chips quick-row" role="group" :aria-labelledby="`quick-${o.id}`">
+            <button v-for="ch in chips" :key="ch.key" type="button" class="chip-btn" :class="{ added: justAdded === ch.key }" data-testid="addon-chip" @click="tapChip(ch)"><UIcon :name="justAdded === ch.key ? 'i-lucide-check' : ch.warranty ? 'i-lucide-shield-check' : 'i-lucide-plus'" class="size-4" />{{ ch.label }}</button>
+          </div>
+          <span class="sr-only" role="status" aria-live="polite">{{ justAdded ? 'Added' : '' }}</span>
         </div>
-        <UButton block size="lg" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
+        <UButton block size="lg" class="min-h-11" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
       </div>
 
       <div class="lbl">What the customer reads <span class="muted" style="font-weight:500;font-size:var(--qm-text-sm)">· Enter adds a line</span></div>
@@ -233,7 +253,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
           </div>
           <p v-if="hiddenFromCustomer(f)" class="feat-note muted">Hidden from customer: the warranty badge shows the term</p>
         </div>
-        <UButton color="primary" variant="ghost" size="lg" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
+        <UButton color="primary" variant="ghost" size="lg" icon="i-lucide-plus" class="self-start min-h-11" @click="addFeature()">Add bullet</UButton>
       </div>
 
       <div class="actions">
@@ -292,6 +312,13 @@ function onQty(it: LineItem, e: Event, done: boolean) {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 8px 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: var(--radius-full);
   border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600; line-height: 1.3;
 }
+.quick { display: grid; gap: 4px; }
+.quick-lbl { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
+/* One scrolling row, so the chips never push the editor down. */
+.quick-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.quick-row .chip-btn { flex: 0 0 auto; min-height: 44px; white-space: nowrap; max-width: none; }
+.chip-btn.added { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
+:global(html.dark) .quick-row .chip-btn { border-color: var(--ink-3); color: var(--ink); }
 .terms { display: grid; grid-template-columns: 1fr; gap: 10px; }
 @media (min-width: 720px) { .terms { grid-template-columns: 1fr 1fr 1fr; } }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { addonChips, autoOptionName, nextOptionName } from '../../app/utils/quickAddons'
+import { addonChips, autoOptionName, nextOptionName, isDuplicateChipTap } from '../../app/utils/quickAddons'
 import type { CatalogItem, LineItem } from '../../app/utils/types'
 
 const cat: CatalogItem[] = [
@@ -48,4 +48,22 @@ describe('nextOptionName', () => {
   it('fills a blank name', () => expect(nextOptionName('', [], a, cat)).toBe('ORB'))
   it('follows its own generated name', () => expect(nextOptionName('ORB', a, ab, cat)).toBe('ORB + Rollers'))
   it('never overwrites a typed name', () => expect(nextOptionName('Protect', a, ab, cat)).toBe('Protect'))
+})
+
+describe('isDuplicateChipTap', () => {
+  const last = { key: 'e:p', at: 10_000 }
+  it('blocks the same chip within a second', () => {
+    expect(isDuplicateChipTap(last, 'e:p', 10_300)).toBe(true)
+    expect(isDuplicateChipTap(last, 'e:p', 10_999)).toBe(true)
+  })
+  it('allows the same chip after a second', () => {
+    expect(isDuplicateChipTap(last, 'e:p', 11_000)).toBe(false)
+  })
+  it('allows a different chip or variant right away', () => {
+    expect(isDuplicateChipTap(last, 'e:s', 10_100)).toBe(false)
+    expect(isDuplicateChipTap(last, 'a:', 10_100)).toBe(false)
+  })
+  it('allows the first tap', () => {
+    expect(isDuplicateChipTap(null, 'a:', 1)).toBe(false)
+  })
 })

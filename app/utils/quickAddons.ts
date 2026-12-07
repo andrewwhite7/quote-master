@@ -104,3 +104,15 @@ export function nextOptionName(
   if (cur && cur !== autoOptionName(before, catalog)) return current
   return autoOptionName(after, catalog)
 }
+
+/** A second tap on the same chip inside this window is a double tap, not a second line. */
+export const CHIP_DEDUPE_MS = 1000
+
+export interface LastChipAdd { key: string, at: number }
+
+/** True when `key` (a chip's catalog item and variant) was added less than `windowMs` ago. */
+export function isDuplicateChipTap(
+  last: LastChipAdd | null | undefined, key: string, now: number, windowMs = CHIP_DEDUPE_MS,
+): boolean {
+  return !!last && last.key === key && now - last.at >= 0 && now - last.at < windowMs
+}
