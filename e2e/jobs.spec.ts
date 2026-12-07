@@ -273,6 +273,12 @@ test('new job form can pick a quote, which fills in customer, items and total', 
   await page.getByPlaceholder('123 Main St, Garland').fill('9 Elm St')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.customer_name).toBe('Picker Person')
+  // Let the app finish its own follow-up uploads (saving the customer and
+  // linking the quote to it) before editing behind its back. Otherwise the
+  // page re-uploads its still-draft copy over the edit below (seen on WebKit,
+  // where Save navigates away before those uploads go out).
+  await expect.poll(async () => (await admin.from('customers').select('id').eq('org_id', team.orgId).eq('id', `c_${qid}`).maybeSingle()).data?.id, { timeout: 15_000 }).toBe(`c_${qid}`)
+  await expect.poll(async () => (await dbQuote(team.orgId, qid))?.data.customerId, { timeout: 15_000 }).toBe(`c_${qid}`)
   // Marked Approved by an older app version: Approved, but no approval record or job yet.
   const row = (await dbQuote(team.orgId, qid))!
   await admin.from('quotes').update({ data: { ...row.data, status: 'approved' } }).eq('org_id', team.orgId).eq('id', qid)
