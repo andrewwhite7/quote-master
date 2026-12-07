@@ -231,6 +231,41 @@ async function phoneLayout(page: Page, widths: number[]) {
   }
 }
 
+async function headerTargets(page: Page, widths: number[], kind: 'quote' | 'job') {
+  const header = page.locator('.topbar')
+  await page.evaluate(() => document.documentElement.style.setProperty('--safe-top', '24px'))
+  await expect(page.getByRole('button', { name: /New version ready/ })).toBeVisible({ timeout: 12_000 })
+  await expect.poll(async () => (await page.getByRole('button', { name: /New version ready/ }).boundingBox())?.y).toBeGreaterThanOrEqual(24)
+  const actions = kind === 'quote'
+    ? [header.getByRole('button', { name: /^(Save|Saving…|Saved)$/ }), header.getByRole('button', { name: 'More', exact: true })]
+    : [header.getByRole('link', { name: 'Edit', exact: true }), header.getByRole('button', { name: 'More', exact: true })]
+  if (kind === 'job') {
+    for (const action of actions) await expect(action.locator('.iconify')).toBeVisible()
+  }
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 852 })
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const banner = (await page.getByRole('button', { name: /New version ready/ }).boundingBox())!
+    const title = (await header.locator('h1').boundingBox())!
+    const back = (await header.locator('.side').first().boundingBox())!
+    const boxes = []
+    for (const [i, action] of actions.entries()) {
+      await expect(action).toBeVisible()
+      const b = (await action.boundingBox())!
+      expect(b.width).toBeGreaterThanOrEqual(44)
+      expect(b.height).toBeGreaterThanOrEqual(kind === 'quote' && i === 0 ? 48 : 44)
+      expect(b.x).toBeGreaterThanOrEqual(0)
+      expect(b.x + b.width).toBeLessThanOrEqual(width)
+      expect(b.y).toBeGreaterThanOrEqual(24)
+      expect(overlaps(b, banner)).toBe(false)
+      expect(overlaps(b, title)).toBe(false)
+      expect(overlaps(b, back)).toBe(false)
+      boxes.push(b)
+    }
+    expect(overlaps(boxes[0]!, boxes[1]!)).toBe(false)
+  }
+}
+
 test('7. update pill, Present and option controls don’t overlap at 375, 393, 768 and 1280', async ({ page }) => {
   test.setTimeout(90_000)
   await skipServiceWorker(page)
@@ -250,11 +285,12 @@ test('7. update pill, Present and option controls don’t overlap at 375, 393, 7
   await page.goto(`/q/${quoteId}`)
   await expect(page.getByRole('button', { name: /New version ready/ })).toBeVisible({ timeout: 12_000 })
   await phoneLayout(page, widths)
+  await headerTargets(page, widths, 'quote')
   // Back to the phone width the bug was reported at, and check the builder controls.
   await page.setViewportSize({ width: 393, height: 852 })
   await page.evaluate(() => window.scrollTo(0, 0))
   const banner = (await page.getByRole('button', { name: /New version ready/ }).boundingBox())!
-  const save = (await page.getByRole('button', { name: 'Save', exact: true }).boundingBox())!
+  const save = (await page.getByRole('button', { name: /^(Save|Saving…|Saved)$/ }).boundingBox())!
   expect(overlaps(banner, save)).toBe(false)
   const present = page.getByRole('link', { name: 'Present' })
   const pb = (await present.boundingBox())!
@@ -272,7 +308,16 @@ test('7. update pill, Present and option controls don’t overlap at 375, 393, 7
   await page.goto(jobUrl)
   await expect(page.getByRole('button', { name: /New version ready/ })).toBeVisible({ timeout: 12_000 })
   await phoneLayout(page, widths)
+  await headerTargets(page, widths, 'job')
   await page.screenshot({ path: 'test-results/phone-overlap-job.png' })
+
+  await page.goto('/settings')
+  await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark' }).click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.goto(`/q/${quoteId}`)
+  await headerTargets(page, widths, 'quote')
+  await page.goto(jobUrl)
+  await headerTargets(page, widths, 'job')
 
   await page.goto(invoiceUrl)
   await expect(page.getByRole('button', { name: /New version ready/ })).toBeVisible({ timeout: 12_000 })
