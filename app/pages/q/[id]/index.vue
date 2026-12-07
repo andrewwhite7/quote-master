@@ -6,6 +6,7 @@ import { cloneOption, customerQuoteTitle, markAddedBy, money, optionTotal, uid }
 import { encodeQuote, toShared } from '~/utils/share'
 import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
+import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
@@ -479,8 +480,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <div class="card pad grid2">
         <label class="field name-field">
           <span>Name</span>
-          <input v-model="q.customer.name" class="input" autocomplete="off" autocapitalize="words" maxlength="120" placeholder="Jane Smith" @focus="nameFocused = true" @blur="blurName">
-          <small v-if="q.customer.name.length >= 100" class="name-limit" role="status">{{ q.customer.name.length }}/120 characters</small>
+          <input v-model="q.customer.name" class="input" autocomplete="off" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith" @focus="nameFocused = true" @blur="blurName">
+          <small v-if="q.customer.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ q.customer.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small>
           <div v-if="suggestions.length" class="suggest">
             <div class="suggest-h">Saved customers</div>
             <button v-for="c in suggestions" :key="c.id" type="button" class="suggest-row" @mousedown.prevent @click="chooseCustomer(c)">

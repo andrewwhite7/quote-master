@@ -20,8 +20,11 @@ export interface NavItem {
 const starts = (...prefixes: string[]) => (p: string) => prefixes.some((x) => p === x || p.startsWith(`${x}/`) || p.startsWith(`${x}?`))
 
 /** Places the person can open, given their role. */
-export function navItems(can: { manage: boolean }): NavItem[] {
+export function navItems(can: { manage: boolean, revenue: boolean }): NavItem[] {
   const more: NavItem[] = [
+    ...(can.revenue ? [
+      { to: '/invoices', label: 'Invoices', icon: 'i-lucide-receipt', side: true, more: true, hint: 'Invoices and balances', match: starts('/invoices') },
+    ] : []),
     ...(can.manage ? [
       { to: '/pricebook', label: 'Pricebook', icon: 'i-lucide-book-open', side: true, more: true, hint: 'Items, prices and templates', match: starts('/pricebook', '/templates') },
     ] : []),
@@ -33,7 +36,7 @@ export function navItems(can: { manage: boolean }): NavItem[] {
   return [
     { to: '/', label: 'Today', icon: 'i-lucide-house', tab: true, side: true, match: (p) => p === '/' },
     { to: '/quotes', label: 'Quotes', icon: 'i-lucide-file-text', tab: true, side: true, match: starts('/quotes', '/q') },
-    { to: '/jobs', label: 'Jobs', icon: 'i-lucide-calendar', tab: true, side: true, match: starts('/jobs', '/invoices') },
+    { to: '/jobs', label: 'Jobs', icon: 'i-lucide-calendar', tab: true, side: true, match: starts('/jobs') },
     { to: '/customers', label: 'Customers', icon: 'i-lucide-contact', tab: true, side: true, match: starts('/customers', '/equipment') },
     { to: '/more', label: 'More', icon: 'i-lucide-ellipsis', tab: true, match: (p) => p === '/more' || more.some((m) => m.match(p)) },
     ...more,

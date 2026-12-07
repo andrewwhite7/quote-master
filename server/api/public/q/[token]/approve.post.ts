@@ -6,12 +6,14 @@
 // out here from the saved snapshot; whatever the browser says is ignored.
 //
 // Body: { optionId, addOnIds, signedName, signature (PNG data URL), consent: true, hash }
+import { clampCustomerName } from '#shared/utils/names'
+
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token') ?? ''
   if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
   const body = await readBody<{ optionId?: string, addOnIds?: unknown, signedName?: string, signature?: string, consent?: boolean, hash?: string }>(event)
 
-  const signedName = String(body?.signedName ?? '').trim().slice(0, 120)
+  const signedName = clampCustomerName(String(body?.signedName ?? ''))
   const signature = String(body?.signature ?? '')
   if (signedName.length < 2) throw createError({ statusCode: 400, statusMessage: 'Type your full name' })
   if (body?.consent !== true) throw createError({ statusCode: 400, statusMessage: 'Please agree to sign electronically' })
