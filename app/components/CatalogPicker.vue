@@ -30,16 +30,16 @@ function tap(c: CatalogItem) {
       <div class="grab" />
       <div class="sheet-head">
         <h2>{{ props.title ?? 'Add from pricebook' }}</h2>
-        <button class="btn ghost sm" @click="emit('close')">Cancel</button>
+        <UButton color="neutral" variant="ghost" size="xl" @click="emit('close')">Cancel</UButton>
       </div>
-      <input v-model="search" class="input" type="search" placeholder="Search pricebook">
-      <div class="pills" style="margin:12px 0">
-        <button v-for="c in cats" :key="c" :class="{ on: c === cat }" @click="cat = c">{{ c }}</button>
+      <UInput v-model="search" class="w-full" type="search" size="xl" icon="i-lucide-search" placeholder="Search pricebook" />
+      <div class="pills categories" style="margin:12px 0" role="group" aria-label="Category">
+        <button v-for="c in cats" :key="c" :class="{ on: c === cat }" :aria-pressed="c === cat" @click="cat = c">{{ c }}</button>
       </div>
 
       <div class="list">
         <button v-if="allowCustom" class="list-row custom" @click="emit('pick', null)">
-          <span class="plus">+</span>
+          <span class="plus"><UIcon name="i-lucide-plus" class="size-5" /></span>
           <span class="grow"><strong>Custom item</strong><div class="sub">{{ showPrices ? 'Type your own name and price' : 'Type your own item' }}</div></span>
         </button>
         <template v-for="c in list" :key="c.id">
@@ -49,7 +49,7 @@ function tap(c: CatalogItem) {
               <div class="sub">{{ c.category }}<template v-if="c.variants?.length"> · {{ c.variants.length }} options</template></div>
             </span>
             <span v-if="showPrices" class="tabular price">{{ catalogPrice(c) }}</span>
-            <span v-if="c.variants?.length" class="chev" :class="{ flip: open === c.id }">⌄</span>
+            <UIcon v-if="c.variants?.length" name="i-lucide-chevron-down" class="chev size-5" :class="{ flip: open === c.id }" />
           </button>
           <div v-if="open === c.id" class="variants">
             <button v-for="v in c.variants" :key="v.id" class="variant" @click="emit('pick', c, v.id)">
@@ -76,4 +76,10 @@ function tap(c: CatalogItem) {
   background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-md); font-size: var(--text-body); font-weight: 600;
 }
 .variant:active { border-color: var(--blue); background: var(--blue-soft); }
+.categories { flex-wrap: wrap; overflow: visible; }
+.categories button { max-width: 100%; overflow-wrap: anywhere; }
+.list-row .grow strong, .list-row .sub, .variant > span:first-child { overflow-wrap: anywhere; }
+.list-row .sub { white-space: normal; }
+.price, .chev, .variant > span:last-child { flex: 0 0 auto; }
+.variant { gap: 12px; }
 </style>

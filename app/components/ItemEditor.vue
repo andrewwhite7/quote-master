@@ -57,9 +57,9 @@ function remove() {
     <div class="sheet">
       <div class="grab" />
       <div class="sheet-head">
-        <button class="btn ghost sm" style="padding-left:0" @click="emit('close')">Cancel</button>
+        <UButton color="neutral" variant="ghost" size="xl" style="padding-left:0" @click="emit('close')">Cancel</UButton>
         <h2 style="text-align:center">{{ isNew ? 'New item' : 'Edit item' }}</h2>
-        <button v-if="can.manage" class="btn primary sm" :disabled="!valid" @click="save">Save</button>
+        <UButton v-if="can.manage" size="xl" :disabled="!valid" @click="save">Save</UButton>
         <span v-else style="width:60px" />
       </div>
 
@@ -82,7 +82,7 @@ function remove() {
         <template v-if="!hasVariants">
           <div class="grid2 prices">
             <label class="field"><span>Price</span><div class="money-in"><span>$</span><input :value="d.price" class="input" inputmode="decimal" @input="d.price = num(($event.target as HTMLInputElement).value) ?? 0"></div></label>
-            <label class="field"><span>Your cost <em v-if="gm(d.price, d.cost) !== null" class="gm">{{ gm(d.price, d.cost) }}% GM</em></span><div class="money-in"><span>$</span><input :value="d.cost ?? ''" class="input" inputmode="decimal" placeholder="optional" @input="d.cost = num(($event.target as HTMLInputElement).value)"></div></label>
+            <label v-if="can.manage && state.settings.showMargins" class="field"><span>Your cost <em v-if="gm(d.price, d.cost) !== null" class="gm">{{ gm(d.price, d.cost) }}% GM</em></span><div class="money-in"><span>$</span><input :value="d.cost ?? ''" class="input" inputmode="decimal" placeholder="optional" @input="d.cost = num(($event.target as HTMLInputElement).value)"></div></label>
           </div>
         </template>
 
@@ -97,9 +97,9 @@ function remove() {
             <input v-model="v.name" class="input" placeholder="Option name, e.g. .225 x 2 x 30">
             <div class="v-nums">
               <div class="money-in"><span>$</span><input :value="v.price" class="input" inputmode="decimal" aria-label="Price" @input="v.price = num(($event.target as HTMLInputElement).value) ?? 0"></div>
-              <div class="money-in cost"><span>$</span><input :value="v.cost ?? ''" class="input" inputmode="decimal" placeholder="cost" aria-label="Cost" @input="v.cost = num(($event.target as HTMLInputElement).value)"></div>
-              <span class="gm-slot"><em v-if="gm(v.price, v.cost) !== null" class="gm">{{ gm(v.price, v.cost) }}%</em></span>
-              <button class="btn ghost icon danger" aria-label="Remove option" @click="d.variants!.splice(i, 1)">✕</button>
+              <div v-if="can.manage && state.settings.showMargins" class="money-in cost"><span>$</span><input :value="v.cost ?? ''" class="input" inputmode="decimal" placeholder="cost" aria-label="Cost" @input="v.cost = num(($event.target as HTMLInputElement).value)"></div>
+              <span v-if="can.manage && state.settings.showMargins" class="gm-slot"><em v-if="gm(v.price, v.cost) !== null" class="gm">{{ gm(v.price, v.cost) }}%</em></span>
+              <UButton color="error" variant="ghost" size="xl" icon="i-lucide-x" aria-label="Remove option" @click="d.variants!.splice(i, 1)" />
             </div>
           </div>
           <button class="btn soft block" @click="addVariant">+ Add {{ hasVariants ? 'another' : 'an' }} option</button>
@@ -118,8 +118,12 @@ function remove() {
 .variant { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); margin-bottom: 8px; }
 .variant .input { background: var(--color-surface); }
 .v-nums { display: flex; gap: 8px; align-items: center; }
-.v-nums .money-in { flex: 1; }
+.v-nums .money-in { flex: 1; min-width: 0; }
 .cost .input { color: var(--ink-2); }
 .gm-slot { width: 46px; text-align: center; }
 .gm-slot .gm { margin: 0; }
+@media (max-width: 560px) {
+  .v-nums { flex-wrap: wrap; }
+  .v-nums .money-in { flex: 1 1 110px; }
+}
 </style>
