@@ -100,7 +100,9 @@ async function depositToast(page: Page) {
   await page.getByRole('button', { name: /^(Request|Change) deposit$/ }).click()
   await page.getByRole('spinbutton', { name: 'Deposit value' }).fill('40')
   await page.getByRole('button', { name: 'Save deposit' }).click()
-  const toast = page.locator('.app-toast')
+  // A new toast replaces the last, but the old one stays in the DOM until its
+  // exit animation ends. The open one is the one just shown.
+  const toast = page.locator('.app-toast[data-state="open"]').last()
   await expect(toast).toBeVisible()
   return toast
 }
