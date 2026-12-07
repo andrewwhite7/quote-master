@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
+import { restoreLine } from '~/utils/lineUndo'
 import { visibleFeatures } from '~/utils/features'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
@@ -45,6 +46,24 @@ function featureBackspace(i: number, e: KeyboardEvent) {
 function toggleRecommend(on: boolean) {
   o.value.badge = on ? 'Most popular' : ''
   if (on) emit('highlight')
+}
+// Removing a line shows a "<name> removed" toast with an Undo button (10s) and
+// Undo puts it back in the same spot with every field intact.
+// The Undo only works while this editor is open, so the toast goes when the
+// editor does (leaving the quote), and the pending undo is dropped with it.
+const appToast = useAppToast()
+let undoToast: string | number | undefined
+onBeforeUnmount(() => { appToast.dismiss(undoToast); undoToast = undefined })
+function removeItem(i: number) {
+  const [gone] = o.value.items.splice(i, 1)
+  if (!gone) return
+  const saved: LineItem = JSON.parse(JSON.stringify(gone))
+  undoToast = appToast.show(`${saved.name.trim() || 'Item'} removed`, {
+    label: 'Undo',
+    // Writes into the live, reactive option, so the store's normal save
+    // watchers and the quote page's updatedAt stamp pick it up like any edit.
+    run: () => restoreLine(o.value.items, saved, i),
+  })
 }
 function removeOption() {
   confirmingRemove.value = true
@@ -155,7 +174,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
-            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="o.items.splice(i, 1)" />
+            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="removeItem(i)" />
           </div>
         </div>
         <UButton block size="lg" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
