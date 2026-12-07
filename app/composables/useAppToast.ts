@@ -3,7 +3,7 @@
 // stays 10s: 6s was gone before a person had read it and reached for it (QA). It survives navigation,
 // so Undo still shows after leaving the quote screen; a toast whose Undo needs the
 // open editor must dismiss itself when that editor goes away. The toaster sits above the
-// tab bar or the quote editor's action bar (app.vue).
+// tab bar, the quote editor's action bar, or the money bar (app.vue).
 let current: string | number | undefined
 
 export function useAppToast() {

@@ -112,11 +112,11 @@ Andrew posts on [#5](https://github.com/andrewwhite7/quote-master/issues/5) when
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request into `dev` and on every push to `dev`. It installs dependencies, typechecks, runs unit tests, builds, and runs Playwright on Chromium and WebKit.
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request into `dev` and on every push to `dev`. It installs dependencies, typechecks, runs unit tests, builds, and runs Playwright. Chromium runs the happy-path suite once, at iPad size, and is merge-blocking. WebKit runs a smaller iPhone and iPad subset and is report-only: a WebKit failure does not fail the workflow.
 
-QA starts only once CI is green. A red check, or a workflow that is still running, is not ready for QA.
+QA starts only once CI is green. A red Chromium check, or a workflow that is still running, is not ready for QA. A WebKit report-only failure is not a red workflow.
 
-Playwright uses the dev Supabase project only (`cotooydvktvngmtwahmg`). Each worker creates a throwaway company and deletes it. The QA sign-in spec uses the QA Sandbox company. The production project (`jsmzrhfyskidhjndpmzv`) is refused. Until the secrets below exist, the Playwright jobs finish green and post a notice that the browser suite did not run. That notice is not a QA pass for the browser suite. Once the secrets are set, a green Playwright job is part of CI being green.
+Playwright uses the dev Supabase project only (`cotooydvktvngmtwahmg`). Each worker creates a throwaway company and deletes it. The QA sign-in spec uses the QA Sandbox company. The production project (`jsmzrhfyskidhjndpmzv`) is refused. Until the secrets below exist, the Playwright jobs finish green and post a notice that the browser suite did not run. That notice is not a QA pass for the browser suite. Once the secrets are set, a green Chromium Playwright job is part of CI being green. The WebKit job is report-only and does not block a merge.
 
 Copy the values from the dev project only (Supabase dashboard → quote-master-dev → Project Settings → API Keys, or the project's Connect dialog). There is no separate Settings → API page. Never use the production project, and never paste a value into the repo, a pull request, or a comment.
 

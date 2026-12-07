@@ -14,7 +14,7 @@ const ORG_NAME = 'QA Sandbox (test data)'
 const a = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } })
 
 // 1. Company
-let { data: org } = await a.from('organizations').select('id, name, qa_sandbox').eq('qa_sandbox', true).maybeSingle()
+let { data: org } = await a.from('organizations').select('id, name, qa_sandbox').eq('qa_sandbox', true).eq('name', ORG_NAME).maybeSingle()
 if (!org) {
   const r = await a.from('organizations').insert({
     name: ORG_NAME, qa_sandbox: true, next_quote_number: 9001, next_invoice_number: 9001,

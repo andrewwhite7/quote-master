@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
+import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
 import { balanceOf, paymentsOf } from '~/utils/payments'
 import { quotesForCustomer, digits } from '~/utils/customers'
+import { hasOpenClaim } from '~/utils/warranty'
 import type { Quote } from '~/utils/types'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 
@@ -16,6 +18,7 @@ const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
 const equipment = computed(() => c.value ? equipmentFor(c.value.id) : [])
+const warranties = computed(() => c.value ? state.warranties.filter((r) => r.customerId === c.value!.id).sort((a, b) => b.startDate.localeCompare(a.startDate)) : [])
 const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === c.value!.id).sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)) : [])
 const invoices = computed(() => c.value ? state.invoices.filter((i) => i.customerId === c.value!.id || jobs.value.some((j) => j.id === i.jobId)).sort((a, b) => b.number - a.number) : [])
 const paid = computed(() => invoices.value.reduce((s, i) => s + paymentsOf(i).reduce((t, p) => t + (Number(p.amount) || 0), 0), 0))
@@ -92,22 +95,22 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 <template>
   <div v-if="c">
     <header class="topbar">
-      <div class="side"><NuxtLink to="/customers" class="btn ghost sm" style="padding-left:4px">‹ Customers</NuxtLink></div>
+      <div class="side"><UButton to="/customers" variant="ghost" size="lg" class="back-btn" aria-label="‹ Customers">‹ Customers</UButton></div>
       <h1>{{ c.name || 'New customer' }}</h1>
-      <div class="side end"><button class="btn primary sm" :disabled="saveState === 'saving'" @click="saveNow">{{ saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : 'Save' }}</button></div>
+      <div class="side end"><UButton size="lg" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : 'Save' }}</UButton></div>
     </header>
 
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+    <div class="page">
       <div v-if="c.phone || c.email || c.address" class="actions">
-        <a v-if="tel" :href="`tel:${tel}`" class="act"><span>📞</span>Call</a>
-        <a v-if="tel" :href="`sms:${tel}`" class="act"><span>💬</span>Text</a>
-        <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><span>✉️</span>Email</a>
-        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><span>📍</span>Map</a>
+        <a v-if="tel" :href="`tel:${tel}`" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+        <a v-if="tel" :href="`sms:${tel}`" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
+        <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><UIcon name="i-lucide-mail" class="size-5" />Email</a>
+        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Map</a>
       </div>
 
       <div class="section-title">Details</div>
       <div class="card pad grid2">
-        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" maxlength="120" placeholder="Jane Smith" :autofocus="!c.name"><small v-if="c.name.length >= 100" class="name-limit" role="status">{{ c.name.length }}/120 characters</small></label>
+        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith" :autofocus="!c.name"><small v-if="c.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ c.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small></label>
         <label class="field"><span>Mobile</span><input v-model="c.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="c.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><AddressInput v-model="c.address" /></label>
@@ -117,7 +120,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <div class="section-title">
         Equipment <span class="count">{{ equipment.length }}</span>
         <span class="spacer" />
-        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft sm">+ Add</NuxtLink>
+        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft add-link" aria-label="Add equipment">+ Add</NuxtLink>
       </div>
       <div class="list">
         <NuxtLink v-for="e in equipment" :key="e.id" :to="`/equipment/${e.id}`" class="list-row">
@@ -128,6 +131,24 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
           <span class="chev">›</span>
         </NuxtLink>
         <div v-if="!equipment.length" class="list-row muted">No doors or openers on file yet</div>
+      </div>
+
+      <div class="section-title">
+        Warranties <span class="count">{{ warranties.length }}</span>
+        <span class="spacer" />
+        <NuxtLink v-if="can.manage" :to="`/warranties/new?customer=${c.id}`" class="btn soft add-link" aria-label="Add warranty">+ Add</NuxtLink>
+      </div>
+      <div class="list">
+        <NuxtLink v-for="r in warranties" :key="r.id" :to="`/warranties/${r.id}`" class="list-row">
+          <span class="grow">
+            <strong>{{ r.optionName || 'Warranty record' }}</strong>
+            <span v-if="hasOpenClaim(r)" class="claim-flag">Claim open</span>
+            <div class="sub">Installed {{ dayLabel(r.startDate) }}</div>
+            <WarrantyChips :record="r" style="margin-top:6px" />
+          </span>
+          <span class="chev">›</span>
+        </NuxtLink>
+        <div v-if="!warranties.length" class="list-row muted">No warranty records yet — they appear when a job is completed</div>
       </div>
 
       <div class="section-title">Photos</div>
@@ -218,9 +239,14 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
 <style scoped>
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
+.section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
+.back-btn { padding-left: 4px; }
+.topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
+.add-link { min-height: 44px; }
+.page { padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8)); }
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
-.act span { font-size: var(--qm-text-xl); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
+.claim-flag { font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
 .name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 .list-row:disabled { opacity: .45; }
 .list-row.picked { background: var(--blue-soft); }
