@@ -6,6 +6,7 @@ import type { Job, SavedCustomer } from '~/utils/types'
 import { pickDetails } from '~/utils/customers'
 import { ARRIVAL_WINDOWS, closedDaysOf, dayLabel, isClosedDay, jobTotal, weekdayName } from '~/utils/jobs'
 import { money } from '~/utils/helpers'
+import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { memberLabel } from '~/composables/useTeam'
 
 const props = defineProps<{ job: Job, mode: 'create' | 'edit' }>()
@@ -103,7 +104,7 @@ function pickAnotherDay() {
       <button type="button" class="btn ghost sm" style="text-transform:none;letter-spacing:0" @click="picking = true">{{ j.customerId ? 'Change' : 'Choose saved' }}</button>
     </div>
     <div class="card pad grid2">
-      <label class="field"><span>Name</span><input v-model="j.customer.name" class="input" autocapitalize="words" maxlength="120" placeholder="Jane Smith"><small v-if="j.customer.name.length >= 100" class="name-limit" role="status">{{ j.customer.name.length }}/120 characters</small></label>
+      <label class="field"><span>Name</span><input v-model="j.customer.name" class="input" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith"><small v-if="j.customer.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ j.customer.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small></label>
       <label class="field"><span>Mobile</span><input v-model="j.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
       <label class="field"><span>Email</span><input v-model="j.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
       <label class="field"><span>Service address</span><AddressInput v-model="j.serviceAddress" @update:model-value="touchAddr" /></label>

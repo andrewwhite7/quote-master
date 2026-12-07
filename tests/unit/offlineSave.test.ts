@@ -38,6 +38,7 @@ function state(): SyncState {
     invoices: [],
     equipment: [],
     photos: [],
+    warranties: [],
     settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
   } as unknown as SyncState
 }

@@ -30,6 +30,19 @@ export const INVOICE_STATUS: Record<'unpaid' | 'partial' | 'paid', StatusStyle> 
   paid: { label: 'Paid', color: 'success', icon: 'i-lucide-badge-check' },
 }
 
+export type WarrantyStatusKey = 'covered' | 'lifetime' | 'expiring' | 'expired' | 'none' | 'manufacturer' | 'superseded' | 'voided'
+
+export const WARRANTY_STATUS: Record<WarrantyStatusKey, StatusStyle> = {
+  covered: { label: 'Covered', color: 'success', icon: 'i-lucide-shield-check' },
+  lifetime: { label: 'Lifetime', color: 'success', icon: 'i-lucide-infinity' },
+  expiring: { label: 'Expiring soon', color: 'warning', icon: 'i-lucide-clock-alert' },
+  expired: { label: 'Expired', color: 'neutral', icon: 'i-lucide-shield-off' },
+  none: { label: 'No warranty', color: 'neutral', icon: 'i-lucide-shield-x' },
+  manufacturer: { label: 'Manufacturer', color: 'info', icon: 'i-lucide-factory' },
+  superseded: { label: 'Replaced', color: 'neutral', icon: 'i-lucide-replace' },
+  voided: { label: 'Voided', color: 'error', icon: 'i-lucide-ban' },
+}
+
 /** A job's status, with "Not scheduled" for a scheduled job that has no date yet. */
 export const jobStatus = (j: Pick<Job, 'status' | 'scheduledDate'>): StatusStyle =>
   j.status === 'scheduled' && !j.scheduledDate ? JOB_STATUS.unscheduled : JOB_STATUS[j.status]

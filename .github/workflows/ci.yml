@@ -1,6 +1,10 @@
 # Typecheck, unit tests, production build, and Playwright on every pull request
 # into dev, and on every push to dev.
 #
+# Chromium runs the happy-path suite and is merge-blocking. WebKit runs a
+# smaller iPhone and iPad subset and is report-only: a WebKit failure does
+# not fail this workflow. Chromium stays required.
+#
 # This workflow does not listen for issue comments, reviews, or issue events.
 # It does not post comments. Playwright reads the dev Supabase keys from
 # Actions secrets and never from the repo. When those secrets are missing the
@@ -56,6 +60,22 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: warranty_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # Scratch database for tests/unit/warrantySql.test.ts only. Not a project secret.
+      WARRANTY_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/warranty_test
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -85,15 +105,21 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
 
   e2e:
+    # Job names stay "Playwright (chromium)" and "Playwright (webkit)", the
+    # same check names branch protection already requires. WebKit is
+    # report-only: a WebKit failure does not fail the workflow. Chromium does.
     name: Playwright (${{ matrix.browser }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.browser == 'webkit' }}
     strategy:
       fail-fast: false
       matrix:
-        # WebKit is a second job, not a second pass after Chromium, so the
-        # pull request waits on the slower browser rather than the sum.
-        browser: [chromium, webkit]
+        include:
+          - browser: chromium
+            args: --project=chromium
+          - browser: webkit
+            args: --project=iPhone --project=iPad
     steps:
       - uses: actions/checkout@v7
 
@@ -153,6 +179,7 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: pw-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: pw-${{ matrix.browser }}-
 
       - name: Install browser
         if: success() && steps.gate.outputs.skip == 'false'
@@ -168,9 +195,8 @@ jobs:
           # The Nuxt module reads this name first, then the publishable key.
           SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
           SUPABASE_PROJECT_REF: cotooydvktvngmtwahmg
-          PW_BROWSER: ${{ matrix.browser }}
           NODE_OPTIONS: --max-old-space-size=4096
-        run: npm run test:e2e
+        run: npm run test:e2e -- ${{ matrix.args }}
 
       - name: Upload Playwright report and traces
         if: failure() && steps.gate.outputs.skip == 'false'

@@ -57,7 +57,7 @@ function remember(ids: string[]) {
 function state(ids: string[]): SyncState {
   return {
     quotes: [], activity: {}, customers: customers(ids), catalog: [], templates: [],
-    jobs: [], invoices: [], equipment: [], photos: [],
+    jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
     settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
   } as unknown as SyncState
 }

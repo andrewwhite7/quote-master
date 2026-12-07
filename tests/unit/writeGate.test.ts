@@ -80,7 +80,7 @@ describe('write gate', () => {
     markSuspect()
     const state = {
       quotes: [], activity: {}, customers: [], catalog: [], templates: [],
-      jobs: [], invoices: [], equipment: [], photos: [],
+      jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
       settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
     } as unknown as SyncState
     const sync = new Sync({} as SupabaseClient, 'org', true, state, 'qm.gate.sync', () => {}, () => {}, writable)
@@ -167,7 +167,7 @@ describe('write gate', () => {
     const state = {
       quotes: [{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z' }],
       activity: {}, customers: [], catalog: [], templates: [],
-      jobs: [], invoices: [], equipment: [], photos: [],
+      jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
       settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
     } as unknown as SyncState
     const sync = new Sync({ from: () => chain() } as unknown as SupabaseClient, 'org', true, state, 'qm.hide.sync', () => {}, () => {}, writable)
@@ -213,7 +213,7 @@ describe('write gate', () => {
     const state = {
       quotes: [{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z' }],
       activity: {}, customers: [], catalog: [], templates: [],
-      jobs: [], invoices: [], equipment: [], photos: [],
+      jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
       settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
     } as unknown as SyncState
     const sync = new Sync({ from: () => chain() } as unknown as SupabaseClient, 'org', true, state, 'qm.push.sync', () => {}, () => {}, writable)
