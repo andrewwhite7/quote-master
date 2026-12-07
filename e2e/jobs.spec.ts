@@ -2,7 +2,7 @@
 // Emails are written to e2e/.outbox (nothing is really sent).
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove } from './fixtures'
+import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove, signIn, confirmClosedDay } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string }
 const OUTBOX = 'e2e/.outbox'
@@ -28,6 +28,28 @@ async function paidThisMonth(page: Page) {
 
 const dbRow = async (table: 'jobs' | 'invoices', orgId: string, id: string) =>
   (await admin.from(table).select('*').eq('org_id', orgId).eq('id', id).maybeSingle()).data
+
+async function pay(page: Page, method: string, amount?: number) {
+  await page.getByRole('button', { name: 'Record payment' }).click()
+  await page.getByRole('radio', { name: method }).click()
+  if (amount != null) await page.getByRole('spinbutton', { name: 'Amount' }).fill(String(amount))
+  await page.getByRole('button', { name: /^Record \$/ }).click()
+}
+
+async function directJob(page: Page, name: string, price: number) {
+  await page.goto('/jobs/new')
+  await page.getByPlaceholder('Jane Smith').fill(name)
+  await page.getByPlaceholder(/Broken spring/).fill('Diagnostic visit')
+  await page.getByRole('button', { name: '+ Add item' }).click()
+  await page.getByRole('button', { name: /Custom item/ }).click()
+  await page.getByRole('textbox', { name: 'Item name' }).last().fill('Service call')
+  await page.getByRole('spinbutton', { name: 'Price' }).last().fill(String(price))
+  await page.locator('#job-date').fill(day(new Date()))
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await confirmClosedDay(page)
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  return page.url().split('/jobs/')[1]!
+}
 
 test('approved quote → job → assigned → Sunday warning → complete → invoice → paid; revenue goes up', async ({ page, team }, info) => {
   // Someone on the team to assign it to (any member can be assigned).
@@ -143,4 +165,33 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   // The quote now opens its job instead of offering a second one.
   await page.goto(`/q/${qid}`)
   await expect(page.getByRole('link', { name: /View job · Paid/ })).toBeVisible()
+})
+
+test('a device with an old copy can’t erase a recorded payment', async ({ page, team }) => {
+  await directJob(page, `Stale ${rand()}`, 120)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invId = page.url().split('/invoices/')[1]!
+  await pay(page, 'Check')
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invId))?.data.status).toBe('paid')
+  // Another device uploads its unpaid copy over it.
+  const row = (await dbRow('invoices', team.orgId, invId))!
+  const { payment: _p, ...unpaid } = row.data
+  await admin.from('invoices').update({ data: { ...unpaid, status: 'unpaid' } }).eq('org_id', team.orgId).eq('id', invId)
+  const after = (await dbRow('invoices', team.orgId, invId))!
+  expect(after.data).toMatchObject({ status: 'paid', payment: { method: 'check', amount: 120 } })
+})
+
+test('techs don’t see delete for jobs or invoices', async ({ page, browser, team }, info) => {
+  const jobId = await directJob(page, `Tech View ${rand()}`, 40)
+  const tech = await createUser(team, 'tech', `tech2-w${info.workerIndex}`)
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
+  const tp = await ctx.newPage()
+  await signIn(tp, tech.email)
+  await tp.goto(`/jobs/${jobId}`)
+  await expect(async () => { await tp.reload(); await expect(tp.getByTestId('job-status')).toBeVisible({ timeout: 2000 }) }).toPass({ timeout: 20_000 })
+  await tp.getByRole('button', { name: 'More' }).click()
+  await expect(tp.getByRole('button', { name: /Delete job/ })).toHaveCount(0)
+  await ctx.close()
 })

@@ -107,3 +107,74 @@ test('server rejects an empty option snapshot even if the editor is bypassed', a
   expect((await response.json()).statusMessage).toMatch(/line item/i)
 })
 
+test('a device that hadn’t seen the approval can’t erase it by saving its copy', async ({ page, browser, team }, info) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Race Signer')
+  const url = await sendLink(page)
+
+  await page.context().setOffline(true) // this device won't hear about the approval
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const customer = await customerPhone(browser, use)
+  await customer.goto(url)
+  await signAndApprove(customer)
+  await expect(customer.getByText('Approved by Race Signer')).toBeVisible()
+
+  await page.getByRole('textbox', { name: 'Note to customer' }).fill('Edited before hearing about the approval')
+  await page.context().setOffline(false)
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note).toBe('Edited before hearing about the approval')
+  // The app shows the approval right after that upload, not a minute later.
+  await expect(page.getByText('signed from their link')).toBeVisible({ timeout: 8000 })
+  const row = await dbQuote(team.orgId, id)
+  expect(row.data.approval?.signedName).toBe('Race Signer')
+  expect(row.status).toBe('approved')
+})
+
+test('editing a sent quote blocks the stale customer link until it is re-sent', async ({ page, browser, team }, info) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Changed Mind')
+  const url = await sendLink(page)
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const customer = await customerPhone(browser, use)
+  await customer.goto(url)
+  await expect(customer.getByText('Prepared for Changed Mind')).toBeVisible()
+
+  await page.getByRole('textbox', { name: 'Note to customer' }).fill('New price after a second look')
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note).toBe('New price after a second look')
+  const forged = await dbQuote(team.orgId, id)
+  await admin.from('quotes').update({ data: { ...forged.data, updatedAt: forged.data.lastSentAt } }).eq('org_id', team.orgId).eq('id', id)
+  await expect(page.getByText('The customer link has an older version.')).toBeVisible()
+  await customer.reload()
+  await expect(customer.getByText('This quote was updated.')).toBeVisible()
+  await expect(customer.getByRole('button', { name: /Approve/ })).toHaveCount(0)
+
+  expect(await sendLink(page)).toBe(url) // same link, refreshed version
+  await expect(page.getByText('The customer link has an older version.')).toHaveCount(0)
+  await customer.reload()
+  await expect(customer.getByText('New price after a second look')).toBeVisible()
+  await signAndApprove(customer)
+  await expect(customer.getByText('Approved by Changed Mind')).toBeVisible()
+})
+
+test('customer can decline, and a declined link cannot be approved afterward', async ({ page, browser, team }, info) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Decline Person')
+  const url = await sendLink(page)
+  const token = url.split('/s/')[1]!
+  const preview = await (await page.request.get(`/api/public/q/${token}?preview=1`)).json() as { hash: string, quote: { o: Array<{ id: string }> } }
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const customer = await customerPhone(browser, use)
+  await customer.goto(url)
+  await customer.getByRole('button', { name: 'Decline' }).click()
+  await expect(customer.getByRole('alertdialog', { name: 'Decline this quote?' })).toBeVisible()
+  await customer.getByRole('button', { name: 'Decline quote' }).click()
+  await expect(customer.getByText('This quote was declined.')).toBeVisible()
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.status).toBe('declined')
+
+  const response = await customer.request.post(`/api/public/q/${token}/approve`, { data: {
+    optionId: preview.quote.o[0]!.id, addOnIds: [], signedName: 'Decline Person',
+    signature: 'data:image/png;base64,AAAA', consent: true, hash: preview.hash,
+  } })
+  expect(response.status()).toBe(409)
+  expect((await response.json()).statusMessage).toMatch(/declined/i)
+})
+

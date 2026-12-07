@@ -191,3 +191,71 @@ test('a made-up or other invoice’s session id doesn’t count as paid', async 
   void b
 })
 
+test('paid by hand, then a card payment arrives: no second payment, the invoice is flagged', async ({ page, browser, team }, info) => {
+  const { invoiceId } = await invoiced(page, 400)
+  const url = await payLink(page)
+  // Customer opens Stripe checkout…
+  const c = await customer(browser, info)
+  await c.goto(url)
+  await c.getByRole('button', { name: 'Pay $400' }).click()
+  await expect(c).toHaveURL(/localhost:3457\/checkout\//)
+  // …meanwhile the tech takes cash and records it.
+  await page.getByRole('button', { name: 'Record payment' }).click()
+  await page.getByRole('radio', { name: 'Cash' }).click()
+  await page.getByRole('button', { name: /^Record \$/ }).click()
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, invoiceId))?.data.payment?.method).toBe('cash')
+  const total = await dbPaidThisMonth(team.orgId)
+  // Then the card payment completes anyway.
+  await enterCard(c, '4242424242424242')
+  const inv = (await dbRow('invoices', team.orgId, invoiceId))!
+  expect(inv.data.payment).toMatchObject({ method: 'cash', amount: 400 }) // the first payment stands
+  expect(inv.data.stripeDuplicates).toHaveLength(1)
+  expect(inv.data.stripeDuplicates[0]).toMatchObject({ amount: 400 })
+  expect(await dbPaidThisMonth(team.orgId)).toBe(total) // not counted twice
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('Paid twice')
+})
+
+test('starting checkout twice leaves only one session that can be paid', async ({ page, browser }, info) => {
+  const { invoiceId } = await invoiced(page, 60)
+  const url = await payLink(page)
+  const c = await customer(browser, info)
+  await c.goto(url)
+  await c.getByRole('button', { name: 'Pay $60' }).click()
+  await expect(c).toHaveURL(/localhost:3457\/checkout\//)
+  await c.goto(url)
+  await c.getByRole('button', { name: 'Pay $60' }).click()
+  await expect(c).toHaveURL(/localhost:3457\/checkout\//)
+  const s = await sessionsFor(invoiceId)
+  expect(s.filter((x) => x.status === 'open')).toHaveLength(1)
+  expect(s.filter((x) => x.status === 'expired')).toHaveLength(1)
+})
+
+test('deleting a part-paid invoice requires confirmation and removes its payment from Home', async ({ page, team }) => {
+  const before = await dbCollectedThisMonth(team.orgId)
+  await expect.poll(() => paidThisMonth(page), { timeout: 20_000 }).toBe(before)
+  const { invoiceId, jobId } = await invoiced(page, 100)
+  await page.getByRole('button', { name: /Record payment/ }).click()
+  await page.getByRole('radio', { name: 'Cash' }).click()
+  await page.getByRole('spinbutton', { name: 'Amount' }).fill('40')
+  await page.getByRole('button', { name: /^Record \$/ }).click()
+  await expect(page.getByTestId('invoice-status')).toHaveText('Part paid')
+  await expect.poll(() => dbCollectedThisMonth(team.orgId)).toBe(before + 40)
+  await expect.poll(() => paidThisMonth(page)).toBe(before + 40)
+
+  await page.goto(`/invoices/${invoiceId}`)
+  await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Delete a part-paid invoice?' })).toContainText('$40 recorded')
+  await page.getByRole('button', { name: 'Keep it' }).click()
+  await expect(page).toHaveURL(`/invoices/${invoiceId}`)
+  await page.getByRole('button', { name: 'Delete invoice' }).click()
+  await page.getByRole('button', { name: 'Delete invoice' }).last().click()
+  await expect(page).toHaveURL(`/jobs/${jobId}`)
+  await expect.poll(() => dbCollectedThisMonth(team.orgId)).toBe(before)
+  await expect.poll(() => paidThisMonth(page)).toBe(before)
+  await expect.poll(async () => {
+    const row = await dbRow('invoices', team.orgId, invoiceId)
+    return !row || row.deleted
+  }).toBe(true)
+})
+

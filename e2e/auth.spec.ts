@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { test, expect, admin, createUser, stubCodeEmail, submitCode } from './fixtures'
+import { test, expect, admin, createUser, stubCodeEmail, submitCode, codeField } from './fixtures'
 
 test.describe('signed out', () => {
   test.use({ signedIn: false })
@@ -16,6 +16,33 @@ test.describe('signed out', () => {
     await expect(page).toHaveURL('/customers')
     await expect(page.getByRole('heading', { name: 'Customers', level: 1 })).toBeVisible()
   })
+
+  test('an email that is not on any team is refused, and no account is created', async ({ page }) => {
+    const email = `nobody-${Date.now()}@example.com`
+    await page.goto('/login')
+    await page.getByPlaceholder('you@email.com').fill(email)
+    await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
+    await expect(page.getByText(`${email} isn't on a team yet`)).toBeVisible()
+    const { data } = await admin.auth.admin.listUsers({ perPage: 200 })
+    expect(data.users.some((u) => u.email === email)).toBe(false)
+  })
+
+  test('a wrong code is rejected', async ({ page, team }) => {
+    const tech = await createUser(team, 'tech', 'badcode')
+    await stubCodeEmail(page)
+    await page.goto('/login')
+    await page.getByPlaceholder('you@email.com').fill(tech.email)
+    await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
+    await submitCode(page, '00000000')
+    await expect(page.getByText('That code is wrong or expired')).toBeVisible()
+    // Typing a code digit by digit needs the button instead.
+    await codeField(page).fill('')
+    await codeField(page).pressSequentially('11111111')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page.getByText('That code is wrong or expired')).toBeVisible()
+    await expect(page).toHaveURL(/\/login/)
+  })
+
 })
 test('a removed team member loses access immediately, even with a valid session', async ({ team }) => {
   const tech = await createUser(team, 'tech', 'removed')
