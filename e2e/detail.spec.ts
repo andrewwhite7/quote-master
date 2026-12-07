@@ -91,3 +91,92 @@ test('job detail: change status is a tap list, and a dateless job reads Not sche
   await page.locator('.sheet').getByRole('button', { name: 'In progress' }).click()
   await expect(page.getByTestId('job-status')).toHaveText('In progress')
 })
+
+const overlaps = (a: { x: number, y: number, width: number, height: number }, b: { x: number, y: number, width: number, height: number }) =>
+  a.x < b.x + b.width - 1 && a.x + a.width > b.x + 1 && a.y < b.y + b.height - 1 && a.y + a.height > b.y + 1
+
+/** Deposit save keeps the money bar up and shows a toast on this page. */
+async function depositToast(page: Page) {
+  await page.getByRole('button', { name: /^(Request|Change) deposit$/ }).click()
+  await page.getByRole('spinbutton', { name: 'Deposit value' }).fill('40')
+  await page.getByRole('button', { name: 'Save deposit' }).click()
+  // A new toast replaces the last, but the old one stays in the DOM until its
+  // exit animation ends. The open one is the one just shown. Wait until the
+  // leaving one is gone so the gap is that toast at rest, not two stacked.
+  const toasts = page.locator('.app-toast')
+  const toast = page.locator('.app-toast[data-state="open"]').last()
+  await expect(toast).toBeVisible()
+  await expect(toasts).toHaveCount(1)
+  return toast
+}
+
+test('invoice toast sits above Record payment at 375, 768 and 1280', async ({ page }) => {
+  test.setTimeout(60_000)
+  await directJob(page, `Toast ${rand()}`, 240)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invoiceUrl = page.url()
+  const bar = page.getByRole('region', { name: 'Payment' })
+  const pay = page.getByRole('button', { name: 'Record payment' })
+  await expect(pay).toBeVisible()
+
+  async function assertClear(width: number) {
+    await page.setViewportSize({ width, height: 900 })
+    // The bar publishes its real height; the toaster reads --actionbar-h.
+    await expect.poll(async () => {
+      const published = (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--actionbar-h'))).trim()
+      const h = await bar.evaluate((el) => `${el.offsetHeight}px`)
+      return published === h && h !== '0px'
+    }).toBe(true)
+    const toast = await depositToast(page)
+    // It slides up; where it rests is what counts. 8px matches the tab-bar toast check.
+    await expect.poll(async () => {
+      const t = await toast.boundingBox()
+      const b = await bar.boundingBox()
+      if (!t || !b) return -1
+      return b.y - (t.y + t.height)
+    }, { timeout: 2000 }).toBeGreaterThanOrEqual(8)
+    const t = (await toast.boundingBox())!
+    const p = (await pay.boundingBox())!
+    expect(overlaps(t, p)).toBe(false)
+    expect(t.x).toBeGreaterThanOrEqual(0)
+    expect(t.x + t.width).toBeLessThanOrEqual(width + 1)
+    await pay.click({ trial: true })
+  }
+
+  for (const width of [375, 768, 1280]) await assertClear(width)
+
+  await page.goto('/settings')
+  await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark' }).click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.goto(invoiceUrl)
+  await expect(pay).toBeVisible()
+  for (const width of [375, 768, 1280]) await assertClear(width)
+})
+
+test('job and invoice detail keep the desktop sidebar at 1280, and stay a plain stack on phones', async ({ page }) => {
+  const jobId = await directJob(page, `Shell ${rand()}`, 90)
+  const side = page.getByRole('complementary', { name: 'Main menu' })
+  const tabs = page.getByRole('navigation', { name: 'Tabs' })
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(`/jobs/${jobId}`)
+  await expect(page.getByTestId('job-status')).toBeVisible()
+  await expect(side).toBeVisible()
+  await expect(tabs).toBeHidden()
+  const s = (await side.boundingBox())!, h = (await page.locator('h1').first().boundingBox())!
+  expect(h.x).toBeGreaterThanOrEqual(s.x + s.width)
+
+  await page.getByRole('button', { name: /Complete & invoice/ }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  await expect(page.getByTestId('invoice-status')).toBeVisible()
+  await expect(side).toBeVisible()
+  await expect(side.getByRole('link', { name: 'Jobs' })).toBeVisible()
+
+  // Phone and iPad portrait: no sidebar, and no tab bar on a detail screen.
+  for (const width of [375, 768]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(side).toBeHidden()
+    await expect(tabs).toBeHidden()
+  }
+})

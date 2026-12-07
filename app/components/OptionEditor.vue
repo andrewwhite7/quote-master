@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
+import { restoreLine } from '~/utils/lineUndo'
 import { visibleFeatures } from '~/utils/features'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
@@ -46,6 +47,24 @@ function toggleRecommend(on: boolean) {
   o.value.badge = on ? 'Most popular' : ''
   if (on) emit('highlight')
 }
+// Removing a line shows a "<name> removed" toast with an Undo button (10s) and
+// Undo puts it back in the same spot with every field intact.
+// The Undo only works while this editor is open, so the toast goes when the
+// editor does (leaving the quote), and the pending undo is dropped with it.
+const appToast = useAppToast()
+let undoToast: string | number | undefined
+onBeforeUnmount(() => { appToast.dismiss(undoToast); undoToast = undefined })
+function removeItem(i: number) {
+  const [gone] = o.value.items.splice(i, 1)
+  if (!gone) return
+  const saved: LineItem = JSON.parse(JSON.stringify(gone))
+  undoToast = appToast.show(`${saved.name.trim() || 'Item'} removed`, {
+    label: 'Undo',
+    // Writes into the live, reactive option, so the store's normal save
+    // watchers and the quote page's updatedAt stamp pick it up like any edit.
+    run: () => restoreLine(o.value.items, saved, i),
+  })
+}
 function removeOption() {
   confirmingRemove.value = true
 }
@@ -62,6 +81,8 @@ const warranties = computed(() => {
   for (const c of state.catalog) if (c.warranty?.trim()) seen.add(c.warranty.trim())
   return [...seen].slice(0, 8)
 })
+const customTier = ref(!!o.value.tier && !TIERS.includes(o.value.tier))
+const customWarranty = ref(!!o.value.warranty && !warranties.value.includes(o.value.warranty))
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
 // The editor shows every bullet. A line visibleFeatures() will leave off the
 // customer page (and the signed PDF) stays here, with a note and a remove.
@@ -106,21 +127,31 @@ function onQty(it: LineItem, e: Event, done: boolean) {
     <div v-if="open" class="body">
       <div class="top">
         <div class="field">
-          <label :for="`tier-${o.id}`">Tier label</label>
-          <div class="chips" role="group" aria-label="Tier">
+          <label v-if="customTier" :for="`tier-${o.id}`">Tier label</label>
+          <span v-else class="field-label">Tier label</span>
+          <div v-if="!customTier" class="chips" role="group" aria-label="Tier">
             <button v-for="t in TIERS" :key="t" type="button" class="chip-btn" :aria-pressed="o.tier === t" @click="o.tier = t">{{ t }}</button>
+            <button type="button" class="chip-btn" :aria-pressed="!!o.tier && !TIERS.includes(o.tier)" @click="customTier = true">Custom…<template v-if="o.tier && !TIERS.includes(o.tier)"> · {{ o.tier }}</template></button>
           </div>
-          <input :id="`tier-${o.id}`" v-model="o.tier" class="input" placeholder="or type your own">
+          <div v-else class="custom-value">
+            <input :id="`tier-${o.id}`" v-model="o.tier" class="input" placeholder="or type your own">
+            <UButton type="button" color="neutral" variant="outline" class="preset-btn" @click="customTier = false">Back</UButton>
+          </div>
         </div>
         <label class="field"><span>Option name</span><input v-model="o.name" class="input" placeholder="e.g. Protect"></label>
       </div>
       <label class="field"><span>One-line pitch</span><input v-model="o.tagline" class="input" placeholder="Why someone picks this one"></label>
       <div class="field">
-        <label :for="`warranty-${o.id}`">Warranty · shown as a badge under the price</label>
-        <div v-if="warranties.length" class="chips" role="group" aria-label="Warranty">
+        <label v-if="customWarranty" :for="`warranty-${o.id}`">Warranty · shown as a badge under the price</label>
+        <span v-else class="field-label">Warranty · shown as a badge under the price</span>
+        <div v-if="!customWarranty" class="chips" role="group" aria-label="Warranty">
           <button v-for="w in warranties" :key="w" type="button" class="chip-btn" :aria-pressed="o.warranty === w" @click="o.warranty = w"><UIcon name="i-lucide-shield-check" class="size-4" />{{ w }}</button>
+          <button type="button" class="chip-btn" :aria-pressed="!!o.warranty && !warranties.includes(o.warranty)" @click="customWarranty = true">Custom…<template v-if="o.warranty && !warranties.includes(o.warranty)"> · {{ o.warranty }}</template></button>
         </div>
-        <input :id="`warranty-${o.id}`" v-model="o.warranty" class="input" placeholder="e.g. 5-year spring warranty">
+        <div v-else class="custom-value">
+          <input :id="`warranty-${o.id}`" v-model="o.warranty" class="input" placeholder="e.g. 5-year spring warranty">
+          <UButton type="button" color="neutral" variant="outline" class="preset-btn" @click="customWarranty = false">Back</UButton>
+        </div>
       </div>
       <label class="toggle">
         <input type="checkbox" :checked="!!o.badge" @change="toggleRecommend(($event.target as HTMLInputElement).checked)">
@@ -143,7 +174,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
-            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="o.items.splice(i, 1)" />
+            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="removeItem(i)" />
           </div>
         </div>
         <UButton block size="lg" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
@@ -194,14 +225,17 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .opt-ed { overflow: hidden; transition: box-shadow .2s; }
 .opt-ed.open { box-shadow: var(--qm-shadow); }
 .opt-ed.pop { border-color: var(--color-warning-outline); }
-.summary { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; background: none; border: 0; text-align: left; }
+.summary { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; background: none; border: 0; text-align: left; }
 .num { flex: 0 0 30px; height: 30px; border-radius: 9px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; font-size: var(--text-md); }
 .pop .num { background: var(--gold-soft); color: var(--gold-ink); }
 .grow { flex: 1; min-width: 0; }
 .tier { font-size: var(--qm-text-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ui-primary); display: flex; gap: 8px; align-items: center; }
 .ribbon { display: inline-flex; align-items: center; gap: 3px; color: var(--gold-ink); background: var(--gold-soft); padding: 1px 8px; border-radius: var(--radius-full); letter-spacing: 0; text-transform: none; }
-.total { font-size: var(--qm-text-lg); color: var(--ink); }
+.total { font-size: var(--qm-text-lg); color: var(--ink); white-space: nowrap; }
 .w { display: block; font-size: var(--qm-text-sm); font-weight: 600; color: var(--color-success); margin-top: 2px; }
+.tier { flex-wrap: wrap; overflow-wrap: anywhere; }
+.summary .ellipsis { white-space: normal; overflow-wrap: anywhere; }
+.ribbon { max-width: 100%; overflow-wrap: anywhere; }
 .gm { font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); padding: 3px 8px; border-radius: var(--radius-full); }
 .gm.low { color: var(--gold-ink); background: var(--gold-soft); }
 .chev { color: var(--ink-3); transition: transform .2s; flex: 0 0 auto; }
@@ -214,6 +248,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
 .lbl { font-size: var(--text-body); font-weight: 600; color: var(--ink); margin: 8px 2px -4px; }
 .field > label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
+.custom-value { display: flex; align-items: start; gap: 8px; }
+.preset-btn { min-height: 48px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip-btn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 8px 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: var(--radius-full);

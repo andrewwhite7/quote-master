@@ -124,6 +124,8 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   await expect(opt.getByRole('button', { name: 'Remove item' })).toHaveCount(1)
   await opt.getByRole('button', { name: 'Remove item' }).click()
   await expect(opt.locator('.item')).toHaveCount(1)
+  // The Undo toast stays 10s and, on a phone, can sit over the buttons below; let it go first.
+  await expect(tp.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0, { timeout: 15_000 })
   await expect(tp.locator('.list-row.extra .money-in')).toHaveCount(0)
   await expect(tp.locator('.list-row.extra').getByRole('button', { name: 'Remove' })).toHaveCount(0)
   await tp.getByRole('button', { name: 'Add extra' }).click()

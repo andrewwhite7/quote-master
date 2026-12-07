@@ -178,6 +178,72 @@ async function directJob(page: Page, name: string, price: number) {
   return page.url().split('/jobs/')[1]!
 }
 
+test('invoice list shows balances, filters and opens an invoice', async ({ page }) => {
+  test.setTimeout(90_000)
+  const name = `Invoice List ${rand()}`
+  await directJob(page, name, 245.5)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invoiceId = page.url().split('/invoices/')[1]!.split('?')[0]!
+  const invoiceNumber = await page.locator('header h1').innerText()
+  const invoiceDate = await page.locator('.head .row .muted').innerText()
+
+  await page.goto('/invoices')
+  const row = page.getByRole('link', { name: new RegExp(name) })
+  await expect(row).toContainText(invoiceNumber.replace('Invoice ', ''))
+  await expect(row).toContainText(invoiceDate)
+  await expect(row).toContainText('$245.5')
+  await expect(row).toContainText('Balance due $245.5')
+  await expect(row).toContainText('Unpaid')
+  const filters = page.getByRole('group', { name: 'Show' })
+  for (const width of [375, 768]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const label of ['All', 'Unpaid', 'Paid']) {
+      await expect(filters.getByRole('button', { name: label, exact: true })).toBeVisible()
+    }
+    await filters.getByRole('button', { name: 'Paid', exact: true }).click()
+    await expect(filters.getByRole('button', { name: 'Paid', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(row).toHaveCount(0)
+    await filters.getByRole('button', { name: 'Unpaid', exact: true }).click()
+    await expect(filters.getByRole('button', { name: 'Unpaid', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(row).toBeVisible()
+  }
+  await row.click()
+  await expect(page).toHaveURL(`/invoices/${invoiceId}`)
+  await pay(page, 'Cash', 45.5)
+  await page.goto('/invoices')
+  await expect(row).toContainText('Part paid')
+  await expect(row).toContainText('Balance due $200')
+  await page.getByRole('button', { name: 'Unpaid', exact: true }).click()
+  await expect(row).toBeVisible()
+  await row.click()
+  await pay(page, 'Cash')
+  await page.goto('/invoices')
+  await page.getByRole('button', { name: 'Paid', exact: true }).click()
+  await expect(row).toContainText('Balance due $0')
+  await expect(row).toContainText('Paid')
+  await page.getByPlaceholder('Search customer or invoice #').fill(name)
+  await expect(row).toBeVisible()
+
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('link', { name: 'More' }).click()
+  await page.getByRole('link', { name: /Invoices/ }).click()
+  await expect(row).toBeVisible()
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
+  await page.goto('/settings')
+  await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark' }).click()
+  await page.goto('/invoices')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    if (width >= 1024) await expect(page.locator('aside[aria-label="Main menu"]').getByRole('link', { name: 'Invoices' })).toBeVisible()
+  }
+})
+
 test('two payments in one month add up; invoice numbers go in order; history and Today show them', async ({ page, team }) => {
   const before = await paidThisMonth(page)
   const nameA = `Walk In ${rand()}`
@@ -273,15 +339,27 @@ test('new job form can pick a quote, which fills in customer, items and total', 
   await page.getByPlaceholder('123 Main St, Garland').fill('9 Elm St')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.customer_name).toBe('Picker Person')
+  // Let the app finish its own follow-up uploads (saving the customer and
+  // linking the quote to it) before editing behind its back. Otherwise the
+  // page re-uploads its still-draft copy over the edit below (seen on WebKit,
+  // where Save navigates away before those uploads go out).
+  await expect.poll(async () => (await admin.from('customers').select('id').eq('org_id', team.orgId).eq('id', `c_${qid}`).maybeSingle()).data?.id, { timeout: 15_000 }).toBe(`c_${qid}`)
+  await expect.poll(async () => (await dbQuote(team.orgId, qid))?.data.customerId, { timeout: 15_000 }).toBe(`c_${qid}`)
   // Marked Approved by an older app version: Approved, but no approval record or job yet.
   const row = (await dbQuote(team.orgId, qid))!
   await admin.from('quotes').update({ data: { ...row.data, status: 'approved' } }).eq('org_id', team.orgId).eq('id', qid)
   await page.goto('/jobs/new')
+  // The page only learns about the edit made behind its back when it syncs, so
+  // retry: close the picker if a previous attempt left it open (it covers the
+  // "Choose a quote" button), ask for a sync, reopen, and look for the quote.
+  const sheet = page.locator('.sheet')
   await expect(async () => {
+    if (await sheet.isVisible()) await sheet.getByRole('button', { name: 'Cancel' }).click()
+    await expect(sheet).toBeHidden({ timeout: 2000 })
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await page.getByRole('button', { name: /Choose a quote/ }).click()
-    await expect(page.locator('.sheet').getByRole('button', { name: /Picker Person/ })).toBeVisible({ timeout: 1500 })
-  }).toPass({ timeout: 15_000 })
+    await page.getByRole('button', { name: /Choose a quote/ }).click({ timeout: 3000 })
+    await expect(sheet.getByRole('button', { name: /Picker Person/ })).toBeVisible({ timeout: 3000 })
+  }).toPass({ timeout: 30_000 })
   await page.locator('.sheet').getByRole('button', { name: /Picker Person/ }).click()
   await page.getByRole('button', { name: /Lifetime DuraMaster/ }).click()
   await expect(page.getByTestId('linked-quote')).toContainText('Picker Person')
@@ -504,15 +582,15 @@ test('deposit and partial payments: part paid, then paid in full', async ({ page
   await page.getByLabel('Deposit value').fill('25')
   await page.getByRole('button', { name: 'Save deposit' }).click()
   await expect(page.getByText('Deposit requested')).toBeVisible()
-  const recordBtn = page.getByRole('button', { name: /Record payment ·/ })
   const depositBtn = page.getByRole('button', { name: 'Change deposit' })
   await expect(depositBtn).toHaveClass(/next/)
-  expect(Math.round((await depositBtn.boundingBox())!.height)).toBe(Math.round((await recordBtn.boundingBox())!.height))
+  await expect(page.getByTestId('bar-due')).toHaveText('$1,000')
   await pay(page, 'Cash', 250)
   await expect(page.getByTestId('invoice-status')).toHaveText('Part paid')
   await expect(page.getByTestId('balance-row')).toHaveText('$750')
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.status).toBe('invoiced')
-  await page.getByRole('button', { name: /Record payment ·/ }).click()
+  await expect(page.getByTestId('bar-due')).toHaveText('$750')
+  await page.getByRole('button', { name: 'Record payment' }).click()
   await expect(page.getByRole('button', { name: /^Record \$/ })).toContainText('$750')
   await page.getByRole('radio', { name: 'Check' }).click()
   await page.getByRole('button', { name: /^Record \$/ }).click()

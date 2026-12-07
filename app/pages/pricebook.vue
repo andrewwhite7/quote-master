@@ -47,7 +47,7 @@ function newTemplate() {
         <h1 class="large-title" style="flex:1">Pricebook</h1>
         <template v-if="can.manage">
           <button v-if="tab === 'items'" class="btn primary" style="border-radius:22px" @click="creating = true">+ Item</button>
-          <button v-else class="btn primary" style="border-radius:22px" @click="newTemplate">+ Template</button>
+          <UButton v-else size="lg" class="new-template" @click="newTemplate">+ Template</UButton>
         </template>
       </div>
 
@@ -94,8 +94,9 @@ function newTemplate() {
         <p class="muted" style="margin:0 4px 14px;font-size:15px">
           A template is a set of options that loads into a new quote in one tap. Build one here from your pricebook, or open any quote and use <strong>More → Save as template</strong>.
         </p>
-        <div class="list">
-          <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row">
+        <EmptyState v-if="!state.templates.length" icon="i-lucide-files" title="No templates yet" />
+        <div v-else class="list">
+          <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row template-row">
             <span class="tpl-ico">{{ t.options.length }}</span>
             <span class="grow">
               <strong>{{ t.name }}</strong>
@@ -104,7 +105,7 @@ function newTemplate() {
             <span class="tabular muted" style="font-size:14px;white-space:nowrap">
               {{ t.options.length ? `from ${money(Math.min(...t.options.map(optionTotal)))}` : '' }}
             </span>
-            <span class="chev">›</span>
+            <UIcon name="i-lucide-chevron-right" class="chev size-5" />
           </NuxtLink>
         </div>
       </template>
@@ -119,4 +120,8 @@ function newTemplate() {
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .gm { font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); margin-top: 2px; }
 .tpl-ico { flex: 0 0 40px; height: 40px; border-radius: var(--qm-radius-md); background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; }
+.new-template { min-height: 48px; }
+.template-row .grow { overflow-wrap: anywhere; }
+.template-row .sub { white-space: normal; overflow-wrap: anywhere; }
+.template-row .chev { flex: 0 0 auto; }
 </style>
