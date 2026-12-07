@@ -324,6 +324,11 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
         </div>
       </UCard>
 
+      <h2 class="sec">Warranties</h2>
+      <UCard>
+        <USwitch v-model="s.warrantyTransferable" :ui="{ root: 'min-h-11 items-center' }" label="Warranties can transfer to a new homeowner" description="Off (the default): coverage ends with the customer who bought the work, and nothing in the app promises otherwise. On: the office can transfer a warranty record when a house sells." />
+      </UCard>
+
       <h2 class="sec">Presenting</h2>
       <UCard>
         <div class="grid gap-3">
