@@ -548,7 +548,7 @@ describe('warranty revisions in sync', () => {
     expect(reloaded.refusedWarrantyIds().has('w_job-1')).toBe(false)
     expect(backfill(reloaded).created.map((r) => r.id)).toEqual(['w_job-1'])
   })
-  it('a refused job upsert (42501) stops, rolls the job back, and never uploads its warranty', async () => {
+  it('a refused job upsert (42501) stops, removes the job without a tombstone, and never uploads its warranty', async () => {
     const server = new FakeServer()
     const base: Job = {
       id: 'job-1', createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T15:00:00.000Z',
@@ -589,11 +589,19 @@ describe('warranty revisions in sync', () => {
 
     expect(jobRpcs).toBe(1) // not re-sent once the refusal is dealt with
     expect(warrantyRpcs).toBe(0)
-    expect(state.jobs[0]!.status).toBe('scheduled')
-    expect(state.jobs[0]!.completedAt).toBeUndefined()
+    expect(state.jobs).toEqual([]) // techs cannot read jobs: removed, not rolled back
     expect(state.warranties).toEqual([])
+    // The store's deep watcher calls changed() after the removal: no tombstone,
+    // so no tech_delete_jobs can ever be sent for this job or its warranty.
+    sync.changed()
+    expect(sync.tombstoneIds('jobs')).toEqual([])
+    expect(sync.tombstoneIds('warranties')).toEqual([])
+    await sync.run()
+    expect(server.get('jobs', 'job-1')).toBeDefined()
+    expect(server.get('jobs', 'job-1')?.deleted).toBeFalsy()
+    expect(jobRpcs).toBe(1)
     expect(server.get('warranties', 'w_job-1')).toBeUndefined()
-    expect(notices).toEqual(['This job was reassigned, so your offline changes to it were not saved.'])
+    expect(notices).toEqual(["Job reassigned. Your offline changes weren't saved."])
     expect(sync.status.state).toBe('idle')
   })
 })

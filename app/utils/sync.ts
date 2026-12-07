@@ -1103,31 +1103,23 @@ export class Sync {
   }
 
   /**
-   * A tech job write the server refused for permission. Local state goes
-   * back to the server's version (or the job is dropped if the tech can no
-   * longer see it), the job's never-uploaded warranty is removed so
-   * tech_upsert_warranty is never called for it, and the tech is told once.
+   * A tech job write the server refused for permission (42501): the job is
+   * not, or is no longer, this tech's to see. Techs have no SELECT on jobs,
+   * so there is no server copy to roll back to: the job is removed from this
+   * device. It is not tombstoned (remember() keeps changed() from queuing
+   * tech_delete_jobs), so a job the office reassigns back downloads again.
+   * The job's never-uploaded warranty is removed so tech_upsert_warranty is
+   * never called for it, and the tech is told once.
    */
   private async holdRefusedJob(id: string) {
-    const result = await this.db.from('jobs').select('*').eq('org_id', this.orgId).eq('id', id).abortSignal(this.limit())
     if (!this.gate()) return
-    if (result.error) throw result.error // network trouble: retry, then resolve
-    const row = ((result.data ?? []) as { id: string, deleted?: boolean, data?: Job, rev?: number }[])
-      .find((r) => r.id === id && !r.deleted && r.data)
     const jobs = this.s.jobs
     const i = jobs.findIndex((j) => j.id === id)
-    if (row?.data) {
-      const next = { ...row.data, id } as Job
-      if (i >= 0) reconcile(jobs[i] as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>)
-      else jobs.push(next)
-      if (row.rev != null) this.revs('jobs')[id] = row.rev
-      this.bases.set(`jobs:${id}`, JSON.stringify(next))
-      this.meta.synced.jobs[id] = this.fpOf(jobs.find((j) => j.id === id)!)
-    } else {
-      if (i >= 0) jobs.splice(i, 1)
-      delete this.meta.synced.jobs[id]
-      this.forgetRev('jobs', id)
-    }
+    if (i >= 0) jobs.splice(i, 1)
+    delete this.meta.synced.jobs[id]
+    this.forgetRev('jobs', id)
+    this.bases.delete(`jobs:${id}`)
+    this.remember('jobs')
     // Warranty coverage this device made from the rolled-back completion.
     const wid = warrantyIdForJob(id)
     const list = this.s.warranties
@@ -1135,6 +1127,8 @@ export class Sync {
     if (wi >= 0 && this.meta.synced.warranties[wid] === undefined) {
       list.splice(wi, 1)
       this.forgetRev('warranties', wid)
+      this.bases.delete(`warranties:${wid}`)
+      this.remember('warranties')
     }
     // Older coverage this device marked superseded by that job.
     for (const w of list) {
@@ -1147,7 +1141,7 @@ export class Sync {
     }
     if (!this.toldJobRefusal.has(id)) {
       this.toldJobRefusal.add(id)
-      this.notice('This job was reassigned, so your offline changes to it were not saved.')
+      this.notice("Job reassigned. Your offline changes weren't saved.")
     }
   }
 
