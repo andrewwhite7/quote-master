@@ -39,17 +39,25 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   const reassigned = (await admin.from('jobs').select('data, rev').eq('org_id', team.orgId).eq('id', jobId).single()).data!
   await admin.from('members').update({ role: 'owner' }).eq('org_id', team.orgId).eq('user_id', tech.id)
 
-  // Signal returns; the app reloads as an owner and syncs.
-  await ctx.setOffline(false)
+  // Reload while still offline (the app is precached) so the page that comes
+  // back is the one that syncs as an owner. Going online first lets the old
+  // page sync, drop the copy and show its toast before the reload wipes it.
   await page.goto(`/jobs/${jobId}`)
-  await expect(page.getByText(/from your tech role/).first()).toBeVisible({ timeout: 20_000 })
+  await ctx.setOffline(false)
 
+  // The device ends up on the office copy. Wait for that before reading the
+  // server, since the server row already has price 500 at the start.
+  await expect(page.getByTestId('job-status')).not.toContainText(/in progress/i, { timeout: 30_000 })
+
+  // The server row is checked first and does not depend on the toast.
   const after = (await admin.from('jobs').select('data, rev').eq('org_id', team.orgId).eq('id', jobId).single()).data!
   expect(after.data.items[0].price).toBe(500)
   expect(after.data.assigneeId).toBe(team.owner.id)
   expect(after.data.status).toBe('scheduled')
   expect(after.rev).toBe(reassigned.rev)
-  // The device shows the office copy too.
-  await expect(page.getByTestId('job-status')).not.toContainText(/in progress/i)
+
+  // The person is told the edit was dropped (soft, so a late or missing toast
+  // is reported without hiding the assertions above).
+  await expect.soft(page.getByText(/from your tech role/).first()).toBeVisible({ timeout: 10_000 })
   await ctx.close()
 })
