@@ -47,7 +47,7 @@ function newTemplate() {
         <h1 class="large-title" style="flex:1">Pricebook</h1>
         <template v-if="can.manage">
           <UButton v-if="tab === 'items'" size="xl" @click="creating = true">+ Item</UButton>
-          <UButton v-else size="xl" @click="newTemplate">+ Template</UButton>
+          <UButton v-else size="lg" class="new-template" @click="newTemplate">+ Template</UButton>
         </template>
       </div>
 
@@ -93,8 +93,9 @@ function newTemplate() {
         <p class="muted" style="margin:0 4px 14px;font-size:15px">
           A template is a set of options that loads into a new quote in one tap. Build one here from your pricebook, or open any quote and use <strong>More → Save as template</strong>.
         </p>
-        <div class="list">
-          <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row">
+        <EmptyState v-if="!state.templates.length" icon="i-lucide-files" title="No templates yet" />
+        <div v-else class="list">
+          <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row template-row">
             <span class="tpl-ico">{{ t.options.length }}</span>
             <span class="grow">
               <strong>{{ t.name }}</strong>
@@ -123,4 +124,8 @@ function newTemplate() {
 .list-row .grow strong, .list-row .sub { overflow-wrap: anywhere; }
 .list-row .sub { white-space: normal; }
 .chev { flex: 0 0 auto; }
+.new-template { min-height: 48px; }
+.template-row .grow { overflow-wrap: anywhere; }
+.template-row .sub { white-space: normal; overflow-wrap: anywhere; }
+.template-row .chev { flex: 0 0 auto; }
 </style>

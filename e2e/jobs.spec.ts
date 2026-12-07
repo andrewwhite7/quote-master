@@ -178,6 +178,72 @@ async function directJob(page: Page, name: string, price: number) {
   return page.url().split('/jobs/')[1]!
 }
 
+test('invoice list shows balances, filters and opens an invoice', async ({ page }) => {
+  test.setTimeout(90_000)
+  const name = `Invoice List ${rand()}`
+  await directJob(page, name, 245.5)
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(/\/invoices\//)
+  const invoiceId = page.url().split('/invoices/')[1]!.split('?')[0]!
+  const invoiceNumber = await page.locator('header h1').innerText()
+  const invoiceDate = await page.locator('.head .row .muted').innerText()
+
+  await page.goto('/invoices')
+  const row = page.getByRole('link', { name: new RegExp(name) })
+  await expect(row).toContainText(invoiceNumber.replace('Invoice ', ''))
+  await expect(row).toContainText(invoiceDate)
+  await expect(row).toContainText('$245.5')
+  await expect(row).toContainText('Balance due $245.5')
+  await expect(row).toContainText('Unpaid')
+  const filters = page.getByRole('group', { name: 'Show' })
+  for (const width of [375, 768]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const label of ['All', 'Unpaid', 'Paid']) {
+      await expect(filters.getByRole('button', { name: label, exact: true })).toBeVisible()
+    }
+    await filters.getByRole('button', { name: 'Paid', exact: true }).click()
+    await expect(filters.getByRole('button', { name: 'Paid', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(row).toHaveCount(0)
+    await filters.getByRole('button', { name: 'Unpaid', exact: true }).click()
+    await expect(filters.getByRole('button', { name: 'Unpaid', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(row).toBeVisible()
+  }
+  await row.click()
+  await expect(page).toHaveURL(`/invoices/${invoiceId}`)
+  await pay(page, 'Cash', 45.5)
+  await page.goto('/invoices')
+  await expect(row).toContainText('Part paid')
+  await expect(row).toContainText('Balance due $200')
+  await page.getByRole('button', { name: 'Unpaid', exact: true }).click()
+  await expect(row).toBeVisible()
+  await row.click()
+  await pay(page, 'Cash')
+  await page.goto('/invoices')
+  await page.getByRole('button', { name: 'Paid', exact: true }).click()
+  await expect(row).toContainText('Balance due $0')
+  await expect(row).toContainText('Paid')
+  await page.getByPlaceholder('Search customer or invoice #').fill(name)
+  await expect(row).toBeVisible()
+
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('link', { name: 'More' }).click()
+  await page.getByRole('link', { name: /Invoices/ }).click()
+  await expect(row).toBeVisible()
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
+  await page.goto('/settings')
+  await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark' }).click()
+  await page.goto('/invoices')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    if (width >= 1024) await expect(page.locator('aside[aria-label="Main menu"]').getByRole('link', { name: 'Invoices' })).toBeVisible()
+  }
+})
+
 test('two payments in one month add up; invoice numbers go in order; history and Today show them', async ({ page, team }) => {
   const before = await paidThisMonth(page)
   const nameA = `Walk In ${rand()}`

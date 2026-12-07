@@ -47,14 +47,14 @@ function remove() {
 <template>
   <div v-if="t">
     <header class="topbar">
-      <div class="side"><NuxtLink to="/pricebook?tab=templates" class="btn ghost sm" style="padding-left:4px">‹ Templates</NuxtLink></div>
+      <div class="side"><UButton to="/pricebook?tab=templates" color="neutral" variant="ghost" icon="i-lucide-chevron-left" class="header-action">Templates</UButton></div>
       <h1>{{ t.name || 'Template' }}</h1>
-      <div class="side end"><button v-if="can.manage" class="btn ghost sm danger" @click="remove">Delete</button></div>
+      <div class="side end"><UButton v-if="can.manage" color="error" variant="ghost" icon="i-lucide-trash-2" class="header-action" @click="remove">Delete</UButton></div>
     </header>
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
       <p v-if="!can.manage" class="muted" style="margin:4px 4px 10px;font-size:14px">Only owners and admins can change templates. Use this one from New quote.</p>
       <fieldset :disabled="!can.manage" style="border:0;margin:0;padding:0;min-width:0">
-      <div class="card pad grid2" style="margin-top:4px">
+      <div class="card pad template-details">
         <label class="field"><span>Template name (becomes the quote title)</span><input v-model="t.name" class="input"></label>
         <label class="field"><span>Category</span><input v-model="t.category" class="input" placeholder="Springs, Openers, Doors…"></label>
       </div>
@@ -65,12 +65,12 @@ function remove() {
           v-for="(o, i) in t.options" :key="o.id" :option="o" :index="i" :count="t.options.length" :start-open="fresh.has(o.id)"
           @remove="t.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)" @highlight="onlyRecommend(o.id)"
         />
-        <button class="add-opt" @click="addOption"><span>+</span>Add option</button>
+        <UButton class="add-opt" color="primary" variant="outline" icon="i-lucide-plus" @click="addOption">Add option</UButton>
       </div>
 
       <div class="section-title">Extras offered with this template</div>
       <div class="list">
-        <label v-for="c in state.catalog" :key="c.id" class="list-row" style="cursor:pointer">
+        <label v-for="c in state.catalog" :key="c.id" class="list-row extra-row">
           <input type="checkbox" :checked="t.addOnIds.includes(c.id)" style="width:22px;height:22px;accent-color:var(--blue)" @change="toggleAddOn(c.id)">
           <span class="grow"><span>{{ c.name }}</span><div class="sub">{{ c.category }}</div></span>
           <span class="tabular muted">{{ catalogPrice(c) }}</span>
@@ -79,15 +79,23 @@ function remove() {
       </fieldset>
     </div>
   </div>
-  <div v-else class="page empty"><h2>Template not found</h2><NuxtLink to="/pricebook?tab=templates" class="btn" style="margin-top:12px">Back</NuxtLink></div>
+  <div v-else class="page">
+    <EmptyState icon="i-lucide-files" title="Template not found">
+      <template #action><UButton to="/pricebook?tab=templates" color="neutral" variant="outline">Back</UButton></template>
+    </EmptyState>
+  </div>
 </template>
 
 <style scoped>
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
+.header-action { min-height: 44px; }
+.template-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-top: 4px; }
 .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .add-opt {
-  min-height: 64px; border: 2px dashed var(--color-outline); border-radius: var(--qm-radius); background: transparent;
-  color: var(--blue); font-weight: 700; font-size: var(--text-body); display: flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 64px; border: 2px dashed var(--color-outline); border-radius: var(--qm-radius); justify-content: center;
 }
-.add-opt span { font-size: var(--qm-text-2xl); line-height: 1; }
+.extra-row { cursor: pointer; }
+.extra-row .grow { overflow-wrap: anywhere; }
+.extra-row .sub { white-space: normal; overflow-wrap: anywhere; }
+.extra-row .tabular { flex: 0 0 auto; }
 </style>
