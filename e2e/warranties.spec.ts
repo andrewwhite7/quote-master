@@ -111,7 +111,10 @@ test('an office override re-times a term, and a voided record does not regenerat
   await page.goto(`/warranties/${wid}`)
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
   // Lifetime → a fixed 36-month term (the hand-override path).
-  await page.getByLabel('Coverage type', { exact: true }).selectOption('months')
+  // The caption wraps the <select>, so Playwright's exact getByLabel text
+  // also includes every option ("Coverage type Set term Lifetime …") and
+  // never matches. The combobox's accessible name is just "Coverage type".
+  await page.getByRole('combobox', { name: 'Coverage type', exact: true }).selectOption('months')
   await page.getByLabel('Term (months)').fill('36')
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect.poll(async () => (await dbWarranty(team.orgId, wid))?.data.components[0]?.termMonths).toBe(36)
