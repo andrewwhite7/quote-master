@@ -49,7 +49,7 @@ const preview = (r: WarrantyComponentDraft) => {
             <option v-for="cat in categories" :key="cat" :value="cat">{{ WARRANTY_CATEGORY_LABEL[cat] }}</option>
           </select>
         </label>
-        <label class="field"><span>Coverage</span>
+        <label class="field"><span>Coverage type</span>
           <select :value="r.mode" class="input" @change="patch(i, { mode: ($event.target as HTMLSelectElement).value as WarrantyComponentDraft['mode'] })">
             <option v-for="m in modes" :key="m.id" :value="m.id">{{ m.label }}</option>
           </select>

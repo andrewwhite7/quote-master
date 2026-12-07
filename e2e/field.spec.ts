@@ -28,7 +28,7 @@ test('equipment on the customer flows onto a job and its invoice', async ({ page
   const customerId = `c_${qid}`
 
   await page.goto(`/customers/${customerId}`)
-  await page.getByRole('link', { name: '+ Add' }).click()
+  await page.getByRole('link', { name: 'Add equipment' }).click()
   await expect(page).toHaveURL(new RegExp(`/equipment/new\\?customer=${customerId}`))
   await page.getByLabel('Brand').fill('Clopay')
   await page.getByLabel('Model').fill('Coachman')

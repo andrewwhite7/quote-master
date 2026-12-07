@@ -159,8 +159,10 @@ test('an online edit in the other tab survives the offline tab reconnecting and 
   await b.getByRole('button', { name: 'Save', exact: true }).click()
   // Use here may still be pulling, so the toast is the full "Uploading now."
   // line rather than "Saved". Exact strings skip the hidden live-region node,
-  // whose text is prefixed with "Notification".
-  await expect(b.getByText('Saved', { exact: true }).or(b.getByText('Saved on this device. Uploading now.', { exact: true }))).toBeVisible()
+  // whose text is prefixed with "Notification". The Save button also reads
+  // "Saved" once the click lands, so this stays on the toast.
+  const toast = b.locator('.app-toast')
+  await expect(toast.getByText('Saved', { exact: true }).or(toast.getByText('Saved on this device. Uploading now.', { exact: true }))).toBeVisible()
   await expect.poll(async () => (await customerRow(team.orgId, `c_${id}`))?.data.notes, { timeout: 15_000 }).toBe('gate code 2205')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.data.note, { timeout: 15_000 }).toContain('offline note from A')
 

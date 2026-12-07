@@ -94,7 +94,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 <template>
   <div v-if="c">
     <header class="topbar">
-      <div class="side"><UButton to="/customers" variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn">Customers</UButton></div>
+      <div class="side"><UButton to="/customers" variant="ghost" size="lg" class="back-btn" aria-label="‹ Customers">‹ Customers</UButton></div>
       <h1>{{ c.name || 'New customer' }}</h1>
       <div class="side end"><UButton size="lg" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : 'Save' }}</UButton></div>
     </header>
@@ -119,7 +119,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <div class="section-title">
         Equipment <span class="count">{{ equipment.length }}</span>
         <span class="spacer" />
-        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft add-link">+ Add</NuxtLink>
+        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft add-link" aria-label="Add equipment">+ Add</NuxtLink>
       </div>
       <div class="list">
         <NuxtLink v-for="e in equipment" :key="e.id" :to="`/equipment/${e.id}`" class="list-row">
@@ -135,7 +135,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <div class="section-title">
         Warranties <span class="count">{{ warranties.length }}</span>
         <span class="spacer" />
-        <NuxtLink v-if="can.manage" :to="`/warranties/new?customer=${c.id}`" class="btn soft add-link">+ Add</NuxtLink>
+        <NuxtLink v-if="can.manage" :to="`/warranties/new?customer=${c.id}`" class="btn soft add-link" aria-label="Add warranty">+ Add</NuxtLink>
       </div>
       <div class="list">
         <NuxtLink v-for="r in warranties" :key="r.id" :to="`/warranties/${r.id}`" class="list-row">

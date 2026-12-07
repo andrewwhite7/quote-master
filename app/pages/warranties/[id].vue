@@ -378,7 +378,7 @@ if (isNew) {
         <div class="grab" />
         <div class="sheet-head"><h2>Edit warranty</h2><button class="btn ghost sm" @click="editing = false">Cancel</button></div>
         <div class="card pad grid2" style="margin-bottom:14px">
-          <label class="field"><span>Coverage starts</span><DateField id="w-edit-start" v-model="editStart" /></label>
+          <label class="field"><span>Start date</span><DateField id="w-edit-start" v-model="editStart" /></label>
           <label class="field"><span>Package / option name</span><input v-model="editOptionName" class="input"></label>
           <label class="field" style="grid-column:1/-1"><span>Notes</span><textarea v-model="editNotes" class="input" rows="2" /></label>
         </div>
