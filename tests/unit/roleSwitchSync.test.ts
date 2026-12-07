@@ -54,7 +54,7 @@ async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], sync
     synced: { ...emptySynced, [opts.table]: opts.syncedItem ? { [id]: fpOf(opts.syncedItem) } : {} }, settings: '',
   }))
   const plain = {
-    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], invoices: [], equipment: [], photos: [],
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
     settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
     [opts.table]: opts.local,
   } as unknown as SyncState
@@ -161,7 +161,7 @@ describe('role switch with unsynced tech edits', () => {
     const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], warranties: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
     const fpOf = (probe as unknown as { fpOf: (x: unknown) => string }).fpOf.bind(probe)
     store.set('qm.org.sync', JSON.stringify({ first: false, lastPull: {}, rev: { jobs: { j1: 3 } }, role: 'manager', refresh: ['jobs'], synced: { ...emptySynced, jobs: { j1: fpOf(synced) } }, settings: '' }))
-    const state = { quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [{ ...synced, status: 'completed' }], invoices: [], equipment: [], photos: [], settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 } } as unknown as SyncState
+    const state = { quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [{ ...synced, status: 'completed' }], invoices: [], equipment: [], photos: [], warranties: [], settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 } } as unknown as SyncState
     const sent: unknown[] = []
     const db = { from: () => ({ upsert: (x: unknown) => { sent.push(x); return query(() => ({ data: [], error: null })) }, update: () => query(() => ({ data: null, error: null })) }) } as unknown as SupabaseClient
     const sync = new Sync(db, 'org', true, state, 'qm.org.sync', () => {}, () => {}, () => true)
