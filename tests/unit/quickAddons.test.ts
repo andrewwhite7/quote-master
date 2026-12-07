@@ -1,0 +1,51 @@
+import { describe, it, expect } from 'vitest'
+import { addonChips, autoOptionName, nextOptionName } from '../../app/utils/quickAddons'
+import type { CatalogItem, LineItem } from '../../app/utils/types'
+
+const cat: CatalogItem[] = [
+  { id: 'a', category: 'Hardware', name: 'ORB', price: 20, cost: 5 },
+  { id: 'b', category: 'Hardware', name: 'Rollers (set of 10)', price: 60 },
+  { id: 'c', category: 'Hardware', name: 'Left Bottom Bracket', price: 40 },
+  { id: 'd', category: 'Hardware', name: 'Left Bottom Bracket - with warranty', price: 55, warranty: '1-year' },
+  { id: 'e', category: 'Hardware', name: 'Cables', price: 70, variants: [{ id: 'p', name: 'Pair', price: 70 }, { id: 's', name: 'Single', price: 40 }] },
+  { id: 'f', category: 'Springs', name: 'High-Cycle Springs', price: 1149 },
+]
+const line = (id: string, name: string, catalogId?: string): LineItem => ({ id, name, qty: 1, price: 1, catalogId })
+
+describe('addonChips', () => {
+  it('only offers presets the pricebook backs', () => {
+    expect(addonChips(cat).map((c) => c.item.id)).toEqual(['c', 'd', 'a', 'b', 'e', 'e'])
+  })
+  it('hides everything for an empty book', () => expect(addonChips([])).toEqual([]))
+  it('keeps warranty variants as their own chip', () => {
+    expect(addonChips(cat).filter((c) => c.warranty).map((c) => c.item.id)).toEqual(['d'])
+  })
+  it('makes one chip per variant', () => {
+    expect(addonChips(cat).filter((c) => c.item.id === 'e').map((c) => c.variantId)).toEqual(['p', 's'])
+  })
+})
+
+describe('autoOptionName', () => {
+  it('joins short labels', () => {
+    expect(autoOptionName([line('1', 'ORB', 'a'), line('2', 'Rollers (set of 10)', 'b')], cat)).toBe('ORB + Rollers')
+  })
+  it('names a springs and cables option', () => {
+    expect(autoOptionName([line('1', 'High-Cycle Springs - Pair', 'f'), line('2', 'Cables - Pair', 'e')], cat)).toBe('High-Cycle Springs + Cables')
+  })
+  it('dedupes a warranty variant with its plain twin', () => {
+    expect(autoOptionName([line('1', 'Left Bottom Bracket', 'c'), line('2', 'Left Bottom Bracket - with warranty', 'd')], cat)).toBe('Left Bottom Bracket')
+  })
+  it('summarizes long lists', () => {
+    const ls = ['ORB', 'Rollers', 'Cables', 'Drums'].map((n, i) => line(String(i), n))
+    expect(autoOptionName(ls)).toBe('ORB + Rollers + 2 more')
+  })
+  it('is empty with no items', () => expect(autoOptionName([])).toBe(''))
+})
+
+describe('nextOptionName', () => {
+  const a = [line('1', 'ORB', 'a')]
+  const ab = [...a, line('2', 'Rollers', 'b')]
+  it('fills a blank name', () => expect(nextOptionName('', [], a, cat)).toBe('ORB'))
+  it('follows its own generated name', () => expect(nextOptionName('ORB', a, ab, cat)).toBe('ORB + Rollers'))
+  it('never overwrites a typed name', () => expect(nextOptionName('Protect', a, ab, cat)).toBe('Protect'))
+})

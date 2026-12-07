@@ -3,6 +3,7 @@ import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 import { restoreLine } from '~/utils/lineUndo'
 import { visibleFeatures } from '~/utils/features'
+import { addonChips, nextOptionName } from '~/utils/quickAddons'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
@@ -20,13 +21,21 @@ const confirmingRemove = ref(false)
 const total = computed(() => optionTotal(o.value))
 const gm = computed(() => margin(o.value))
 
+// The option name follows its line items until someone types their own.
+function syncName(before: LineItem[]) {
+  o.value.name = nextOptionName(o.value.name, before, o.value.items, state.catalog)
+}
+const chips = computed(() => addonChips(state.catalog))
+
 function addItem(c: CatalogItem | null, variantId?: string) {
   picking.value = false
   // Techs build from the pricebook at its prices; custom lines are office-only.
   if (!c && !can.manage) return
   const line = c ? lineFromCatalog(c, variantId) : { id: uid(), name: '', qty: 1, price: 0 }
   if (!can.manage) line.addedBy = session.member!.userId
+  const before = [...o.value.items]
   o.value.items.push(line)
+  syncName(before)
   if (c?.warranty && !o.value.warranty) o.value.warranty = c.warranty
 }
 
@@ -68,8 +77,10 @@ const appToast = useAppToast()
 let undoToast: string | number | undefined
 onBeforeUnmount(() => { appToast.dismiss(undoToast); undoToast = undefined })
 function removeItem(i: number) {
+  const before = [...o.value.items]
   const [gone] = o.value.items.splice(i, 1)
   if (!gone) return
+  syncName(before)
   const saved: LineItem = JSON.parse(JSON.stringify(gone))
   undoToast = appToast.show(`${saved.name.trim() || 'Item'} removed`, {
     label: 'Undo',
@@ -199,6 +210,9 @@ function onQty(it: LineItem, e: Event, done: boolean) {
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
             <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="removeItem(i)" />
           </div>
+        </div>
+        <div v-if="chips.length" class="chips" role="group" aria-label="Quick add">
+          <button v-for="ch in chips" :key="ch.key" type="button" class="chip-btn" data-testid="addon-chip" @click="addItem(ch.item, ch.variantId)"><UIcon :name="ch.warranty ? 'i-lucide-shield-check' : 'i-lucide-plus'" class="size-4" />{{ ch.label }}</button>
         </div>
         <UButton block size="lg" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
       </div>
