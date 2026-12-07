@@ -10,6 +10,11 @@
 --   - an id clash does nothing;
 --   - a company with no pricebook rows at all is skipped, so the app still
 --     seeds it on first sign-in (a row here would stop that).
+--   - hw-roll-add is also skipped for any company that already has a non-deleted
+--     item whose name contains both "roller" and "add-on" (any case). True Safe
+--     added its rollers add-on by hand as "Premium Roller Replacement - Add-On"
+--     ($299), which the exact-name check above would not match, so without this
+--     it would get a second $299 rollers add-on.
 -- Names, prices and costs are the ones from #119. Rollers has no cost yet.
 
 insert into public.catalog_items (org_id, id, data, position)
@@ -32,5 +37,15 @@ where exists (select 1 from public.catalog_items c where c.org_id = o.id)
     where c.org_id = o.id
       and not c.deleted
       and lower(btrim(c.data ->> 'name')) = lower(btrim(i.item ->> 'name'))
+  )
+  and (
+    i.item ->> 'id' <> 'hw-roll-add'
+    or not exists (
+      select 1 from public.catalog_items c
+      where c.org_id = o.id
+        and not c.deleted
+        and lower(c.data ->> 'name') like '%roller%'
+        and lower(c.data ->> 'name') like '%add-on%'
+    )
   )
 on conflict (org_id, id) do nothing;
