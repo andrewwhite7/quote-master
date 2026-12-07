@@ -2,7 +2,7 @@
 // the test server writes each email to e2e/.outbox as a JSON file.
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import { PDFDocument } from 'pdf-lib'
-import { test, expect, admin, newQuote, dbQuote, sendLink, customerPhone, signAndApprove } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, sendLink, customerPhone, signAndApprove, holds } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string, attachments?: Array<{ filename: string, bytes: number, pdfHeader: string }> }
 const OUTBOX = 'e2e/.outbox'
@@ -110,6 +110,5 @@ test('in-person approval: signed copy is made and emailed after it uploads, and 
   const pdf = await page.request.get((await req).url())
   expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-')
   // Opening the editor again doesn't email it a second time.
-  await page.waitForTimeout(500)
-  expect(mailTo(cust).filter((m) => m.subject.startsWith('Your signed agreement'))).toHaveLength(1)
+  await holds(async () => mailTo(cust).filter((m) => m.subject.startsWith('Your signed agreement')).length, 1, 500)
 })

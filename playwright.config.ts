@@ -31,19 +31,33 @@ const PORT = 3456
 const STRIPE_PORT = 3457
 const STRIPE_WEBHOOK_SECRET = 'whsec_e2e_local_only'
 export const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
+// One throwaway QA account per run, so qa-login.spec.ts never reads the shared
+// QA Sandbox rows. Set before workers start so they inherit it (??= keeps the
+// value when this file is loaded again inside a worker).
+process.env.E2E_QA_EMAIL ??= `e2e-qa-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`
 
 function webkitSupported() {
-  if (process.env.PW_BROWSER) return process.env.PW_BROWSER === 'webkit'
   if (process.platform !== 'darwin') return true
   const macMajor = Number(execSync('sw_vers -productVersion').toString().split('.')[0])
   return macMajor >= 15
 }
 
+const ipad = devices['iPad Pro 11']
+const iphone = devices['iPhone 15']
+// On a Mac where Playwright's WebKit build won't start, the same device
+// sizes run in Chromium. CI is Linux, so the device projects are WebKit.
+const deviceBrowser = webkitSupported()
+  ? {}
+  : { browserName: 'chromium' as const, defaultBrowserType: 'chromium' as const }
+
 export default defineConfig({
   testDir: 'e2e',
+  globalSetup: './e2e/qa-account.setup.ts',
   // Files and the tests inside them run in parallel; each worker has its own company.
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 4,
+  // Four workers matches the GitHub-hosted runner. The suite is network-bound
+  // (dev Supabase), and one company per worker keeps that parallel safe.
+  workers: 4,
   // No retries locally: a test that only passes on retry is a bug to fix, not hide.
   retries: process.env.CI ? 1 : 0,
   forbidOnly: !!process.env.CI,
@@ -55,18 +69,18 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  // WebKit is Safari's engine: what every iPhone and iPad runs. Playwright's
-  // current WebKit needs macOS 15+ (or Linux, as in CI). On older Macs the same
-  // iPad/iPhone emulation runs in Chromium instead, and CI covers WebKit.
-  projects: webkitSupported()
-    ? [
-        { name: 'iPad', use: { ...devices['iPad Pro 11'] } },
-        { name: 'iPhone', use: { ...devices['iPhone 15'] } },
-      ]
-    : [
-        { name: 'iPad', use: { ...devices['iPad Pro 11'], browserName: 'chromium', defaultBrowserType: 'chromium' } },
-        { name: 'iPhone', use: { ...devices['iPhone 15'], browserName: 'chromium', defaultBrowserType: 'chromium' } },
-      ],
+  // Chromium runs the happy paths once, at iPad size (the size they were written
+  // for: tab bar, not the desktop sidebar). It does not also run the iPhone copy.
+  // @iphone and @ipad tests are the smaller device subset, WebKit in CI.
+  projects: [
+    {
+      name: 'chromium',
+      grepInvert: /@iphone|@ipad/,
+      use: { ...ipad, browserName: 'chromium', defaultBrowserType: 'chromium' },
+    },
+    { name: 'iPhone', grep: /@iphone/, use: { ...iphone, ...deviceBrowser } },
+    { name: 'iPad', grep: /@ipad/, use: { ...ipad, ...deviceBrowser } },
+  ],
   webServer: [
     {
       // The production build, the same thing Vercel runs. Node 24 to match Vercel.
@@ -84,19 +98,19 @@ export default defineConfig({
         // QA sign-in route on, with a passphrase that only exists here.
         QA_LOGIN_ENABLED: 'true',
         QA_LOGIN_SECRET: QA_SECRET,
-        QA_LOGIN_EMAIL: 'truesafegaragedoors+qa@gmail.com',
+        QA_LOGIN_EMAIL: process.env.E2E_QA_EMAIL,
         // Dev quick login stays off here, same as production: /dev-login is a 404.
         DEV_QUICK_LOGIN_ENABLED: 'false',
       },
-      // Always a fresh server: a leftover one can be serving an older build.
-      reuseExistingServer: false,
+      // CI always starts the server it just built. Locally, reuse one you already started.
+      reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
     {
       command: 'node e2e/fake-stripe.mjs',
       url: `http://localhost:${STRIPE_PORT}/__health`,
       env: { FAKE_STRIPE_PORT: String(STRIPE_PORT), APP_URL: `http://localhost:${PORT}`, STRIPE_WEBHOOK_SECRET },
-      reuseExistingServer: false,
+      reuseExistingServer: !process.env.CI,
       timeout: 20_000,
     },
   ],

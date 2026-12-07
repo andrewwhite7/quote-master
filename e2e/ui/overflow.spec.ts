@@ -1,0 +1,95 @@
+// Layout only. The app is opened offline from a cached membership and a quote
+// already on the device, and every request that is not the local server is
+// refused. No Supabase company is created.
+import { test, expect, type Page } from '@playwright/test'
+
+const ORG = 'ui-org'
+const quoteId = 'q-ui'
+
+const membership = {
+  userId: 'ui-user',
+  email: 'owner@example.com',
+  orgId: ORG,
+  orgName: 'UI Company',
+  role: 'owner' as const,
+  displayName: 'Owner',
+}
+
+const quote = {
+  id: quoteId,
+  number: 1001,
+  status: 'draft',
+  createdAt: '2026-12-01T12:00:00.000Z',
+  updatedAt: '2026-12-01T12:00:00.000Z',
+  customer: { name: 'Jordan Example', phone: '', email: '', address: '' },
+  title: 'Spring replacement',
+  note: '',
+  showItems: true,
+  addOns: [],
+  options: [{
+    id: 'o1',
+    tier: 'Better',
+    name: 'Bobs Premium Garage Door Piece of Mind package with everything included',
+    features: ['Includes haul-away'],
+    warranty: 'Lifetime on springs and rollers; 5-year on cables, drums and bearings; 1-year labor',
+    items: [{ id: 'i1', name: 'High-Cycle Springs - Pair', qty: 1, price: 799, cost: 100 }],
+  }],
+}
+
+const PAGES = ['/', '/quotes', '/jobs', '/customers', '/more', '/settings', '/team', '/invoices']
+const WIDTHS = [375, 768, 1280]
+
+async function overflow(page: Page) {
+  return page.evaluate(() => {
+    const W = innerWidth
+    const inScroller = (el: Element) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const s = getComputedStyle(p)
+        if (/(auto|scroll)/.test(s.overflowX) && p.scrollWidth > p.clientWidth) return true
+      }
+      return false
+    }
+    const off = [...document.querySelectorAll('body *')]
+      .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > W + 1 && !inScroller(el) })
+      .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`)
+    return { sideways: document.documentElement.scrollWidth - W, off: [...new Set(off)].slice(0, 5) }
+  })
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(({ membership: m, quote: q }) => {
+    localStorage.setItem('qm.membership', JSON.stringify(m))
+    localStorage.setItem(`qm.${m.orgId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.settings`, JSON.stringify({
+      businessName: 'UI Company', validDays: 30, closedDays: [0], nextNumber: 1002, nextInvoiceNumber: 1001,
+    }))
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    const sw = navigator.serviceWorker
+    if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  }, { membership, quote })
+  await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+})
+
+test('key pages and the option card do not overflow at 375, 768, and 1280', async ({ page }) => {
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const path of PAGES) {
+      await page.goto(path)
+      await expect(page.locator('h1').first()).toBeVisible()
+      const o = await overflow(page)
+      expect(o.sideways, `${path} at ${width}px scrolls by ${o.sideways}`).toBeLessThanOrEqual(1)
+      expect(o.off, `${path} at ${width}px`).toEqual([])
+    }
+    await page.goto(`/q/${quoteId}`)
+    await expect(page.getByRole('heading', { name: /Quote #1001/ })).toBeVisible()
+    const card = page.locator('.opt-ed').first()
+    await card.locator('.summary').click()
+    await expect(card.getByPlaceholder('e.g. Protect')).toBeVisible()
+    const m = await card.evaluate((c) => ({
+      card: c.scrollWidth - c.clientWidth,
+      inner: [...c.querySelectorAll('.body *')].filter((e) => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1).length,
+    }))
+    expect(m.card, `option card at ${width}px`).toBeLessThanOrEqual(0)
+    expect(m.inner, `option card contents at ${width}px`).toBe(0)
+  }
+})

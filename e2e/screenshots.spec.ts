@@ -18,7 +18,7 @@ test('design screenshots', async ({ page }, info) => {
   await page.getByPlaceholder('jane@email.com').fill('jordan@example.com')
   await page.getByPlaceholder('123 Main St, Garland').fill('123 Main St, Garland, TX')
   await page.getByRole('textbox', { name: 'Quote title' }).fill('Spring replacement')
-  await page.waitForTimeout(400)
+  await expect(page.getByRole('textbox', { name: 'Quote title' })).toHaveValue('Spring replacement')
   await shot('quote-builder')
 
   // A job and an invoice so the dashboard, job, and invoice pages have content.
@@ -60,7 +60,7 @@ test('design screenshots: the money screens (phase 3)', async ({ page, browser }
   await page.getByPlaceholder('469-555-0100').fill('214-555-0100')
   await page.getByPlaceholder('123 Main St, Garland').fill('123 Main St, Garland, TX')
   await page.locator('.opt-ed .summary').first().click()
-  await page.waitForTimeout(400)
+  await expect(page.getByPlaceholder('e.g. Protect').or(page.locator('.opt-ed input').first())).toBeVisible()
   await shot(page, 'p3-builder')
   await page.getByRole('button', { name: 'Send' }).click()
   const link = page.getByTestId('customer-link')
@@ -68,13 +68,13 @@ test('design screenshots: the money screens (phase 3)', async ({ page, browser }
   await shot(page, 'p3-send', false)
   const url = (await link.getAttribute('href'))!
   await page.goto(`/q/${quoteId}/present`)
-  await page.waitForTimeout(600)
+  await expect(page.locator('.slide, article.opt').first()).toBeVisible()
   await shot(page, 'p3-present')
   const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
   const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
   const cust = await ctx.newPage()
   await cust.goto(new URL(url).pathname)
-  await cust.waitForTimeout(1200)
+  await expect(cust.getByText('Jordan Example')).toBeVisible()
   await shot(cust, 'p3-customer')
   await ctx.close()
 })

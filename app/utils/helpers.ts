@@ -16,6 +16,7 @@ export function lineFromCatalog(c: CatalogItem, variantId?: string): LineItem {
     cost: v ? v.cost : c.cost,
     catalogId: c.id,
     variantId: v?.id,
+    ...(c.warrantyMonths !== undefined ? { warrantyMonths: c.warrantyMonths } : {}),
   }
 }
 
@@ -41,6 +42,9 @@ export function refreshLine(li: LineItem, c: CatalogItem) {
     catalogId: c.id,
     variantId: v?.id,
   })
+  // The item's stated term follows it onto the line; an item with no
+  // structured term leaves the line's term untouched.
+  if (c.warrantyMonths !== undefined) li.warrantyMonths = c.warrantyMonths
 }
 
 /** Price shown for a pricebook entry: a range when it has variants. */

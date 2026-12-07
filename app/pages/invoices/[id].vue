@@ -7,6 +7,7 @@ import { INVOICE_STATUS } from '~/utils/status'
 import { balanceOf, depositDue, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
+import { termLabel, warrantyIdForJob } from '~/utils/warranty'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
@@ -20,6 +21,17 @@ const toast = useAppToast()
 
 const inv = computed(() => can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined)
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
+/** The warranty record this invoice's job generated, and its one-line summary. */
+const warrantyRecord = computed(() => inv.value ? state.warranties.find((r) => r.id === warrantyIdForJob(inv.value!.jobId)) : undefined)
+const warrantySummary = computed(() => {
+  const r = warrantyRecord.value
+  if (!r) return ''
+  return r.components.filter((c) => !c.supersededAt).map((c) =>
+    c.coverage === 'none' ? `${c.label}: no warranty`
+    : c.coverage === 'manufacturer' ? `${c.label}: manufacturer`
+    : c.lifetime ? `${c.label}: lifetime`
+    : `${c.label}: ${termLabel(c.termMonths)}`).join(' · ')
+})
 const equipment = computed(() => inv.value?.equipmentId ? state.equipment.find((e) => e.id === inv.value!.equipmentId) : undefined)
 const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const payments = computed(() => inv.value ? paymentsOf(inv.value) : [])
@@ -173,6 +185,13 @@ function pay() {
       <p v-if="inv.stripeDuplicates?.length" class="warn-box" role="alert" style="margin-top:12px">
         <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" /><span>Paid twice: {{ inv.stripeDuplicates.length }} extra card payment{{ inv.stripeDuplicates.length > 1 ? 's' : '' }} came in through Stripe after this was already paid ({{ inv.stripeDuplicates.map((d) => money(d.amount)).join(', ') }}). Refund it in the Stripe dashboard.</span>
       </p>
+
+      <div v-if="warrantyRecord" class="list" style="margin-top:12px">
+        <NuxtLink :to="`/warranties/${warrantyRecord.id}`" class="list-row">
+          <span class="grow"><strong>Warranty</strong><div class="sub">{{ warrantySummary }}</div></span>
+          <span class="chev">›</span>
+        </NuxtLink>
+      </div>
 
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list">

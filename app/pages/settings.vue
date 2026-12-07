@@ -143,80 +143,116 @@ function reset() {
   }
 }
 const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
+
+// ---------- quote validity: tap a preset, or Custom… for any other number ----------
+const VALID_PRESETS = [7, 14, 30, 60]
+const customDays = ref(!VALID_PRESETS.includes(Number(s.validDays)))
+const validIsCustom = computed(() => customDays.value || !VALID_PRESETS.includes(Number(s.validDays)))
+function pickDays(d: number) { customDays.value = false; s.validDays = d }
+
+const PRESENT_ORDERS = [
+  { value: 'high-low', label: 'Best first' },
+  { value: 'low-high', label: 'Good first' },
+  { value: 'as-built', label: 'As I arrange' },
+] as const
+const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg-muted', error: 'bg-error' } as Record<string, string>)[sync.status.state] ?? 'bg-success')
 </script>
 
 <template>
-  <div>
-    <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
-      <h1 class="large-title">Settings</h1>
+  <div class="page settings-page" style="padding-top:calc(var(--safe-top) + 16px)">
+    <h1 class="large-title">Settings</h1>
 
-      <div class="section-title">Account</div>
-      <div class="list">
-        <div class="list-row">
-          <span class="avatar">{{ (profile.display_name || me.email).slice(0, 1).toUpperCase() }}</span>
-          <span class="grow">
-            <strong>{{ profile.display_name || me.email }}</strong>
-            <div class="sub">{{ me.email }} · {{ roleName[me.role] }} · {{ me.orgName }}</div>
-          </span>
-        </div>
-        <NuxtLink to="/team" class="list-row">
-          <span class="grow"><strong>Team</strong><div class="sub">{{ can.manage ? 'Add techs, change roles, remove access' : 'See who is on the team' }}</div></span>
-          <span class="chev">›</span>
-        </NuxtLink>
-        <div class="list-row">
-          <span class="dot" :class="sync.status.state" />
-          <span class="grow"><strong>Sync</strong><div class="sub" style="white-space:normal">{{ syncLabel }}</div></span>
-          <button class="btn sm" :disabled="sync.status.state === 'syncing'" @click="sync.run()">Sync now</button>
+    <h2 class="sec">Account</h2>
+    <UCard :ui="{ body: 'p-0 sm:p-0 divide-y divide-default' }">
+      <div class="flex items-center gap-3 p-4">
+        <span class="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 font-bold text-primary">{{ (profile.display_name || me.email).slice(0, 1).toUpperCase() }}</span>
+        <div class="min-w-0 flex-1">
+          <strong class="block break-words">{{ profile.display_name || me.email }}</strong>
+          <div class="break-words text-sm text-muted">{{ me.email }} · {{ roleName[me.role] }} · {{ me.orgName }}</div>
         </div>
       </div>
-
-      <div class="section-title">Your profile · customers will see this</div>
-      <div class="card pad" style="display:grid;gap:12px">
-        <div class="grid2">
-          <label class="field"><span>Your name</span><input v-model="profile.display_name" class="input" autocapitalize="words" placeholder="Andrew White"></label>
-          <label class="field"><span>Mobile</span><input v-model="profile.phone" class="input" type="tel" inputmode="tel"></label>
+      <NuxtLink to="/team" class="flex min-h-14 items-center gap-3 p-4">
+        <UIcon name="i-lucide-users" class="size-5 shrink-0 text-primary" />
+        <div class="min-w-0 flex-1">
+          <strong class="block">Team</strong>
+          <div class="text-sm text-muted">{{ can.manage ? 'Add techs, change roles, remove access' : 'See who is on the team' }}</div>
         </div>
-        <label class="field"><span>Short bio</span><textarea v-model="profile.bio" class="input" rows="2" placeholder="Owner, 10 years fixing garage doors in Garland…" /></label>
-        <div class="row"><button class="btn" @click="saveProfile">Save profile</button><span class="muted" style="font-size:14px">{{ profileMsg }}</span></div>
+        <UIcon name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted" />
+      </NuxtLink>
+      <div class="flex items-center gap-3 p-4">
+        <span class="size-2.5 shrink-0 rounded-full" :class="syncDot" />
+        <div class="min-w-0 flex-1">
+          <strong class="block">Sync</strong>
+          <div class="text-sm text-muted">{{ syncLabel }}</div>
+        </div>
+        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :disabled="sync.status.state === 'syncing'" @click="sync.run()">Sync now</UButton>
       </div>
+    </UCard>
 
-      <div class="section-title">Appearance · this device</div>
-      <div class="card pad" style="display:grid;gap:10px">
-        <div class="seg" role="group" aria-label="Appearance">
-          <button v-for="a in APPEARANCE" :key="a.value" :class="{ on: colorMode.preference === a.value }" :aria-pressed="colorMode.preference === a.value" @click="colorMode.preference = a.value">
-            <UIcon :name="a.icon" class="seg-ico" />{{ a.label }}
-          </button>
+    <h2 class="sec">Your Profile · Customers Will See This</h2>
+    <UCard>
+      <div class="grid gap-3">
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Your name"><UInput v-model="profile.display_name" size="xl" class="w-full" autocapitalize="words" placeholder="Andrew White" /></UFormField>
+          <UFormField label="Mobile"><UInput v-model="profile.phone" size="xl" class="w-full" type="tel" inputmode="tel" /></UFormField>
         </div>
-        <p class="muted" style="font-size:13px;margin:0">Light is easiest to read outside in the sun. Customer pages and Present always stay light.</p>
+        <UFormField label="Short bio">
+          <UTextarea v-model="profile.bio" :rows="2" class="w-full" placeholder="Owner, 10 years fixing garage doors in Garland…" />
+          <div class="mt-2"><DictateButton v-model="profile.bio" /></div>
+        </UFormField>
+        <div class="flex flex-wrap items-center gap-3">
+          <UButton size="xl" icon="i-lucide-save" @click="saveProfile">Save profile</UButton>
+          <span class="text-sm text-muted">{{ profileMsg }}</span>
+        </div>
       </div>
+    </UCard>
 
-      <p v-if="!can.manage" class="muted" style="margin:22px 4px 0;font-size:14px">Business settings below are managed by your owner or admin.</p>
-
-      <fieldset :disabled="!can.manage" class="plain">
-        <div class="section-title">Business · shown on every quote</div>
-        <div class="card pad grid2">
-          <label class="field"><span>Business name</span><input v-model="s.businessName" class="input"></label>
-          <label class="field"><span>Prepared by</span><input v-model="s.preparedBy" class="input" placeholder="Your name"></label>
-          <label class="field"><span>Phone · approvals are texted here</span><input v-model="s.phone" class="input" type="tel"></label>
-          <label class="field"><span>Email</span><input v-model="s.email" class="input" type="email"></label>
-          <label class="field"><span>Website</span><input v-model="s.website" class="input"></label>
-          <label class="field"><span>License # (optional)</span><input v-model="s.license" class="input"></label>
+    <h2 class="sec">Appearance · This Device</h2>
+    <UCard>
+      <div class="grid gap-3">
+        <div class="grid grid-cols-3 gap-2" role="group" aria-label="Appearance">
+          <UButton
+            v-for="a in APPEARANCE" :key="a.value" size="xl" block :icon="a.icon" :aria-pressed="colorMode.preference === a.value"
+            :color="colorMode.preference === a.value ? 'primary' : 'neutral'" :variant="colorMode.preference === a.value ? 'solid' : 'outline'"
+            @click="colorMode.preference = a.value"
+          >{{ a.label }}</UButton>
         </div>
+        <p class="text-sm text-muted">Light is easiest to read outside in the sun. Customer pages and Present always stay light.</p>
+      </div>
+    </UCard>
 
-        <div class="section-title">Closed days · the whole team sees it</div>
-        <div class="card pad" style="display:grid;gap:10px">
-          <div class="pills" role="group" aria-label="Closed days">
-            <button
-              v-for="(name, d) in WEEKDAY_NAMES" :key="d" type="button"
-              :class="{ on: closedDaysSel.includes(d) }" :aria-pressed="closedDaysSel.includes(d)"
-              :aria-label="name" @click="toggleClosedDay(d)"
-            >{{ name.slice(0, 3) }}</button>
+    <p v-if="!can.manage" class="mx-1 mt-6 text-sm text-muted">Business settings below are managed by your owner or admin.</p>
+
+    <fieldset :disabled="!can.manage" class="plain">
+      <h2 class="sec">Business · Shown on Every Quote</h2>
+      <UCard>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Business name"><UInput v-model="s.businessName" size="xl" class="w-full" /></UFormField>
+          <UFormField label="Prepared by"><UInput v-model="s.preparedBy" size="xl" class="w-full" placeholder="Your name" /></UFormField>
+          <UFormField label="Phone · approvals are texted here"><UInput v-model="s.phone" size="xl" class="w-full" type="tel" /></UFormField>
+          <UFormField label="Email"><UInput v-model="s.email" size="xl" class="w-full" type="email" /></UFormField>
+          <UFormField label="Website"><UInput v-model="s.website" size="xl" class="w-full" /></UFormField>
+          <UFormField label="License # (optional)"><UInput v-model="s.license" size="xl" class="w-full" /></UFormField>
+        </div>
+      </UCard>
+
+      <h2 class="sec">Closed Days · The Whole Team Sees It</h2>
+      <UCard>
+        <div class="grid gap-3">
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Closed days">
+            <UButton
+              v-for="(name, d) in WEEKDAY_NAMES" :key="d" type="button" size="xl" class="min-w-14 justify-center" :aria-label="name"
+              :aria-pressed="closedDaysSel.includes(d)" :color="closedDaysSel.includes(d) ? 'primary' : 'neutral'"
+              :variant="closedDaysSel.includes(d) ? 'solid' : 'outline'" @click="toggleClosedDay(d)"
+            >{{ name.slice(0, 3) }}</UButton>
           </div>
-          <p class="muted" style="font-size:13px;margin:0">Scheduling a job on a closed day warns right away and asks again before saving.</p>
+          <p class="text-sm text-muted">Scheduling a job on a closed day warns right away and asks again before saving.</p>
         </div>
+      </UCard>
 
-        <div class="section-title">Brand color · the whole team sees it</div>
-        <div class="card pad" style="display:grid;gap:10px">
+      <h2 class="sec">Brand Color · The Whole Team Sees It</h2>
+      <UCard>
+        <div class="grid gap-3">
           <div class="swatches" role="group" aria-label="Brand color">
             <button
               v-for="b in BRAND_SWATCHES" :key="b.key" type="button" class="swatch"
@@ -228,122 +264,148 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
               <span>{{ b.label }}{{ b.key === 'navy' ? ' (default)' : '' }}</span>
             </button>
           </div>
-          <p class="muted" style="font-size:13px;margin:0">Used for buttons, tabs and highlights. Every color here is checked to stay readable in light and dark mode.</p>
+          <p class="text-sm text-muted">Used for buttons, tabs and highlights. Every color here is checked to stay readable in light and dark mode.</p>
         </div>
+      </UCard>
 
-        <template v-if="can.manage">
-        <div class="section-title">Logo · on your quotes, invoices and customer pages</div>
-        <div class="card pad logo-card">
-          <div class="logo-box" :class="{ empty: !s.logo }">
-            <img v-if="s.logo" :src="s.logo" alt="Company logo" data-testid="logo-preview">
-            <UIcon v-else name="i-lucide-image" class="size-7" />
-          </div>
-          <div class="logo-actions">
-            <label class="logo-pick">
-              <UButton as="span" :loading="logoBusy" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
-              <input type="file" :accept="LOGO_TYPES.join(',')" class="sr-only" aria-label="Upload logo" :disabled="logoBusy" @change="pickLogo">
-            </label>
-            <UButton v-if="s.logo" color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="clearLogo">Remove</UButton>
-            <p class="muted" style="font-size:13px;margin:0;flex-basis:100%">PNG, JPEG or WebP. A square or wide logo on a transparent or white background looks best.</p>
-            <p v-if="logoMsg" class="err" role="alert" style="margin:0;flex-basis:100%">{{ logoMsg }}</p>
-          </div>
-        </div>
-        </template>
-
-        <div class="section-title">Trust · leave blank to hide</div>
-        <div class="card pad grid2">
-          <label class="field"><span>Google rating</span><input v-model="s.rating" class="input" inputmode="decimal" placeholder="5.0"></label>
-          <label class="field"><span>Number of reviews</span><input v-model="s.reviewCount" class="input" inputmode="numeric" placeholder="87"></label>
-        </div>
-
-        <div class="section-title">Quote fine print</div>
-        <div class="card pad" style="display:grid;gap:12px">
-          <label class="field"><span>Terms</span><textarea v-model="s.terms" class="input" rows="3" /></label>
-          <div class="grid2">
-            <label class="field"><span>Quotes valid for (days)</span><input v-model.number="s.validDays" class="input" inputmode="numeric"></label>
-            <label class="field">
-              <span>Next quote number</span>
-              <div class="row"><input v-model.number="nextNumber" class="input" inputmode="numeric"><button class="btn" :disabled="nextNumber === s.nextNumber" @click="saveNextNumber">Set</button></div>
-            </label>
-          </div>
-        </div>
-
-        <div class="section-title">Presenting</div>
-        <div class="card pad" style="display:grid;gap:10px">
-          <div class="field">
-            <span>Order the customer sees options in</span>
-            <div class="seg">
-              <button :class="{ on: s.presentOrder === 'high-low' }" @click="s.presentOrder = 'high-low'">Best first</button>
-              <button :class="{ on: s.presentOrder === 'low-high' }" @click="s.presentOrder = 'low-high'">Good first</button>
-              <button :class="{ on: s.presentOrder === 'as-built' }" @click="s.presentOrder = 'as-built'">As I arrange</button>
+      <template v-if="can.manage">
+        <h2 class="sec">Logo · On Your Quotes, Invoices and Customer Pages</h2>
+        <UCard>
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="logo-box" :class="{ empty: !s.logo }">
+              <img v-if="s.logo" :src="s.logo" alt="Company logo" data-testid="logo-preview">
+              <UIcon v-else name="i-lucide-image" class="size-7" />
+            </div>
+            <div class="flex min-w-56 flex-1 flex-wrap items-center gap-2">
+              <label class="cursor-pointer">
+                <UButton as="span" size="xl" class="tap-44" :loading="logoBusy" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
+                <input type="file" :accept="LOGO_TYPES.join(',')" class="sr-only" aria-label="Upload logo" :disabled="logoBusy" @change="pickLogo">
+              </label>
+              <UButton v-if="s.logo" size="xl" color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="clearLogo">Remove</UButton>
+              <p class="basis-full text-sm text-muted">PNG, JPEG or WebP. A square or wide logo on a transparent or white background looks best.</p>
+              <p v-if="logoMsg" class="basis-full text-sm font-semibold text-error" role="alert">{{ logoMsg }}</p>
             </div>
           </div>
-          <p class="muted" style="font-size:13px;margin:0">
+        </UCard>
+      </template>
+
+      <h2 class="sec">Trust · Leave Blank to Hide</h2>
+      <UCard>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Google rating"><UInput v-model="s.rating" size="xl" class="w-full" inputmode="decimal" placeholder="5.0" /></UFormField>
+          <UFormField label="Number of reviews"><UInput v-model="s.reviewCount" size="xl" class="w-full" inputmode="numeric" placeholder="87" /></UFormField>
+        </div>
+      </UCard>
+
+      <h2 class="sec">Quote Fine Print</h2>
+      <UCard>
+        <div class="grid gap-4">
+          <UFormField label="Terms"><UTextarea v-model="s.terms" :rows="3" class="w-full" /></UFormField>
+          <UFormField label="Quotes valid for (days)">
+            <div class="flex flex-wrap gap-2" role="group" aria-label="Quotes valid for (days)">
+              <UButton
+                v-for="d in VALID_PRESETS" :key="d" size="xl" class="min-w-14 justify-center" :aria-pressed="!validIsCustom && Number(s.validDays) === d"
+                :color="!validIsCustom && Number(s.validDays) === d ? 'primary' : 'neutral'" :variant="!validIsCustom && Number(s.validDays) === d ? 'solid' : 'outline'"
+                @click="pickDays(d)"
+              >{{ d }}</UButton>
+              <UButton
+                size="xl" :aria-pressed="validIsCustom" :color="validIsCustom ? 'primary' : 'neutral'" :variant="validIsCustom ? 'solid' : 'outline'"
+                @click="customDays = true"
+              >Custom…</UButton>
+            </div>
+            <UInput v-if="validIsCustom" v-model.number="s.validDays" size="xl" class="mt-2 w-full sm:w-40" inputmode="numeric" aria-label="Custom days" />
+          </UFormField>
+          <UFormField label="Next quote number">
+            <div class="flex gap-2">
+              <UInput v-model.number="nextNumber" size="xl" class="w-full sm:w-40" inputmode="numeric" />
+              <UButton size="xl" :disabled="nextNumber === s.nextNumber" @click="saveNextNumber">Set</UButton>
+            </div>
+          </UFormField>
+        </div>
+      </UCard>
+
+      <h2 class="sec">Warranties</h2>
+      <UCard>
+        <USwitch v-model="s.warrantyTransferable" :ui="{ root: 'min-h-11 items-center' }" label="Warranties can transfer to a new homeowner" description="Off (the default): coverage ends with the customer who bought the work, and nothing in the app promises otherwise. On: the office can transfer a warranty record when a house sells." />
+      </UCard>
+
+      <h2 class="sec">Presenting</h2>
+      <UCard>
+        <div class="grid gap-3">
+          <div>
+            <span class="mb-1.5 block text-sm font-semibold text-toned">Order the customer sees options in</span>
+            <div class="grid gap-2 sm:grid-cols-3">
+              <UButton
+                v-for="o in PRESENT_ORDERS" :key="o.value" size="xl" block :aria-pressed="s.presentOrder === o.value"
+                :color="s.presentOrder === o.value ? 'primary' : 'neutral'" :variant="s.presentOrder === o.value ? 'solid' : 'outline'"
+                @click="s.presentOrder = o.value"
+              >{{ o.label }}</UButton>
+            </div>
+          </div>
+          <p class="text-sm text-muted">
             Best first is top-down presenting: start with the most complete option and work down, so every option after it feels like a step down rather than an upsell.
             "Present" on your device walks through one option at a time in this order, then shows them all side by side to choose.
           </p>
         </div>
-      </fieldset>
+      </UCard>
+    </fieldset>
 
-      <template v-if="can.manage">
-        <div class="section-title">On this device</div>
-        <div class="card pad">
-          <label class="toggle"><input v-model="s.showMargins" type="checkbox">Show my costs and gross margin</label>
-          <p class="muted" style="font-size:13px;margin:4px 0 0">Costs are never shown to customers or included in shared links.</p>
-        </div>
-      </template>
+    <template v-if="can.manage">
+      <h2 class="sec">On This Device</h2>
+      <UCard>
+        <USwitch v-model="s.showMargins" :ui="{ root: 'min-h-11 items-center' }" label="Show my costs and gross margin" description="Costs are never shown to customers or included in shared links." />
+      </UCard>
+    </template>
 
-      <div class="section-title">App version</div>
-      <div class="card pad row" style="flex-wrap:wrap">
-        <div style="flex:1;min-width:180px">
-          <div class="tabular" style="font-weight:700">Build {{ buildId }}</div>
-          <div class="muted" style="font-size:13px">{{ updateMsg || 'Updates also show as a banner at the top when you open the app.' }}</div>
+    <h2 class="sec">App Version</h2>
+    <UCard>
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="min-w-44 flex-1">
+          <div class="tabular-nums font-bold">Build {{ buildId }}</div>
+          <div class="text-sm text-muted">{{ updateMsg || 'Updates also show as a banner at the top when you open the app.' }}</div>
         </div>
-        <button class="btn" @click="checkUpdate">Check for updates</button>
+        <UButton size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="checkUpdate">Check for updates</UButton>
       </div>
+    </UCard>
 
-      <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
-      <template v-if="can.manage">
-        <div class="section-title">Backup</div>
-        <div class="card pad">
-          <p class="muted" style="margin:0 0 14px;font-size:14px">
-            Everything is saved to your team's account automatically. A backup file is an extra copy you keep yourself.
-          </p>
-          <div class="row" style="flex-wrap:wrap">
-            <button class="btn" @click="download">Download backup</button>
-            <label class="btn">Restore backup<input type="file" accept="application/json,.json" hidden @change="upload"></label>
-            <span class="spacer" />
-            <button class="btn danger" @click="reset">Reset pricebook</button>
-          </div>
+    <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
+    <template v-if="can.manage">
+      <h2 class="sec">Backup</h2>
+      <UCard>
+        <p class="mb-3.5 text-sm text-muted">
+          Everything is saved to your team's account automatically. A backup file is an extra copy you keep yourself.
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="download">Download backup</UButton>
+          <label class="cursor-pointer">
+            <UButton as="span" size="xl" class="tap-44" color="neutral" variant="outline" icon="i-lucide-upload">Restore backup</UButton>
+            <input type="file" accept="application/json,.json" class="sr-only" aria-label="Restore backup" @change="upload">
+          </label>
+          <span class="flex-1" />
+          <UButton size="xl" color="error" variant="outline" icon="i-lucide-rotate-ccw" @click="reset">Reset pricebook</UButton>
         </div>
-      </template>
-      <p v-if="msg" style="margin:12px 4px 0;font-weight:600">{{ msg }}</p>
+      </UCard>
+    </template>
+    <p v-if="msg" class="mx-1 mt-3 font-semibold">{{ msg }}</p>
 
-      <button class="btn danger block" style="margin-top:28px" @click="doSignOut">Sign out</button>
-    </div>
+    <UButton class="mt-7" size="xl" block color="error" variant="outline" icon="i-lucide-log-out" @click="doSignOut">Sign out</UButton>
   </div>
 </template>
 
 <style scoped>
-.logo-card { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-.logo-box { width: 88px; height: 88px; border-radius: var(--qm-radius-lg); border: 1px solid var(--line); background: #fff; display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; }
-.logo-box.empty { background: var(--bg); color: var(--ink-3); border-style: dashed; }
+/* 44px minimum tap target for every control on this page (#105). */
+.settings-page :deep(button:not([role="switch"]):not([role="checkbox"]):not([role="radio"])),
+.settings-page :deep(input:not([type="file"])),
+.settings-page :deep(.tap-44) { min-height: 44px; }
+.sec { font-size: var(--qm-text-section); font-weight: 600; line-height: 1.2; margin: 24px 4px 8px; }
+.logo-box { width: 88px; height: 88px; border-radius: var(--qm-radius-lg); border: 1px solid var(--ui-border); background: #fff; display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; }
+.logo-box.empty { background: var(--ui-bg-muted); color: var(--ui-text-muted); border-style: dashed; }
 .logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; padding: 8px; }
-.logo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; min-width: 220px; }
-.logo-pick { cursor: pointer; }
-.err { color: var(--color-error); font-weight: 600; font-size: 14px; }
-.avatar { flex: 0 0 40px; height: 40px; border-radius: 50%; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 700; }
 .plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .plain:disabled { opacity: .7; }
-.dot { flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--green); }
-.dot.syncing { background: var(--blue); animation: pulse 1s infinite; }
-.dot.offline { background: var(--ink-3); }
-.dot.error { background: var(--red); }
-@keyframes pulse { 50% { opacity: .3; } }
-.seg-ico { width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
-.swatch { display: grid; justify-items: center; gap: 6px; padding: 8px 4px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md); background: none; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); text-align: center; }
-.swatch[aria-pressed="true"] { background: var(--bg); color: var(--ink); }
-.sw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; box-shadow: 0 0 0 2px var(--color-outline); }
+.swatch { display: grid; justify-items: center; gap: 6px; padding: 8px 4px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md); background: none; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ui-text-toned); text-align: center; }
+.swatch[aria-pressed="true"] { background: var(--ui-bg-elevated); color: var(--ui-text-highlighted); }
+.sw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; box-shadow: 0 0 0 2px var(--ui-border-accented); }
 fieldset:disabled .swatch { cursor: default; }
 </style>
