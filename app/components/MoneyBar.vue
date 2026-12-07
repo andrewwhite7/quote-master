@@ -2,13 +2,17 @@
 // Sticky bottom bar for the one primary money action on job / invoice detail.
 // The due amount sits beside the button as supporting text so the label
 // ("Record payment") never wraps. Sits above the tab bar (phones) or flush
-// to the bottom beside the sidebar (desktop).
+// to the bottom beside the sidebar (desktop). Its height is published as
+// --actionbar-h (the same variable as the quote editor's Send / Present bar,
+// which is never on screen at the same time) so toasts sit above it.
 defineProps<{ label: string, amount?: string, caption?: string, icon?: string }>()
 defineEmits<{ (e: 'click'): void }>()
+const bar = ref<HTMLElement>()
+useBarHeight(bar, '--actionbar-h')
 </script>
 
 <template>
-  <div class="money-bar no-print" role="region" aria-label="Payment">
+  <div ref="bar" class="money-bar no-print" role="region" aria-label="Payment">
     <div class="money-inner">
       <div v-if="amount" class="money-text">
         <div class="money-cap">{{ caption || 'Balance due' }}</div>
