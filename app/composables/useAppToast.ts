@@ -1,7 +1,8 @@
 // The app's toast ("Quote deleted · Undo"), drawn by Nuxt UI's toaster.
 // One at a time: a new one replaces the last. A toast with an action (Undo)
-// stays 10s: 6s was gone before a person had read it and reached for it (QA). It survives navigation, so
-// Undo still shows after leaving the quote screen. The toaster sits above the
+// stays 10s: 6s was gone before a person had read it and reached for it (QA). It survives navigation,
+// so Undo still shows after leaving the quote screen; a toast whose Undo needs the
+// open editor must dismiss itself when that editor goes away. The toaster sits above the
 // tab bar or the quote editor's action bar (app.vue).
 let current: string | number | undefined
 
@@ -9,14 +10,26 @@ export function useAppToast() {
   const toast = useToast()
   function show(text: string, action?: { label: string, run: () => void }, ms = action ? 10_000 : 2400) {
     if (current !== undefined) toast.remove(current)
-    current = toast.add({
+    const id = toast.add({
       title: text,
       duration: ms,
       close: false,
       progress: false,
       class: 'app-toast',
-      actions: action ? [{ label: action.label, color: 'primary', variant: 'soft', size: 'lg', onClick: () => action.run() }] : undefined,
+      // Announced right away by screen readers for user-action toasts.
+      type: 'foreground',
+      // Tap target: 48px tall and wide enough for a thumb (44px minimum).
+      actions: action ? [{ label: action.label, color: 'primary', variant: 'soft', size: 'lg', class: 'min-h-12 min-w-20 justify-center px-4', onClick: () => action.run() }] : undefined,
     }).id
+    current = id
+    return id
   }
-  return { show }
+  // Drop a toast, but only if it is still the one showing: a newer toast must
+  // not be removed by an old owner (e.g. an editor unmounting).
+  function dismiss(id: string | number | undefined) {
+    if (id === undefined || id !== current) return
+    toast.remove(id)
+    current = undefined
+  }
+  return { show, dismiss }
 }
