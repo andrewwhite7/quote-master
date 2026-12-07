@@ -101,9 +101,12 @@ async function depositToast(page: Page) {
   await page.getByRole('spinbutton', { name: 'Deposit value' }).fill('40')
   await page.getByRole('button', { name: 'Save deposit' }).click()
   // A new toast replaces the last, but the old one stays in the DOM until its
-  // exit animation ends. The open one is the one just shown.
+  // exit animation ends. The open one is the one just shown. Wait until the
+  // leaving one is gone so the gap is that toast at rest, not two stacked.
+  const toasts = page.locator('.app-toast')
   const toast = page.locator('.app-toast[data-state="open"]').last()
   await expect(toast).toBeVisible()
+  await expect(toasts).toHaveCount(1)
   return toast
 }
 
