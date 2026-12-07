@@ -12,6 +12,9 @@ import { test, expect, admin } from './fixtures'
 
 const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
 test.use({ signedIn: false })
+// One QA account per run and the server takes one QA_LOGIN_EMAIL, so run these
+// in order in one worker: two sign-ins for the same user never overlap.
+test.describe.configure({ mode: 'serial' })
 
 const QA_EMAIL = process.env.E2E_QA_EMAIL!
 
