@@ -32,27 +32,40 @@ let lastChip: LastChipAdd | null = null
 const justAdded = ref<string | null>(null)
 let flashTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(flashTimer))
+const quickRow = ref<HTMLElement | null>(null)
+const announce = ref('')
 function tapChip(ch: AddonChip) {
   const now = Date.now()
   if (!isDuplicateChipTap(lastChip, ch.key, now)) {
     lastChip = { key: ch.key, at: now }
-    addItem(ch.item, ch.variantId)
+    // The new line lands above the chips. Keep the row where the finger is by
+    // scrolling the page by however far it moved, so repeat taps hit the same chip.
+    const top = quickRow.value?.getBoundingClientRect().top
+    const added = addItem(ch.item, ch.variantId)
+    announce.value = added ? `Added ${ch.label}` : ''
+    if (added && top !== undefined) {
+      nextTick(() => {
+        const moved = (quickRow.value?.getBoundingClientRect().top ?? top) - top
+        if (moved) window.scrollBy(0, moved)
+      })
+    }
   }
   justAdded.value = ch.key
   clearTimeout(flashTimer)
   flashTimer = setTimeout(() => { justAdded.value = null }, 900)
 }
 
-function addItem(c: CatalogItem | null, variantId?: string) {
+function addItem(c: CatalogItem | null, variantId?: string): boolean {
   picking.value = false
   // Techs build from the pricebook at its prices; custom lines are office-only.
-  if (!c && !can.manage) return
+  if (!c && !can.manage) return false
   const line = c ? lineFromCatalog(c, variantId) : { id: uid(), name: '', qty: 1, price: 0 }
   if (!can.manage) line.addedBy = session.member!.userId
   const before = [...o.value.items]
   o.value.items.push(line)
   syncName(before)
   if (c?.warranty && !o.value.warranty) o.value.warranty = c.warranty
+  return true
 }
 
 const featureEls = ref<HTMLInputElement[]>([])
@@ -97,12 +110,18 @@ function removeItem(i: number) {
   const [gone] = o.value.items.splice(i, 1)
   if (!gone) return
   syncName(before)
+  lastChip = null
   const saved: LineItem = JSON.parse(JSON.stringify(gone))
   undoToast = appToast.show(`${saved.name.trim() || 'Item'} removed`, {
     label: 'Undo',
     // Writes into the live, reactive option, so the store's normal save
     // watchers and the quote page's updatedAt stamp pick it up like any edit.
-    run: () => restoreLine(o.value.items, saved, i),
+    run: () => {
+      const prev = [...o.value.items]
+      const ok = restoreLine(o.value.items, saved, i)
+      if (ok) { syncName(prev); lastChip = null }
+      return ok
+    },
   })
 }
 function removeOption() {
@@ -229,10 +248,10 @@ function onQty(it: LineItem, e: Event, done: boolean) {
         </div>
         <div v-if="chips.length" class="quick">
           <span :id="`quick-${o.id}`" class="quick-lbl">Quick add</span>
-          <div class="chips quick-row" role="group" :aria-labelledby="`quick-${o.id}`">
+          <div ref="quickRow" class="chips quick-row" role="group" :aria-labelledby="`quick-${o.id}`">
             <button v-for="ch in chips" :key="ch.key" type="button" class="chip-btn" :class="{ added: justAdded === ch.key }" data-testid="addon-chip" @click="tapChip(ch)"><UIcon :name="justAdded === ch.key ? 'i-lucide-check' : ch.warranty ? 'i-lucide-shield-check' : 'i-lucide-plus'" class="size-4" />{{ ch.label }}</button>
           </div>
-          <span class="sr-only" role="status" aria-live="polite">{{ justAdded ? 'Added' : '' }}</span>
+          <span class="sr-only" role="status" aria-live="polite">{{ announce }}</span>
         </div>
         <UButton block size="lg" class="min-h-11" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
       </div>
@@ -318,7 +337,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .quick-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
 .quick-row .chip-btn { flex: 0 0 auto; min-height: 44px; white-space: nowrap; max-width: none; }
 .chip-btn.added { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
-:global(html.dark) .quick-row .chip-btn { border-color: var(--ink-3); color: var(--ink); }
+:global(html.dark) .quick-row .chip-btn { color: var(--ink); }
+:global(html.dark) .quick-row .chip-btn:not(.added) { border-color: var(--ink-3); }
 .terms { display: grid; grid-template-columns: 1fr; gap: 10px; }
 @media (min-width: 720px) { .terms { grid-template-columns: 1fr 1fr 1fr; } }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }

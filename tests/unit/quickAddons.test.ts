@@ -67,3 +67,33 @@ describe('isDuplicateChipTap', () => {
     expect(isDuplicateChipTap(null, 'a:', 1)).toBe(false)
   })
 })
+
+describe('auto name after remove then undo', () => {
+  it('recomputes on remove and again on undo, but never touches a typed name', async () => {
+    const { restoreLine } = await import('../../app/utils/lineUndo')
+    const mk = (id: string, name: string) => ({ id, name, qty: 1, price: 1 })
+    const items = [mk('a', 'Springs'), mk('b', 'ORB')]
+    let name = nextOptionName('', [], items)
+    expect(name).toBe('Springs + ORB')
+
+    let before = [...items]
+    const [gone] = items.splice(1, 1)
+    name = nextOptionName(name, before, items)
+    expect(name).toBe('Springs')
+
+    before = [...items]
+    expect(restoreLine(items, gone!, 1)).toBe(true)
+    name = nextOptionName(name, before, items)
+    expect(name).toBe('Springs + ORB')
+
+    // Hand-edited name survives remove and undo.
+    let typed = 'Spring special'
+    before = [...items]
+    const [g2] = items.splice(1, 1)
+    typed = nextOptionName(typed, before, items)
+    before = [...items]
+    restoreLine(items, g2!, 1)
+    typed = nextOptionName(typed, before, items)
+    expect(typed).toBe('Spring special')
+  })
+})
