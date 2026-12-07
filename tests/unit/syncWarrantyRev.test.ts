@@ -548,4 +548,52 @@ describe('warranty revisions in sync', () => {
     expect(reloaded.refusedWarrantyIds().has('w_job-1')).toBe(false)
     expect(backfill(reloaded).created.map((r) => r.id)).toEqual(['w_job-1'])
   })
+  it('a refused job upsert (42501) stops, rolls the job back, and never uploads its warranty', async () => {
+    const server = new FakeServer()
+    const base: Job = {
+      id: 'job-1', createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T15:00:00.000Z',
+      status: 'scheduled',
+      customer: { name: 'Test Person', phone: '', email: '', address: '1 Main St' },
+      serviceAddress: '1 Main St', description: '',
+      items: [{ id: 'li-springs', name: 'Springs', qty: 1, price: 0, warrantyMonths: 24 }],
+      scheduledDate: '', arrivalWindow: '', assigneeId: 'other-tech', assigneeName: 'Other',
+    }
+    server.put('jobs', 'job-1', base, 0)
+    const notices: string[] = []
+    const state = emptyState()
+    let jobRpcs = 0
+    let warrantyRpcs = 0
+    const client = server.client()
+    const rawRpc = (client as unknown as { rpc: (n: string, a?: Record<string, unknown>) => unknown }).rpc
+    ;(client as unknown as { rpc: unknown }).rpc = (name: string, args?: Record<string, unknown>) => {
+      if (name === 'tech_upsert_job') {
+        jobRpcs++
+        const result = Promise.resolve({ data: [], error: { code: '42501', message: 'not assigned to this job' } })
+        return Object.assign(result, { abortSignal: () => result })
+      }
+      if (name === 'tech_upsert_warranty') warrantyRpcs++
+      return rawRpc(name, args)
+    }
+    const sync = new Sync(client, 'org-1', false, state, 'test-meta-job-refuse', () => {}, () => {}, () => true, (t) => notices.push(t))
+    state.jobs = [structuredClone(base)] // the tech's device already holds it
+
+    // Offline: the tech completes it and the device builds its warranty.
+    const job = state.jobs[0]!
+    job.status = 'completed'
+    job.completedAt = job.updatedAt = '2026-12-04T16:00:00.000Z'
+    state.warranties = ensureWarrantyRecord([], job, undefined, [], '2026-12-04T17:00:00.000Z').records
+    expect(state.warranties).toHaveLength(1)
+
+    await sync.run()
+    await sync.run()
+
+    expect(jobRpcs).toBe(1) // not re-sent once the refusal is dealt with
+    expect(warrantyRpcs).toBe(0)
+    expect(state.jobs[0]!.status).toBe('scheduled')
+    expect(state.jobs[0]!.completedAt).toBeUndefined()
+    expect(state.warranties).toEqual([])
+    expect(server.get('warranties', 'w_job-1')).toBeUndefined()
+    expect(notices).toEqual(['This job was reassigned, so your offline changes to it were not saved.'])
+    expect(sync.status.state).toBe('idle')
+  })
 })
