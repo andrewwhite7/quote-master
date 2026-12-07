@@ -3,12 +3,13 @@
   <UApp v-else :toaster="toaster">
     <UpdateBanner />
     <NuxtLayout>
-      <NuxtPage :page-key="String(storeGen)" />
+      <NuxtPage :page-key="(route) => pageKeyFor(storeGen, route)" />
     </NuxtLayout>
   </UApp>
 </template>
 
 <script setup lang="ts">
+import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
 import { syncNotice, storeGen } from '~/composables/useStore'
 const appToast = useAppToast()

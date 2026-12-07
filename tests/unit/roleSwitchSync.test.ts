@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Sync, type SyncState } from '../../app/utils/sync'
@@ -41,7 +42,7 @@ const job = (price: number, assigneeId: string, status: string) => ({
 const emptySynced = { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }
 
 type Row = { id: string, data: unknown, deleted: boolean, updated_at: string, rev: number }
-async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], syncedItem?: unknown, rev?: number, server: Row[], afterInit?: (s: SyncState) => void }) {
+async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], syncedItem?: unknown, rev?: number, server: Row[], afterInit?: (s: SyncState) => void, reactive?: boolean }) {
   store.clear()
   const metaKey = 'qm.org.sync'
   const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
@@ -51,11 +52,12 @@ async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], sync
     first: false, lastPull: { jobs: 'x', quotes: 'x', invoices: 'x' }, rev: opts.rev == null ? {} : { [opts.table]: { [id]: opts.rev } }, role: 'tech',
     synced: { ...emptySynced, [opts.table]: opts.syncedItem ? { [id]: fpOf(opts.syncedItem) } : {} }, settings: '',
   }))
-  const state = {
+  const plain = {
     quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], invoices: [], equipment: [], photos: [],
     settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
     [opts.table]: opts.local,
   } as unknown as SyncState
+  const state = opts.reactive ? reactive(plain) : plain
   const upserts: unknown[] = []
   const db = {
     from(table: string) {
@@ -93,6 +95,16 @@ describe('role switch with unsynced tech edits', () => {
     expect(r.meta.techCaptured.jobs).toEqual([])
     expect(r.parked.length).toBe(1)
     expect((r.parked[0]!.data as { status: string }).status).toBe('completed')
+  })
+
+  it('works when the store state is a Vue reactive proxy (structuredClone would throw)', async () => {
+    const r = await scenario({ table: 'jobs', local: [job(0, '', 'completed')], syncedItem: job(0, '', 'scheduled'), rev: 3, server: [srv(job(500, 'other-tech', 'scheduled'))], reactive: true })
+    expect(r.upserts).toEqual([])
+    expect(r.state.jobs[0]!.items[0]!.price).toBe(500)
+    expect(r.state.jobs[0]!.status).toBe('scheduled')
+    expect(r.parked.length).toBe(1)
+    expect((r.parked[0]!.data as { status: string }).status).toBe('completed')
+    expect(r.notes.length).toBe(1)
   })
 
   it('quote: same treatment, and the toast names the quote', async () => {
