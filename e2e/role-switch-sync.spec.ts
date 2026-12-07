@@ -26,6 +26,14 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   await page.goto(`/jobs/${jobId}`)
   await expect(async () => { await page.reload(); await expect(page.getByTestId('job-status')).toBeVisible({ timeout: 2000 }) }).toPass({ timeout: 20_000 })
 
+  // Same pattern as underOfflineCache in phone.spec.ts: the service worker must
+  // control the page before going offline, or the offline reload below fails
+  // with ERR_INTERNET_DISCONNECTED.
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker?.ready)?.active, null, { timeout: 15_000 })
+  await page.reload()
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 15_000 })
+  await expect(page.getByTestId('job-status')).toBeVisible()
+
   // The tech works with no signal: an unsynced edit sits on the device.
   await ctx.setOffline(true)
   await page.getByRole('button', { name: 'Start job' }).click()
@@ -56,8 +64,9 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   expect(after.data.status).toBe('scheduled')
   expect(after.rev).toBe(reassigned.rev)
 
-  // The person is told the edit was dropped (soft, so a late or missing toast
-  // is reported without hiding the assertions above).
-  await expect.soft(page.getByText(/from your tech role/).first()).toBeVisible({ timeout: 10_000 })
+  // The person is told the edit was dropped. Checked after the server asserts so
+  // those always run. .first() because the toast text also sits in a hidden
+  // role="alert" span.
+  await expect(page.getByText(/from your tech role/).first()).toBeVisible({ timeout: 10_000 })
   await ctx.close()
 })
