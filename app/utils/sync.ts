@@ -64,6 +64,16 @@ interface Meta {
   tomb?: Partial<Record<Table, string[]>>
   /** The server revision each quote/job/invoice copy here is based on. */
   rev?: Partial<Record<Table, Record<string, number>>>
+  /** The role this sync log was last used under. */
+  role?: 'tech' | 'manager'
+  /**
+   * Quote and job ids whose unsynced edits were captured while this account was
+   * a tech (prices zeroed, costs removed, assignment as the tech saw it). After
+   * a switch to owner/admin they must never go up the owner path: that would
+   * overwrite the server's prices and assignment. They are never uploaded; the
+   * server copy replaces them on the next pull.
+   */
+  techCaptured?: Partial<Record<'quotes' | 'jobs', string[]>>
 }
 
 const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos']
@@ -257,8 +267,11 @@ export class Sync {
     private flush: () => void = () => {},
     /** False once this tab has lost the company lock. */
     private writable: () => boolean = () => true,
+    /** Tell the person something happened that they would otherwise not see. */
+    private notify: (message: string) => void = () => {},
   ) {
     this.meta = this.readMeta()
+    this.tagCapturedRole()
     if (!this.canManage) {
       sanitizeTechState(this.s)
       // Devices that previously received raw rows must replace them with the
@@ -268,6 +281,28 @@ export class Sync {
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
     for (const table of ALL) this.remember(table)
+  }
+
+  /**
+   * Remember which role the queued edits were made under. Coming back as an
+   * owner/admin to a log last used by a tech, every unsynced quote or job is a
+   * tech copy (sanitized), so it is tagged and kept off the owner upload path.
+   */
+  private tagCapturedRole() {
+    const was = this.meta.role
+    this.meta.role = this.canManage ? 'manager' : 'tech'
+    if (!this.canManage || was !== 'tech') return
+    for (const table of ['quotes', 'jobs'] as const) {
+      const tagged = (this.meta.techCaptured ??= {})[table] ??= []
+      for (const x of this.list(table) as Item[]) {
+        if (this.meta.synced[table][x.id] !== this.fpOf(x) && !tagged.includes(x.id)) tagged.push(x.id)
+      }
+      if (tagged.length) delete this.meta.lastPull[table]
+    }
+  }
+
+  private isTechCaptured(table: Table, id: string) {
+    return !!this.canManage && !!(this.meta.techCaptured as Partial<Record<Table, string[]>> | undefined)?.[table]?.includes(id)
   }
 
   /**
@@ -662,6 +697,7 @@ export class Sync {
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
       if (row.deleted) {
+        if (this.isTechCaptured(table, row.id)) this.dropTechCopy(table, row.id)
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
         // Brought back here after the deletion reached the server (Undo):
@@ -695,6 +731,7 @@ export class Sync {
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
       if (!local && !forced && (this.tombs(table).includes(row.id) || (!first && synced[row.id]))) continue
       const data = { ...row.data, id: row.id } as Item
+      if (this.isTechCaptured(table, row.id)) this.dropTechCopy(table, row.id)
       if (local) {
         // Update the existing object in place rather than swapping it: screens
         // that are open (e.g. the option editor) hold references into it, and
@@ -904,11 +941,19 @@ export class Sync {
     this.bases.delete(`${table}:${id}`)
   }
 
+  private dropTechCopy(table: 'quotes' | 'jobs' | Table, id: string) {
+    const ids = this.meta.techCaptured?.[table as 'quotes' | 'jobs']
+    const i = ids?.indexOf(id) ?? -1
+    if (i >= 0) ids!.splice(i, 1)
+    this.notify(`A change made on this device while you were a tech could not be uploaded after your role changed. The office copy was kept.`)
+  }
+
   private fpOf(x: Item) {
     return fp(JSON.stringify(x))
   }
 
   private isDirty(table: Table, x: Item) {
+    if (this.isTechCaptured(table, x.id)) return false
     return this.meta.synced[table][x.id] !== this.fpOf(x)
   }
 

@@ -134,6 +134,8 @@ function read<T>(key: string): T | null {
  * briefly see wrong money totals. Screens that show money wait for it.
  */
 const confirmed = ref(true)
+/** A message from sync that the person has to see (app.vue shows it as a toast). */
+export const syncNotice = ref('')
 
 function ensureLife() {
   if (lifeHooked || typeof window === 'undefined') return
@@ -262,7 +264,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll, writable)
+  }, saveAll, writable, (message) => { syncNotice.value = message })
   bindWrites({
     syncRun: () => sync?.run(),
     persist: () => sync?.persist(),

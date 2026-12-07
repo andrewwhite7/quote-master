@@ -10,6 +10,13 @@
 
 <script setup lang="ts">
 import { otherTab } from '~/utils/tabLock'
+import { syncNotice } from '~/composables/useStore'
+const appToast = useAppToast()
+watch(syncNotice, (message) => {
+  if (!message) return
+  appToast.show(message, undefined, 8000)
+  syncNotice.value = ''
+})
 // Toasts sit just above whichever bottom bar is showing. The tab bar publishes
 // --tabbar-h. The quote editor's Send / Present bar and the job / invoice
 // money bar each publish --actionbar-h (only one of those is on screen).

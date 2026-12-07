@@ -1,0 +1,55 @@
+// Issue #106: a tech's unsynced job edit must never go up the owner path after
+// the same account is switched to owner. The tech copy has prices at 0 and the
+// assignment as the tech last saw it; writing it raw wiped both on the server.
+import { test, expect, admin, createUser, signIn } from './fixtures'
+
+const rand = () => Math.random().toString(36).slice(2, 8)
+
+test('role switch with unsynced tech edits leaves server prices and assignment alone', async ({ browser, team }, info) => {
+  const jobId = `j_${rand()}${rand()}`
+  const now = new Date().toISOString()
+  const job = {
+    id: jobId, createdAt: now, updatedAt: now, status: 'scheduled',
+    customer: { name: `Role Switch ${rand()}`, phone: '', email: '', address: '' },
+    serviceAddress: '', description: 'Spring', scheduledDate: '', arrivalWindow: '',
+    assigneeId: '', assigneeName: '',
+    items: [{ id: 'li1', name: 'Single Spring Replacement', qty: 1, price: 500 }],
+  }
+  const { error: insertError } = await admin.from('jobs').insert({ org_id: team.orgId, id: jobId, data: job })
+  expect(insertError).toBeNull()
+
+  const tech = await createUser(team, 'tech', `tech-switch-${info.workerIndex}`)
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
+  const page = await ctx.newPage()
+  await signIn(page, tech.email)
+  await page.goto(`/jobs/${jobId}`)
+  await expect(async () => { await page.reload(); await expect(page.getByTestId('job-status')).toBeVisible({ timeout: 2000 }) }).toPass({ timeout: 20_000 })
+
+  // The tech works with no signal: an unsynced edit sits on the device.
+  await ctx.setOffline(true)
+  await page.getByRole('button', { name: 'Start job' }).click()
+  await expect(page.getByTestId('job-status')).toContainText(/in progress/i)
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')))
+
+  // Meanwhile the office reassigns the job (to the account owner) and the same
+  // account is switched from tech to owner.
+  const before = (await admin.from('jobs').select('data, rev').eq('org_id', team.orgId).eq('id', jobId).single()).data!
+  await admin.from('jobs').update({ data: { ...before.data, assigneeId: team.owner.id, assigneeName: 'Office' } }).eq('org_id', team.orgId).eq('id', jobId)
+  const reassigned = (await admin.from('jobs').select('data, rev').eq('org_id', team.orgId).eq('id', jobId).single()).data!
+  await admin.from('members').update({ role: 'owner' }).eq('org_id', team.orgId).eq('user_id', tech.id)
+
+  // Signal returns; the app reloads as an owner and syncs.
+  await ctx.setOffline(false)
+  await page.goto(`/jobs/${jobId}`)
+  await expect(page.getByText(/could not be uploaded after your role changed/)).toBeVisible({ timeout: 20_000 })
+
+  const after = (await admin.from('jobs').select('data, rev').eq('org_id', team.orgId).eq('id', jobId).single()).data!
+  expect(after.data.items[0].price).toBe(500)
+  expect(after.data.assigneeId).toBe(team.owner.id)
+  expect(after.data.status).toBe('scheduled')
+  expect(after.rev).toBe(reassigned.rev)
+  // The device shows the office copy too.
+  await expect(page.getByTestId('job-status')).not.toContainText(/in progress/i)
+  await ctx.close()
+})
