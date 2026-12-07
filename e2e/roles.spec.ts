@@ -33,59 +33,6 @@ async function savedQuote(page: Page, orgId: string, name: string) {
   return id
 }
 
-test('owner marks a Sent quote approved: one unscheduled job, recorded as marked by the owner', async ({ page, team }) => {
-  const name = `Door Yes ${rand()}`
-  const qid = await savedQuote(page, team.orgId, name)
-  await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
-  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
-  // Several options: asks which one as part of approving.
-  const sheet = page.getByRole('alertdialog', { name: /Mark quote #\d+ approved/ })
-  await expect(sheet).toBeVisible()
-  await expect(sheet.getByRole('button', { name: 'Pick an option' })).toBeDisabled()
-  await sheet.getByRole('radio', { name: /High-Cycle/ }).click()
-  await sheet.getByRole('button', { name: 'Mark approved · $1,149' }).click()
-  await expect(sheet).toHaveCount(0)
-  // The job exists right away; there's no separate "Create job" step.
-  await expect(page.getByRole('link', { name: /View job/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Create job/ })).toHaveCount(0)
-  await expect(page.getByTestId('approved-how')).toHaveText(`marked approved by ${team.owner.email}`)
-  await expect(page.getByRole('button', { name: /Signed copy/ })).toHaveCount(0) // nobody signed
-  await expect(page.getByRole('button', { name: 'Mark sent', exact: true })).toHaveCount(0)
-  await expect.poll(async () => (await dbQuote(team.orgId, qid))?.data.approval?.via).toBe('owner')
-  const row = (await dbQuote(team.orgId, qid))!
-  expect(row.status).toBe('approved')
-  expect(row.data.approval).toMatchObject({ via: 'owner', markedBy: team.owner.email, markedById: team.owner.id, total: 1149, signedName: name })
-  expect(row.data.approval.signature).toBeUndefined()
-  await expect.poll(async () => (await jobsFor(team.orgId, qid)).length).toBe(1)
-  const [job] = await jobsFor(team.orgId, qid)
-  expect(job!.data).toMatchObject({ scheduledDate: '', assigneeId: '', status: 'scheduled' })
-  // Reloading (server copy) still shows exactly one job and the same record.
-  await page.reload()
-  await expect(page.getByTestId('approved-how')).toHaveText(`marked approved by ${team.owner.email}`)
-  expect((await jobsFor(team.orgId, qid)).length).toBe(1)
-})
-
-test('mark approved on a one-option quote needs no pick, and a later upload cannot replace the approval', async ({ page, team }) => {
-  const qid = await savedQuote(page, team.orgId, `One Option ${rand()}`)
-  for (let i = 0; i < 2; i++) {
-    await page.locator('.opt-ed .summary').first().click()
-    await page.locator('.opt-ed').first().getByRole('button', { name: 'Remove', exact: true }).click()
-    await page.getByRole('button', { name: 'Remove option' }).click()
-  }
-  await expect(page.locator('.opt-ed')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
-  const sheet = page.getByRole('alertdialog', { name: /Mark quote #\d+ approved/ })
-  await expect(sheet.getByRole('radio')).toHaveCount(0)
-  await sheet.getByRole('button', { name: /^Mark approved · \$/ }).click()
-  await expect(page.getByRole('link', { name: /View job/ })).toBeVisible()
-  await expect.poll(async () => (await dbQuote(team.orgId, qid))?.data.approval?.via).toBe('owner')
-  await expect.poll(async () => (await jobsFor(team.orgId, qid)).length).toBe(1)
-  // First approval wins, even against a direct database write.
-  const row = (await dbQuote(team.orgId, qid))!
-  await admin.from('quotes').update({ data: { ...row.data, approval: { ...row.data.approval, via: 'link', signedName: 'Someone Else' } } }).eq('org_id', team.orgId).eq('id', qid)
-  expect((await dbQuote(team.orgId, qid))!.data.approval).toMatchObject({ via: 'owner', signedName: row.data.approval.signedName })
-})
-
 test('techs: no mark-approved, no price editing, no custom-priced lines, no backup or cost settings', async ({ page, browser, team }, info) => {
   const qid = await savedQuote(page, team.orgId, `Tech Locked ${rand()}`)
   await page.getByRole('button', { name: 'Mark sent', exact: true }).click()

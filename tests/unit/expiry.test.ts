@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expiryDate, expiresAt, expiryLabel, isExpired, isPast } from '../../app/utils/expiry'
+import { expiryDate, expiresAt, expiryLabel, isExpired, isPast, showsExpiredBadge } from '../../app/utils/expiry'
 
 describe('quote expiry', () => {
   const issued = '2026-12-01T12:00:00.000Z'
@@ -18,5 +18,15 @@ describe('quote expiry', () => {
   it('prints the date the customer sees', () => {
     expect(expiryLabel(issued, 30)).toBe('December 31, 2026')
     expect(isPast('2026-12-31T12:00:00Z', new Date('2027-01-01T00:00:00Z'))).toBe(true)
+  })
+  it('shows Expired on a draft or sent quote past its date, and not after approval', () => {
+    const old = '2026-10-01T12:00:00.000Z'
+    const now = new Date('2026-12-15T12:00:00Z')
+    expect(showsExpiredBadge({ status: 'draft', createdAt: old }, 30, now)).toBe(true)
+    expect(showsExpiredBadge({ status: 'sent', createdAt: old }, 30, now)).toBe(true)
+    expect(showsExpiredBadge({ status: 'sent', createdAt: issued }, 30, now)).toBe(false)
+    expect(showsExpiredBadge({ status: 'approved', createdAt: old }, 30, now)).toBe(false)
+    expect(showsExpiredBadge({ status: 'declined', createdAt: old }, 30, now)).toBe(false)
+    expect(showsExpiredBadge({ status: 'sent', createdAt: old, approval: { total: 1 } }, 30, now)).toBe(false)
   })
 })
