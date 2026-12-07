@@ -16,6 +16,18 @@ export function isExpired(issuedAt: string, validDays: number, now: Date = new D
   return !Number.isNaN(end.getTime()) && now.getTime() > end.getTime()
 }
 
+/**
+ * The quotes list shows Expired for a draft or sent quote past its valid-until
+ * date, and only when nobody has approved it. Same rule as the editor.
+ */
+export function showsExpiredBadge(
+  q: { approval?: unknown, status: string, createdAt: string },
+  validDays: number,
+  now: Date = new Date(),
+): boolean {
+  return !q.approval && (q.status === 'draft' || q.status === 'sent') && isExpired(q.createdAt, validDays, now)
+}
+
 export const isPast = (iso: string, now: Date = new Date()) => {
   const t = new Date(iso).getTime()
   return !Number.isNaN(t) && now.getTime() > t
