@@ -348,7 +348,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
     <template v-if="can.manage">
       <h2 class="sec">On This Device</h2>
       <UCard>
-        <USwitch v-model="s.showMargins" label="Show my costs and gross margin" description="Costs are never shown to customers or included in shared links." />
+        <USwitch v-model="s.showMargins" :ui="{ root: 'min-h-11 items-center' }" label="Show my costs and gross margin" description="Costs are never shown to customers or included in shared links." />
       </UCard>
     </template>
 
@@ -389,7 +389,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
 
 <style scoped>
 /* 44px minimum tap target for every control on this page (#105). */
-.settings-page :deep(button),
+.settings-page :deep(button:not([role="switch"]):not([role="checkbox"]):not([role="radio"])),
 .settings-page :deep(input:not([type="file"])),
 .settings-page :deep(.tap-44) { min-height: 44px; }
 .sec { font-size: var(--qm-text-section); font-weight: 600; line-height: 1.2; margin: 24px 4px 8px; }
