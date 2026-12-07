@@ -30,6 +30,10 @@ const kinds: Array<{ id: EquipmentKind, label: string }> = [{ id: 'door', label:
 const quotes = computed(() => isNew ? [] : state.quotes
   .filter((q) => q.equipmentId === e.id)
   .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+/** Register records covering this equipment (the register is the source of truth for coverage). */
+const coverageRecords = computed(() => isNew ? [] : state.warranties
+  .filter((r) => r.equipmentId === e.id || r.components.some((c) => c.equipmentId === e.id))
+  .sort((a, b) => b.startDate.localeCompare(a.startDate)))
 const jobs = computed(() => isNew ? [] : state.jobs
   .filter((j) => j.equipmentId === e.id)
   .sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)))
@@ -101,7 +105,8 @@ function confirmRemove() {
         </div>
       </template>
 
-      <div class="section-title">Warranty</div>
+      <div class="section-title">Notes on this equipment</div>
+      <p class="muted equip-note">Notes for the next visit. The coverage the office stands behind is the register, below.</p>
       <div class="card pad grid2">
         <label class="field"><span>Tier / coverage</span><input v-model="e.warranty!.tier" class="input" placeholder="e.g. Lifetime spring, 5-year parts"></label>
         <label class="field"><span>Parts (months)</span><input v-model.number="e.warranty!.partsMonths" class="input" type="number" inputmode="numeric" min="0" placeholder="e.g. 60"></label>
@@ -109,6 +114,22 @@ function confirmRemove() {
         <label class="field"><span>Expires</span><DateField :id="`warranty-${e.id}`" v-model="e.warranty!.expiresAt" /></label>
         <label class="field" style="grid-column:1/-1"><span>Warranty notes</span><textarea v-model="e.warranty!.notes" class="input" rows="2" placeholder="What’s covered, exclusions, claim process…" /></label>
       </div>
+
+      <template v-if="!isNew">
+        <div class="section-title">Coverage from the register <span class="count">{{ coverageRecords.length }}</span></div>
+        <p class="muted equip-note">This is the warranty record for this equipment. It comes from completed jobs, not the notes above.</p>
+        <div class="list">
+          <NuxtLink v-for="r in coverageRecords" :key="r.id" :to="`/warranties/${r.id}`" class="list-row">
+            <span class="grow">
+              <strong>{{ r.customer.name || 'Customer' }}</strong>
+              <div class="sub">Installed {{ r.startDate }}</div>
+              <WarrantyChips :record="r" style="margin-top:6px" />
+            </span>
+            <span class="chev">›</span>
+          </NuxtLink>
+          <div v-if="!coverageRecords.length" class="list-row muted">No register coverage for this equipment yet</div>
+        </div>
+      </template>
 
       <div class="section-title">Notes</div>
       <div class="card pad"><label class="field"><span>Anything the next tech should know</span><textarea v-model="e.notes" class="input" rows="3" placeholder="Gate code, door condition, spring history, customer preferences…" /></label></div>
@@ -174,6 +195,8 @@ function confirmRemove() {
 
 <style scoped>
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
+.equip-note { margin: 0 4px 8px; font-size: var(--qm-text-sm); }
+.section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .history-right { display: grid; justify-items: end; gap: var(--space-1); flex: 0 0 auto; font-size: var(--text-md); }
 .history-sub { display: block; }
 .chip { text-transform: none; }

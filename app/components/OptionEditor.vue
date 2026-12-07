@@ -47,6 +47,19 @@ function toggleRecommend(on: boolean) {
   o.value.badge = on ? 'Most popular' : ''
   if (on) emit('highlight')
 }
+/** Structured warranty terms sold with this option (what the register records). */
+const TERM_CHOICES = [['', 'Not stated'], ['0', 'No warranty'], ['12', '1 year'], ['24', '2 years'], ['36', '3 years'], ['60', '5 years'], ['120', '10 years'], ['lifetime', 'Lifetime']] as const
+const TERM_FAMILIES = [['springs', 'Springs'], ['rollers', 'Rollers'], ['parts', 'Other parts']] as const
+const termOf = (fam: 'springs' | 'rollers' | 'parts') => {
+  const v = o.value.warrantyTerms?.[fam]
+  return v === undefined ? '' : v === null ? 'lifetime' : String(v)
+}
+const setTerm = (fam: 'springs' | 'rollers' | 'parts', v: string) => {
+  const terms = { ...(o.value.warrantyTerms ?? {}) }
+  if (v === '') delete terms[fam]
+  else terms[fam] = v === 'lifetime' ? null : Number(v)
+  o.value.warrantyTerms = Object.keys(terms).length ? terms : undefined
+}
 // Removing a line shows a "<name> removed" toast with an Undo button (10s) and
 // Undo puts it back in the same spot with every field intact.
 // The Undo only works while this editor is open, so the toast goes when the
@@ -117,7 +130,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
       <span class="grow">
         <span class="tier">{{ o.tier || 'Option' }}<span v-if="o.badge" class="ribbon"><UIcon name="i-lucide-star" class="size-3" />{{ o.badge }}</span></span>
         <strong class="ellipsis" style="display:block">{{ o.name || 'Untitled option' }}</strong>
-        <span v-if="o.warranty" class="w ellipsis"><UIcon name="i-lucide-shield-check" class="size-3.5 align-[-2px]" /> {{ o.warranty }}</span>
+        <span v-if="o.warranty" class="w" :class="{ ellipsis: !open }"><UIcon name="i-lucide-shield-check" class="size-3.5 align-[-2px]" /> {{ o.warranty }}</span>
       </span>
       <span v-if="can.manage && state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
       <strong class="tabular total">{{ money(total) }}</strong>
@@ -153,6 +166,16 @@ function onQty(it: LineItem, e: Event, done: boolean) {
           <UButton type="button" color="neutral" variant="outline" class="preset-btn" @click="customWarranty = false">Back</UButton>
         </div>
       </div>
+      <template v-if="can.manage">
+        <div class="terms">
+          <label v-for="[fam, label] in TERM_FAMILIES" :key="fam" class="field"><span>{{ label }} term</span>
+            <select class="input" :value="termOf(fam)" @change="setTerm(fam, ($event.target as HTMLSelectElement).value)">
+              <option v-for="[v, l] in TERM_CHOICES" :key="v" :value="v">{{ l }}</option>
+            </select>
+          </label>
+        </div>
+        <div class="muted" style="font-size:12px;margin-top:-6px">Register terms for this option. “Not stated” falls back to each part's own pricebook term — and records no coverage when a part has none.</div>
+      </template>
       <label class="toggle">
         <input type="checkbox" :checked="!!o.badge" @change="toggleRecommend(($event.target as HTMLInputElement).checked)">
         Recommend this option (only one per quote)
@@ -196,15 +219,15 @@ function onQty(it: LineItem, e: Event, done: boolean) {
           </div>
           <p v-if="hiddenFromCustomer(f)" class="feat-note muted">Hidden from customer: the warranty badge shows the term</p>
         </div>
-        <UButton color="primary" variant="ghost" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
+        <UButton color="primary" variant="ghost" size="lg" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
       </div>
 
       <div class="actions">
-        <UButton color="neutral" variant="outline" icon="i-lucide-arrow-up" :disabled="index === 0" @click="emit('move', -1)">Move up</UButton>
-        <UButton color="neutral" variant="outline" icon="i-lucide-arrow-down" :disabled="index === count - 1" @click="emit('move', 1)">Down</UButton>
-        <UButton color="neutral" variant="outline" icon="i-lucide-copy" @click="emit('duplicate')">Duplicate</UButton>
+        <UButton color="neutral" variant="outline" size="lg" icon="i-lucide-arrow-up" :disabled="index === 0" @click="emit('move', -1)">Move up</UButton>
+        <UButton color="neutral" variant="outline" size="lg" icon="i-lucide-arrow-down" :disabled="index === count - 1" @click="emit('move', 1)">Down</UButton>
+        <UButton color="neutral" variant="outline" size="lg" icon="i-lucide-copy" @click="emit('duplicate')">Duplicate</UButton>
         <span class="spacer" />
-        <UButton v-if="can.reduce(o)" color="error" variant="soft" icon="i-lucide-trash-2" @click="removeOption">Remove</UButton>
+        <UButton v-if="can.reduce(o)" color="error" variant="soft" size="lg" icon="i-lucide-trash-2" @click="removeOption">Remove</UButton>
       </div>
     </div>
 
@@ -223,7 +246,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 
 <style scoped>
 .opt-ed { overflow: hidden; transition: box-shadow .2s; }
-.opt-ed.open { box-shadow: var(--qm-shadow); }
+.opt-ed.open { grid-column: 1 / -1; overflow: visible; box-shadow: var(--qm-shadow); }
 .opt-ed.pop { border-color: var(--color-warning-outline); }
 .summary { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; background: none; border: 0; text-align: left; }
 .num { flex: 0 0 30px; height: 30px; border-radius: 9px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; font-size: var(--text-md); }
@@ -255,6 +278,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 8px 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: var(--radius-full);
   border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600; line-height: 1.3;
 }
+.terms { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 720px) { .terms { grid-template-columns: 1fr 1fr 1fr; } }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
 .items { display: grid; gap: 10px; }
 .item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); }
@@ -279,6 +304,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .feat-x:active { background: var(--bg); }
 .feat-note { margin: -2px 0 6px 24px; font-size: var(--qm-text-sm); font-weight: 500; line-height: 1.35; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
+.actions :deep(button) { min-height: 44px; }
+.chip-btn > :first-child { flex: 0 0 auto; width: 1rem; height: 1rem; }
 .stepper-qty { display: flex; align-items: stretch; gap: 4px; }
 .stepper-qty .qty { width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
 .step-btn { flex: 0 0 44px; min-height: 44px; border-radius: var(--qm-radius-md); border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); display: grid; place-items: center; }
