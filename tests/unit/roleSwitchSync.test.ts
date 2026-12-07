@@ -32,55 +32,94 @@ function query(result: () => { data: unknown, error: null }) {
   return b
 }
 
+const quote = (price: number, status: string) => ({
+  id: 'q1', number: 7, status, customer: { name: 'Pat' }, options: [{ id: 'o1', items: [{ id: 'l1', name: 'Spring', qty: 1, price }] }],
+})
 const job = (price: number, assigneeId: string, status: string) => ({
   id: 'j1', status, assigneeId, items: [{ id: 'l1', name: 'Spring', qty: 1, price }],
 })
 const emptySynced = { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} }
 
-describe('role switch with unsynced tech edits', () => {
-  it('never uploads the tech copy as an owner, takes the server copy, and says so', async () => {
-    store.clear()
-    const metaKey = 'qm.org.sync'
-    // The tech copy was synced as a $0 / unassigned job, then completed offline.
-    const techSynced = job(0, '', 'scheduled')
-    const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
-    const fpOf = (probe as unknown as { fpOf: (x: unknown) => string }).fpOf.bind(probe)
-    store.set(metaKey, JSON.stringify({
-      first: false, lastPull: {}, rev: { jobs: { j1: 3 } }, role: 'tech',
-      synced: { ...emptySynced, jobs: { j1: fpOf(techSynced) } }, settings: '',
-    }))
-    const state = {
-      quotes: [], activity: {}, customers: [], catalog: [], templates: [],
-      jobs: [job(0, '', 'completed')], invoices: [], equipment: [], photos: [],
-      settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
-    } as unknown as SyncState
-    const server = job(500, 'other-tech', 'scheduled')
-    const jobUpserts: unknown[] = []
-    const db = {
-      from(table: string) {
-        if (table === 'organizations') {
-          return {
-            select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })),
-            update: () => query(() => ({ data: null, error: null })),
-          }
-        }
+type Row = { id: string, data: unknown, deleted: boolean, updated_at: string, rev: number }
+async function scenario(opts: { table: 'jobs' | 'quotes', local: unknown[], syncedItem?: unknown, rev?: number, server: Row[] }) {
+  store.clear()
+  const metaKey = 'qm.org.sync'
+  const probe = new Sync({} as SupabaseClient, 'org', false, { quotes: [], jobs: [], invoices: [], catalog: [], templates: [], customers: [], equipment: [], photos: [], activity: {}, settings: {} } as unknown as SyncState, 'probe', () => {})
+  const fpOf = (probe as unknown as { fpOf: (x: unknown) => string }).fpOf.bind(probe)
+  const id = (opts.local[0] as { id: string }).id
+  store.set(metaKey, JSON.stringify({
+    first: false, lastPull: { jobs: 'x', quotes: 'x', invoices: 'x' }, rev: opts.rev == null ? {} : { [opts.table]: { [id]: opts.rev } }, role: 'tech',
+    synced: { ...emptySynced, [opts.table]: opts.syncedItem ? { [id]: fpOf(opts.syncedItem) } : {} }, settings: '',
+  }))
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], invoices: [], equipment: [], photos: [],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+    [opts.table]: opts.local,
+  } as unknown as SyncState
+  const upserts: unknown[] = []
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') {
         return {
-          select: () => query(() => ({ data: table === 'jobs' ? [{ id: 'j1', data: server, deleted: false, updated_at: '2026-12-07T00:00:00Z', rev: 5 }] : [], error: null })),
-          upsert: (rows: unknown) => { if (table === 'jobs') jobUpserts.push(rows); return query(() => ({ data: [], error: null })) },
+          select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })),
           update: () => query(() => ({ data: null, error: null })),
         }
-      },
-      rpc: () => query(() => ({ data: [], error: null })),
-    } as unknown as SupabaseClient
-    const notes: string[] = []
-    const sync = new Sync(db, 'org', true, state, metaKey, () => {}, () => {}, () => true, (m) => notes.push(m))
-    await sync.run()
+      }
+      return {
+        select: () => query(() => ({ data: table === opts.table ? opts.server : [], error: null })),
+        upsert: (rows: unknown) => { if (table === opts.table) upserts.push(rows); return query(() => ({ data: [], error: null })) },
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: () => query(() => ({ data: [], error: null })),
+  } as unknown as SupabaseClient
+  const notes: string[] = []
+  const sync = new Sync(db, 'org', true, state, metaKey, () => {}, () => {}, () => true, (m) => notes.push(m))
+  await sync.run()
+  return { state, upserts, notes, meta: JSON.parse(store.get(metaKey)!), parked: JSON.parse(store.get(metaKey + '.parked') || '[]') as Array<{ data: unknown }> }
+}
+const srv = (data: unknown, rev = 5, deleted = false): Row => ({ id: (data as { id: string }).id, data, deleted, updated_at: '2026-12-07T00:00:00Z', rev })
 
-    expect(jobUpserts).toEqual([])
-    expect(state.jobs[0]!.items[0]!.price).toBe(500)
-    expect(state.jobs[0]!.assigneeId).toBe('other-tech')
-    expect(state.jobs[0]!.status).toBe('scheduled')
-    expect(notes.length).toBe(1)
-    expect(JSON.parse(store.get(metaKey)!).techCaptured.jobs).toEqual([])
+describe('role switch with unsynced tech edits', () => {
+  it('job: never uploads the tech copy, takes the server copy, parks the discarded one, says so once', async () => {
+    const r = await scenario({ table: 'jobs', local: [job(0, '', 'completed')], syncedItem: job(0, '', 'scheduled'), rev: 3, server: [srv(job(500, 'other-tech', 'scheduled'))] })
+    expect(r.upserts).toEqual([])
+    expect(r.state.jobs[0]!.items[0]!.price).toBe(500)
+    expect(r.state.jobs[0]!.assigneeId).toBe('other-tech')
+    expect(r.state.jobs[0]!.status).toBe('scheduled')
+    expect(r.notes.length).toBe(1)
+    expect(r.notes[0]).toMatch(/Job/)
+    expect(r.meta.techCaptured.jobs).toEqual([])
+    expect(r.parked.length).toBe(1)
+    expect((r.parked[0]!.data as { status: string }).status).toBe('completed')
+  })
+
+  it('quote: same treatment, and the toast names the quote', async () => {
+    const r = await scenario({ table: 'quotes', local: [quote(0, 'accepted')], syncedItem: quote(0, 'sent'), rev: 2, server: [srv(quote(500, 'sent'))] })
+    expect(r.upserts).toEqual([])
+    expect((r.state.quotes[0] as unknown as ReturnType<typeof quote>).options[0]!.items[0]!.price).toBe(500)
+    expect(r.notes.length).toBe(1)
+    expect(r.notes[0]).toMatch(/Quote 7 \(Pat\)/)
+  })
+
+  it('untouched sanitized copy is replaced by the server row (full re-pull)', async () => {
+    const synced = job(0, '', 'scheduled')
+    const r = await scenario({ table: 'jobs', local: [{ ...synced }], syncedItem: synced, rev: 3, server: [srv(job(500, 'other-tech', 'scheduled'))] })
+    expect(r.state.jobs[0]!.items[0]!.price).toBe(500)
+    expect(r.notes).toEqual([])
+  })
+
+  it('a record the tech created offline is not tagged and goes up the owner path', async () => {
+    const r = await scenario({ table: 'jobs', local: [job(0, '', 'scheduled')], server: [] })
+    expect(r.meta.techCaptured.jobs).toEqual([])
+    expect(r.upserts.length).toBeGreaterThan(0)
+    expect(r.notes).toEqual([])
+  })
+
+  it('says the office deleted it when the server row is deleted', async () => {
+    const r = await scenario({ table: 'jobs', local: [job(0, '', 'completed')], syncedItem: job(0, '', 'scheduled'), rev: 3, server: [srv(job(500, '', 'scheduled'), 6, true)] })
+    expect(r.notes.length).toBe(1)
+    expect(r.notes[0]).toMatch(/deleted/)
+    expect(r.notes[0]).not.toMatch(/office copy was kept/)
   })
 })

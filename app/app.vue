@@ -14,7 +14,7 @@ import { syncNotice } from '~/composables/useStore'
 const appToast = useAppToast()
 watch(syncNotice, (message) => {
   if (!message) return
-  appToast.show(message, undefined, 8000)
+  appToast.show(message)
   syncNotice.value = ''
 })
 // Toasts sit just above whichever bottom bar is showing. The tab bar publishes

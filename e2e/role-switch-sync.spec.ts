@@ -42,7 +42,7 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   // Signal returns; the app reloads as an owner and syncs.
   await ctx.setOffline(false)
   await page.goto(`/jobs/${jobId}`)
-  await expect(page.getByText(/could not be uploaded after your role changed/)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText(/from your tech role/).first()).toBeVisible({ timeout: 20_000 })
 
   const after = (await admin.from('jobs').select('data, rev').eq('org_id', team.orgId).eq('id', jobId).single()).data!
   expect(after.data.items[0].price).toBe(500)

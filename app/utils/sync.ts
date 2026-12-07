@@ -253,6 +253,7 @@ export class Sync {
    * a restart an edited record with no base keeps this device's copy whole.
    */
   private bases = new Map<string, string>()
+  private dropped: Array<{ name: string, deleted: boolean }> = []
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -292,12 +293,18 @@ export class Sync {
     const was = this.meta.role
     this.meta.role = this.canManage ? 'manager' : 'tech'
     if (!this.canManage || was !== 'tech') return
+    // Every copy on this device is a sanitized tech copy ($0 prices, no costs,
+    // no invoiceId), including ones nobody edited. Pull everything again so the
+    // server rows replace them before any owner edit can upload one.
+    for (const table of ['quotes', 'jobs', 'catalog_items', 'templates', 'invoices'] as const) delete this.meta.lastPull[table]
     for (const table of ['quotes', 'jobs'] as const) {
       const tagged = (this.meta.techCaptured ??= {})[table] ??= []
       for (const x of this.list(table) as Item[]) {
-        if (this.meta.synced[table][x.id] !== this.fpOf(x) && !tagged.includes(x.id)) tagged.push(x.id)
+        // Records the tech created here have no server row to overwrite: they
+        // upload through the owner path like any new record.
+        const known = this.meta.synced[table][x.id] !== undefined || this.meta.rev?.[table]?.[x.id] !== undefined
+        if (known && this.meta.synced[table][x.id] !== this.fpOf(x) && !tagged.includes(x.id)) tagged.push(x.id)
       }
-      if (tagged.length) delete this.meta.lastPull[table]
     }
   }
 
@@ -676,6 +683,7 @@ export class Sync {
     }
     if (!this.gate()) return
     this.saveMeta()
+    this.announceDropped()
   }
 
   private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>, first: boolean) {
@@ -697,7 +705,7 @@ export class Sync {
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
       if (row.deleted) {
-        if (this.isTechCaptured(table, row.id)) this.dropTechCopy(table, row.id)
+        if (this.isTechCaptured(table, row.id)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
         // Brought back here after the deletion reached the server (Undo):
@@ -731,7 +739,7 @@ export class Sync {
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
       if (!local && !forced && (this.tombs(table).includes(row.id) || (!first && synced[row.id]))) continue
       const data = { ...row.data, id: row.id } as Item
-      if (this.isTechCaptured(table, row.id)) this.dropTechCopy(table, row.id)
+      if (this.isTechCaptured(table, row.id)) this.dropTechCopy(table, row.id, local ? structuredClone(local) : undefined, false)
       if (local) {
         // Update the existing object in place rather than swapping it: screens
         // that are open (e.g. the option editor) hold references into it, and
@@ -941,11 +949,36 @@ export class Sync {
     this.bases.delete(`${table}:${id}`)
   }
 
-  private dropTechCopy(table: 'quotes' | 'jobs' | Table, id: string) {
+  /**
+   * Replace a tech-captured copy with the server row. The discarded copy is
+   * parked in storage (`<log>.parked`) so it can be recovered; the person is
+   * told which record, once per pull (see announceDropped).
+   */
+  private dropTechCopy(table: 'quotes' | 'jobs' | Table, id: string, local: Item | undefined, deleted: boolean) {
     const ids = this.meta.techCaptured?.[table as 'quotes' | 'jobs']
     const i = ids?.indexOf(id) ?? -1
     if (i >= 0) ids!.splice(i, 1)
-    this.notify(`A change made on this device while you were a tech could not be uploaded after your role changed. The office copy was kept.`)
+    else return
+    if (!local) return
+    try {
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
+      parked.push({ table, id, at: new Date().toISOString(), data: local })
+      localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
+    } catch { /* storage full: the toast still tells them */ }
+    const q = local as unknown as { number?: number, customer?: { name?: string } }
+    const who = q.customer?.name?.trim()
+    const name = table === 'quotes' ? `Quote ${q.number ?? ''}${who ? ` (${who})` : ''}`.trim() : `Job${who ? ` for ${who}` : ''}`
+    this.dropped.push({ name, deleted })
+  }
+
+  private announceDropped() {
+    if (!this.dropped.length) return
+    const names = this.dropped.map((d) => d.name)
+    const shown = names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(' and ')
+    const kept = this.dropped.every((d) => d.deleted) ? 'The office deleted it.' : this.dropped.some((d) => d.deleted) ? 'The office copy was kept, or it was deleted.' : 'The office copy was kept.'
+    this.dropped = []
+    this.notify(`Couldn't upload ${names.length > 1 ? 'changes' : 'a change'} from your tech role: ${shown}. ${kept}`)
   }
 
   private fpOf(x: Item) {

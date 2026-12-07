@@ -136,6 +136,10 @@ function read<T>(key: string): T | null {
 const confirmed = ref(true)
 /** A message from sync that the person has to see (app.vue shows it as a toast). */
 export const syncNotice = ref('')
+// Two Sync instances can start on one reload (role change) and both report the
+// same dropped copy; show it once.
+let lastNotice = ''
+let lastNoticeAt = 0
 
 function ensureLife() {
   if (lifeHooked || typeof window === 'undefined') return
@@ -264,7 +268,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll, writable, (message) => { syncNotice.value = message })
+  }, saveAll, writable, (message) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) syncNotice.value = message; lastNotice = message; lastNoticeAt = Date.now() })
   bindWrites({
     syncRun: () => sync?.run(),
     persist: () => sync?.persist(),
