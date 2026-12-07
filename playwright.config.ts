@@ -52,6 +52,7 @@ const deviceBrowser = webkitSupported()
 
 export default defineConfig({
   testDir: 'e2e',
+  globalSetup: './e2e/qa-account.setup.ts',
   // Files and the tests inside them run in parallel; each worker has its own company.
   fullyParallel: true,
   // Four workers matches the GitHub-hosted runner. The suite is network-bound
