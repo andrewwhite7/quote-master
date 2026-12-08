@@ -8,13 +8,19 @@
 # push of that branch does not start this workflow.
 #
 # Token: secrets.PR_BOT_TOKEN when it is set, otherwise the workflow's
-# GITHUB_TOKEN. A pull request opened with the default token starts CI in the
-# "Approve workflows to run" state. A fine-grained PAT or a GitHub App token
-# in PR_BOT_TOKEN starts CI on its own. This file never prints the token.
-# This repo also blocks the default token from opening pull requests until
+# GITHUB_TOKEN. This file never prints the token. A pull request opened with
+# the default token may not start CI on its own. Run CI by hand
+# (workflow_dispatch) or open the pull request with a PAT.
+#
+# PR_BOT_TOKEN should be a fine-grained personal access token scoped to this
+# repo only: Contents read and write, Pull requests read and write, and
+# Actions read and write if that token is used to dispatch CI. Labels and the
+# wrong-base comment also need Issues read and write.
+#
+# This repo blocks the default token from opening pull requests until
 # Settings → Actions → General → Workflow permissions → "Allow GitHub Actions
-# to create and approve pull requests" is checked. The PAT is not subject to
-# that checkbox, and it is what lets CI start without the approval click.
+# to create and approve pull requests" is checked. A PAT is not subject to
+# that checkbox.
 # A push made with the default GITHUB_TOKEN does not start other workflows, so
 # a push from the Claude Code workflow on main will not start this file until
 # that workflow passes PR_BOT_TOKEN as github_token. That edit is a follow-up
@@ -76,9 +82,9 @@ jobs:
           fi
 
           if [ "${PR_BOT_TOKEN_PRESENT:-no}" = "yes" ]; then
-            echo "Using PR_BOT_TOKEN. CI on a pull request this job opens can start without an approval click."
+            echo "Using PR_BOT_TOKEN."
           else
-            echo "PR_BOT_TOKEN is not set. Using the default token. CI on the new pull request waits for Approve workflows to run."
+            echo "PR_BOT_TOKEN is not set. Using the default token. CI may not start on its own."
           fi
           echo "Branch: ${BRANCH}"
 
@@ -157,9 +163,17 @@ jobs:
 
           # First issue-N in the branch name. claude/issue-123-20261208-0901
           # yields 123. The timestamp is not part of the match.
+          # #5 is the standing Team Priorities issue. Closes #5 would shut it
+          # when the pull request merges, so that number is never closed.
           issue=""
+          link_five=false
           if [[ "$BRANCH" =~ issue-([0-9]+) ]]; then
             issue="${BASH_REMATCH[1]}"
+          fi
+          if [ "$issue" = "5" ]; then
+            echo "Branch names issue 5. The pull request will say Related to #5, not Closes #5."
+            issue=""
+            link_five=true
           fi
 
           oneline() {
@@ -197,12 +211,18 @@ jobs:
           {
             if [ -n "$issue" ]; then
               printf 'Closes #%s\n\n' "$issue"
+            elif [ "$link_five" = true ]; then
+              printf 'Related to #5\n\n'
             fi
             printf "Opened automatically from \`%s\`.\n\n" "$BRANCH"
             printf 'Head commit: %s\n\n' "$head_subject"
             printf 'Describe what changed and how to test before merging. Test only in the QA Sandbox on https://dev.squatchflow.com.\n'
           } >"$body_file"
 
+          # Set before the create attempt. The permission failure is not a
+          # broken run: the repo has not allowed the default token to open
+          # pull requests. Any other create failure still fails the job.
+          create_blocked=false
           if [ -z "$pr_number" ]; then
             echo "No open pull request. Opening one into dev."
             create_out=""
@@ -213,9 +233,7 @@ jobs:
               printf '%s\n' "$create_out"
               echo "Create failed. Checking again in case another run opened it."
               if printf '%s\n' "$create_out" | grep -Fq "not permitted to create or approve pull requests"; then
-                echo "The default Actions token cannot open pull requests in this repository."
-                echo "Add the PR_BOT_TOKEN Actions secret (a fine-grained PAT). That token is also what lets CI start without Approve workflows to run."
-                echo "Or, for the default token only: Settings, Actions, General, Workflow permissions, Allow GitHub Actions to create and approve pull requests. CI would still wait for approval."
+                create_blocked=true
               fi
             else
               printf '%s\n' "$create_out"
@@ -225,6 +243,10 @@ jobs:
           fi
 
           if [ -z "$pr_number" ]; then
+            if [ "$create_blocked" = true ]; then
+              echo "::warning title=Auto PR::Default Actions token cannot open pull requests here. Add PR_BOT_TOKEN or enable 'Allow GitHub Actions to create and approve pull requests'."
+              exit 0
+            fi
             echo "Could not open or find a pull request for ${BRANCH}."
             exit 1
           fi
