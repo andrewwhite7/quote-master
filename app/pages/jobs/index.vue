@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { dayKey, groupJobs, jobTotal } from '~/utils/jobs'
+import { dayKey, groupJobs, jobTotal, showJobStatus } from '~/utils/jobs'
 import { jobStatus } from '~/utils/status'
 import { money } from '~/utils/helpers'
 
@@ -43,14 +43,14 @@ const groups = computed(() => {
       <div class="section-title" :class="{ today: g.key === today }"><span v-if="g.key === today" class="today-dot" aria-hidden="true" />{{ g.label }} <span class="count">{{ g.jobs.length }}</span></div>
       <div class="list">
         <NuxtLink v-for="j in g.jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row jline">
-          <span v-if="j.arrivalWindow" class="when tabular">{{ j.arrivalWindow }}</span>
+          <JobTime v-if="g.key !== 'none'" :window="j.arrivalWindow" />
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
             <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
           </span>
           <span style="text-align:right">
             <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
-            <StatusBadge :status="jobStatus(j)" class="mt-1" />
+            <StatusBadge v-if="showJobStatus(j)" :status="jobStatus(j)" class="mt-1" />
           </span>
         </NuxtLink>
       </div>
@@ -61,14 +61,8 @@ const groups = computed(() => {
 <style scoped>
 .new { flex: 0 0 auto; }
 .no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; margin: 0; }
-.count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
-.section-title.today { color: var(--blue); }
-html.dark .section-title.today { color: var(--ink); }
-.today-dot { display: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--blue); }
-html.dark .today-dot { display: inline-block; }
-html.dark .count { background: none; color: var(--ink-3); padding: 0; font-weight: 500; }
-html.dark .when { color: var(--ink-2); }
+.count { color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500; letter-spacing: 0; }
+.today-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--blue); }
 .unscheduled-alert { margin: var(--space-3) 0; }
 .alert-sub { font-size: var(--qm-text-sm); font-weight: 500; }
-.when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--qm-text-sm); color: var(--color-primary); }
 </style>

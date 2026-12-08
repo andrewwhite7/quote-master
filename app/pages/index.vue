@@ -2,7 +2,7 @@
 // Today: the daily home (docs/DESIGN-SYSTEM.md §5). What's on today, what
 // needs attention, and (owners/admins) the money.
 import { money } from '~/utils/helpers'
-import { byWindow, dayKey, jobTotal } from '~/utils/jobs'
+import { byWindow, dayKey, jobTotal, showJobStatus } from '~/utils/jobs'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
 
@@ -62,14 +62,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
       </div>
       <div class="list" data-testid="todays-jobs">
         <NuxtLink v-for="j in todaysJobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
-          <span class="when tabular">{{ j.arrivalWindow || 'Any time' }}</span>
+          <JobTime :window="j.arrivalWindow" />
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
             <span class="sub" style="display:block">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</span>
           </span>
           <span class="trail">
             <span v-if="can.revenue" class="tabular amt">{{ money(jobTotal(j)) }}</span>
-            <StatusBadge :status="jobStatus(j)" />
+            <StatusBadge v-if="showJobStatus(j)" :status="jobStatus(j)" />
           </span>
         </NuxtLink>
         <div v-if="!todaysJobs.length" class="list-row none">
@@ -132,7 +132,6 @@ section { margin-bottom: 22px; }
 .sec-link { color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 44px; display: inline-flex; align-items: center; }
 .sec-link.solo { margin: 0 4px; }
 
-.tjob .when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--qm-text-sm); color: var(--color-primary); }
 .trail { display: grid; justify-items: end; gap: 4px; flex: 0 0 auto; }
 .amt { font-weight: 700; font-size: 15px; }
 .none { gap: 10px; color: var(--ink-3); }
