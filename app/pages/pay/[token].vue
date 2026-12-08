@@ -5,7 +5,7 @@
 // payment this page waits for that and shows it.
 import { money } from '~/utils/helpers'
 import { applyBrand } from '~/utils/brand'
-import { customerMethodLabel, customerPayState, round2 } from '~/utils/payments'
+import { customerMethodPhrase, customerPayState, round2 } from '~/utils/payments'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 interface PublicInvoice {
@@ -125,8 +125,9 @@ const view = computed(() => {
     status: 'paid' as const,
     paid: round2(inv.paid?.amount || inv.total),
     balance: 0,
-    partLine: null,
-    method: customerMethodLabel(inv.paid?.method || ''),
+    stillDue: null,
+    paidSoFar: null,
+    method: customerMethodPhrase([inv.paid?.method]),
     paidAt: inv.paid?.at || '',
   }
 })
@@ -153,7 +154,7 @@ const view = computed(() => {
               <h1>INV-{{ data.invoice.number }}</h1>
             </div>
             <span class="spacer" />
-            <span class="badge" :class="view?.status" data-testid="pay-status"><svg v-if="view?.status === 'paid'" class="badge-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.2 6.3 11.3 12.8 4.7" /></svg>{{ view?.status === 'paid' ? 'Paid' : view?.status === 'partial' ? 'Part paid' : 'Due' }}</span>
+            <span v-if="view?.status !== 'paid'" class="badge" :class="view?.status" data-testid="pay-status">{{ view?.status === 'partial' ? 'Part paid' : 'Due' }}</span>
           </div>
           <div class="meta">
             <div><strong>{{ data.invoice.customer.name }}</strong></div>
@@ -182,10 +183,11 @@ const view = computed(() => {
             <p class="thanks">Thank you.</p>
             <dl class="receipt">
               <div class="receipt-row"><dt>Invoice</dt><dd>INV-{{ data.invoice.number }}</dd></div>
-              <div class="receipt-row"><dt>Method</dt><dd data-testid="pay-method">{{ view.method }}</dd></div>
+              <div v-if="view.method" class="receipt-row"><dt>Method</dt><dd data-testid="pay-method">{{ view.method }}</dd></div>
               <div v-if="view.paidAt" class="receipt-row"><dt>Date</dt><dd data-testid="pay-date">{{ fmt(view.paidAt) }}</dd></div>
               <div class="receipt-row"><dt>From</dt><dd data-testid="pay-from">{{ data.business.name }}</dd></div>
             </dl>
+            <p v-if="data.invoice.items.length" class="work-label">Work done</p>
             <ul v-if="data.invoice.items.length" class="work">
               <li v-for="(it, i) in data.invoice.items" :key="i">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span><div v-if="it.description" class="muted small">{{ it.description }}</div></li>
             </ul>
@@ -199,7 +201,11 @@ const view = computed(() => {
             </span>
           </div>
           <template v-else>
-            <p v-if="view?.status === 'partial'" class="part-paid" data-testid="pay-part">{{ view.partLine }}</p>
+            <div v-if="view?.status === 'partial'" class="part-paid" data-testid="pay-part">
+              <p class="still-label">Still due</p>
+              <p class="still-amount" data-testid="pay-still-due">{{ view.stillDue }}</p>
+              <p class="so-far">{{ view.paidSoFar }}</p>
+            </div>
             <p v-if="canceled" class="note">Payment canceled. You haven’t been charged.</p>
             <p v-if="route.query.paid === '1'" class="note">We couldn’t confirm a payment yet. If you were charged, there’s no need to pay again; call us and we’ll check.</p>
             <div v-if="data.canPayOnline && data.invoice.deposit && data.invoice.deposit.due > 0" class="choices" role="radiogroup" aria-label="How much to pay">
@@ -232,7 +238,7 @@ const view = computed(() => {
 .pay-doc { min-height: 100vh; background: var(--bg); padding-bottom: calc(var(--safe-bottom) + 40px); }
 .wrap { max-width: 640px; margin: 0 auto; padding: 0 16px; }
 .hero { background: var(--brand-band, var(--navy)); color: #fff; padding: calc(var(--safe-top) + 26px) 0 64px; }
-.biz { font-size: var(--qm-text-2xl); font-weight: 800; }
+.biz { font-size: var(--qm-text-2xl); font-weight: 800; min-width: 0; overflow-wrap: anywhere; }
 .biz-row { display: flex; align-items: center; gap: 14px; }
 .logo-tile { flex: 0 0 auto; height: 56px; min-width: 56px; max-width: 150px; padding: 6px; border-radius: var(--qm-radius-md); background: #fff; display: grid; place-items: center; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
 .logo-tile img { max-height: 44px; max-width: 138px; object-fit: contain; display: block; }
@@ -273,10 +279,14 @@ h1 { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; co
 .receipt-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; min-height: 44px; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
 .receipt dt { flex: 0 0 auto; color: var(--ink-3); font-weight: 600; font-size: var(--text-md); }
 .receipt dd { margin: 0; min-width: 0; font-weight: 700; color: var(--ink); text-align: right; overflow-wrap: anywhere; }
-.part-paid { margin: 16px 0 0; font-weight: 700; font-size: var(--qm-text-lg); color: var(--ink); font-variant-numeric: tabular-nums; text-wrap: balance; }
-.work { width: 100%; margin: 18px 0 0; padding: 0; list-style: none; text-align: left; border-top: 1px solid var(--line); }
+.part-paid { margin: 16px 0 0; text-align: left; }
+.still-label { margin: 0; font-size: var(--text-md); font-weight: 700; color: var(--ink-2); }
+.still-amount { margin: 2px 0 0; font-size: clamp(32px, 10vw, 40px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: var(--ink); font-variant-numeric: tabular-nums; }
+.so-far { margin: 6px 0 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.work-label { width: 100%; margin: 18px 0 0; text-align: left; font-size: var(--text-md); font-weight: 700; color: var(--ink-3); }
+.work { width: 100%; margin: 0; padding: 0; list-style: none; text-align: left; border-top: 1px solid var(--line); }
 .work li { padding: 10px 0; border-bottom: 1px solid var(--line-2); color: var(--ink-2); }
-.confirming { margin-top: 20px; display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 16px; border-radius: var(--qm-radius-lg); background: var(--blue-soft); color: var(--blue); font-weight: 700; }
+.confirming { margin-top: 20px; display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 16px; border-radius: var(--qm-radius-lg); background: var(--blue-soft); color: var(--md-sys-color-on-secondary-container, #123c6b); font-weight: 700; }
 .spin { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; border: 3px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {

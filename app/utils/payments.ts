@@ -95,27 +95,33 @@ const formatMoney = (n: number) => {
   return (Math.abs(cents) % 100 === 0 ? usdWhole : usdCents).format(cents / 100)
 }
 
-/** What a customer may read for a payment method. Card, cash and check stay.
- *  App and processor names are not shown; those read as "Paid online".
- *  A missing method is "Payment", so a blank row cannot throw. */
-const CUSTOMER_METHODS: Record<string, string> = { card: 'card', cash: 'cash', check: 'check' }
-export function customerMethodLabel(method?: string | null): string {
+/** Card, cash, check, or online. A blank method is dropped, so it cannot throw. */
+function methodKind(method?: string | null): 'card' | 'cash' | 'check' | 'online' | null {
   const key = (method ?? '').trim().toLowerCase()
-  if (!key) return 'Payment'
-  return CUSTOMER_METHODS[key] ?? 'Paid online'
+  if (!key) return null
+  if (key === 'card' || key === 'cash' || key === 'check') return key
+  return 'online'
 }
 
-/** One phrase for the methods actually used, oldest payment first, no repeats. */
-export function customerMethodPhrase(methods: Array<string | null | undefined>): string {
-  const labels: string[] = []
+/**
+ * What the customer reads for the methods used, oldest first, no repeats.
+ * "Paid online" only when that is the whole value. Inside a list it is "online".
+ * The first word is capitalized: "Card", "Cash and online", "Card, check and online".
+ * Null when every method is blank, so the receipt can hide the row.
+ */
+export function customerMethodPhrase(methods: Array<string | null | undefined>): string | null {
+  const kinds: Array<'card' | 'cash' | 'check' | 'online'> = []
   for (const method of methods) {
-    const label = customerMethodLabel(method)
-    if (!labels.includes(label)) labels.push(label)
+    const kind = methodKind(method)
+    if (kind && !kinds.includes(kind)) kinds.push(kind)
   }
-  if (labels.length === 0) return 'Paid online'
-  if (labels.length === 1) return labels[0]!
-  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`
-  return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+  if (kinds.length === 0) return null
+  if (kinds.length === 1 && kinds[0] === 'online') return 'Paid online'
+  const words = kinds.map((k) => k as string)
+  words[0] = words[0]!.charAt(0).toUpperCase() + words[0]!.slice(1)
+  if (words.length === 1) return words[0]!
+  if (words.length === 2) return `${words[0]} and ${words[1]}`
+  return `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
 }
 
 export interface CustomerPayment { amount: number, method?: string | null, at?: string }
@@ -123,9 +129,11 @@ export interface CustomerPayState {
   status: 'unpaid' | 'partial' | 'paid'
   paid: number
   balance: number
-  /** "$X paid · $Y still due" while a balance remains. Null otherwise. */
-  partLine: string | null
-  /** Customer-facing method phrase once paid in full. */
+  /** The amount still due, formatted, while a balance remains. */
+  stillDue: string | null
+  /** "Paid so far $X" while a balance remains. */
+  paidSoFar: string | null
+  /** Customer-facing method phrase once paid in full. Null when every method is blank. */
   method: string | null
   paidAt: string
 }
@@ -144,7 +152,8 @@ export function customerPayState(total: number, payments: CustomerPayment[]): Cu
     status,
     paid,
     balance,
-    partLine: status === 'partial' ? `${formatMoney(paid)} paid · ${formatMoney(balance)} still due` : null,
+    stillDue: status === 'partial' ? formatMoney(balance) : null,
+    paidSoFar: status === 'partial' ? `Paid so far ${formatMoney(paid)}` : null,
     method: status === 'paid' ? customerMethodPhrase(ordered.map((p) => p.method)) : null,
     paidAt: status === 'paid' ? (ordered.at(-1)?.at ?? '') : '',
   }
