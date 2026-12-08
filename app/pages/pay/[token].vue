@@ -166,10 +166,6 @@ const view = computed(() => {
               <td colspan="2">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span><div v-if="it.description" class="muted small">{{ it.description }}</div></td>
             </tr>
             <tr class="total"><td>Total</td><td class="num" data-testid="pay-total">{{ money(data.invoice.total) }}</td></tr>
-            <template v-if="(view?.paid ?? 0) > 0">
-              <tr><td>Paid so far</td><td class="num">−{{ money(view?.paid ?? 0) }}</td></tr>
-              <tr class="total"><td>Balance due</td><td class="num">{{ money(view?.balance ?? 0) }}</td></tr>
-            </template>
           </table>
           <p v-if="data.invoice.deposit && view?.status !== 'paid'" class="deposit-line">
             Deposit requested: <strong>{{ money(data.invoice.deposit.amount) }}</strong><template v-if="data.invoice.deposit.due > 0"> ({{ money(data.invoice.deposit.due) }} still due)</template>

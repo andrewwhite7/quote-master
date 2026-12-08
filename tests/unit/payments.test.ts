@@ -155,6 +155,17 @@ describe('customer pay page, from the payments', () => {
     expect(customerMethodLabel('CASH')).toBe('cash')
     expect(customerPayState(80, [pay(40, 'card', '2026-12-01T12:00:00Z'), pay(40, 'venmo', '2026-12-02T12:00:00Z')]).method).toBe('card and Paid online')
   })
+
+  it('labels a missing method as Payment and does not throw', () => {
+    expect(customerMethodLabel(undefined)).toBe('Payment')
+    expect(customerMethodLabel(null)).toBe('Payment')
+    expect(customerMethodLabel('')).toBe('Payment')
+    expect(customerMethodLabel('   ')).toBe('Payment')
+    const s = customerPayState(80, [{ amount: 80, at: '2026-12-01T12:00:00Z' }])
+    expect(s.status).toBe('paid')
+    expect(s.paid).toBe(80)
+    expect(s.method).toBe('Payment')
+  })
 })
 
 describe('merging two copies', () => {

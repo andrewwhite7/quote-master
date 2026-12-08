@@ -91,14 +91,17 @@ const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD',
 const formatMoney = (n: number) => usd.format(round2(n))
 
 /** What a customer may read for a payment method. Card, cash and check stay.
- *  App and processor names are not shown; those read as "Paid online". */
+ *  App and processor names are not shown; those read as "Paid online".
+ *  A missing method is "Payment", so a blank row cannot throw. */
 const CUSTOMER_METHODS: Record<string, string> = { card: 'card', cash: 'cash', check: 'check' }
-export function customerMethodLabel(method: string): string {
-  return CUSTOMER_METHODS[method.trim().toLowerCase()] ?? 'Paid online'
+export function customerMethodLabel(method?: string | null): string {
+  const key = (method ?? '').trim().toLowerCase()
+  if (!key) return 'Payment'
+  return CUSTOMER_METHODS[key] ?? 'Paid online'
 }
 
 /** One phrase for the methods actually used, oldest payment first, no repeats. */
-export function customerMethodPhrase(methods: string[]): string {
+export function customerMethodPhrase(methods: Array<string | null | undefined>): string {
   const labels: string[] = []
   for (const method of methods) {
     const label = customerMethodLabel(method)
@@ -110,7 +113,7 @@ export function customerMethodPhrase(methods: string[]): string {
   return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
 }
 
-export interface CustomerPayment { amount: number, method: string, at?: string }
+export interface CustomerPayment { amount: number, method?: string | null, at?: string }
 export interface CustomerPayState {
   status: 'unpaid' | 'partial' | 'paid'
   paid: number
