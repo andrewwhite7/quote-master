@@ -14,7 +14,7 @@ Follow [AGENTS.md](../AGENTS.md) and [docs/COORDINATION.md](../docs/COORDINATION
 
 ## Hard gates
 
-- Test only in the QA Sandbox company on https://dev.squatchflow.com. Never use real company data, and never test on https://app.squatchflow.com.
+- Test only in the QA Sandbox company on https://dev.squatchflow.com, or on https://qa.squatchflow.com / https://qa2.squatchflow.com when that pull request claimed the slot (see docs/COORDINATION.md). Never use real company data, and never test on https://app.squatchflow.com.
 - No secrets, keys, or credentials in code, commits, issues, or comments.
 - No database migrations unless the pull request description shows them first. Never run a migration against production.
 - No pricing or plan changes. Never invent prices.

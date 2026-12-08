@@ -80,7 +80,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
         </NuxtLink>
         <div v-if="!todaysJobs.length" class="list-row none">
           <UIcon name="i-lucide-sun" class="size-5" />
-          <span>No jobs scheduled today.</span>
+          <span class="grow">No jobs scheduled today.</span>
+          <NuxtLink v-if="unscheduledJobs.length" to="/jobs#unscheduled" class="none-link">See unscheduled ›</NuxtLink>
         </div>
       </div>
     </section>
@@ -144,6 +145,8 @@ section { margin-bottom: 22px; }
 .trail { display: grid; justify-items: end; gap: 4px; flex: 0 0 auto; }
 .amt { font-weight: 700; font-size: 15px; }
 .none { gap: 10px; color: var(--ink-3); }
+.none .grow { flex: 1; min-width: 0; }
+.none-link { color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 44px; display: inline-flex; align-items: center; }
 
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 @media (max-width: 560px) { .tiles { grid-template-columns: 1fr; } }

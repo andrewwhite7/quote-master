@@ -123,7 +123,13 @@ export const isEmail = (s: unknown): s is string => typeof s === 'string' && s.l
 /** Escape text for HTML email bodies. */
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]!))
 
-export const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(n)
+const usdWhole = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0, minimumFractionDigits: 0 })
+const usdCents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 2 })
+/** Same rule as the pay page: whole dollars stay "$1,149"; any cents use two digits, so $143.50 is never "$143.5". */
+export const usd = (n: number) => {
+  const cents = Math.round((Number(n) || 0) * 100)
+  return (Math.abs(cents) % 100 === 0 ? usdWhole : usdCents).format(cents / 100)
+}
 
 /** Branded wrapper for every email: navy header, white card, footer with phone. */
 export function emailLayout(o: { business: string, phone?: string, website?: string, body: string }) {

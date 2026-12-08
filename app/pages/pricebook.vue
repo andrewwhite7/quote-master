@@ -93,7 +93,10 @@ function newTemplate() {
         <p class="muted" style="margin:0 4px 14px;font-size:15px">
           A template is a set of options that loads into a new quote in one tap. Build one here from your pricebook, or open any quote and use <strong>More → Save as template</strong>.
         </p>
-        <EmptyState v-if="!state.templates.length" icon="i-lucide-files" title="No templates yet" />
+        <EmptyState v-if="!state.templates.length" icon="i-lucide-files" title="No templates yet">
+          A template is a set of options that loads into a new quote in one tap.
+          <template #action><UButton v-if="can.manage" size="xl" class="min-h-11" @click="newTemplate">New template</UButton></template>
+        </EmptyState>
         <div v-else class="list">
           <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row template-row">
             <span class="tpl-ico">{{ t.options.length }}</span>
