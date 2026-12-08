@@ -94,14 +94,15 @@ export function windowStart(w: string) {
 /**
  * Splits a free-text arrival window ("8–10 AM", "10 AM–12 PM") into a start
  * and end line for the fixed 52px time column ("8:00" over "10:00"). Anything
- * that is not a start–end pair falls back to the whole string as the start.
+ * that is not a start–end pair falls back to the whole string as the start,
+ * flagged `free` so the column can wrap it at a smaller size.
  */
-export function splitWindow(w: string): { start: string, end: string } {
+export function splitWindow(w: string): { start: string, end: string, free: boolean } {
   const text = (w ?? '').trim()
   const m = text.match(/^(\d{1,2})(?::(\d{2}))?\s*(?:am|pm)?\s*(?:[–—-]|to)\s*(\d{1,2})(?::(\d{2}))?\s*(?:am|pm)?$/i)
-  if (!m) return { start: text, end: '' }
+  if (!m) return { start: text, end: '', free: true }
   const t = (h: string, mm?: string) => `${Number(h)}:${mm ?? '00'}`
-  return { start: t(m[1]!, m[2]), end: t(m[3]!, m[4]) }
+  return { start: t(m[1]!, m[2]), end: t(m[3]!, m[4]), free: false }
 }
 
 /**

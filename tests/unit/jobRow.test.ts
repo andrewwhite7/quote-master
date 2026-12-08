@@ -4,14 +4,15 @@ import { showJobStatus, splitWindow } from '../../app/utils/jobs'
 
 describe('splitWindow', () => {
   it('splits a start-end window', () => {
-    expect(splitWindow('8–10 AM')).toEqual({ start: '8:00', end: '10:00' })
-    expect(splitWindow('10 AM–12 PM')).toEqual({ start: '10:00', end: '12:00' })
-    expect(splitWindow('9:30-11')).toEqual({ start: '9:30', end: '11:00' })
+    expect(splitWindow('8–10 AM')).toEqual({ start: '8:00', end: '10:00', free: false })
+    expect(splitWindow('10 AM–12 PM')).toEqual({ start: '10:00', end: '12:00', free: false })
+    expect(splitWindow('9:30-11')).toEqual({ start: '9:30', end: '11:00', free: false })
   })
   it('falls back to the whole string', () => {
-    expect(splitWindow('Morning')).toEqual({ start: 'Morning', end: '' })
-    expect(splitWindow('9 AM')).toEqual({ start: '9 AM', end: '' })
-    expect(splitWindow('')).toEqual({ start: '', end: '' })
+    expect(splitWindow('Morning')).toEqual({ start: 'Morning', end: '', free: true })
+    expect(splitWindow('9 AM')).toEqual({ start: '9 AM', end: '', free: true })
+    expect(splitWindow('After 3 PM')).toEqual({ start: 'After 3 PM', end: '', free: true })
+    expect(splitWindow('')).toEqual({ start: '', end: '', free: true })
   })
 })
 

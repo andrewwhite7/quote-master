@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { dayKey, groupJobs, jobTotal, showJobStatus, splitWindow } from '~/utils/jobs'
+import { dayKey, groupJobs, jobTotal, showJobStatus } from '~/utils/jobs'
 import { jobStatus } from '~/utils/status'
 import { money } from '~/utils/helpers'
 
@@ -43,13 +43,7 @@ const groups = computed(() => {
       <div class="section-title" :class="{ today: g.key === today }"><span v-if="g.key === today" class="today-dot" aria-hidden="true" />{{ g.label }} <span class="count">{{ g.jobs.length }}</span></div>
       <div class="list">
         <NuxtLink v-for="j in g.jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row jline">
-          <span v-if="g.key !== 'none'" class="when tabular">
-            <template v-if="j.arrivalWindow">
-              <span class="t-start">{{ splitWindow(j.arrivalWindow).start }}</span>
-              <span v-if="splitWindow(j.arrivalWindow).end" class="t-end">{{ splitWindow(j.arrivalWindow).end }}</span>
-            </template>
-            <span v-else class="t-any">Any time</span>
-          </span>
+          <JobTime v-if="g.key !== 'none'" :window="j.arrivalWindow" />
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
             <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
@@ -71,8 +65,4 @@ const groups = computed(() => {
 .today-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--blue); }
 .unscheduled-alert { margin: var(--space-3) 0; }
 .alert-sub { font-size: var(--qm-text-sm); font-weight: 500; }
-.when { flex: 0 0 52px; width: 52px; display: grid; gap: 2px; line-height: 1.15; font-size: var(--qm-text-sm); white-space: nowrap; }
-.t-start { font-weight: 700; color: var(--ink); }
-.t-end, .t-any { font-weight: 500; color: var(--ink-3); }
-.t-any { font-size: var(--qm-text-xs); }
 </style>
