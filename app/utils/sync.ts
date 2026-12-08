@@ -314,6 +314,10 @@ export class Sync {
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
     for (const table of ALL) this.remember(table)
+    // Count before the first probe. Otherwise a reload with unsynced edits
+    // reports nothing to upload until that probe finishes, and the chip stays
+    // hidden for the whole failing request (#170).
+    this.status.pending = this.countDirty()
   }
 
   /**
@@ -573,8 +577,17 @@ export class Sync {
         do {
           this.again = false
           if (!this.gate()) return this.stopIfUnconfirmed()
+          this.status.pending = this.countDirty()
           if (!navigator.onLine) { this.status.state = 'offline'; saveMark('loop:offline'); return }
-          this.status.state = 'syncing'
+          // DevTools "Offline", and some phones, leave navigator.onLine true
+          // while every request fails. The probe still has to run — a phone
+          // often never fires "online" — but painting "syncing" hid the chip
+          // for the whole failing request, several seconds at a time (#170).
+          // Stay on the last real result (offline, or a sync problem) until a
+          // pull and push actually finish.
+          const failed = this.status.state === 'error' || this.knownOffline()
+          if (!failed) this.status.state = 'syncing'
+          else if (this.status.state !== 'error') this.status.state = 'offline'
           saveMark('pull:start')
           await this.pull()
           saveMark('pull:end')

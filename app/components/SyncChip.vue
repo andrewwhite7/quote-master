@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// A small sync status chip at the top of the app (#134). The full sync row
-// lives in Settings, which a tech in a basement with no signal would never
-// open; this chip shows only when something needs attention (offline with
-// changes to upload, or a sync problem) and stays hidden when synced.
+// A small sync status chip at the top of the app (#134, #170). The full sync
+// row lives in Settings, which a tech in a basement with no signal would never
+// open. The chip stays up while offline, while a change is still unsynced, or
+// while there is a sync problem, and hides only when online and fully synced.
 //
 // Like UpdateBanner it sits in the page flow in app.vue, so it never covers
 // the page title or content, and pages stack below it.
