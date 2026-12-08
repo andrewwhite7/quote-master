@@ -87,6 +87,61 @@ export function unpaidTotals(invoices: Invoice[]) {
   return { total: round2(sumMoney(open.map(balanceOf))), count: open.length }
 }
 
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 0 })
+const formatMoney = (n: number) => usd.format(round2(n))
+
+/** What a customer may read for a payment method. Card, cash and check stay.
+ *  App and processor names are not shown; those read as "Paid online". */
+const CUSTOMER_METHODS: Record<string, string> = { card: 'card', cash: 'cash', check: 'check' }
+export function customerMethodLabel(method: string): string {
+  return CUSTOMER_METHODS[method.trim().toLowerCase()] ?? 'Paid online'
+}
+
+/** One phrase for the methods actually used, oldest payment first, no repeats. */
+export function customerMethodPhrase(methods: string[]): string {
+  const labels: string[] = []
+  for (const method of methods) {
+    const label = customerMethodLabel(method)
+    if (!labels.includes(label)) labels.push(label)
+  }
+  if (labels.length === 0) return 'Paid online'
+  if (labels.length === 1) return labels[0]!
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`
+  return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+}
+
+export interface CustomerPayment { amount: number, method: string, at?: string }
+export interface CustomerPayState {
+  status: 'unpaid' | 'partial' | 'paid'
+  paid: number
+  balance: number
+  /** "$X paid · $Y still due" while a balance remains. Null otherwise. */
+  partLine: string | null
+  /** Customer-facing method phrase once paid in full. */
+  method: string | null
+  paidAt: string
+}
+
+/**
+ * Paid, part paid, or unpaid from the payments on the invoice. The stored
+ * status flag is not an input: the amounts decide.
+ */
+export function customerPayState(total: number, payments: CustomerPayment[]): CustomerPayState {
+  const ordered = [...payments].sort((a, b) => (a.at || '').localeCompare(b.at || ''))
+  const paid = sumMoney(ordered.map((p) => p.amount))
+  const due = round2(total)
+  const balance = Math.max(0, round2(due - paid))
+  const status: CustomerPayState['status'] = paid <= 0 ? 'unpaid' : paid >= due - 0.005 ? 'paid' : 'partial'
+  return {
+    status,
+    paid,
+    balance,
+    partLine: status === 'partial' ? `${formatMoney(paid)} paid · ${formatMoney(balance)} still due` : null,
+    method: status === 'paid' ? customerMethodPhrase(ordered.map((p) => p.method)) : null,
+    paidAt: status === 'paid' ? (ordered.at(-1)?.at ?? '') : '',
+  }
+}
+
 /** Merge payment lists from two copies of an invoice without double-counting. */
 export function mergePayments(...lists: Payment[][]): Payment[] {
   const seen = new Map<string, Payment>()
