@@ -97,7 +97,7 @@ watch(code, (v, old) => {
     <div class="box">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
       <h1>SquatchFlow</h1>
-      <p class="muted sub">TrueSafe Garage Door Repair</p>
+      <p class="muted sub">Sign in to continue</p>
 
       <form v-if="step === 'email'" @submit.prevent="sendCode">
         <label class="field">

@@ -1,0 +1,357 @@
+# Opens a pull request into dev when an agent pushes a branch and does not
+# open one. CI only runs on pull requests into dev, pushes to dev, and manual
+# runs, so a branch with no pull request never gets checks or a review.
+#
+# GitHub reads an on: push workflow from the commit that was pushed, not from
+# the default branch. This file starts working for branches cut from dev after
+# it is merged there. A branch cut from main does not contain this file, so a
+# push of that branch does not start this workflow.
+#
+# Token: secrets.PR_BOT_TOKEN when it is set, otherwise the workflow's
+# GITHUB_TOKEN. This file never prints the token. A pull request opened with
+# the default token may not start CI on its own. Run CI by hand
+# (workflow_dispatch) or open the pull request with a PAT.
+#
+# PR_BOT_TOKEN should be a fine-grained personal access token scoped to this
+# repo only: Contents read and write, Pull requests read and write, and
+# Actions read and write if that token is used to dispatch CI. Labels and the
+# wrong-base comment also need Issues read and write.
+#
+# This repo blocks the default token from opening pull requests until
+# Settings → Actions → General → Workflow permissions → "Allow GitHub Actions
+# to create and approve pull requests" is checked. A PAT is not subject to
+# that checkbox.
+# A push made with the default GITHUB_TOKEN does not start other workflows, so
+# a push from the Claude Code workflow on main will not start this file until
+# that workflow passes PR_BOT_TOKEN as github_token. That edit is a follow-up
+# on main; it is not part of this workflow.
+
+name: Auto pull request
+
+on:
+  push:
+    branches:
+      - "claude/**"
+      - "copilot/**"
+      - "cursor/**"
+
+# One run at a time per branch. A later push waits, then sees the pull request
+# the first run opened and does not open a second one.
+concurrency:
+  group: auto-pr-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  open:
+    name: Open pull request into dev
+    # A branch delete is a push whose commit is gone. There is nothing to open.
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          # This job never pushes. The token that opens the pull request is
+          # GH_TOKEN on the next step, not the checkout credential.
+          persist-credentials: false
+
+      - name: Open a pull request when the branch does not have one
+        shell: bash
+        env:
+          # Empty secret is falsy, so an unset PR_BOT_TOKEN falls through to
+          # the workflow token. The value stays in the environment; the script
+          # must not echo it.
+          GH_TOKEN: ${{ secrets.PR_BOT_TOKEN || github.token }}
+          PR_BOT_TOKEN_PRESENT: ${{ secrets.PR_BOT_TOKEN != '' && 'yes' || 'no' }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${GH_TOKEN:-}" ] || [ -z "${GH_REPO:-}" ] || [ -z "${BRANCH:-}" ] || [ -z "${OWNER:-}" ]; then
+            echo "GH_TOKEN, GH_REPO, BRANCH, and OWNER are required."
+            exit 1
+          fi
+
+          if [ "${PR_BOT_TOKEN_PRESENT:-no}" = "yes" ]; then
+            echo "Using PR_BOT_TOKEN."
+          else
+            echo "PR_BOT_TOKEN is not set. Using the default token. CI may not start on its own."
+          fi
+          echo "Branch: ${BRANCH}"
+
+          # Full tips of dev and main. fetch-depth 0 above is the history of
+          # this commit only; main's unique commits are not in that history
+          # when the branch was cut from dev.
+          git fetch --no-tags origin \
+            "+refs/heads/dev:refs/remotes/origin/dev" \
+            "+refs/heads/main:refs/remotes/origin/main"
+
+          git rev-parse --verify --quiet origin/dev >/dev/null
+
+          ahead="$(git rev-list --count "origin/dev..HEAD")"
+          if [ "$ahead" -eq 0 ]; then
+            echo "No commits on ${BRANCH} that are not already on dev. Not opening a pull request."
+            exit 0
+          fi
+
+          # Intersection of (this branch, not dev) and (main, not dev).
+          # Those SHAs are main-only commits a pull request into dev would carry.
+          # `comm` needs both lists in the same byte order.
+          main_only=""
+          if git rev-parse --verify --quiet origin/main >/dev/null; then
+            branch_list="${RUNNER_TEMP:-/tmp}/auto-pr-branch.txt"
+            main_list="${RUNNER_TEMP:-/tmp}/auto-pr-main.txt"
+            git rev-list HEAD ^origin/dev | LC_ALL=C sort >"$branch_list"
+            git rev-list origin/main ^origin/dev | LC_ALL=C sort >"$main_list"
+            main_only="$(LC_ALL=C comm -12 "$branch_list" "$main_list")"
+          else
+            echo "origin/main is missing. Skipping the main-only commit check."
+          fi
+
+          wrong_base=false
+          if [ -n "$main_only" ]; then
+            wrong_base=true
+          fi
+
+          # REST `head` is `owner:branch`. gh pr list --head on current gh wants
+          # the branch name only and ignores the owner:branch form, so the API
+          # is the stable lookup. Slashes in the branch name are fine as a field.
+          read_open_pr() {
+            gh api -X GET "repos/${GH_REPO}/pulls" \
+              -f state=open \
+              -f head="${OWNER}:${BRANCH}" \
+              -f per_page=5 \
+              --jq 'if length == 0 then "" else "\(.[0].number)\t\(.[0].base.ref)" end'
+          }
+
+          apply_lookup() {
+            local lookup="$1"
+            pr_number=""
+            pr_base=""
+            if [ -z "$lookup" ]; then
+              return 0
+            fi
+            case "$lookup" in
+              *$'\t'*)
+                pr_number="${lookup%%$'\t'*}"
+                pr_base="${lookup#*$'\t'}"
+                ;;
+              *)
+                echo "Unexpected pull request lookup result."
+                exit 1
+                ;;
+            esac
+          }
+
+          lookup="$(read_open_pr)"
+          apply_lookup "$lookup"
+          if [ -n "$pr_number" ]; then
+            echo "Open pull request #${pr_number} targets ${pr_base}."
+          fi
+          if [ -n "$pr_base" ] && [ "$pr_base" != "dev" ]; then
+            wrong_base=true
+          fi
+
+          # First issue-N in the branch name. claude/issue-123-20261208-0901
+          # yields 123. The timestamp is not part of the match.
+          # #5 is the standing Team Priorities issue. Closes #5 would shut it
+          # when the pull request merges, so that number is never closed.
+          issue=""
+          link_five=false
+          if [[ "$BRANCH" =~ issue-([0-9]+) ]]; then
+            issue="${BASH_REMATCH[1]}"
+          fi
+          if [ "$issue" = "5" ]; then
+            echo "Branch names issue 5. The pull request will say Related to #5, not Closes #5."
+            issue=""
+            link_five=true
+          fi
+
+          oneline() {
+            local raw="$1"
+            raw="${raw//$'\r'/ }"
+            raw="${raw//$'\n'/ }"
+            raw="${raw//$'\t'/ }"
+            printf '%s' "$raw" | sed 's/  */ /g; s/^ //; s/ $//'
+          }
+
+          # Prefer the linked issue title. Reviewers know that title. The head
+          # commit subject is the fallback when the branch names no issue, or
+          # the issue cannot be read.
+          title=""
+          if [ -n "$issue" ]; then
+            if ! title="$(gh issue view "$issue" --json title --jq .title)"; then
+              echo "Issue #${issue} could not be read. Using the head commit subject."
+              title=""
+            fi
+          fi
+          if [ -z "$(oneline "$title")" ]; then
+            title="$(git log -1 --format=%s HEAD)"
+          fi
+          title="$(oneline "$title")"
+          if [ "${#title}" -gt 200 ]; then
+            title="${title:0:197}..."
+          fi
+          if [ -z "$title" ]; then
+            title="Updates from ${BRANCH}"
+          fi
+
+          head_subject="$(git log -1 --format=%s HEAD)"
+          head_subject="$(oneline "$head_subject")"
+          body_file="${RUNNER_TEMP:-/tmp}/auto-pr-body.md"
+          {
+            if [ -n "$issue" ]; then
+              printf 'Closes #%s\n\n' "$issue"
+            elif [ "$link_five" = true ]; then
+              printf 'Related to #5\n\n'
+            fi
+            printf "Opened automatically from \`%s\`.\n\n" "$BRANCH"
+            printf 'Head commit: %s\n\n' "$head_subject"
+            printf 'Describe what changed and how to test before merging. Test only in the QA Sandbox on https://dev.squatchflow.com.\n'
+          } >"$body_file"
+
+          # Set before the create attempt. The permission failure is not a
+          # broken run: the repo has not allowed the default token to open
+          # pull requests. Any other create failure still fails the job.
+          create_blocked=false
+          if [ -z "$pr_number" ]; then
+            echo "No open pull request. Opening one into dev."
+            create_out=""
+            # gh writes the permission error to stdout. Keep it, and do not
+            # print GH_TOKEN. A PAT is not subject to the Actions checkbox
+            # that blocks the default token from opening pull requests.
+            if ! create_out="$(gh pr create --base dev --head "$BRANCH" --title "$title" --body-file "$body_file" 2>&1)"; then
+              printf '%s\n' "$create_out"
+              echo "Create failed. Checking again in case another run opened it."
+              if printf '%s\n' "$create_out" | grep -Fq "not permitted to create or approve pull requests"; then
+                create_blocked=true
+              fi
+            else
+              printf '%s\n' "$create_out"
+            fi
+            lookup="$(read_open_pr)"
+            apply_lookup "$lookup"
+          fi
+
+          if [ -z "$pr_number" ]; then
+            if [ "$create_blocked" = true ]; then
+              echo "::warning title=Auto PR::Default Actions token cannot open pull requests here. Add PR_BOT_TOKEN or enable 'Allow GitHub Actions to create and approve pull requests'."
+              exit 0
+            fi
+            echo "Could not open or find a pull request for ${BRANCH}."
+            exit 1
+          fi
+          if [ "$pr_base" != "dev" ]; then
+            wrong_base=true
+          fi
+
+          # Labels live on the issues API. Create only when missing so a
+          # hand-picked color is left alone. A lost race (another branch
+          # creating the same label) falls through to a second read.
+          ensure_label() {
+            local name="$1"
+            local color="$2"
+            local description="$3"
+            if gh api -X GET "repos/${GH_REPO}/labels/${name}" --silent >/dev/null 2>&1; then
+              return 0
+            fi
+            gh label create "$name" --color "$color" --description "$description" \
+              || gh api -X GET "repos/${GH_REPO}/labels/${name}" --silent >/dev/null
+          }
+
+          label_names="$(gh pr view "$pr_number" --json labels --jq '.labels[].name')"
+          comment_bodies="$(gh api --paginate "repos/${GH_REPO}/issues/${pr_number}/comments" --jq '.[].body')"
+
+          # Wrong base replaces the review request. The pull request still
+          # exists so the warning has somewhere to land. A clean branch gets
+          # needs-review and one review request. Later pushes do not ask again.
+          if [ "$wrong_base" = "true" ]; then
+            ensure_label "wrong-base" "B91C1C" "Cut from main, or the pull request does not target dev"
+            gh pr edit "$pr_number" --add-label "wrong-base"
+            if printf '%s\n' "$label_names" | grep -Fxq "needs-review"; then
+              gh pr edit "$pr_number" --remove-label "needs-review"
+            fi
+            marker='<!-- auto-pr:wrong-base -->'
+            if ! printf '%s\n' "$comment_bodies" | grep -Fq "$marker"; then
+              count="$(printf '%s\n' "$main_only" | awk 'NF { c++ } END { print c+0 }')"
+              sample="$(printf '%s\n' "$main_only" | awk 'NF { printf "%s ", substr($1, 1, 9); n++; if (n == 5) exit }')"
+              comment_file="${RUNNER_TEMP:-/tmp}/auto-pr-comment.md"
+              {
+                echo "**Wrong base.** Review is not requested. This pull request is labeled wrong-base."
+                echo
+                if [ "$pr_base" != "dev" ]; then
+                  echo "This pull request targets ${pr_base}, not dev."
+                  echo
+                  echo "Retarget it to dev."
+                  echo
+                fi
+                if [ -n "$main_only" ]; then
+                  if [ "$count" -eq 1 ]; then
+                    echo "This branch contains 1 commit that is on main and not on dev. Merging would bring that commit into dev."
+                  else
+                    echo "This branch contains ${count} commits that are on main and not on dev. Merging would bring that main-only history into dev."
+                  fi
+                  echo
+                  if [ "$count" -gt 5 ]; then
+                    echo "Commits (5 of ${count}): ${sample}"
+                  else
+                    echo "Commits: ${sample}"
+                  fi
+                  echo
+                  echo "Rebase onto dev so those commits are not part of the pull request."
+                  echo
+                fi
+                echo "Do not merge this as-is."
+                echo
+                printf '%s\n' "$marker"
+              } >"$comment_file"
+              gh pr comment "$pr_number" --body-file "$comment_file"
+            else
+              echo "Wrong-base warning is already on the pull request."
+            fi
+          else
+            ensure_label "needs-review" "B45309" "Waiting for a review"
+            had_needs=false
+            if printf '%s\n' "$label_names" | grep -Fxq "needs-review"; then
+              had_needs=true
+            fi
+            had_wrong=false
+            if printf '%s\n' "$label_names" | grep -Fxq "wrong-base"; then
+              had_wrong=true
+              gh pr edit "$pr_number" --remove-label "wrong-base"
+            fi
+            if [ "$had_needs" = "false" ]; then
+              gh pr edit "$pr_number" --add-label "needs-review"
+              # Fails when the token's user opened the pull request. The label
+              # is the signal that still works in that case.
+              if ! gh pr edit "$pr_number" --add-reviewer "$OWNER"; then
+                echo "Could not request a review from ${OWNER}. The needs-review label is set."
+              fi
+            else
+              echo "needs-review is already set. Not requesting review again."
+            fi
+            ok_marker='<!-- auto-pr:base-ok -->'
+            warn_marker='<!-- auto-pr:wrong-base -->'
+            if [ "$had_wrong" = "true" ] \
+              && printf '%s\n' "$comment_bodies" | grep -Fq "$warn_marker" \
+              && ! printf '%s\n' "$comment_bodies" | grep -Fq "$ok_marker"; then
+              ok_file="${RUNNER_TEMP:-/tmp}/auto-pr-base-ok.md"
+              {
+                echo "This branch no longer carries commits that are on main and not on dev, and the pull request targets dev. The wrong-base label was removed."
+                echo
+                printf '%s\n' "$ok_marker"
+              } >"$ok_file"
+              gh pr comment "$pr_number" --body-file "$ok_file"
+            fi
+          fi
+
+          gh pr view "$pr_number" --json url --jq .url

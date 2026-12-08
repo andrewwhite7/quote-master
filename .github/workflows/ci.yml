@@ -1,5 +1,6 @@
 # Typecheck, unit tests, production build, and Playwright on every pull request
-# into dev, and on every push to dev.
+# into dev (opened, synchronize, and reopened), on every push to dev, and when
+# a coordinator runs this workflow by hand (workflow_dispatch).
 #
 # Chromium runs the happy-path suite and is merge-blocking. WebKit runs a
 # smaller iPhone and iPad subset and is report-only: a WebKit failure does
@@ -15,8 +16,15 @@ name: CI
 on:
   pull_request:
     branches: [dev]
+    # These three are the pull_request defaults. They are listed so a reopen
+    # or a new push on the pull request always re-runs CI, and so dropping
+    # one of them is a visible edit. `labeled` and `edited` stay off: those
+    # events do not need a new test run.
+    types: [opened, synchronize, reopened]
   push:
     branches: [dev]
+  # Actions tab → CI → Run workflow. Runs the checks for the branch you pick.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

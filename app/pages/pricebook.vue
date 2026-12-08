@@ -46,7 +46,7 @@ function newTemplate() {
       <div class="row">
         <h1 class="large-title" style="flex:1">Pricebook</h1>
         <template v-if="can.manage">
-          <button v-if="tab === 'items'" class="btn primary" style="border-radius:22px" @click="creating = true">+ Item</button>
+          <UButton v-if="tab === 'items'" size="xl" class="min-h-11" @click="creating = true">+ Item</UButton>
           <UButton v-else size="lg" class="new-template" @click="newTemplate">+ Template</UButton>
         </template>
       </div>
@@ -57,16 +57,15 @@ function newTemplate() {
       </div>
 
       <template v-if="tab === 'items'">
-        <input v-model="search" class="input" type="search" placeholder="Search items">
-        <div class="pills" style="margin:12px 0 4px">
-          <button v-for="c in cats" :key="c" :class="{ on: c === cat }" @click="cat = c">{{ c }}</button>
+        <UInput v-model="search" class="w-full" type="search" size="xl" icon="i-lucide-search" placeholder="Search items" />
+        <div class="pills categories" style="margin:12px 0 4px" role="group" aria-label="Category">
+          <button v-for="c in cats" :key="c" :class="{ on: c === cat }" :aria-pressed="c === cat" @click="cat = c">{{ c }}</button>
         </div>
 
-        <div v-if="!state.catalog.length" class="card empty" style="margin-top:14px">
-          <h2>Your pricebook is empty</h2>
-          <p class="muted">Add the parts, labor and packages you sell. Give an item options (sizes, grades) when the price depends on them.</p>
-          <button v-if="can.manage" class="btn primary" @click="creating = true">Add first item</button>
-        </div>
+        <EmptyState v-if="!state.catalog.length" icon="i-lucide-book-open" title="Your pricebook is empty">
+          Add the parts, labor and packages you sell. Give an item options (sizes, grades) when the price depends on them.
+          <template #action><UButton v-if="can.manage" size="xl" class="min-h-11" @click="creating = true">Add first item</UButton></template>
+        </EmptyState>
 
         <template v-for="[name, items] in groups" :key="name">
           <div class="section-title">{{ name }} <span class="count">{{ items.length }}</span></div>
@@ -84,7 +83,7 @@ function newTemplate() {
                 <div class="tabular" style="font-weight:700;white-space:nowrap">{{ catalogPrice(c) }}</div>
                 <div v-if="state.settings.showMargins && !c.variants?.length && gm(c) !== null" class="gm">{{ gm(c) }}% GM</div>
               </span>
-              <span class="chev">›</span>
+              <UIcon name="i-lucide-chevron-right" class="chev size-5" />
             </button>
           </div>
         </template>
@@ -120,6 +119,11 @@ function newTemplate() {
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .gm { font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); margin-top: 2px; }
 .tpl-ico { flex: 0 0 40px; height: 40px; border-radius: var(--qm-radius-md); background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; }
+.categories { flex-wrap: wrap; overflow: visible; }
+.categories button { max-width: 100%; overflow-wrap: anywhere; }
+.list-row .grow strong, .list-row .sub { overflow-wrap: anywhere; }
+.list-row .sub { white-space: normal; }
+.chev { flex: 0 0 auto; }
 .new-template { min-height: 48px; }
 .template-row .grow { overflow-wrap: anywhere; }
 .template-row .sub { white-space: normal; overflow-wrap: anywhere; }

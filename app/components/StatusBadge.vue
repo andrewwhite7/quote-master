@@ -12,4 +12,6 @@ defineProps<{ status: StatusStyle, size?: 'md' | 'lg' }>()
 
 <style scoped>
 .status-badge { white-space: nowrap; font-weight: 600; }
+/* Dark mode: icon + word only, no tint and no ring (issue #146). */
+html.dark .status-badge { background: transparent; box-shadow: none; }
 </style>
