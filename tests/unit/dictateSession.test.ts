@@ -9,18 +9,21 @@ class FakeRec implements Recognition {
   onend: Recognition['onend'] = null
   onerror: Recognition['onerror'] = null
   aborted = false
+  onaudiostart: Recognition['onaudiostart'] = null
+  onspeechstart: Recognition['onspeechstart'] = null
   constructor() { last = this }
   start() {}
   stop() {}
   abort() { this.aborted = true }
 }
 
-function setup() {
+function setup(permissionPending?: () => boolean) {
   const log = { text: [] as string[], listening: [] as boolean[], problems: [] as string[] }
   const d = createDictation(FakeRec, {
     onText: (t) => log.text.push(t),
     onListening: (on) => log.listening.push(on),
     onProblem: (k, e) => log.problems.push(e ? `${k}:${e}` : k),
+    permissionPending,
   })
   return { d, log }
 }
@@ -30,10 +33,10 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe('dictation session', () => {
-  it('stops and reports when the recognizer never fires anything', () => {
+  it('stops and reports when the recognizer never fires anything', async () => {
     const { d, log } = setup()
     d.start()
-    vi.advanceTimersByTime(DICTATE_WATCHDOG_MS)
+    await vi.advanceTimersByTimeAsync(DICTATE_WATCHDOG_MS)
     expect(log.listening).toEqual([true, false])
     expect(log.problems).toEqual(['silent'])
     expect(last.aborted).toBe(true)
@@ -146,5 +149,84 @@ describe('dictation session', () => {
 
   it('finalText skips interim results', () => {
     expect(finalText(res(['a', true], ['b', false], ['c', true]))).toBe('a c')
+  })
+
+  it('keeps waiting while the permission prompt is open, then reports', async () => {
+    let pending = true
+    const { d, log } = setup(() => pending)
+    d.start()
+    await vi.advanceTimersByTimeAsync(DICTATE_WATCHDOG_MS * 3)
+    expect(log.problems).toEqual([])
+    expect(d.active).toBe(true)
+    pending = false
+    await vi.advanceTimersByTimeAsync(DICTATE_WATCHDOG_MS)
+    expect(log.problems).toEqual(['silent'])
+    expect(d.active).toBe(false)
+  })
+
+  it('a pending-permission check does not report after Stop', async () => {
+    const { d, log } = setup(() => false)
+    d.start()
+    await vi.advanceTimersByTimeAsync(DICTATE_WATCHDOG_MS - 1)
+    d.stop()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(log.problems).toEqual([])
+  })
+
+  it('no problem for a trailing no-speech error after Stop', () => {
+    const { d, log } = setup()
+    d.start()
+    const r = last
+    d.stop()
+    r.onerror?.({ error: 'no-speech' })
+    expect(log.problems).toEqual([])
+    expect(d.active).toBe(false)
+    expect(log.listening).toEqual([true, false])
+  })
+
+  it('no problem for a trailing error after the max duration', () => {
+    const { d, log } = setup()
+    d.start()
+    const r = last
+    r.onstart?.()
+    vi.advanceTimersByTime(DICTATE_MAX_MS)
+    r.onerror?.({ error: 'no-speech' })
+    expect(log.problems).toEqual(['toolong'])
+  })
+
+  it('re-tap during the stop grace lets the old recognizer deliver its last words', () => {
+    const { d, log } = setup()
+    d.start()
+    const old = last
+    d.stop()
+    d.start()
+    const next = last
+    expect(next).not.toBe(old)
+    expect(old.aborted).toBe(false)
+    old.onresult?.({ results: res(['late words', true]) })
+    expect(log.text).toEqual(['Late words.'])
+    old.onend?.()
+    expect(old.aborted).toBe(true)
+    expect(d.active).toBe(true)
+    expect(log.listening).toEqual([true, false, true])
+  })
+
+  it('a drained recognizer is dropped after 3 s, and by abort', () => {
+    const a = setup()
+    a.d.start()
+    const old = last
+    a.d.stop()
+    a.d.start()
+    vi.advanceTimersByTime(3000)
+    expect(old.aborted).toBe(true)
+
+    const b = setup()
+    b.d.start()
+    const old2 = last
+    b.d.stop()
+    b.d.start()
+    b.d.abort()
+    expect(old2.aborted).toBe(true)
+    expect(last.aborted).toBe(true)
   })
 })

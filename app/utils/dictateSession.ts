@@ -48,6 +48,12 @@ export interface DictateHooks {
   onListening: (on: boolean) => void
   /** The session ended without working. `error` is the recognizer's code. */
   onProblem: (kind: 'start' | 'silent' | 'toolong' | 'error', error?: string) => void
+  /**
+   * Asked when the watchdog fires with nothing heard. True means the mic or
+   * Speech Recognition permission prompt is probably still open, so the
+   * watchdog re-arms instead of reporting. Optional (Safari can't tell us).
+   */
+  permissionPending?: () => boolean | Promise<boolean>
 }
 
 export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limits = { watchdog: DICTATE_WATCHDOG_MS, max: DICTATE_MAX_MS }) {
@@ -56,6 +62,9 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
   let maxTimer: ReturnType<typeof setTimeout> | undefined
   let done = new Set<number>()
   let on = false
+  let stopping = false
+  // Old recognizers still delivering their last words after a re-tap.
+  const draining = new Set<{ r: Recognition, timer: ReturnType<typeof setTimeout> }>()
 
   const setListening = (v: boolean) => { if (on !== v) { on = v; hooks.onListening(v) } }
 
@@ -66,6 +75,7 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
     clearTimers()
     const r = rec
     rec = undefined
+    stopping = false
     if (!r) return
     r.onstart = r.onaudiostart = r.onspeechstart = r.onresult = r.onend = r.onerror = null
     try { (r.abort ?? r.stop).call(r) } catch { /* already stopped */ }
@@ -76,7 +86,35 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
     setListening(false)
   }
 
+  function dropDrained(d: { r: Recognition, timer: ReturnType<typeof setTimeout> }) {
+    clearTimeout(d.timer)
+    draining.delete(d)
+    const r = d.r
+    r.onresult = r.onend = r.onerror = null
+    try { (r.abort ?? r.stop).call(r) } catch { /* already stopped */ }
+  }
+
+  /** Re-tap during the stop grace: let the old recognizer finish delivering. */
+  function drain() {
+    const r = rec
+    if (!r || !stopping) return
+    const mine = done
+    rec = undefined
+    stopping = false
+    clearTimers()
+    r.onstart = r.onaudiostart = r.onspeechstart = null
+    const d = { r, timer: setTimeout(() => dropDrained(d), 3000) }
+    draining.add(d)
+    r.onresult = (e) => {
+      const said = sentence(finalText(e.results, mine))
+      if (said) hooks.onText(said)
+    }
+    r.onend = () => dropDrained(d)
+    r.onerror = () => dropDrained(d)
+  }
+
   function start() {
+    drain()
     release()
     done = new Set()
     const r = new Rec()
@@ -93,13 +131,25 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
     }
     r.onerror = (e) => {
       if (rec !== r) return
+      const quiet = stopping
       finish()
-      // 'aborted' is us (or the browser) stopping it; not worth a message.
-      if (e.error !== 'aborted') hooks.onProblem('error', e.error)
+      // After a deliberate Stop (or the max length) a trailing no-speech or
+      // aborted is expected. 'aborted' is us or the browser; not worth a message.
+      if (!quiet && e.error !== 'aborted') hooks.onProblem('error', e.error)
     }
     r.onend = () => { if (rec === r) finish() }
     setListening(true)
-    watchdog = setTimeout(() => { finish(); hooks.onProblem('silent') }, limits.watchdog)
+    const arm = () => {
+      watchdog = setTimeout(async () => {
+        let pending = false
+        try { pending = !!(await hooks.permissionPending?.()) } catch { /* treat as not pending */ }
+        if (rec !== r || stopping) return
+        if (pending) { arm(); return }
+        finish()
+        hooks.onProblem('silent')
+      }, limits.watchdog)
+    }
+    arm()
     maxTimer = setTimeout(() => { hooks.onProblem('toolong'); stop() }, limits.max)
     try {
       r.start()
@@ -118,10 +168,16 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
     if (!rec) return
     const r = rec
     clearTimers()
+    stopping = true
     setListening(false)
     maxTimer = setTimeout(() => { if (rec === r) finish() }, 3000)
     try { r.stop() } catch { finish() }
   }
 
-  return { start, stop, abort: () => { if (rec || on) finish() }, get active() { return !!rec } }
+  const abort = () => {
+    for (const d of [...draining]) dropDrained(d)
+    if (rec || on) finish()
+  }
+
+  return { start, stop, abort, get active() { return !!rec } }
 }
