@@ -267,6 +267,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .body { padding: 4px 14px 14px; border-top: 1px solid var(--line-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .body > *, .top > *, .item > * { min-width: 0; }
 .body .input { min-width: 0; }
+.body .stepper-qty .qty { min-width: 56px; }
 /* Tier and name sit side by side only when each gets a real column. */
 .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
 .lbl { font-size: var(--text-body); font-weight: 600; color: var(--ink); margin: 8px 2px -4px; }
@@ -287,8 +288,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .nums { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .mini { display: grid; gap: 3px; flex: 1 1 104px; min-width: 0; }
 .mini > span { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
-.mini:first-child { flex: 0 0 auto; }
-.rm { flex: 0 0 auto; }
+.mini:first-child { flex: 0 0 152px; }
+.rm { flex: 0 0 auto; min-width: 44px; min-height: 44px; }
 .qty { text-align: center; padding: 10px 4px; }
 .cost .input { color: var(--ink-2); }
 .price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
@@ -306,9 +307,15 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
 .actions :deep(button) { min-height: 44px; }
 .chip-btn > :first-child { flex: 0 0 auto; width: 1rem; height: 1rem; }
-.stepper-qty { display: flex; align-items: stretch; gap: 4px; }
-.stepper-qty .qty { width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
-.step-btn { flex: 0 0 44px; min-height: 44px; border-radius: var(--qm-radius-md); border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); display: grid; place-items: center; }
+.stepper-qty { display: grid; grid-template-columns: 44px minmax(56px, 1fr) 44px; align-items: stretch; gap: 4px; }
+.stepper-qty .qty { min-width: 56px; text-align: center; padding-left: 4px; padding-right: 4px; }
+.step-btn { min-width: 44px; min-height: 44px; border-radius: var(--qm-radius-md); border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); display: grid; place-items: center; }
 .step-btn:active { background: var(--bg); }
 .step-btn:disabled { opacity: .4; }
+/* Phones: Qty + Price on row 1, Cost + remove on row 2. */
+@media (max-width: 399.98px) {
+  .nums { display: grid; grid-template-columns: 152px minmax(0, 1fr); align-items: end; }
+  .nums > .mini { flex: initial; }
+  .nums > .rm { grid-column: 2; justify-self: end; }
+}
 </style>
