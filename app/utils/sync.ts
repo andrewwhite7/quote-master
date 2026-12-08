@@ -271,6 +271,11 @@ function splitKey(key: string): [Table, string] {
   return [key.slice(0, i) as Table, key.slice(i + 1)]
 }
 
+/** First wait after a failed sync, and the wait again after a reconnect. */
+const RETRY_BASE_MS = 3_000
+/** Longest wait while the browser reports offline. A reconnect does not sit this out. */
+const RETRY_MAX_MS = 60_000
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false })
   private meta: Meta
@@ -349,6 +354,10 @@ export class Sync {
     // reports nothing to upload until that probe finishes, and the chip stays
     // hidden for the whole failing request (#170).
     this.status.pending = this.countDirty()
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', this.onOnline)
+      this.onlineListening = true
+    }
   }
 
   /**
@@ -488,6 +497,9 @@ export class Sync {
     clearTimeout(this.timer)
     clearTimeout(this.retryTimer)
     this.status.retrying = false
+    this.reconnectNow = false
+    this.probeDespiteOffline = false
+    this.runViaOnline = false
   }
 
   /** Resolves when no run is in flight. */
@@ -536,6 +548,44 @@ export class Sync {
     return Promise.resolve()
   }
 
+  /**
+   * Signal is back: the window "online" event, which phones do not always
+   * send. A long offline stretch leaves the next retry as far as a minute
+   * out, so the chip sat on "Offline · N to upload" until Sync now (#176).
+   * Drop that wait and probe now. The probe still runs when navigator.onLine
+   * is wrong.
+   */
+  noteOnline(): Promise<void> {
+    if (this.stopped || this.pausing) return Promise.resolve()
+    if (this.runViaOnline) return this.running ?? Promise.resolve()
+    this.retryDelay = RETRY_BASE_MS
+    clearTimeout(this.retryTimer)
+    if (this.running) {
+      // A probe or pull still in flight started while offline. Abort it so
+      // its failure cannot schedule the old long wait, then run again at once.
+      // Leave a push alone. Rows may already be on the server, and cutting
+      // the upload off would send them again.
+      this.runViaOnline = true
+      this.again = true
+      this.reconnectNow = true
+      if (!this.inPush && !this.offlineAbort && (this.status.state === 'offline' || this.knownOffline())) {
+        this.offlineAbort = true
+        const current = this.ac
+        this.ac = new AbortController()
+        current.abort()
+      }
+      return this.running
+    }
+    this.runViaOnline = true
+    this.probeDespiteOffline = true
+    const started = this.run()
+    if (!this.running) {
+      this.runViaOnline = false
+      this.probeDespiteOffline = false
+    }
+    return started
+  }
+
   /** Drop timers and abort the request in flight. The page is leaving or no longer the writer. */
   stop() {
     this.stopped = true
@@ -544,6 +594,13 @@ export class Sync {
     clearTimeout(this.timer)
     clearTimeout(this.retryTimer)
     this.status.retrying = false
+    this.reconnectNow = false
+    this.probeDespiteOffline = false
+    this.runViaOnline = false
+    if (this.onlineListening && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('online', this.onOnline)
+      this.onlineListening = false
+    }
     this.ac.abort()
   }
 
@@ -613,13 +670,22 @@ export class Sync {
       // A run that never starts must not leave a false Offline painted on
       // (#170 holds that state while a probe fails and navigator.onLine is
       // still true). A real offline browser stays offline.
-      if (!this.running) this.stopIfUnconfirmed()
+      // The retry that just fired must not leave retrying set with nothing
+      // scheduled, or the chip sits on "N to upload" (#176).
+      if (!this.running) {
+        this.stopIfUnconfirmed()
+        this.status.retrying = false
+        this.reconnectNow = false
+        this.probeDespiteOffline = false
+        this.runViaOnline = false
+      }
       return Promise.resolve()
     }
     // Offline is known before any request. Waiting on one that already left
     // would hold Save on "Saving…" until the browser gives up (several
     // seconds). Drop it and let the retry send the local copy later.
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return this.noteOffline()
+    // A reconnect probe still runs: navigator.onLine is wrong on some phones.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && !this.probeDespiteOffline) return this.noteOffline()
     if (this.pausing) return this.running ?? Promise.resolve()
     if (this.running) { this.again = true; return this.running }
     // The body must not start until `running` is set. When offline it would
@@ -637,9 +703,14 @@ export class Sync {
       try {
         do {
           this.again = false
+          this.inPush = false
           if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.pending = this.countDirty()
-          if (!navigator.onLine) { this.status.state = 'offline'; saveMark('loop:offline'); return }
+          if (typeof navigator !== 'undefined' && navigator.onLine === false && !this.probeDespiteOffline) {
+            this.status.state = 'offline'
+            saveMark('loop:offline')
+            return
+          }
           // DevTools "Offline", and some phones, leave navigator.onLine true
           // while every request fails. The probe still has to run — a phone
           // often never fires "online" — but painting "syncing" hid the chip
@@ -688,40 +759,75 @@ export class Sync {
         this.offlineAbort = false
         this.hiddenOk = null
         this.froze = false
+        this.probeDespiteOffline = false
+        this.runViaOnline = false
+        this.inPush = false
         if (!this.stopped && !this.pausing) this.scheduleRetry()
       }
     }
   }
 
   private retryTimer: ReturnType<typeof setTimeout> | undefined
-  private retryDelay = 3000
+  private retryDelay = RETRY_BASE_MS
+  /**
+   * Window "online" landed while a probe was still failing. When that probe
+   * ends, start another immediately instead of the grown backoff (#176).
+   */
+  private reconnectNow = false
+  /** This run is the probe noteOnline() just started. A second online must not abort it. */
+  private runViaOnline = false
+  /**
+   * Probe even if navigator.onLine is false. Phones get that wrong, and the
+   * online event is how we find out the network is back (#176).
+   */
+  private probeDespiteOffline = false
+  /** True once this run has entered push. noteOnline does not abort an upload. */
+  private inPush = false
+  private onOnline = () => { void this.noteOnline() }
+  private onlineListening = false
   /**
    * Changes still waiting after a failed or offline attempt: try again soon
    * (3s, 6s, 12s … up to 1 min) instead of waiting for the next "online"
    * event, which phones don't always send when signal comes back.
+   *
+   * A network failure while the browser still says online stays on the 3s
+   * probe. DevTools "Offline" and some phones leave navigator.onLine true
+   * and never fire "online" when the network returns (#170). A real offline
+   * (navigator.onLine false) still backs off, and noteOnline() drops that
+   * wait. A server error (state 'error') backs off too: retrying it every
+   * 3s would not fix an RLS denial or a 500.
    */
   private scheduleRetry() {
     clearTimeout(this.retryTimer)
     this.status.retrying = false
-    if (!this.status.pending) { this.staleLeftover = false; this.retryDelay = 3000; return }
+    const immediate = this.reconnectNow
+    this.reconnectNow = false
+    if (!this.status.pending) { this.staleLeftover = false; this.retryDelay = RETRY_BASE_MS; return }
     // Stale-revision retries stop after three passes and the run ends idle,
     // which used to skip the retry entirely. Those records are still dirty:
     // pick them up on the next tick, then back off so a row the server keeps
     // skipping can't spin.
     if (this.staleLeftover) {
       this.staleLeftover = false
-      const delay = this.retryDelay === 3000 ? 0 : this.retryDelay
+      const delay = immediate || this.retryDelay === RETRY_BASE_MS ? 0 : this.retryDelay
       this.retryTimer = setTimeout(() => this.run(), delay)
-      this.retryDelay = Math.min(Math.max(this.retryDelay, 3000) * 2, 60_000)
+      this.retryDelay = Math.min(Math.max(this.retryDelay, RETRY_BASE_MS) * 2, RETRY_MAX_MS)
       this.status.retrying = true
       return
     }
     // Idle with nothing scheduled: push is holding the leftovers back (a
     // tech copy, or a table waiting for its full pull). Leave retrying false
     // so the chip does not sit on "N to upload".
-    if (this.status.state === 'idle') { this.retryDelay = 3000; return }
-    this.retryTimer = setTimeout(() => this.run(), this.retryDelay)
-    this.retryDelay = Math.min(this.retryDelay * 2, 60_000)
+    if (this.status.state === 'idle') { this.retryDelay = RETRY_BASE_MS; return }
+    const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false
+    const shortProbe = browserOnline && this.status.state === 'offline'
+    const delay = immediate ? 0 : (shortProbe ? RETRY_BASE_MS : this.retryDelay)
+    this.retryTimer = setTimeout(() => this.run(), delay)
+    this.retryDelay = immediate || shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, RETRY_MAX_MS)
+    if (immediate) {
+      this.probeDespiteOffline = true
+      this.runViaOnline = true
+    }
     this.status.retrying = true
   }
 
@@ -915,6 +1021,9 @@ export class Sync {
   }
 
   private async push() {
+    // Set before any upload request. noteOnline aborts a probe or a pull,
+    // and leaves this alone so a row already accepted is not sent twice.
+    this.inPush = true
     if (!this.gate()) return
     for (const table of ORDER) {
       this.refusedThisPush = new Set()

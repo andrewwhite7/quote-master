@@ -371,19 +371,19 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
     document.removeEventListener('freeze', onFreeze)
   })
 
-  // Pull other devices' changes when signal returns and every minute while open.
-  // Coming back on screen goes through resumeAfterShow, which clears suspect
-  // only after the lock check. run() itself refuses while the gate is shut.
+  // Pull other devices' changes every minute while this tab is visible.
+  // Coming back online is the sync engine's own listener (noteOnline): it
+  // drops the grown retry wait and probes immediately. A hidden tab is
+  // suspect, so that probe does not upload until the tab is on screen again
+  // and resumeAfterShow clears suspect. run() refuses while the gate is shut.
   const kick = () => {
     if (document.visibilityState === 'hidden') return
     sync?.run()
   }
-  addEventListener('online', kick)
   const onOffline = () => { sync?.noteOffline() }
   addEventListener('offline', onOffline)
   const every = setInterval(kick, 60_000)
   stops.push(() => {
-    removeEventListener('online', kick)
     removeEventListener('offline', onOffline)
     clearInterval(every)
   })
