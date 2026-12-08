@@ -46,7 +46,7 @@ function newTemplate() {
       <div class="row">
         <h1 class="large-title" style="flex:1">Pricebook</h1>
         <template v-if="can.manage">
-          <UButton v-if="tab === 'items'" size="xl" @click="creating = true">+ Item</UButton>
+          <UButton v-if="tab === 'items'" size="xl" class="min-h-11" @click="creating = true">+ Item</UButton>
           <UButton v-else size="lg" class="new-template" @click="newTemplate">+ Template</UButton>
         </template>
       </div>
@@ -64,7 +64,7 @@ function newTemplate() {
 
         <EmptyState v-if="!state.catalog.length" icon="i-lucide-book-open" title="Your pricebook is empty">
           Add the parts, labor and packages you sell. Give an item options (sizes, grades) when the price depends on them.
-          <template #action><UButton v-if="can.manage" size="xl" @click="creating = true">Add first item</UButton></template>
+          <template #action><UButton v-if="can.manage" size="xl" class="min-h-11" @click="creating = true">Add first item</UButton></template>
         </EmptyState>
 
         <template v-for="[name, items] in groups" :key="name">

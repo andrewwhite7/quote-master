@@ -63,9 +63,9 @@ function remove() {
     <div class="sheet">
       <div class="grab" />
       <div class="sheet-head">
-        <UButton color="neutral" variant="ghost" size="xl" style="padding-left:0" @click="emit('close')">Cancel</UButton>
+        <UButton color="neutral" variant="ghost" size="xl" class="min-h-11" style="padding-left:0" @click="emit('close')">Cancel</UButton>
         <h2 style="text-align:center">{{ isNew ? 'New item' : 'Edit item' }}</h2>
-        <UButton v-if="can.manage" size="xl" :disabled="!valid" @click="save">Save</UButton>
+        <UButton v-if="can.manage" size="xl" class="min-h-11" :disabled="!valid" @click="save">Save</UButton>
         <span v-else style="width:60px" />
       </div>
 
@@ -118,7 +118,7 @@ function remove() {
               <div class="money-in"><span>$</span><input :value="v.price" class="input" inputmode="decimal" aria-label="Price" @input="v.price = num(($event.target as HTMLInputElement).value) ?? 0"></div>
               <div v-if="can.manage" class="money-in cost"><span>$</span><input :value="v.cost ?? ''" class="input" inputmode="decimal" placeholder="cost" aria-label="Cost" @input="v.cost = num(($event.target as HTMLInputElement).value)"></div>
               <span v-if="can.manage" class="gm-slot"><em v-if="gm(v.price, v.cost) !== null" class="gm">{{ gm(v.price, v.cost) }}%</em></span>
-              <UButton color="error" variant="ghost" size="xl" icon="i-lucide-x" aria-label="Remove option" @click="d.variants!.splice(i, 1)" />
+              <UButton color="error" variant="ghost" size="xl" class="min-h-11 min-w-11" icon="i-lucide-x" aria-label="Remove option" @click="d.variants!.splice(i, 1)" />
             </div>
           </div>
           <button class="btn soft block" @click="addVariant">+ Add {{ hasVariants ? 'another' : 'an' }} option</button>

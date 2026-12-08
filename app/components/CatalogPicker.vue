@@ -30,7 +30,7 @@ function tap(c: CatalogItem) {
       <div class="grab" />
       <div class="sheet-head">
         <h2>{{ props.title ?? 'Add from pricebook' }}</h2>
-        <UButton color="neutral" variant="ghost" size="xl" @click="emit('close')">Cancel</UButton>
+        <UButton color="neutral" variant="ghost" size="xl" class="min-h-11" @click="emit('close')">Cancel</UButton>
       </div>
       <UInput v-model="search" class="w-full" type="search" size="xl" icon="i-lucide-search" placeholder="Search pricebook" />
       <div class="pills categories" style="margin:12px 0" role="group" aria-label="Category">
