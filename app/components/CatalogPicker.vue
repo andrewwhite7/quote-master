@@ -6,10 +6,12 @@ import { money, catalogPrice } from '~/utils/helpers'
 const props = withDefaults(defineProps<{ title?: string, showPrices?: boolean, allowCustom?: boolean }>(), { showPrices: true, allowCustom: true })
 const emit = defineEmits<{ pick: [item: CatalogItem | null, variantId?: string], close: [] }>()
 const { state } = useStore()
+const { recentIds, recordPick } = useRecentPicks()
 
 const search = ref('')
 const cat = ref('All')
 const open = ref<string | null>(null)
+const openRecent = ref<string | null>(null)
 const cats = computed(() => ['All', ...new Set(state.catalog.map((c) => c.category))])
 const list = computed(() => {
   const s = search.value.trim().toLowerCase()
@@ -18,9 +20,34 @@ const list = computed(() => {
     && (!s || c.name.toLowerCase().includes(s) || c.variants?.some((v) => v.name.toLowerCase().includes(s))))
 })
 
+// Recently added (#129): the last few distinct items this person picked on
+// this device, newest first. Resolved against the live catalog so items
+// deleted from the pricebook drop out on their own. Hidden as soon as a
+// search starts; empty when there's no history.
+const recentItems = computed(() => {
+  if (search.value.trim()) return []
+  const byId = new Map(state.catalog.map((c) => [c.id, c]))
+  return recentIds()
+    .map((id) => byId.get(id))
+    .filter((c): c is CatalogItem => !!c)
+    .slice(0, 5)
+})
+
+// Every catalog pick funnels through here so the recents hook lives in the
+// picker layer, whichever screen opened the sheet.
+function pickItem(c: CatalogItem, variantId?: string) {
+  recordPick(c.id)
+  emit('pick', c, variantId)
+}
+
 function tap(c: CatalogItem) {
   if (c.variants?.length) open.value = open.value === c.id ? null : c.id
-  else emit('pick', c)
+  else pickItem(c)
+}
+
+function tapRecent(c: CatalogItem) {
+  if (c.variants?.length) openRecent.value = openRecent.value === c.id ? null : c.id
+  else pickItem(c)
 }
 </script>
 
@@ -35,6 +62,28 @@ function tap(c: CatalogItem) {
       <UInput v-model="search" class="w-full" type="search" size="xl" icon="i-lucide-search" placeholder="Search pricebook" />
       <div class="pills categories" style="margin:12px 0" role="group" aria-label="Category">
         <button v-for="c in cats" :key="c" :class="{ on: c === cat }" :aria-pressed="c === cat" @click="cat = c">{{ c }}</button>
+      </div>
+
+      <div v-if="recentItems.length" class="recents">
+        <p class="muted recents-head">Recently added</p>
+        <div class="list">
+          <template v-for="c in recentItems" :key="`recent-${c.id}`">
+            <button class="list-row" @click="tapRecent(c)">
+              <span class="grow">
+                <strong>{{ c.name }}</strong>
+                <div class="sub">{{ c.category }}<template v-if="c.variants?.length"> · {{ c.variants.length }} options</template></div>
+              </span>
+              <span v-if="showPrices" class="tabular price">{{ catalogPrice(c) }}</span>
+              <UIcon v-if="c.variants?.length" name="i-lucide-chevron-down" class="chev size-5" :class="{ flip: openRecent === c.id }" />
+            </button>
+            <div v-if="openRecent === c.id" class="variants">
+              <button v-for="v in c.variants" :key="v.id" class="variant" @click="pickItem(c, v.id)">
+                <span>{{ v.name }}</span>
+                <span v-if="showPrices" class="tabular">{{ money(v.price) }}</span>
+              </button>
+            </div>
+          </template>
+        </div>
       </div>
 
       <div class="list">
@@ -52,7 +101,7 @@ function tap(c: CatalogItem) {
             <UIcon v-if="c.variants?.length" name="i-lucide-chevron-down" class="chev size-5" :class="{ flip: open === c.id }" />
           </button>
           <div v-if="open === c.id" class="variants">
-            <button v-for="v in c.variants" :key="v.id" class="variant" @click="emit('pick', c, v.id)">
+            <button v-for="v in c.variants" :key="v.id" class="variant" @click="pickItem(c, v.id)">
               <span>{{ v.name }}</span>
               <span v-if="showPrices" class="tabular">{{ money(v.price) }}</span>
             </button>
@@ -82,4 +131,6 @@ function tap(c: CatalogItem) {
 .list-row .sub { white-space: normal; }
 .price, .chev, .variant > span:last-child { flex: 0 0 auto; }
 .variant { gap: 12px; }
+.recents { margin-bottom: 12px; }
+.recents-head { margin: 0 4px 8px; font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 </style>
