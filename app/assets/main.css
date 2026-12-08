@@ -17,6 +17,8 @@
   color-scheme: light;
 }
 html.update-shown { --topbar-safe: 0px; }
+/* SW update QA probe. Revert after QA #165. Unused custom property, no visual effect. */
+html { --sw-qa-probe: 0; }
 
 html { -webkit-text-size-adjust: 100%; }
 body {
