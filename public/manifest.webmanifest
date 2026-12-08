@@ -1,7 +1,7 @@
 {
-  "name": "Quote Master",
+  "name": "SquatchFlow",
   "short_name": "Quotes",
-  "description": "Fast good-better-best quotes for TrueSafe Garage Door Repair",
+  "description": "Fast good-better-best quotes for service companies",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

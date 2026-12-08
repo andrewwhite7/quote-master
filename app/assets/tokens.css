@@ -161,33 +161,33 @@
 }
 
 /* Dark mode (Settings › Appearance; per device, Light by default). Same roles,
- * dark values: page slate-950, cards slate-900, text slate-100. Accent colors
+ * dark values: page #0a101e, cards #1a2540, dividers #33415f (lifted slate-navy, issue #146), text slate-100. Accent colors
  * use their 400 shade, so text on a filled button is dark (on-* = slate-950).
  * Customer-facing pages (Present, shared quote, pay) stay light. */
 html.dark {
   color-scheme: dark;
   --md-sys-color-inverse-primary: var(--ui-color-primary-700);
-  --md-sys-color-on-primary: #020618;
+  --md-sys-color-on-primary: #0a101e;
   --md-sys-color-primary-container: var(--ui-color-primary-950);
   --md-sys-color-on-primary-container: var(--ui-color-primary-300);
 
-  --md-sys-color-secondary: var(--brand-link, #51a2ff);
-  --md-sys-color-on-secondary: #020618;
+  --md-sys-color-secondary: var(--brand-link, #7ba2cf);
+  --md-sys-color-on-secondary: #0a101e;
   --md-sys-color-secondary-container: var(--brand-link-soft, #162456);
   --md-sys-color-on-secondary-container: var(--brand-link-on-soft, #bedbff);
-  --info: #51a2ff;
+  --info: #8ec5ff;
   --info-soft: #162456;
 
-  --md-sys-color-surface: #0f172b;
-  --md-sys-color-surface-variant: #020618;
-  --md-sys-color-surface-container: #1d293d;
+  --md-sys-color-surface: #1a2540;
+  --md-sys-color-surface-variant: #0a101e;
+  --md-sys-color-surface-container: #26345a;
   --md-sys-color-surface-container-high: #314158;
   --md-sys-color-on-surface: #f1f5f9;
   --md-sys-color-on-surface-variant: #cad5e2;
   --md-sys-color-outline: #62748e;
-  --md-sys-color-outline-variant: #1d293d;
+  --md-sys-color-outline-variant: #33415f;
   --color-text-muted: #90a1b9;
-  --line-2: #1d293d;
+  --line-2: #33415f;
 
   --md-sys-color-success: #00d492;
   --md-sys-color-on-success: #020618;
