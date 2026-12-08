@@ -113,7 +113,7 @@ async function confirmAgain() {
         <UButton variant="ghost" size="lg" icon="i-lucide-ellipsis" aria-label="More" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true" />
       </div>
     </header>
-    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px)">
+    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))">
       <!-- Status: where the job is, and the next step -->
       <div class="card status-card">
         <div class="row">

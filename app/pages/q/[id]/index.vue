@@ -422,7 +422,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </div>
     </header>
 
-    <div class="page" style="padding-bottom:calc(var(--actionbar-h, calc(var(--safe-bottom) + 96px)) + 24px)">
+    <div class="page" style="padding-bottom:calc(var(--actionbar-h, calc(var(--safe-bottom) + 96px)) + 24px + var(--syncchip-h, 0px))">
       <!-- Status is shown, not a control: the stepper says where the quote is,
            and only the moves that make sense now are offered as buttons. -->
       <section class="status-card" aria-label="Quote status">
@@ -655,7 +655,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 
     <CustomerPicker v-if="pickingCustomer" @pick="chooseCustomer" @new="newCustomerForQuote" @close="pickingCustomer = false" />
     <CatalogPicker v-if="addingExtra" title="Add optional extra" :allow-custom="can.manage" @pick="addExtra" @close="addingExtra = false" />
-    <div v-if="toast" class="toast" style="bottom:calc(var(--safe-bottom) + 100px)">{{ toast }}</div>
+    <div v-if="toast" class="toast" style="bottom:calc(var(--safe-bottom) + 100px + var(--syncchip-h, 0px))">{{ toast }}</div>
   </div>
   <div v-else class="page empty"><h2>Quote not found</h2><NuxtLink to="/quotes" class="btn" style="margin-top:12px">Back to quotes</NuxtLink></div>
 </template>
