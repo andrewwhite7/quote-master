@@ -330,6 +330,9 @@ export interface Invoice {
   stripe?: { sessionId: string, paymentIntentId: string | null, eventId: string }
   /** Card payments that came in after it was already paid (refund one in Stripe). */
   stripeDuplicates?: Array<{ sessionId: string, paymentIntentId: string | null, amount: number, at: string }>
+  /** When the pay link was last emailed, shared or copied, and how. Stored in the invoice data, so no migration. */
+  lastSentAt?: string
+  lastSentVia?: 'email' | 'shared' | 'copied'
 }
 
 // ---------------------------------------------------------------- equipment
