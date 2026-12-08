@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Invoice, Payment } from '../../app/utils/types'
+import { money } from '../../app/utils/helpers'
 import {
-  applyPayment, balanceOf, depositAmountFor, depositDue, isPaid, mergePayments,
+  applyPayment, balanceOf, customerMethodPhrase, customerPayState, depositAmountFor, depositDue, isPaid, mergePayments,
   paidInMonth, paidTotal, paymentProblem, paymentsOf, statusOf, unpaidTotals,
 } from '../../app/utils/payments'
 
@@ -84,6 +85,104 @@ describe('money collected and owed', () => {
     const a = inv(1000, { status: 'partial', payments: [p(400, '2026-12-02T10:00:00', 'a')] })
     const b = applyPayment(inv(500, { id: 'inv2' }), p(500, '2026-12-03T10:00:00', 'b'))
     expect(unpaidTotals([a, b])).toEqual({ total: 600, count: 1 })
+  })
+})
+
+describe('customer pay page, from the payments', () => {
+  const pay = (amount: number, method: string, at: string) => ({ amount, method, at })
+
+  it('marks paid in full from the sum, including a deposit plus the rest', () => {
+    const s = customerPayState(1149, [
+      pay(500, 'cash', '2026-12-01T12:00:00Z'),
+      pay(649, 'card', '2026-12-02T15:00:00Z'),
+    ])
+    expect(s.status).toBe('paid')
+    expect(s.paid).toBe(1149)
+    expect(s.balance).toBe(0)
+    expect(s.stillDue).toBeNull()
+    expect(s.paidSoFar).toBeNull()
+    expect(s.method).toBe('Cash and card')
+    expect(s.paidAt).toBe('2026-12-02T15:00:00Z')
+  })
+
+  it('sums cents without float drift', () => {
+    const s = customerPayState(20.3, [pay(10.1, 'check', '2026-12-01T12:00:00Z'), pay(10.2, 'check', '2026-12-01T13:00:00Z')])
+    expect(s.paid).toBe(20.3)
+    expect(s.balance).toBe(0)
+    expect(s.status).toBe('paid')
+    expect(s.method).toBe('Check')
+  })
+
+  it('leads with the amount still due while a balance remains', () => {
+    const s = customerPayState(1000, [pay(400, 'cash', '2026-12-01T12:00:00Z')])
+    expect(s.status).toBe('partial')
+    expect(s.paid).toBe(400)
+    expect(s.balance).toBe(600)
+    expect(s.stillDue).toBe(money(600))
+    expect(s.paidSoFar).toBe(`Paid so far ${money(400)}`)
+    expect(s.method).toBeNull()
+  })
+
+  it('keeps a one-cent balance as part paid', () => {
+    const s = customerPayState(100, [pay(99.99, 'card', '2026-12-01T12:00:00Z')])
+    expect(s.status).toBe('partial')
+    expect(s.paid).toBe(99.99)
+    expect(s.balance).toBe(0.01)
+    expect(s.stillDue).toBe(money(0.01))
+    expect(s.paidSoFar).toBe(`Paid so far ${money(99.99)}`)
+  })
+
+  it('is unpaid when nothing has been paid, whatever a status flag might say', () => {
+    const s = customerPayState(1149, [])
+    expect(s.status).toBe('unpaid')
+    expect(s.paid).toBe(0)
+    expect(s.balance).toBe(1149)
+    expect(s.stillDue).toBeNull()
+    expect(s.paidSoFar).toBeNull()
+  })
+
+  it('reads an old invoice that only stored one payment', () => {
+    const old = inv(1149, { status: 'unpaid', payment: p(1149, '2026-12-01T12:00:00Z', 'x', { method: 'check' }) })
+    const s = customerPayState(old.total, paymentsOf(old))
+    expect(s.status).toBe('paid')
+    expect(s.paid).toBe(1149)
+    expect(s.method).toBe('Check')
+  })
+
+  it('never names a payment provider', () => {
+    for (const method of ['zelle', 'Zelle', 'venmo', 'Venmo', 'stripe', 'Stripe', 'PayPal', 'card processor']) {
+      const s = customerPayState(80, [pay(80, method, '2026-12-01T12:00:00Z')])
+      expect(s.method).toBe('Paid online')
+      expect(s.method?.toLowerCase()).not.toContain(method.toLowerCase().split(' ')[0])
+    }
+    expect(customerMethodPhrase(['card'])).toBe('Card')
+    expect(customerMethodPhrase(['CASH'])).toBe('Cash')
+    expect(customerMethodPhrase(['card', 'check', 'venmo'])).toBe('Card, check and online')
+    expect(customerPayState(80, [pay(40, 'card', '2026-12-01T12:00:00Z'), pay(40, 'venmo', '2026-12-02T12:00:00Z')]).method).toBe('Card and online')
+    expect(customerPayState(80, [pay(40, 'cash', '2026-12-01T12:00:00Z'), pay(40, '', '2026-12-02T12:00:00Z')]).method).toBe('Cash')
+  })
+
+  it('shows two digits for cents and none for whole dollars', () => {
+    expect(money(143.5)).toBe('$143.50')
+    expect(money(143.5)).toBe(money(143.50))
+    expect(money(187.25)).toBe('$187.25')
+    expect(money(0.1)).toBe('$0.10')
+    expect(money(799)).toBe('$799')
+    expect(money(1149)).toBe('$1,149')
+    const s = customerPayState(200, [pay(50.5, 'cash', '2026-12-01T12:00:00Z')])
+    expect(s.paid).toBe(50.5)
+    expect(s.balance).toBe(149.5)
+    expect(s.stillDue).toBe('$149.50')
+    expect(s.paidSoFar).toBe('Paid so far $50.50')
+  })
+
+  it('drops a blank method and hides the row when every method is blank', () => {
+    expect(customerMethodPhrase([undefined, null, '', '   '])).toBeNull()
+    expect(customerMethodPhrase(['card', null, '  '])).toBe('Card')
+    const s = customerPayState(80, [{ amount: 80, at: '2026-12-01T12:00:00Z' }])
+    expect(s.status).toBe('paid')
+    expect(s.paid).toBe(80)
+    expect(s.method).toBeNull()
   })
 })
 

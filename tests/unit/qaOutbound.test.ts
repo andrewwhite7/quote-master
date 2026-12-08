@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { emailLogType, noteQaDelivery, planOutboundEmail, sendEmail } from '../../server/utils/email'
+import { emailLogType, noteQaDelivery, planOutboundEmail, sendEmail, usd } from '../../server/utils/email'
 import { qaSandboxChargeRefusal, stripeEnabled, stripeTestMode } from '../../server/utils/stripe'
 
 const ORG = '11111111-1111-4111-8111-111111111111'
@@ -147,5 +147,12 @@ describe('QA sandbox card payments', () => {
     expect(stripeTestMode()).toBe(false)
     vi.stubEnv('STRIPE_SECRET_KEY', 'rk_live_unit_test')
     expect(stripeEnabled()).toBe(false)
+  })
+})
+
+describe('customer email amounts', () => {
+  it('shows two digits for cents and none for a whole dollar', () => {
+    expect(usd(143.5)).toBe('$143.50')
+    expect(usd(1149)).toBe('$1,149')
   })
 })

@@ -55,8 +55,13 @@ export function catalogPrice(c: CatalogItem) {
   return lo === hi ? money(lo) : `${money(lo)} - ${money(hi)}`
 }
 
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 0 })
-export const money = (n: number) => usd.format(Math.round(n * 100) / 100)
+const usdWhole = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0, minimumFractionDigits: 0 })
+const usdCents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 2 })
+/** Whole dollars stay "$799". Any cents show two digits, so $143.50 is never "$143.5". */
+export const money = (n: number) => {
+  const cents = Math.round((Number(n) || 0) * 100)
+  return (Math.abs(cents) % 100 === 0 ? usdWhole : usdCents).format(cents / 100)
+}
 
 export const itemsTotal = (items: Pick<LineItem, 'qty' | 'price'>[]) =>
   items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0)

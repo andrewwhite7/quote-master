@@ -87,6 +87,78 @@ export function unpaidTotals(invoices: Invoice[]) {
   return { total: round2(sumMoney(open.map(balanceOf))), count: open.length }
 }
 
+const usdWhole = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0, minimumFractionDigits: 0 })
+const usdCents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 2 })
+/** Same rule as money(): whole dollars have no cents; any cents use two digits. */
+const formatMoney = (n: number) => {
+  const cents = Math.round(round2(n) * 100)
+  return (Math.abs(cents) % 100 === 0 ? usdWhole : usdCents).format(cents / 100)
+}
+
+/** Card, cash, check, or online. A blank method is dropped, so it cannot throw. */
+function methodKind(method?: string | null): 'card' | 'cash' | 'check' | 'online' | null {
+  const key = (method ?? '').trim().toLowerCase()
+  if (!key) return null
+  if (key === 'card' || key === 'cash' || key === 'check') return key
+  return 'online'
+}
+
+/**
+ * What the customer reads for the methods used, oldest first, no repeats.
+ * "Paid online" only when that is the whole value. Inside a list it is "online".
+ * The first word is capitalized: "Card", "Cash and online", "Card, check and online".
+ * Null when every method is blank, so the receipt can hide the row.
+ */
+export function customerMethodPhrase(methods: Array<string | null | undefined>): string | null {
+  const kinds: Array<'card' | 'cash' | 'check' | 'online'> = []
+  for (const method of methods) {
+    const kind = methodKind(method)
+    if (kind && !kinds.includes(kind)) kinds.push(kind)
+  }
+  if (kinds.length === 0) return null
+  if (kinds.length === 1 && kinds[0] === 'online') return 'Paid online'
+  const words = kinds.map((k) => k as string)
+  words[0] = words[0]!.charAt(0).toUpperCase() + words[0]!.slice(1)
+  if (words.length === 1) return words[0]!
+  if (words.length === 2) return `${words[0]} and ${words[1]}`
+  return `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+}
+
+export interface CustomerPayment { amount: number, method?: string | null, at?: string }
+export interface CustomerPayState {
+  status: 'unpaid' | 'partial' | 'paid'
+  paid: number
+  balance: number
+  /** The amount still due, formatted, while a balance remains. */
+  stillDue: string | null
+  /** "Paid so far $X" while a balance remains. */
+  paidSoFar: string | null
+  /** Customer-facing method phrase once paid in full. Null when every method is blank. */
+  method: string | null
+  paidAt: string
+}
+
+/**
+ * Paid, part paid, or unpaid from the payments on the invoice. The stored
+ * status flag is not an input: the amounts decide.
+ */
+export function customerPayState(total: number, payments: CustomerPayment[]): CustomerPayState {
+  const ordered = [...payments].sort((a, b) => (a.at || '').localeCompare(b.at || ''))
+  const paid = sumMoney(ordered.map((p) => p.amount))
+  const due = round2(total)
+  const balance = Math.max(0, round2(due - paid))
+  const status: CustomerPayState['status'] = paid <= 0 ? 'unpaid' : paid >= due - 0.005 ? 'paid' : 'partial'
+  return {
+    status,
+    paid,
+    balance,
+    stillDue: status === 'partial' ? formatMoney(balance) : null,
+    paidSoFar: status === 'partial' ? `Paid so far ${formatMoney(paid)}` : null,
+    method: status === 'paid' ? customerMethodPhrase(ordered.map((p) => p.method)) : null,
+    paidAt: status === 'paid' ? (ordered.at(-1)?.at ?? '') : '',
+  }
+}
+
 /** Merge payment lists from two copies of an invoice without double-counting. */
 export function mergePayments(...lists: Payment[][]): Payment[] {
   const seen = new Map<string, Payment>()
