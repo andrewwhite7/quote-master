@@ -1,4 +1,4 @@
-# Quote Master
+# SquatchFlow
 
 Good / better / best quotes for TrueSafe Garage Door Repair. Nuxt 4 SPA, installable as a PWA on iPhone and iPad, deployed on Vercel.
 

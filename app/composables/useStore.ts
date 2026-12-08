@@ -963,7 +963,7 @@ export function useStore() {
   /** Restore a backup. Adds/replaces by id; never removes what's already there. */
   function importAll(json: string) {
     const d = JSON.parse(json)
-    if (d.app !== 'quote-master') throw new Error('Not a Quote Master backup file')
+    if (d.app !== 'quote-master') throw new Error('Not a SquatchFlow backup file')
     const mergeIn = <T extends { id: string }>(list: T[], incoming: T[] = []) => {
       for (const x of incoming) {
         const i = list.findIndex((y) => y.id === x.id)

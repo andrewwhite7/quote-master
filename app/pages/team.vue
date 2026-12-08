@@ -71,9 +71,9 @@ async function update(r: Row, patch: { role?: 'admin' | 'tech', active?: boolean
 
 async function shareLink(email: string) {
   const url = loginLink(email)
-  const text = `You've been added to ${me.orgName} in Quote Master. Open this, enter your email, and type the code we send you:`
+  const text = `You've been added to ${me.orgName} in SquatchFlow. Open this, enter your email, and type the code we send you:`
   if (navigator.share) {
-    try { await navigator.share({ title: 'Quote Master', text, url }) } catch { /* cancelled */ }
+    try { await navigator.share({ title: 'SquatchFlow', text, url }) } catch { /* cancelled */ }
   } else {
     await navigator.clipboard.writeText(`${text} ${url}`)
     alert('Copied. Paste it into a text to them.')
