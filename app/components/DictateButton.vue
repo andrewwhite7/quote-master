@@ -31,6 +31,8 @@ const session = Rec
   ? createDictation(Rec, {
       onText: (said) => { model.value = [model.value?.trim(), said].filter(Boolean).join(' ') },
       onListening: (on) => { listening.value = on },
+      // First-time mic prompt still open: don't call it "not responding".
+      permissionPending: async () => (await permission()) === 'prompt',
       onProblem: (kind, error) => {
         if (kind === 'error') void explain(error)
         else if (kind === 'start') problem.value = 'Dictation couldn’t start. Try again.'
