@@ -24,6 +24,12 @@ function addVariant() {
 }
 const valid = computed(() => d.name.trim() && d.category.trim() && (!hasVariants.value || d.variants!.every((v) => v.name.trim())))
 
+/** The structured term the warranty register records when this item is sold. */
+const termChoice = computed({
+  get: () => (d.warrantyMonths === undefined ? '' : d.warrantyMonths === null ? 'lifetime' : String(d.warrantyMonths)),
+  set: (v: string) => { d.warrantyMonths = v === '' ? undefined : v === 'lifetime' ? null : Number(v) },
+})
+
 function save() {
   if (hasVariants.value) {
     // Base price = cheapest variant, so lists and sorting still make sense.
@@ -57,9 +63,9 @@ function remove() {
     <div class="sheet">
       <div class="grab" />
       <div class="sheet-head">
-        <button class="btn ghost sm" style="padding-left:0" @click="emit('close')">Cancel</button>
+        <UButton color="neutral" variant="ghost" size="xl" class="min-h-11" style="padding-left:0" @click="emit('close')">Cancel</UButton>
         <h2 style="text-align:center">{{ isNew ? 'New item' : 'Edit item' }}</h2>
-        <button v-if="can.manage" class="btn primary sm" :disabled="!valid" @click="save">Save</button>
+        <UButton v-if="can.manage" size="xl" class="min-h-11" :disabled="!valid" @click="save">Save</UButton>
         <span v-else style="width:60px" />
       </div>
 
@@ -78,11 +84,24 @@ function remove() {
           <span>Warranty (optional)</span>
           <input v-model="d.warranty" class="input" placeholder="e.g. 5-year spring warranty, 1-year labor">
         </label>
+        <label class="field">
+          <span>Warranty term (what the register records)</span>
+          <select v-model="termChoice" class="input">
+            <option value="">Not stated — recorded as no warranty</option>
+            <option value="0">No warranty</option>
+            <option value="12">1 year</option>
+            <option value="24">2 years</option>
+            <option value="36">3 years</option>
+            <option value="60">5 years</option>
+            <option value="120">10 years</option>
+            <option value="lifetime">Lifetime</option>
+          </select>
+        </label>
 
         <template v-if="!hasVariants">
           <div class="grid2 prices">
             <label class="field"><span>Price</span><div class="money-in"><span>$</span><input :value="d.price" class="input" inputmode="decimal" @input="d.price = num(($event.target as HTMLInputElement).value) ?? 0"></div></label>
-            <label class="field"><span>Your cost <em v-if="gm(d.price, d.cost) !== null" class="gm">{{ gm(d.price, d.cost) }}% GM</em></span><div class="money-in"><span>$</span><input :value="d.cost ?? ''" class="input" inputmode="decimal" placeholder="optional" @input="d.cost = num(($event.target as HTMLInputElement).value)"></div></label>
+            <label v-if="can.manage" class="field"><span>Your cost <em v-if="gm(d.price, d.cost) !== null" class="gm">{{ gm(d.price, d.cost) }}% GM</em></span><div class="money-in"><span>$</span><input :value="d.cost ?? ''" class="input" inputmode="decimal" placeholder="optional" @input="d.cost = num(($event.target as HTMLInputElement).value)"></div></label>
           </div>
         </template>
 
@@ -97,9 +116,9 @@ function remove() {
             <input v-model="v.name" class="input" placeholder="Option name, e.g. .225 x 2 x 30">
             <div class="v-nums">
               <div class="money-in"><span>$</span><input :value="v.price" class="input" inputmode="decimal" aria-label="Price" @input="v.price = num(($event.target as HTMLInputElement).value) ?? 0"></div>
-              <div class="money-in cost"><span>$</span><input :value="v.cost ?? ''" class="input" inputmode="decimal" placeholder="cost" aria-label="Cost" @input="v.cost = num(($event.target as HTMLInputElement).value)"></div>
-              <span class="gm-slot"><em v-if="gm(v.price, v.cost) !== null" class="gm">{{ gm(v.price, v.cost) }}%</em></span>
-              <button class="btn ghost icon danger" aria-label="Remove option" @click="d.variants!.splice(i, 1)">✕</button>
+              <div v-if="can.manage" class="money-in cost"><span>$</span><input :value="v.cost ?? ''" class="input" inputmode="decimal" placeholder="cost" aria-label="Cost" @input="v.cost = num(($event.target as HTMLInputElement).value)"></div>
+              <span v-if="can.manage" class="gm-slot"><em v-if="gm(v.price, v.cost) !== null" class="gm">{{ gm(v.price, v.cost) }}%</em></span>
+              <UButton color="error" variant="ghost" size="xl" class="min-h-11 min-w-11" icon="i-lucide-x" aria-label="Remove option" @click="d.variants!.splice(i, 1)" />
             </div>
           </div>
           <button class="btn soft block" @click="addVariant">+ Add {{ hasVariants ? 'another' : 'an' }} option</button>
@@ -118,8 +137,12 @@ function remove() {
 .variant { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); margin-bottom: 8px; }
 .variant .input { background: var(--color-surface); }
 .v-nums { display: flex; gap: 8px; align-items: center; }
-.v-nums .money-in { flex: 1; }
+.v-nums .money-in { flex: 1; min-width: 0; }
 .cost .input { color: var(--ink-2); }
 .gm-slot { width: 46px; text-align: center; }
 .gm-slot .gm { margin: 0; }
+@media (max-width: 560px) {
+  .v-nums { flex-wrap: wrap; }
+  .v-nums .money-in { flex: 1 1 110px; }
+}
 </style>

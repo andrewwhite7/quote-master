@@ -7,6 +7,7 @@ import { INVOICE_STATUS } from '~/utils/status'
 import { balanceOf, depositDue, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
+import { termLabel, warrantyIdForJob } from '~/utils/warranty'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
@@ -20,6 +21,17 @@ const toast = useAppToast()
 
 const inv = computed(() => can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined)
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
+/** The warranty record this invoice's job generated, and its one-line summary. */
+const warrantyRecord = computed(() => inv.value ? state.warranties.find((r) => r.id === warrantyIdForJob(inv.value!.jobId)) : undefined)
+const warrantySummary = computed(() => {
+  const r = warrantyRecord.value
+  if (!r) return ''
+  return r.components.filter((c) => !c.supersededAt).map((c) =>
+    c.coverage === 'none' ? `${c.label}: no warranty`
+    : c.coverage === 'manufacturer' ? `${c.label}: manufacturer`
+    : c.lifetime ? `${c.label}: lifetime`
+    : `${c.label}: ${termLabel(c.termMonths)}`).join(' · ')
+})
 const equipment = computed(() => inv.value?.equipmentId ? state.equipment.find((e) => e.id === inv.value!.equipmentId) : undefined)
 const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const payments = computed(() => inv.value ? paymentsOf(inv.value) : [])
@@ -91,12 +103,30 @@ async function getLink() {
   payUrl.value = r.url
   return r.url
 }
+/** Remember how and when the pay link went out (synced with the invoice). */
+function markSent(via: 'email' | 'shared' | 'copied') {
+  const now = new Date().toISOString()
+  inv.value!.lastSentAt = now
+  inv.value!.lastSentVia = via
+  inv.value!.updatedAt = now
+  void sync.run()
+}
+const SENT_VIA = { email: { label: 'Sent by email', icon: 'i-lucide-mail-check' }, shared: { label: 'Link shared', icon: 'i-lucide-share-2' }, copied: { label: 'Link copied', icon: 'i-lucide-clipboard-check' } } as const
+const sentInfo = computed(() => {
+  const i = inv.value
+  if (!i?.lastSentAt || !i.lastSentVia) return null
+  const d = new Date(i.lastSentAt)
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  const when = d.toLocaleString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' })
+  return { ...SENT_VIA[i.lastSentVia], when }
+})
 async function copyPayLink() {
   linkBusy.value = true
   try {
     const url = await getLink()
-    if (navigator.share) { try { await navigator.share({ title: `Invoice ${invoiceLabel(inv.value!.number)}`, url }) } catch { /* cancelled */ } }
-    else { await navigator.clipboard.writeText(url); toast.show('Pay link copied') }
+    if (navigator.share) {
+      try { await navigator.share({ title: `Invoice ${invoiceLabel(inv.value!.number)}`, url }); markSent('shared') } catch { /* cancelled: not sent */ }
+    } else { await navigator.clipboard.writeText(url); toast.show('Pay link copied'); markSent('copied') }
   } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
 }
 async function emailInvoice() {
@@ -105,6 +135,7 @@ async function emailInvoice() {
     await sync.run()
     const r = await api<{ to: string, url: string }>('/api/invoices/email', 'POST', { orgId: session.member!.orgId, invoiceId: inv.value!.id })
     payUrl.value = r.url
+    markSent('email')
     toast.show(`${inv.value!.status === 'paid' ? 'Receipt' : 'Invoice'} emailed to ${r.to}`)
   } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
 }
@@ -174,6 +205,13 @@ function pay() {
         <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" /><span>Paid twice: {{ inv.stripeDuplicates.length }} extra card payment{{ inv.stripeDuplicates.length > 1 ? 's' : '' }} came in through Stripe after this was already paid ({{ inv.stripeDuplicates.map((d) => money(d.amount)).join(', ') }}). Refund it in the Stripe dashboard.</span>
       </p>
 
+      <div v-if="warrantyRecord" class="list" style="margin-top:12px">
+        <NuxtLink :to="`/warranties/${warrantyRecord.id}`" class="list-row">
+          <span class="grow"><strong>Warranty</strong><div class="sub">{{ warrantySummary }}</div></span>
+          <span class="chev">›</span>
+        </NuxtLink>
+      </div>
+
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list">
         <div v-if="inv.deposit" class="list-row">
@@ -202,6 +240,11 @@ function pay() {
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
           <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'They can pay by card from it, no account' }}</div></span>
         </button>
+        <div class="list-row send-status" data-testid="send-status">
+          <span class="ico"><UIcon :name="sentInfo ? sentInfo.icon : 'i-lucide-circle-dashed'" class="size-5" /></span>
+          <span class="grow"><strong>{{ sentInfo ? `${sentInfo.label} · ${sentInfo.when}` : 'Not sent yet' }}</strong></span>
+          <span class="inv-state"><UIcon :name="INVOICE_STATUS[inv.status].icon" class="size-4" /> {{ inv.status === 'unpaid' ? 'Due' : INVOICE_STATUS[inv.status].label }}</span>
+        </div>
       </div>
       <div class="section-title">Items</div>
       <div class="list">
@@ -276,6 +319,9 @@ function pay() {
 </template>
 
 <style scoped>
+.send-status { min-height: 52px; }
+.send-status .grow { min-width: 0; font-size: 14px; }
+.inv-state { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 700; font-size: 13px; flex-shrink: 0; }
 .head { padding: 18px; margin-top: 4px; }
 .back-btn { padding-left: 4px; }
 .amount { font-size: var(--text-display); font-weight: 800; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; margin: 12px 0 6px; }

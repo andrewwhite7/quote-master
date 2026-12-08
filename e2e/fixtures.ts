@@ -1,11 +1,16 @@
 // Shared setup for every end-to-end test.
 //
-// - Each Playwright worker gets its OWN throwaway company with an owner
-//   account, signed in once and reused (storageState). Tests in different
-//   workers can't see each other's data, so everything runs in parallel.
-// - The company and its accounts are deleted when the worker finishes.
-// - Sign-in emails are never sent: the "send code" request is answered by the
-//   test, and the real code comes from Supabase's admin API.
+// Auth is once per worker, not once per test. Each worker gets its own
+// throwaway company on the dev project, signs in through the login screen,
+// and reuses that storageState. A single setup-project login would put every
+// parallel test on one company (Paid this month, quote numbers, and jobs
+// would race). Tests that sign in as someone else do that on purpose.
+// The company and its accounts are deleted when the worker finishes.
+// Sign-in emails are never sent: the "send code" request is answered by the
+// test, and the real code comes from Supabase's admin API.
+// The qa-login spec uses its own throwaway QA company and user per run, made
+// in e2e/qa-account.setup.ts. No test uses the shared QA Sandbox company.
+// Never production.
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { mkdirSync } from 'node:fs'
@@ -170,6 +175,19 @@ export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam:
 })
 
 export { expect }
+
+/**
+ * Keep reading `read` until `ms` has passed. Fails as soon as the value changes.
+ * Use this where a fixed sleep was only there to prove nothing else happened.
+ */
+export async function holds<T>(read: () => Promise<T>, expected: T, ms: number) {
+  const started = Date.now()
+  await expect.poll(async () => {
+    const got = await read()
+    if (got !== expected) return 'changed'
+    return Date.now() - started >= ms ? 'held' : 'waiting'
+  }, { timeout: ms + 5_000, intervals: [200] }).toBe('held')
+}
 
 // ------------------------------------------------------------------ helpers
 

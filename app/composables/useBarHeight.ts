@@ -5,6 +5,7 @@ import type { Ref } from 'vue'
  * on <html>, so pages can leave exactly that much room under their content
  * and nothing ends up hidden behind the bar. 0px when the bar is hidden
  * (e.g. the tab bar on iPad landscape) or gone.
+ * `--actionbar-h` is written by both MoneyBar and the quote Send/Present bar, which must never share a screen.
  */
 export function useBarHeight(el: Ref<HTMLElement | null | undefined>, name: string) {
   const set = (px: number) => document.documentElement.style.setProperty(name, `${px}px`)

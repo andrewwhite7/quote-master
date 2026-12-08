@@ -67,7 +67,7 @@ function server(rows: Map<string, Row>, uploads: Record<string, unknown>[][]) {
 function state(quotes: unknown[]): SyncState {
   return {
     quotes, activity: {}, customers: [], catalog: [], templates: [],
-    jobs: [], invoices: [], equipment: [], photos: [],
+    jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
     settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
   } as unknown as SyncState
 }

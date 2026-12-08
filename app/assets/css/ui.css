@@ -60,7 +60,7 @@
 
 /* Status colors: Nuxt UI uses shade 500 for status text and icons in light
    mode, which is too faint on white for amber and green. Light mode uses 700,
-   dark mode keeps 400. tests/unit/brand.test.ts checks both.
+   dark mode uses 300 (icon + word, no tint). tests/unit/brand.test.ts checks both.
    (html:root / html .dark outrank Nuxt UI's generated :root / .dark rules.) */
 html:root, html .light {
   --ui-success: var(--ui-color-success-700);
@@ -69,8 +69,8 @@ html:root, html .light {
   --ui-error: var(--ui-color-error-700);
 }
 html.dark, html .dark {
-  --ui-success: var(--ui-color-success-400);
-  --ui-info: var(--ui-color-info-400);
-  --ui-warning: var(--ui-color-warning-400);
-  --ui-error: var(--ui-color-error-400);
+  --ui-success: var(--ui-color-success-300);
+  --ui-info: var(--ui-color-info-300);
+  --ui-warning: var(--ui-color-warning-300);
+  --ui-error: var(--ui-color-error-300);
 }

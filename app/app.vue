@@ -2,16 +2,26 @@
   <OtherTab v-if="otherTab" />
   <UApp v-else :toaster="toaster">
     <UpdateBanner />
+    <SyncChip />
     <NuxtLayout>
-      <NuxtPage />
+      <NuxtPage :page-key="(route) => pageKeyFor(storeGen, route)" />
     </NuxtLayout>
   </UApp>
 </template>
 
 <script setup lang="ts">
+import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
-// Toasts sit just above whichever bottom bar is showing (the tab bar, or the
-// quote editor's Send / Present bar); both publish their height.
+import { syncNotice, storeGen } from '~/composables/useStore'
+const appToast = useAppToast()
+watch(syncNotice, (message) => {
+  if (!message) return
+  appToast.show(message)
+  syncNotice.value = ''
+})
+// Toasts sit just above whichever bottom bar is showing. The tab bar publishes
+// --tabbar-h. The quote editor's Send / Present bar and the job / invoice
+// money bar each publish --actionbar-h (only one of those is on screen).
 const toaster = {
   position: 'bottom-center' as const,
   ui: { viewport: 'bottom-[calc(var(--tabbar-h,0px)+var(--actionbar-h,0px)+16px)]' },

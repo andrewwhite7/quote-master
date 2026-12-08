@@ -88,7 +88,7 @@ describe('hide and resume', () => {
     const state = {
       quotes: [{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z' }],
       activity: {}, customers: [], catalog: [], templates: [],
-      jobs: [], invoices: [], equipment: [], photos: [],
+      jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
       settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
     } as unknown as SyncState
     const sync = new Sync(db(pushes, pulls), 'org', true, state, 'qm.cycle.sync', () => {}, () => {}, writable)
@@ -159,7 +159,7 @@ describe('hide and resume', () => {
     const state = {
       quotes: [{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z' }],
       activity: {}, customers: [], catalog: [], templates: [],
-      jobs: [], invoices: [], equipment: [], photos: [],
+      jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
       settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
     } as unknown as SyncState
     const flush = () => {

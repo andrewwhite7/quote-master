@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Quote, QuoteStatus } from '~/utils/types'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
-import { isExpired } from '~/utils/expiry'
+import { showsExpiredBadge } from '~/utils/expiry'
 import { QUOTE_STATUS } from '~/utils/status'
 
 const { state, newQuote, deleteQuote } = useStore()
@@ -48,7 +48,7 @@ function range(q: Quote) {
   return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
 }
 // Sent or draft past its valid-until date shows as Expired (same rule as the editor).
-const badge = (q: Quote) => !q.approval && (q.status === 'draft' || q.status === 'sent') && isExpired(q.createdAt, state.settings.validDays)
+const badge = (q: Quote) => showsExpiredBadge(q, state.settings.validDays)
   ? QUOTE_STATUS.expired : QUOTE_STATUS[q.status]
 const counts = computed(() => {
   const c: Record<string, number> = { all: state.quotes.length }

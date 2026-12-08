@@ -6,6 +6,7 @@ import { cloneOption, customerQuoteTitle, markAddedBy, money, optionTotal, uid }
 import { encodeQuote, toShared } from '~/utils/share'
 import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
+import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
@@ -479,8 +480,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <div class="card pad grid2">
         <label class="field name-field">
           <span>Name</span>
-          <input v-model="q.customer.name" class="input" autocomplete="off" autocapitalize="words" maxlength="120" placeholder="Jane Smith" @focus="nameFocused = true" @blur="blurName">
-          <small v-if="q.customer.name.length >= 100" class="name-limit" role="status">{{ q.customer.name.length }}/120 characters</small>
+          <input v-model="q.customer.name" class="input" autocomplete="off" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith" @focus="nameFocused = true" @blur="blurName">
+          <small v-if="q.customer.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ q.customer.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small>
           <div v-if="suggestions.length" class="suggest">
             <div class="suggest-h">Saved customers</div>
             <button v-for="c in suggestions" :key="c.id" type="button" class="suggest-row" @mousedown.prevent @click="chooseCustomer(c)">
@@ -719,6 +720,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .ico { width: 36px; height: 36px; border-radius: var(--qm-radius-md); background: var(--bg); color: var(--ui-primary); display: grid; place-items: center; }
 .chev { color: var(--ink-3); }
 .topbar .back { padding-left: 0; padding-right: 8px; gap: 2px; }
+.topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
 /* At 375 the title was ellipsized beside Save and More (phone layout test). */
 @media (max-width: 420px) {
   .more-word { display: none; }

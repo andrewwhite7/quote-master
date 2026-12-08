@@ -33,6 +33,9 @@ function walk(dir) {
     const rel = relative(root, path).split(sep).join('/')
     // Build markers and the update check must always come from the network.
     if (rel === 'version.json' || rel === 'precache-manifest.json') continue
+    // The worker script is registered with ?v=<build> and must not be answered
+    // from this cache under the bare URL.
+    if (rel === 'sw.js' || rel === 'sw-strategy.js') continue
     if (rel.startsWith('_nuxt/builds/')) continue
     if (/\.(?:js|css|webmanifest|svg|png|jpg|jpeg|webp|woff2?)$/i.test(rel)) assets.add(`/${rel}`)
   }
