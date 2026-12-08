@@ -114,12 +114,55 @@ describe('merge base survives an app restart', () => {
     expect((restarted.quotes[0] as unknown as { note: string }).note).toBe('from B')
   })
 
-  it('a log written before bases existed still loads', () => {
+  it('a clean pulled quote has no saved base; an unuploaded edit does', async () => {
     install()
+    vi.useFakeTimers()
+    const rows = new Map<string, Row>()
+    rows.set('q1', { id: 'q1', data: { id: 'q1', phone: '111' }, deleted: false, updated_at: new Date().toISOString(), rev: 1, number: 1 })
+    const a = state([])
+    open(server(rows, []), a)
+    await current!.run()
+    expect(a.quotes).toHaveLength(1)
+    expect(JSON.parse(mem.get('qm.z.sync')!).base?.quotes?.q1).toBeUndefined()
+
+    ;(a.quotes[0] as unknown as { phone: string }).phone = '222'
+    current!.changed()
+    expect(JSON.parse(mem.get('qm.z.sync')!).base.quotes.q1).toBeTypeOf('string')
+  })
+
+  it('a full storage does not throw and keeps the edit pending', async () => {
+    install()
+    vi.useFakeTimers()
+    const rows = new Map<string, Row>()
+    rows.set('q1', { id: 'q1', data: { id: 'q1', phone: '111' }, deleted: false, updated_at: new Date().toISOString(), rev: 1, number: 1 })
+    const a = state([])
+    open(server(rows, []), a)
+    await current!.run()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: () => { throw new DOMException('full', 'QuotaExceededError') },
+      removeItem: (k: string) => { mem.delete(k) },
+      clear: () => mem.clear(), key: () => null, length: 0,
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    ;(a.quotes[0] as unknown as { phone: string }).phone = '222'
+    expect(() => current!.changed()).not.toThrow()
+    expect(current!.status.pending).toBe(1)
+  })
+
+  it('a log written before bases existed still loads and saves a base for a dirty record', async () => {
+    install()
+    vi.useFakeTimers()
+    const rows = new Map<string, Row>()
+    rows.set('q1', { id: 'q1', data: { id: 'q1', phone: '111' }, deleted: false, updated_at: new Date().toISOString(), rev: 1, number: 1 })
     mem.set('qm.z.sync', JSON.stringify({
       first: false, lastPull: {}, rev: { quotes: { q1: 1 } }, settings: '',
       synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} },
     }))
-    expect(() => open(server(new Map(), []), state([]))).not.toThrow()
+    // The local copy differs from anything synced, so it is a dirty record.
+    const s = state([{ id: 'q1', phone: '222' }])
+    open(server(rows, []), s)
+    await current!.run()
+    expect(JSON.parse(mem.get('qm.z.sync')!).base).toBeTypeOf('object')
   })
 })

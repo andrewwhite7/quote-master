@@ -306,6 +306,8 @@ export class Sync {
       if (this.meta.base?.[table]) delete this.meta.base[table]![id]
     },
   }
+  /** True after a log write failed, so the person is told once. */
+  private saveFailed = false
   private dropped: Array<{ name: string, deleted: boolean }> = []
   private timer: ReturnType<typeof setTimeout> | undefined
   /** Warranty ids the server refused during the table being uploaded now. */
@@ -1384,10 +1386,45 @@ export class Sync {
     // look like edits, so a reload uploads records this device never changed
     // (a customer's notes wiped by a quote sync). Callers must not write a
     // list without coming through here.
-    this.flush()
-    // stop() or a lost lock can land while flush() is writing. Check again
-    // immediately before the log, or a stale log lands under the new holder.
-    if (!this.logWritable()) return
-    localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
+    try {
+      this.flush()
+      // stop() or a lost lock can land while flush() is writing. Check again
+      // immediately before the log, or a stale log lands under the new holder.
+      if (!this.logWritable()) return
+      localStorage.setItem(this.metaKey, JSON.stringify({ ...this.meta, base: this.dirtyBases() }))
+      this.saveFailed = false
+    } catch (e) {
+      // Storage is full (QuotaExceededError) or blocked. Nothing here may
+      // throw into the caller: the edit stays in memory, still counts as
+      // pending, and uploads on the next run. The old log stays as it was, so
+      // a reload sees the edited lists as unsynced edits, never as deletions.
+      if (!this.saveFailed) {
+        this.saveFailed = true
+        this.notify("Your device is out of storage, so this change isn't saved on it yet. Keep the app open until it uploads.")
+      }
+      console.warn('sync log not saved', e)
+    }
+  }
+
+  /**
+   * Merge bases worth keeping across a restart: only records with edits that
+   * have not uploaded yet (and pending deletes). For a clean record mine
+   * equals base, so a merge takes the server copy anyway. All bases stay in
+   * memory; this only trims what is written to storage.
+   */
+  private dirtyBases(): Record<string, Record<string, string>> {
+    const out: Record<string, Record<string, string>> = {}
+    for (const [table, byId] of Object.entries(this.meta.base ?? {}) as Array<[Table, Record<string, string>]>) {
+      const synced = this.meta.synced[table]
+      if (!synced) continue
+      const local = new Map((this.list(table) as Item[]).map((x) => [x.id, x]))
+      for (const [id, json] of Object.entries(byId)) {
+        const x = local.get(id)
+        // Missing locally but still in synced: a delete waiting to upload.
+        const dirty = x ? synced[id] !== this.fpOf(x) : synced[id] !== undefined
+        if (dirty) (out[table] ??= {})[id] = json
+      }
+    }
+    return out
   }
 }
