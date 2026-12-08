@@ -36,7 +36,7 @@ Gates the coordinator never crosses:
 - Never merges or pushes to `main`.
 - Never adds `status:approved` or removes `needs:andrew`.
 - No production migrations, no pricing changes, no secrets in the repo.
-- QA only in the QA Sandbox company on https://dev.squatchflow.com.
+- QA only in the QA Sandbox company. The dev site is https://dev.squatchflow.com. A pull request that claimed a QA slot is tested on that slot's host (see Stable QA hosts). Never https://app.squatchflow.com.
 
 Disagreeing with a coordinator call: comment on the issue and add `needs:andrew`. Andrew decides.
 
@@ -129,12 +129,33 @@ Copy the values from the dev project only (Supabase dashboard → quote-master-d
 
 Add them under the repo's Settings → Secrets and variables → Actions. The same names are already in the Vercel development environment. Do not copy them from production.
 
+## Stable QA hosts
+
+QA Bot and QA Bot 2 test a pull request on a hostname that does not change when a new commit is pushed. The workflow is `.github/workflows/qa-alias.yml`. It points the host at that pull request's READY Vercel preview.
+
+| Label | Host | Who |
+| --- | --- | --- |
+| `qa-slot:qa` | https://qa.squatchflow.com | QA Bot |
+| `qa-slot:qa2` | https://qa2.squatchflow.com | QA Bot 2 |
+
+Add the label to the pull request. The workflow waits for the preview of the current head (up to 15 minutes) and aliases it. A comment signed `— qa-alias bot` names the host and the full commit. A later push to that pull request points the same host at the new preview.
+
+One open pull request holds a slot. Adding the label removes it from any other open pull request. Removing the label, or closing the pull request, leaves the alias where it is. The host keeps serving the last preview until another pull request claims the slot.
+
+The password-manager vault for QA login only needs these two hosts. Preview URLs change on every push. These do not.
+
+The host serves a Preview deployment, which uses the dev Supabase project. Stay in the QA Sandbox company. Never use https://app.squatchflow.com.
+
+Google sign-in returns to `https://<host>/confirm`. That redirect has to be allowed on the **dev** Supabase project (`cotooydvktvngmtwahmg`, quote-master-dev): Authentication → URL Configuration → Redirect URLs, add `https://qa.squatchflow.com/**` and `https://qa2.squatchflow.com/**`. Do not add them to the production project, and do not change the Site URL. The QA passphrase sign-in finishes on `/confirm` on the same host and does not depend on that allow list. This workflow does not change Supabase.
+
+The workflow creates the two labels if they are missing. They can also be created once from the Actions tab: QA alias → Run workflow.
+
 ## Hard gates
 
 These are non-negotiable:
 
 - Nothing reaches `main` or production without a Muse QA pass plus Andrew's OK. Each one names the head SHA it covered. New commits after that SHA void both. The OK no longer counts, and the issue goes back to `status:in-review`. Agents still never add `status:approved`.
-- All testing in the QA Sandbox company only, on https://dev.squatchflow.com. Never https://app.squatchflow.com. Nothing goes to real customers.
+- All testing in the QA Sandbox company only. The dev site is https://dev.squatchflow.com. A pull request that claimed a QA slot is tested on that slot's host (see Stable QA hosts). Never https://app.squatchflow.com. Nothing goes to real customers.
 - Migrations shown before running, dev first. Agents never apply migrations to production. Prod only on Andrew's say-so.
 - Never commit keys/secrets.
 - Pricing or plan changes need Andrew's OK.

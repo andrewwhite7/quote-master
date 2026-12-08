@@ -1,0 +1,110 @@
+# Point a stable QA hostname at one pull request's Vercel preview.
+#
+# QA Bot claims qa.squatchflow.com with the label qa-slot:qa.
+# QA Bot 2 claims qa2.squatchflow.com with the label qa-slot:qa2.
+# One open pull request holds a slot. Adding the label removes it from any
+# other open pull request. Removing the label or closing the pull request
+# does not run this workflow, and the alias stays where it is.
+#
+# pull_request runs the workflow from the pull request. The job does not run
+# for a fork: head and base must both be andrewwhite7/quote-master, and the
+# script checks that again before it reads a deployment. Fork pull requests
+# do not receive this token.
+#
+# Vercel currently reports a finished preview as a commit status named
+# "Vercel", not as a GitHub Deployment. `status` covers that. `deployment_status`
+# covers a Preview deployment if GitHub Deployments are turned on later.
+# Both of those events run the workflow file from the default branch (main).
+# Until this file is on main, a new push is handled by pull_request
+# synchronize, which polls until the preview is READY.
+#
+# VERCEL_TOKEN is passed only as an environment variable. The step does not
+# print it, and the alias call is the Vercel REST API (Authorization header),
+# not a CLI argument.
+
+name: QA alias
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize]
+  deployment_status:
+  status:
+
+# A new claim or push for the same slot replaces a poll that is still waiting.
+# qa and qa2 use different groups, so one slot does not cancel the other.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && format('qa-alias-{0}', github.event.label.name) || github.event_name == 'pull_request' && format('qa-alias-pr-{0}', github.event.pull_request.number) || github.event_name == 'deployment_status' && format('qa-alias-{0}', github.event.deployment.sha) || github.event_name == 'status' && format('qa-alias-{0}', github.event.sha) || 'qa-alias-labels' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  deployments: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  alias:
+    name: Point QA host at preview
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.base.repo.full_name == github.repository &&
+        (
+          (
+            github.event.action == 'labeled' &&
+            (github.event.label.name == 'qa-slot:qa' || github.event.label.name == 'qa-slot:qa2')
+          ) ||
+          (
+            github.event.action == 'synchronize' &&
+            (
+              contains(github.event.pull_request.labels.*.name, 'qa-slot:qa') ||
+              contains(github.event.pull_request.labels.*.name, 'qa-slot:qa2')
+            )
+          )
+        )
+      ) ||
+      (
+        github.event_name == 'deployment_status' &&
+        github.event.deployment_status.state == 'success' &&
+        (github.event.deployment.environment == 'Preview' || github.event.deployment.environment == 'preview')
+      ) ||
+      (
+        github.event_name == 'status' &&
+        github.event.state == 'success' &&
+        github.event.context == 'Vercel'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Alias the QA slot
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          LABEL_NAME: ${{ github.event.label.name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          DEPLOYMENT_SHA: ${{ github.event.deployment.sha }}
+          DEPLOYMENT_ENVIRONMENT: ${{ github.event.deployment.environment }}
+          DEPLOYMENT_STATE: ${{ github.event.deployment_status.state }}
+          DEPLOYMENT_REPO_URL: ${{ github.event.deployment.repository_url }}
+          STATUS_SHA: ${{ github.event.sha }}
+          STATUS_CONTEXT: ${{ github.event.context }}
+          STATUS_STATE: ${{ github.event.state }}
+        run: node .github/scripts/qa-alias.mjs
