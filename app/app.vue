@@ -2,6 +2,7 @@
   <OtherTab v-if="otherTab" />
   <UApp v-else :toaster="toaster">
     <UpdateBanner />
+    <SyncChip />
     <NuxtLayout>
       <NuxtPage :page-key="(route) => pageKeyFor(storeGen, route)" />
     </NuxtLayout>

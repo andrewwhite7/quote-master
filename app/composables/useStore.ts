@@ -141,6 +141,12 @@ const confirmed = ref(true)
 export const syncNotice = ref('')
 /** Bumped each time a new store state is built; app.vue keys the page on it. */
 export const storeGen = ref(0)
+/**
+ * The live sync engine, or null before sign-in / after sign-out. For app
+ * chrome that renders outside pages (SyncChip in app.vue), where useStore()
+ * would throw because no page has set the store up yet.
+ */
+export function currentSync(): Sync | null { return sync }
 // Suspected (not confirmed): two Sync instances can start on one reload (role
 // change) and both report the same dropped copy; show it once. The cause is
 // unverified, so this dedupes the symptom rather than fixing it.
