@@ -162,7 +162,45 @@ describe('merge base survives an app restart', () => {
     // The local copy differs from anything synced, so it is a dirty record.
     const s = state([{ id: 'q1', phone: '222' }])
     open(server(rows, []), s)
+    // Loaded state: the old log has no base, and the dirty record has none to rebuild.
+    expect(current!.status.pending).toBe(1)
+    current!.changed()
+    // Saved before any upload, while q1 is still dirty. No stored base, so none is written.
+    expect(JSON.parse(mem.get('qm.z.sync')!).base).toEqual({})
     await current!.run()
     expect(JSON.parse(mem.get('qm.z.sync')!).base).toBeTypeOf('object')
+  })
+
+  it('a record that was clean at restart still merges when edited after it', async () => {
+    install()
+    vi.useFakeTimers()
+    const rows = new Map<string, Row>()
+    const uploads: Record<string, unknown>[][] = []
+    rows.set('q1', { id: 'q1', data: { id: 'q1', note: '', phone: '111' }, deleted: false, updated_at: new Date().toISOString(), rev: 1, number: 1 })
+    const db = server(rows, uploads)
+
+    // A pulls q1 and closes with it clean: no base is stored.
+    const a = state([])
+    open(db, a)
+    await current!.run()
+    current!.stop()
+    expect(JSON.parse(mem.get('qm.z.sync')!).base?.quotes?.q1).toBeUndefined()
+    const onDisk = JSON.parse(JSON.stringify(a.quotes))
+
+    // A reopens and edits q1 offline.
+    const restarted = state(onDisk)
+    open(db, restarted)
+    ;(restarted.quotes[0] as unknown as { phone: string }).phone = '222'
+
+    // B edits another field meanwhile.
+    const cur = rows.get('q1')!
+    rows.set('q1', { ...cur, data: { ...cur.data, note: 'from B' }, rev: 2, updated_at: new Date().toISOString() })
+
+    current!.changed()
+    await current!.run()
+
+    const final = rows.get('q1')!.data
+    expect(final.phone).toBe('222')
+    expect(final.note).toBe('from B')
   })
 })

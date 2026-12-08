@@ -343,6 +343,7 @@ export class Sync {
     }
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
+    this.rebuildBases()
     for (const table of ALL) this.remember(table)
     // Count before the first probe. Otherwise a reload with unsynced edits
     // reports nothing to upload until that probe finishes, and the chip stays
@@ -384,6 +385,27 @@ export class Sync {
     // sanitized copy: treat it like a tech-captured one.
     const base = this.meta.synced[table]?.[id]
     return !!local && !!this.meta.refresh?.includes(table) && base !== undefined && base !== this.fpOf(local)
+  }
+
+  /**
+   * Only dirty bases are written to storage (see dirtyBases), so after a
+   * restart a record that was clean has no base. Its local copy matches the
+   * last synced server copy, so that copy is its base: rebuild it here, or the
+   * first edit made now would merge with no base and overwrite another device.
+   * Tech-captured copies and tables awaiting a full refresh are not trusted.
+   */
+  private rebuildBases() {
+    for (const table of ALL) {
+      if (!hasRev(table) || this.meta.refresh?.includes(table)) continue
+      const revs = this.meta.rev?.[table]
+      if (!revs) continue
+      for (const x of this.list(table) as Item[]) {
+        if (revs[x.id] === undefined || this.bases.has(`${table}:${x.id}`)) continue
+        if (this.meta.synced[table][x.id] !== this.fpOf(x)) continue
+        if (this.isTechCaptured(table, x.id, x)) continue
+        this.bases.set(`${table}:${x.id}`, JSON.stringify(x))
+      }
+    }
   }
 
   /**
@@ -1256,10 +1278,8 @@ export class Sync {
     if (known && local) {
       const pulled = await this.pullOneWarranty(id)
       if (!this.gate()) return
+      // No fallback to a saved base: it can be days old.
       const office = pulled
-        ?? (this.bases.has(`warranties:${id}`)
-          ? { ...JSON.parse(this.bases.get(`warranties:${id}`)!) as WarrantyRecord, id }
-          : undefined)
       if (office) {
         const have = new Set((office.claims ?? []).map((c) => c.id))
         const extra = (local.claims ?? [])
