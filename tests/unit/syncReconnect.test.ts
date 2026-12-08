@@ -190,6 +190,112 @@ describe('reconnect resets retry backoff (#176)', () => {
     expect(syncChipFor(sync.status)).toBeNull()
   })
 
+  it('backs off a non-network error instead of retrying every 3s', async () => {
+    vi.useFakeTimers()
+    storage()
+    net.onLine = true
+    const fetches = { n: 0 }
+    const sync = open = new Sync({
+      from() {
+        fetches.n += 1
+        const b: Record<string, unknown> = {}
+        const self = () => b
+        for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'in', 'abortSignal', 'update', 'upsert']) b[m] = () => self()
+        b.single = () => Promise.resolve({ data: null, error: { message: 'permission denied' } })
+        b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
+          Promise.resolve({ data: null, error: { message: 'permission denied' } }).then(res, rej)
+        return b
+      },
+    } as unknown as SupabaseClient, 'org', true, state(), 'qm.err176', () => {}, () => {}, () => true)
+
+    await sync.run()
+    expect(sync.status.state).toBe('error')
+    expect(sync.status.pending).toBeGreaterThan(0)
+    const n0 = fetches.n
+    // Waits grow 3s, then 6s, then 12s. A 3s probe would have fired on each step.
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(fetches.n).toBe(n0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetches.n).toBeGreaterThan(n0)
+    const n1 = fetches.n
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(fetches.n).toBe(n1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(fetches.n).toBeGreaterThan(n1)
+    const n2 = fetches.n
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(fetches.n).toBe(n2)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(fetches.n).toBeGreaterThan(n2)
+  })
+
+  it('does not abort an upload already in flight when the connection comes back', async () => {
+    vi.useFakeTimers()
+    storage()
+    net.onLine = true
+    let phase: 'fail' | 'push' = 'fail'
+    let hung = false
+    let sawAbort = false
+    let upserts = 0
+    let releasePush: (v: unknown) => void = () => {}
+    let rejectHang: (e: unknown) => void = () => {}
+    const sync = open = new Sync({
+      from(table: string) {
+        const b: Record<string, unknown> = {}
+        const self = () => b
+        let writing = false
+        for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'in']) b[m] = () => self()
+        b.update = () => self()
+        b.upsert = () => {
+          writing = true
+          if (table === 'quotes') upserts += 1
+          return self()
+        }
+        b.abortSignal = (signal: AbortSignal) => {
+          signal.addEventListener('abort', () => {
+            sawAbort = true
+            rejectHang(new DOMException('The operation was aborted.', 'AbortError'))
+          })
+          return self()
+        }
+        b.single = () => phase === 'fail'
+          ? Promise.resolve({ data: null, error: { message: 'Failed to fetch' } })
+          : Promise.resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
+        b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => {
+          if (writing && table === 'quotes' && phase === 'push') {
+            hung = true
+            return new Promise((resolve, reject) => { releasePush = resolve; rejectHang = reject }).then(res, rej)
+          }
+          const body = writing && table === 'quotes'
+            ? { data: [{ id: 'q1', rev: 1 }], error: null }
+            : { data: [], error: null }
+          return Promise.resolve(body).then(res, rej)
+        }
+        return b
+      },
+    } as unknown as SupabaseClient, 'org', true, state(), 'qm.push176', () => {}, () => {}, () => true)
+
+    await sync.run()
+    expect(sync.status.state).toBe('offline')
+    phase = 'push'
+    const running = sync.run()
+    for (let i = 0; i < 30 && !hung; i++) await vi.advanceTimersByTimeAsync(0)
+    expect(hung).toBe(true)
+    expect(upserts).toBe(1)
+    const back = sync.noteOnline()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sawAbort).toBe(false)
+    expect(upserts).toBe(1)
+    releasePush({ data: [{ id: 'q1', rev: 1 }], error: null })
+    await vi.advanceTimersByTimeAsync(0)
+    await running
+    await back
+    expect(sawAbort).toBe(false)
+    expect(upserts).toBe(1)
+    expect(sync.status.state).toBe('idle')
+    expect(sync.status.pending).toBe(0)
+  })
+
   it('clears retrying when a scheduled retry fires after the write gate closes', async () => {
     vi.useFakeTimers()
     storage()

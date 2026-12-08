@@ -515,12 +515,14 @@ export class Sync {
     this.retryDelay = RETRY_BASE_MS
     clearTimeout(this.retryTimer)
     if (this.running) {
-      // The probe already in flight started while offline. Abort it so its
-      // failure cannot schedule the old long wait, then run again at once.
+      // A probe or pull still in flight started while offline. Abort it so
+      // its failure cannot schedule the old long wait, then run again at once.
+      // Leave a push alone. Rows may already be on the server, and cutting
+      // the upload off would send them again.
       this.runViaOnline = true
       this.again = true
       this.reconnectNow = true
-      if (!this.offlineAbort && (this.status.state === 'offline' || this.knownOffline())) {
+      if (!this.inPush && !this.offlineAbort && (this.status.state === 'offline' || this.knownOffline())) {
         this.offlineAbort = true
         const current = this.ac
         this.ac = new AbortController()
@@ -655,6 +657,7 @@ export class Sync {
       try {
         do {
           this.again = false
+          this.inPush = false
           if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.pending = this.countDirty()
           if (typeof navigator !== 'undefined' && navigator.onLine === false && !this.probeDespiteOffline) {
@@ -712,6 +715,7 @@ export class Sync {
         this.froze = false
         this.probeDespiteOffline = false
         this.runViaOnline = false
+        this.inPush = false
         if (!this.stopped && !this.pausing) this.scheduleRetry()
       }
     }
@@ -731,6 +735,8 @@ export class Sync {
    * online event is how we find out the network is back (#176).
    */
   private probeDespiteOffline = false
+  /** True once this run has entered push. noteOnline does not abort an upload. */
+  private inPush = false
   private onOnline = () => { void this.noteOnline() }
   private onlineListening = false
   /**
@@ -738,11 +744,12 @@ export class Sync {
    * (3s, 6s, 12s … up to 1 min) instead of waiting for the next "online"
    * event, which phones don't always send when signal comes back.
    *
-   * While the browser still says online, stay on the 3s probe. DevTools
-   * "Offline" and some phones leave navigator.onLine true and never fire
-   * "online" when the network returns (#170), so a grown wait is how the
-   * chip sat on "Offline · N to upload" (#176). A real offline
-   * (navigator.onLine false) still backs off. noteOnline() drops that wait.
+   * A network failure while the browser still says online stays on the 3s
+   * probe. DevTools "Offline" and some phones leave navigator.onLine true
+   * and never fire "online" when the network returns (#170). A real offline
+   * (navigator.onLine false) still backs off, and noteOnline() drops that
+   * wait. A server error (state 'error') backs off too: retrying it every
+   * 3s would not fix an RLS denial or a 500.
    */
   private scheduleRetry() {
     clearTimeout(this.retryTimer)
@@ -767,9 +774,10 @@ export class Sync {
     // so the chip does not sit on "N to upload".
     if (this.status.state === 'idle') { this.retryDelay = RETRY_BASE_MS; return }
     const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false
-    const delay = immediate ? 0 : (browserOnline ? RETRY_BASE_MS : this.retryDelay)
+    const shortProbe = browserOnline && this.status.state === 'offline'
+    const delay = immediate ? 0 : (shortProbe ? RETRY_BASE_MS : this.retryDelay)
     this.retryTimer = setTimeout(() => this.run(), delay)
-    this.retryDelay = immediate || browserOnline ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, RETRY_MAX_MS)
+    this.retryDelay = immediate || shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, RETRY_MAX_MS)
     if (immediate) {
       this.probeDespiteOffline = true
       this.runViaOnline = true
@@ -967,6 +975,9 @@ export class Sync {
   }
 
   private async push() {
+    // Set before any upload request. noteOnline aborts a probe or a pull,
+    // and leaves this alone so a row already accepted is not sent twice.
+    this.inPush = true
     if (!this.gate()) return
     for (const table of ORDER) {
       this.refusedThisPush = new Set()
