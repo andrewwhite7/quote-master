@@ -179,7 +179,7 @@ function pay() {
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px)">
+    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))">
       <div class="card head">
         <div class="row">
           <StatusBadge :status="INVOICE_STATUS[inv.status]" size="lg" data-testid="invoice-status" />

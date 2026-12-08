@@ -24,6 +24,9 @@ const hidden = computed(() => {
 })
 
 const chip = ref<SyncChipState | null>(null)
+// 0 while the chip is hidden, so list padding and the toaster stay put.
+const row = ref<HTMLElement | null>(null)
+useBarHeight(row, '--syncchip-h')
 
 function readStatus(): SyncStatus | null {
   // Re-read the engine whenever the store (re)builds; before sign-in there
@@ -54,7 +57,7 @@ function tap() {
 </script>
 
 <template>
-  <div v-if="chip" class="sync-chip-row no-print">
+  <div v-if="chip" ref="row" class="sync-chip-row no-print">
     <button type="button" class="sync-chip" :class="chip.kind" @click="tap">
       <UIcon :name="chip.icon" class="size-4 shrink-0" aria-hidden="true" />
       <span>{{ chip.label }}</span>
@@ -71,7 +74,9 @@ function tap() {
   z-index: 30;
   left: 0; right: 0;
   bottom: calc(max(var(--tabbar-h, 0px) + var(--actionbar-h, 0px), var(--safe-bottom)) + 12px);
-  display: flex; justify-content: center;
+  display: flex; justify-content: center; align-items: flex-end;
+  /* Room above the pill, counted in --syncchip-h, so a toast clears it. */
+  padding-top: 8px;
   padding-left: max(12px, env(safe-area-inset-left));
   padding-right: max(12px, env(safe-area-inset-right));
   pointer-events: none;
@@ -79,7 +84,7 @@ function tap() {
 }
 .sync-chip {
   display: inline-flex; align-items: center; gap: 7px;
-  min-height: 36px; padding: 6px 14px;
+  min-height: 44px; min-width: 44px; padding: 6px 14px;
   border-radius: var(--radius-full);
   font-size: var(--qm-text-sm, 13px); font-weight: 700; line-height: 1.25;
   cursor: pointer;

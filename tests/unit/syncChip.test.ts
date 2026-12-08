@@ -183,4 +183,36 @@ describe('sync chip layout (#174)', () => {
     expect(css).toContain('env(safe-area-inset-left)')
     expect(css).toContain('env(safe-area-inset-right)')
   })
+
+  it('keeps the chip off the last row and clear of the toaster (#176)', () => {
+    const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+    const chip = read('../../app/components/SyncChip.vue')
+    // 44px tap target, and the row's real height is published while it shows.
+    expect(chip).toContain('min-height: 44px')
+    expect(chip).toContain("useBarHeight(row, '--syncchip-h')")
+    const css = read('../../app/assets/main.css')
+    expect(css).toContain('--syncchip-h: 0px')
+    // Lists (quotes, jobs, invoices, customers, Recently deleted) use .page.
+    expect(css).toMatch(/\.page \{[^}]*var\(--syncchip-h, 0px\)/)
+    for (const rel of [
+      '../../app/pages/quotes.vue',
+      '../../app/pages/jobs/index.vue',
+      '../../app/pages/invoices/index.vue',
+      '../../app/pages/customers/index.vue',
+      '../../app/pages/deleted.vue',
+    ]) {
+      expect(read(rel)).toContain('class="page"')
+    }
+    // Detail pages replace that padding, so they name the variable themselves.
+    for (const rel of [
+      '../../app/pages/q/[id]/index.vue',
+      '../../app/pages/jobs/[id]/index.vue',
+      '../../app/pages/invoices/[id].vue',
+      '../../app/pages/customers/[id].vue',
+    ]) {
+      expect(read(rel)).toContain('var(--syncchip-h, 0px)')
+    }
+    // The toaster lifts by the same height, and sits on its old spot when the chip is hidden.
+    expect(read('../../app/app.vue')).toContain('var(--syncchip-h,0px)')
+  })
 })
