@@ -1,12 +1,12 @@
 <script setup lang="ts">
-// A small sync status chip at the top of the app (#134, #170, #174). The full
-// sync row lives in Settings. The chip shows at once while offline with
-// changes waiting, or while there is a sync problem. An ordinary online
-// upload stays hidden unless it is still waiting after a couple of seconds,
-// so the row (which sits in the page flow) does not jump on every edit.
+// A small sync status chip (#134, #170, #174). The full sync row lives in
+// Settings. The chip shows at once while offline with changes waiting, or
+// while there is a sync problem. An ordinary online upload stays hidden
+// unless it is still waiting after several seconds.
 //
-// Like UpdateBanner it sits in the page flow in app.vue, so it never covers
-// the page title or content, and pages stack below it.
+// The chip is fixed, over the page, just above the tab bar and whichever
+// bottom bar is showing (quote Send / Present, or the job / invoice money
+// bar). It is not in the page flow, so appearing never pushes content.
 import { currentSync, storeGen } from '~/composables/useStore'
 import { createSyncChipClock, type SyncChipState } from '~/utils/syncChip'
 import type { SyncStatus } from '~/utils/sync'
@@ -63,11 +63,19 @@ function tap() {
 </template>
 
 <style scoped>
+/* Fixed, so the row is not in document flow and cannot shift the page.
+   Bottom clears the tab bar, the money / action bar, and the home indicator.
+   The row itself ignores taps; only the pill takes them. */
 .sync-chip-row {
+  position: fixed;
+  z-index: 30;
+  left: 0; right: 0;
+  bottom: calc(max(var(--tabbar-h, 0px) + var(--actionbar-h, 0px), var(--safe-bottom)) + 12px);
   display: flex; justify-content: center;
-  padding: 8px 12px 0;
-  background: var(--bg);
-  box-sizing: border-box; width: 100%;
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+  pointer-events: none;
+  box-sizing: border-box;
 }
 .sync-chip {
   display: inline-flex; align-items: center; gap: 7px;
@@ -75,6 +83,8 @@ function tap() {
   border-radius: var(--radius-full);
   font-size: var(--qm-text-sm, 13px); font-weight: 700; line-height: 1.25;
   cursor: pointer;
+  pointer-events: auto;
+  box-shadow: var(--qm-shadow);
 }
 .sync-chip.pending {
   background: var(--color-surface);

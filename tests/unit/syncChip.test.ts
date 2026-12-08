@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSyncChipClock, ONLINE_PENDING_DELAY_MS, syncChipFor, type SyncChipState } from '../../app/utils/syncChip'
+import { createSyncChipClock, ONLINE_PENDING_DELAY_MS, ONLINE_PENDING_MIN_VISIBLE_MS, syncChipFor, type SyncChipState } from '../../app/utils/syncChip'
 import type { SyncStatus } from '../../app/utils/sync'
 
 const st = (over: Partial<SyncStatus>): SyncStatus => ({ state: 'idle', lastSynced: null, pending: 0, error: '', ...over })
@@ -118,5 +119,68 @@ describe('online pending chip waits (#174)', () => {
     expect(shown).toBeNull()
     vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS - 1200)
     expect(shown).toEqual({ kind: 'pending', label: '1 to upload', icon: 'i-lucide-cloud-upload' })
+  })
+
+  it('does not show the chip for a normal edit that settles in about 3s', () => {
+    vi.useFakeTimers()
+    let latest = st({ state: 'syncing', pending: 1 })
+    let shown: SyncChipState | null = null
+    const clock = createSyncChipClock({ onFire: () => { shown = clock.show(latest) } })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(3000)
+    expect(shown).toBeNull()
+    latest = st({ state: 'idle', pending: 0 })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS)
+    expect(shown).toBeNull()
+  })
+
+  it('keeps a chip that just appeared visible for at least a second', () => {
+    vi.useFakeTimers()
+    let latest = st({ state: 'syncing', pending: 1 })
+    let shown: SyncChipState | null = null
+    const clock = createSyncChipClock({ onFire: () => { shown = clock.show(latest) } })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS)
+    expect(shown?.kind).toBe('pending')
+    latest = st({ state: 'idle', pending: 0 })
+    shown = clock.show(latest)
+    expect(shown?.kind).toBe('pending')
+    vi.advanceTimersByTime(ONLINE_PENDING_MIN_VISIBLE_MS - 1)
+    expect(shown?.kind).toBe('pending')
+    vi.advanceTimersByTime(1)
+    expect(shown).toBeNull()
+  })
+
+  it('shows the neutral chip for a slow upload that stays pending, then hides once it has been up', () => {
+    vi.useFakeTimers()
+    let latest = st({ state: 'syncing', pending: 1 })
+    let shown: SyncChipState | null = null
+    const clock = createSyncChipClock({ onFire: () => { shown = clock.show(latest) } })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS)
+    expect(shown).toEqual({ kind: 'pending', label: '1 to upload', icon: 'i-lucide-cloud-upload' })
+    vi.advanceTimersByTime(5000)
+    expect(shown?.kind).toBe('pending')
+    latest = st({ state: 'idle', pending: 0 })
+    shown = clock.show(latest)
+    expect(shown).toBeNull()
+  })
+})
+
+describe('sync chip layout (#174)', () => {
+  it('overlays the page instead of pushing content down', () => {
+    const src = readFileSync(new URL('../../app/components/SyncChip.vue', import.meta.url), 'utf8')
+    const css = src.slice(src.indexOf('<style'))
+    // position: fixed removes the row from document flow, so showing or
+    // hiding it cannot move the page. The old in-flow padding was the 44px jump.
+    expect(css).toContain('position: fixed')
+    expect(css).not.toContain('padding: 8px 12px 0')
+    // Sits above the tab bar and the money / action bar, and clears the home indicator.
+    expect(css).toContain('var(--tabbar-h, 0px)')
+    expect(css).toContain('var(--actionbar-h, 0px)')
+    expect(css).toContain('var(--safe-bottom)')
+    expect(css).toContain('env(safe-area-inset-left)')
+    expect(css).toContain('env(safe-area-inset-right)')
   })
 })
