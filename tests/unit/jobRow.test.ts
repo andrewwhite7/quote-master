@@ -1,0 +1,25 @@
+// The Jobs row's time column and status rule (issue #147).
+import { describe, expect, it } from 'vitest'
+import { showJobStatus, splitWindow } from '../../app/utils/jobs'
+
+describe('splitWindow', () => {
+  it('splits a start-end window', () => {
+    expect(splitWindow('8–10 AM')).toEqual({ start: '8:00', end: '10:00' })
+    expect(splitWindow('10 AM–12 PM')).toEqual({ start: '10:00', end: '12:00' })
+    expect(splitWindow('9:30-11')).toEqual({ start: '9:30', end: '11:00' })
+  })
+  it('falls back to the whole string', () => {
+    expect(splitWindow('Morning')).toEqual({ start: 'Morning', end: '' })
+    expect(splitWindow('9 AM')).toEqual({ start: '9 AM', end: '' })
+    expect(splitWindow('')).toEqual({ start: '', end: '' })
+  })
+})
+
+describe('showJobStatus', () => {
+  it('hides the routine scheduled status only', () => {
+    expect(showJobStatus({ status: 'scheduled', scheduledDate: '2026-12-09' })).toBe(false)
+    expect(showJobStatus({ status: 'scheduled', scheduledDate: '' })).toBe(false)
+    for (const status of ['in_progress', 'completed', 'invoiced', 'paid', 'cancelled'] as const)
+      expect(showJobStatus({ status, scheduledDate: '2026-12-09' })).toBe(true)
+  })
+})
