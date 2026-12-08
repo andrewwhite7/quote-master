@@ -40,7 +40,7 @@ const groups = computed(() => {
     </EmptyState>
     <p v-else-if="!groups.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No jobs match.</p>
     <section v-for="g in groups" :id="g.key === 'none' ? 'unscheduled' : undefined" :key="g.key" class="day" :data-day="g.key">
-      <div class="section-title" :class="{ today: g.key === today }">{{ g.label }} <span class="count">{{ g.jobs.length }}</span></div>
+      <div class="section-title" :class="{ today: g.key === today }"><span v-if="g.key === today" class="today-dot" aria-hidden="true" />{{ g.label }} <span class="count">{{ g.jobs.length }}</span></div>
       <div class="list">
         <NuxtLink v-for="j in g.jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row jline">
           <span v-if="j.arrivalWindow" class="when tabular">{{ j.arrivalWindow }}</span>
@@ -63,6 +63,11 @@ const groups = computed(() => {
 .no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; margin: 0; }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .section-title.today { color: var(--blue); }
+html.dark .section-title.today { color: var(--ink); }
+.today-dot { display: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--blue); }
+html.dark .today-dot { display: inline-block; }
+html.dark .count { background: none; color: var(--ink-3); padding: 0; font-weight: 500; }
+html.dark .when { color: var(--ink-2); }
 .unscheduled-alert { margin: var(--space-3) 0; }
 .alert-sub { font-size: var(--qm-text-sm); font-weight: 500; }
 .when { flex: 0 0 auto; min-width: 84px; white-space: nowrap; font-weight: 700; font-size: var(--qm-text-sm); color: var(--color-primary); }
