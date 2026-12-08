@@ -120,7 +120,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <div class="section-title">
         Equipment <span class="count">{{ equipment.length }}</span>
         <span class="spacer" />
-        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft add-link" aria-label="Add equipment">+ Add</NuxtLink>
+        <UButton :to="`/equipment/new?customer=${c.id}`" size="md" variant="soft" icon="i-lucide-plus" class="add-link" aria-label="Add equipment">Add</UButton>
       </div>
       <div class="list">
         <NuxtLink v-for="e in equipment" :key="e.id" :to="`/equipment/${e.id}`" class="list-row">
