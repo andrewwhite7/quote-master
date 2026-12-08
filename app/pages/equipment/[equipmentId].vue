@@ -3,7 +3,8 @@
 // live here so the warranty register (phase 5) can use them.
 import type { Equipment, EquipmentKind, Quote } from '~/utils/types'
 import { money, optionTotal, quoteDate, uid } from '~/utils/helpers'
-import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
+import { dayLabel, invoiceLabel, jobTotal } from '~/utils/jobs'
+import { INVOICE_STATUS, jobStatus, QUOTE_STATUS } from '~/utils/status'
 import { balanceOf } from '~/utils/payments'
 
 definePageMeta({ layout: false })
@@ -27,6 +28,7 @@ const e = reactive<Equipment>(existing.value
 e.springSpecs ??= {}
 e.warranty ??= { tier: '' }
 const kinds: Array<{ id: EquipmentKind, label: string }> = [{ id: 'door', label: 'Door' }, { id: 'opener', label: 'Opener' }]
+const winds: Array<{ id: '' | 'left' | 'right', label: string }> = [{ id: '', label: 'Unknown' }, { id: 'left', label: 'Left' }, { id: 'right', label: 'Right' }]
 const quotes = computed(() => isNew ? [] : state.quotes
   .filter((q) => q.equipmentId === e.id)
   .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
@@ -70,49 +72,47 @@ function confirmRemove() {
 <template>
   <div v-if="customer">
     <header class="topbar">
-      <div class="side"><button class="btn ghost sm" style="padding-left:4px" @click="router.back()">‹ {{ customer.name || 'Customer' }}</button></div>
+      <div class="side"><UButton variant="ghost" color="neutral" size="lg" icon="i-lucide-chevron-left" class="back-btn" @click="router.back()">{{ customer.name || 'Customer' }}</UButton></div>
       <h1>{{ isNew ? 'Add equipment' : (e.kind === 'door' ? 'Door' : 'Opener') }}</h1>
       <div class="side end" />
     </header>
     <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
       <div class="section-title">What’s installed</div>
       <div class="card pad grid2">
-        <label class="field"><span>Type</span>
-          <select v-model="e.kind" class="input">
-            <option v-for="k in kinds" :key="k.id" :value="k.id">{{ k.label }}</option>
-          </select>
-        </label>
-        <label class="field"><span>Brand</span><input v-model="e.brand" class="input" placeholder="e.g. Clopay, LiftMaster"></label>
-        <label class="field"><span>Model</span><input v-model="e.model" class="input" placeholder="Model or series"></label>
-        <label v-if="e.kind === 'door'" class="field"><span>Door size</span><input v-model="e.size" class="input" placeholder="e.g. 16x7"></label>
+        <div class="field"><span>Type</span>
+          <div class="chips" role="radiogroup" aria-label="Type">
+            <UButton v-for="k in kinds" :key="k.id" size="xl" class="min-h-11" role="radio" :aria-checked="e.kind === k.id" :variant="e.kind === k.id ? 'solid' : 'outline'" :color="e.kind === k.id ? 'primary' : 'neutral'" @click="e.kind = k.id">{{ k.label }}</UButton>
+          </div>
+        </div>
+        <label class="field"><span>Brand</span><UInput v-model="e.brand" size="xl" class="w-full" placeholder="e.g. Clopay, LiftMaster" /></label>
+        <label class="field"><span>Model</span><UInput v-model="e.model" size="xl" class="w-full" placeholder="Model or series" /></label>
+        <label v-if="e.kind === 'door'" class="field"><span>Door size</span><UInput v-model="e.size" size="xl" class="w-full" placeholder="e.g. 16x7" /></label>
         <label class="field"><span>Installed</span><DateField :id="`install-${e.id}`" v-model="e.installDate" /></label>
       </div>
 
       <template v-if="e.kind === 'door'">
         <div class="section-title">Springs</div>
         <div class="card pad grid2">
-          <label class="field"><span>Wire size</span><input v-model="e.springSpecs!.wireSize" class="input" placeholder="e.g. .225"></label>
-          <label class="field"><span>Length</span><input v-model="e.springSpecs!.length" class="input" placeholder="e.g. 30in"></label>
-          <label class="field"><span>Inside diameter</span><input v-model="e.springSpecs!.insideDiameter" class="input" placeholder="e.g. 2in"></label>
-          <label class="field"><span>Wind</span>
-            <select v-model="e.springSpecs!.wind" class="input">
-              <option value="">Unknown</option>
-              <option value="left">Left</option>
-              <option value="right">Right</option>
-            </select>
-          </label>
-          <label class="field"><span>Cycle life</span><input v-model="e.springSpecs!.cycleLife" class="input" placeholder="e.g. 10,000 / 25,000 / lifetime"></label>
+          <label class="field"><span>Wire size</span><UInput v-model="e.springSpecs!.wireSize" size="xl" class="w-full" placeholder="e.g. .225" /></label>
+          <label class="field"><span>Length</span><UInput v-model="e.springSpecs!.length" size="xl" class="w-full" placeholder="e.g. 30in" /></label>
+          <label class="field"><span>Inside diameter</span><UInput v-model="e.springSpecs!.insideDiameter" size="xl" class="w-full" placeholder="e.g. 2in" /></label>
+          <div class="field"><span>Wind</span>
+            <div class="chips" role="radiogroup" aria-label="Wind">
+              <UButton v-for="w in winds" :key="w.id" size="xl" class="min-h-11" role="radio" :aria-checked="(e.springSpecs!.wind ?? '') === w.id" :variant="(e.springSpecs!.wind ?? '') === w.id ? 'solid' : 'outline'" :color="(e.springSpecs!.wind ?? '') === w.id ? 'primary' : 'neutral'" @click="e.springSpecs!.wind = w.id">{{ w.label }}</UButton>
+            </div>
+          </div>
+          <label class="field"><span>Cycle life</span><UInput v-model="e.springSpecs!.cycleLife" size="xl" class="w-full" placeholder="e.g. 10,000 / 25,000 / lifetime" /></label>
         </div>
       </template>
 
       <div class="section-title">Notes on this equipment</div>
       <p class="muted equip-note">Notes for the next visit. The coverage the office stands behind is the register, below.</p>
       <div class="card pad grid2">
-        <label class="field"><span>Tier / coverage</span><input v-model="e.warranty!.tier" class="input" placeholder="e.g. Lifetime spring, 5-year parts"></label>
-        <label class="field"><span>Parts (months)</span><input v-model.number="e.warranty!.partsMonths" class="input" type="number" inputmode="numeric" min="0" placeholder="e.g. 60"></label>
-        <label class="field"><span>Labor (months)</span><input v-model.number="e.warranty!.laborMonths" class="input" type="number" inputmode="numeric" min="0" placeholder="e.g. 12"></label>
+        <label class="field"><span>Tier / coverage</span><UInput v-model="e.warranty!.tier" size="xl" class="w-full" placeholder="e.g. Lifetime spring, 5-year parts" /></label>
+        <label class="field"><span>Parts (months)</span><UInput v-model.number="e.warranty!.partsMonths" size="xl" class="w-full" type="number" inputmode="numeric" min="0" placeholder="e.g. 60" /></label>
+        <label class="field"><span>Labor (months)</span><UInput v-model.number="e.warranty!.laborMonths" size="xl" class="w-full" type="number" inputmode="numeric" min="0" placeholder="e.g. 12" /></label>
         <label class="field"><span>Expires</span><DateField :id="`warranty-${e.id}`" v-model="e.warranty!.expiresAt" /></label>
-        <label class="field" style="grid-column:1/-1"><span>Warranty notes</span><textarea v-model="e.warranty!.notes" class="input" rows="2" placeholder="What’s covered, exclusions, claim process…" /></label>
+        <label class="field" style="grid-column:1/-1"><span>Warranty notes</span><UTextarea v-model="e.warranty!.notes" class="w-full" :rows="2" placeholder="What’s covered, exclusions, claim process…" /></label>
       </div>
 
       <template v-if="!isNew">
@@ -125,17 +125,17 @@ function confirmRemove() {
               <div class="sub">Installed {{ r.startDate }}</div>
               <WarrantyChips :record="r" style="margin-top:6px" />
             </span>
-            <span class="chev">›</span>
+            <UIcon name="i-lucide-chevron-right" class="chev" />
           </NuxtLink>
           <div v-if="!coverageRecords.length" class="list-row muted">No register coverage for this equipment yet</div>
         </div>
       </template>
 
       <div class="section-title">Notes</div>
-      <div class="card pad"><label class="field"><span>Anything the next tech should know</span><textarea v-model="e.notes" class="input" rows="3" placeholder="Gate code, door condition, spring history, customer preferences…" /></label></div>
+      <div class="card pad"><label class="field"><span>Anything the next tech should know</span><UTextarea v-model="e.notes" class="w-full" :rows="3" placeholder="Gate code, door condition, spring history, customer preferences…" /></label></div>
 
-      <button class="btn primary block" style="margin-top:22px;min-height:54px" @click="save">{{ isNew ? 'Add equipment' : 'Save' }}</button>
-      <button v-if="!isNew" class="btn danger block" style="margin-top:10px" @click="remove">Remove equipment</button>
+      <UButton block size="xl" class="min-h-[54px] mt-[22px]" @click="save">{{ isNew ? 'Add equipment' : 'Save' }}</UButton>
+      <UButton v-if="!isNew" block size="xl" color="error" variant="outline" icon="i-lucide-trash-2" class="min-h-12 mt-2.5" @click="remove">Remove equipment</UButton>
 
       <template v-if="!isNew">
         <div class="section-title">Photos of this equipment</div>
@@ -147,7 +147,7 @@ function confirmRemove() {
             <span class="grow"><strong>Quote #{{ q.number }} · {{ q.title }}</strong><span class="sub history-sub">{{ quoteDate(q) }}</span></span>
             <span class="history-right">
               <strong v-if="can.revenue" class="tabular">{{ quoteRange(q) }}</strong>
-              <span class="chip" :class="q.status">{{ q.status }}</span>
+              <StatusBadge :status="QUOTE_STATUS[q.status]" />
             </span>
           </NuxtLink>
           <div v-if="!quotes.length" class="list-row muted">No quotes for this equipment yet</div>
@@ -159,7 +159,7 @@ function confirmRemove() {
             <span class="grow"><strong>{{ dayLabel(j.scheduledDate) }}</strong><span class="sub history-sub">{{ j.description || j.serviceAddress }}</span></span>
             <span class="history-right">
               <strong v-if="can.revenue" class="tabular">{{ money(jobTotal(j)) }}</strong>
-              <span class="chip" :class="j.status">{{ JOB_STATUS_LABEL[j.status] }}</span>
+              <StatusBadge :status="jobStatus(j)" />
             </span>
           </NuxtLink>
           <div v-if="!jobs.length" class="list-row muted">No jobs for this equipment yet</div>
@@ -172,7 +172,7 @@ function confirmRemove() {
               <span class="grow"><strong>{{ invoiceLabel(invoice.number) }}</strong><span class="sub history-sub">{{ quoteDate(invoice) }}</span></span>
               <span class="history-right">
                 <strong class="tabular">{{ invoice.status === 'paid' ? money(invoice.total) : `${money(balanceOf(invoice))} due` }}</strong>
-                <span class="chip" :class="invoice.status">{{ invoice.status === 'paid' ? 'Paid' : invoice.status === 'partial' ? 'Part paid' : 'Unpaid' }}</span>
+                <StatusBadge :status="INVOICE_STATUS[invoice.status === 'paid' ? 'paid' : invoice.status === 'partial' ? 'partial' : 'unpaid']" />
               </span>
             </NuxtLink>
             <div v-if="!invoices.length" class="list-row muted">No invoices for this equipment yet</div>
@@ -185,12 +185,12 @@ function confirmRemove() {
         <div class="grab" />
         <h2 id="delete-equipment-h">Remove this {{ e.kind }}?</h2>
         <p>Its record will be removed. Existing quotes, jobs, and invoices keep their copied history but lose this equipment link.</p>
-        <button class="btn danger block" style="min-height:54px" @click="confirmRemove">Remove equipment</button>
-        <button class="btn block" style="margin-top:8px" @click="confirmingDelete = false">Keep equipment</button>
+        <UButton color="error" block size="xl" class="min-h-[54px]" @click="confirmRemove">Remove equipment</UButton>
+        <UButton variant="soft" color="neutral" block size="xl" class="mt-2" @click="confirmingDelete = false">Keep equipment</UButton>
       </div>
     </div>
   </div>
-  <div v-else class="page empty"><h2>Customer not found</h2><NuxtLink to="/customers" class="btn" style="margin-top:12px">Back to customers</NuxtLink></div>
+  <div v-else class="page empty"><h2>Customer not found</h2><UButton to="/customers" size="xl" variant="soft" color="neutral" class="mt-3">Back to customers</UButton></div>
 </template>
 
 <style scoped>
@@ -199,5 +199,6 @@ function confirmRemove() {
 .section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .history-right { display: grid; justify-items: end; gap: var(--space-1); flex: 0 0 auto; font-size: var(--text-md); }
 .history-sub { display: block; }
-.chip { text-transform: none; }
+.back-btn { padding-left: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>

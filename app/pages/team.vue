@@ -18,6 +18,7 @@ const editing = ref<Row | null>(null)
 
 const loginLink = (email: string) => `${location.origin}/login?email=${encodeURIComponent(email)}`
 const roleLabel: Record<Role, string> = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
+const roleIcon: Record<Role, string> = { owner: 'i-lucide-crown', admin: 'i-lucide-shield', tech: 'i-lucide-wrench' }
 const roleHelp: Record<Role, string> = {
   owner: 'Everything, including adding admins',
   admin: 'Quotes, pricebook, templates, settings and the team',
@@ -85,13 +86,13 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
 <template>
   <div>
     <header class="topbar">
-      <div class="side"><NuxtLink to="/settings" class="btn ghost sm" style="padding-left:4px">‹ Settings</NuxtLink></div>
+      <div class="side"><UButton to="/settings" variant="ghost" color="neutral" size="lg" icon="i-lucide-chevron-left" class="back-btn">Settings</UButton></div>
       <h1>Team</h1>
-      <div class="side end"><button v-if="can.manage" class="btn primary sm" @click="adding = true; added = null">+ Add</button></div>
+      <div class="side end"><UButton v-if="can.manage" size="lg" icon="i-lucide-user-plus" class="min-h-11" @click="adding = true; added = null">Add</UButton></div>
     </header>
 
     <div class="page">
-      <p v-if="error" class="err">{{ error }}</p>
+      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" class="mt-2" />
 
       <div class="list" style="margin-top:8px">
         <div v-if="loading && !rows.length" class="list-row muted">Loading…</div>
@@ -101,7 +102,7 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
             <strong>{{ r.display_name || r.email }}</strong><span v-if="r.user_id === me.userId" class="muted"> (you)</span>
             <div class="sub">{{ r.display_name ? r.email : '' }}{{ !r.active ? ' · No access' : '' }}</div>
           </span>
-          <span class="chip" :class="r.role === 'tech' ? 'draft' : r.role === 'admin' ? 'sent' : 'approved'">{{ roleLabel[r.role] }}</span>
+          <UBadge color="neutral" variant="outline" :icon="roleIcon[r.role]" class="role-badge">{{ roleLabel[r.role] }}</UBadge>
         </button>
       </div>
       <p class="muted" style="font-size:13px;margin:12px 4px">
@@ -113,32 +114,32 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
     <div v-if="adding" class="sheet-backdrop" @click.self="adding = false">
       <div class="sheet">
         <div class="grab" />
-        <div class="sheet-head"><h2>Add to team</h2><button class="btn ghost sm" @click="adding = false">Close</button></div>
+        <div class="sheet-head"><h2>Add to team</h2><UButton variant="ghost" color="neutral" @click="adding = false">Close</UButton></div>
 
         <template v-if="!added">
           <form style="display:grid;gap:14px" @submit.prevent="invite">
-            <label class="field"><span>Name</span><input v-model="form.name" class="input" autocapitalize="words" placeholder="Mike Torres"></label>
-            <label class="field"><span>Email</span><input v-model="form.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="mike@email.com"></label>
+            <UFormField label="Name"><UInput v-model="form.name" size="xl" class="w-full" autocapitalize="words" placeholder="Mike Torres" /></UFormField>
+            <UFormField label="Email"><UInput v-model="form.email" size="xl" class="w-full" type="email" inputmode="email" autocapitalize="off" placeholder="mike@email.com" /></UFormField>
             <div class="field">
               <span>Role</span>
-              <div class="seg">
-                <button type="button" :class="{ on: form.role === 'tech' }" @click="form.role = 'tech'">Tech</button>
-                <button type="button" :class="{ on: form.role === 'admin' }" :disabled="me.role !== 'owner'" @click="form.role = 'admin'">Admin</button>
+              <div class="role-pick">
+                <UButton type="button" size="xl" :variant="form.role === 'tech' ? 'solid' : 'outline'" :color="form.role === 'tech' ? 'primary' : 'neutral'" @click="form.role = 'tech'">Tech</UButton>
+                <UButton type="button" size="xl" :variant="form.role === 'admin' ? 'solid' : 'outline'" :color="form.role === 'admin' ? 'primary' : 'neutral'" :disabled="me.role !== 'owner'" @click="form.role = 'admin'">Admin</UButton>
               </div>
               <p class="muted" style="font-size:13px;margin:6px 2px 0">{{ roleHelp[form.role] }}</p>
             </div>
-            <p v-if="error" class="err" style="margin:0">{{ error }}</p>
-            <button class="btn primary block" style="min-height:50px" :disabled="!validEmail || busy">{{ busy ? 'Adding…' : 'Add to team' }}</button>
+            <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
+            <UButton type="submit" block size="xl" class="min-h-12" :loading="busy" :disabled="!validEmail || busy">{{ busy ? 'Adding…' : 'Add to team' }}</UButton>
           </form>
         </template>
 
         <template v-else>
           <div class="done">
-            <div class="tick">✓</div>
+            <div class="tick"><UIcon name="i-lucide-check" class="size-7" /></div>
             <strong>{{ added.email }} is on the team.</strong>
             <p class="muted">Send them the sign-in link. They open it, enter their email, and type the code we email them.</p>
-            <button class="btn primary block" style="min-height:50px" @click="shareLink(added.email)">Text or share sign-in link</button>
-            <button class="btn ghost block" @click="added = null">Add someone else</button>
+            <UButton block size="xl" class="min-h-12" icon="i-lucide-share" @click="shareLink(added.email)">Text or share sign-in link</UButton>
+            <UButton block size="lg" variant="ghost" color="neutral" @click="added = null">Add someone else</UButton>
           </div>
         </template>
       </div>
@@ -148,35 +149,37 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
     <div v-if="editing" class="sheet-backdrop" @click.self="editing = null">
       <div class="sheet">
         <div class="grab" />
-        <div class="sheet-head"><h2>{{ editing.display_name || editing.email }}</h2><button class="btn ghost sm" @click="editing = null">Done</button></div>
+        <div class="sheet-head"><h2>{{ editing.display_name || editing.email }}</h2><UButton variant="ghost" color="neutral" @click="editing = null">Done</UButton></div>
         <p class="muted" style="margin:0 0 14px">{{ editing.email }}</p>
         <template v-if="editing.active">
           <div class="field" style="margin-bottom:16px">
             <span>Role</span>
-            <div class="seg">
-              <button :class="{ on: editing.role === 'tech' }" :disabled="busy" @click="update(editing, { role: 'tech' })">Tech</button>
-              <button :class="{ on: editing.role === 'admin' }" :disabled="busy || me.role !== 'owner'" @click="update(editing, { role: 'admin' })">Admin</button>
+            <div class="role-pick">
+              <UButton size="xl" :variant="editing.role === 'tech' ? 'solid' : 'outline'" :color="editing.role === 'tech' ? 'primary' : 'neutral'" :disabled="busy" @click="update(editing, { role: 'tech' })">Tech</UButton>
+              <UButton size="xl" :variant="editing.role === 'admin' ? 'solid' : 'outline'" :color="editing.role === 'admin' ? 'primary' : 'neutral'" :disabled="busy || me.role !== 'owner'" @click="update(editing, { role: 'admin' })">Admin</UButton>
             </div>
           </div>
-          <button class="btn block" @click="shareLink(editing.email)">Share sign-in link again</button>
-          <button class="btn danger block" style="margin-top:10px" :disabled="busy" @click="update(editing, { active: false })">Remove access</button>
+          <UButton block size="xl" color="neutral" variant="outline" icon="i-lucide-share" class="min-h-12" @click="shareLink(editing.email)">Share sign-in link again</UButton>
+          <UButton block size="xl" color="error" variant="outline" icon="i-lucide-user-x" class="min-h-12 mt-2.5" :disabled="busy" @click="update(editing, { active: false })">Remove access</UButton>
         </template>
         <template v-else>
           <p>This person can't sign in or see anything. Their past quotes are kept.</p>
-          <button class="btn primary block" :disabled="busy" @click="update(editing, { active: true })">Give access again</button>
+          <UButton block size="xl" class="min-h-12" icon="i-lucide-user-check" :disabled="busy" @click="update(editing, { active: true })">Give access again</UButton>
         </template>
-        <p v-if="error" class="err">{{ error }}</p>
+        <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" class="mt-3" />
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.back-btn { padding-left: 4px; }
 .avatar { flex: 0 0 40px; height: 40px; border-radius: 50%; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 700; }
 .off { opacity: .55; }
 .list-row:disabled { opacity: 1; cursor: default; }
 .list-row.off:disabled { opacity: .55; }
-.err { margin: 10px 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; font-size: var(--text-md); }
+.role-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.role-badge { flex: 0 0 auto; white-space: nowrap; }
 .done { display: grid; gap: 10px; text-align: center; padding: 8px 0; }
 .done p { margin: 0 0 6px; line-height: 1.45; }
 .tick { width: 52px; height: 52px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; font-size: var(--qm-text-2xl); font-weight: 900; margin: 0 auto 4px; }
