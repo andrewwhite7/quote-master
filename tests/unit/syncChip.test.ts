@@ -1,16 +1,42 @@
-import { describe, it, expect } from 'vitest'
-import { syncChipFor } from '../../app/utils/syncChip'
+import { readFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createSyncChipClock, ONLINE_PENDING_DELAY_MS, ONLINE_PENDING_MIN_VISIBLE_MS, syncChipFor, type SyncChipState } from '../../app/utils/syncChip'
 import type { SyncStatus } from '../../app/utils/sync'
 
 const st = (over: Partial<SyncStatus>): SyncStatus => ({ state: 'idle', lastSynced: null, pending: 0, error: '', ...over })
+const ready = { now: ONLINE_PENDING_DELAY_MS, pendingSince: 0 }
 
-describe('syncChipFor (#134)', () => {
+afterEach(() => { vi.useRealTimers() })
+
+describe('syncChipFor (#134, #174)', () => {
   it('shows nothing when synced', () => {
     expect(syncChipFor(st({ state: 'idle', lastSynced: '2026-12-08T14:00:00Z' }))).toBeNull()
   })
 
-  it('shows nothing while syncing', () => {
+  it('shows nothing while syncing with nothing pending', () => {
+    expect(syncChipFor(st({ state: 'syncing', pending: 0 }))).toBeNull()
+  })
+
+  it('hides the online chip until the upload has been waiting', () => {
+    const early = { now: ONLINE_PENDING_DELAY_MS - 1, pendingSince: 0 }
+    expect(syncChipFor(st({ state: 'syncing', pending: 3 }), early)).toBeNull()
     expect(syncChipFor(st({ state: 'syncing', pending: 3 }))).toBeNull()
+  })
+
+  it('shows a neutral pending chip once an in-flight upload has waited', () => {
+    expect(syncChipFor(st({ state: 'syncing', pending: 3 }), ready)).toEqual({
+      kind: 'pending', label: '3 to upload', icon: 'i-lucide-cloud-upload',
+    })
+  })
+
+  it('shows the pending chip while a retry is already scheduled', () => {
+    expect(syncChipFor(st({ state: 'idle', pending: 2, retrying: true }), ready)).toEqual({
+      kind: 'pending', label: '2 to upload', icon: 'i-lucide-cloud-upload',
+    })
+  })
+
+  it('does not stick on "N to upload" when nothing is scheduled to upload', () => {
+    expect(syncChipFor(st({ state: 'idle', pending: 2 }), ready)).toBeNull()
   })
 
   it('shows nothing when offline with nothing pending', () => {
@@ -29,5 +55,132 @@ describe('syncChipFor (#134)', () => {
       kind: 'error', label: 'Sync problem', icon: 'i-lucide-triangle-alert',
     })
     expect(syncChipFor(st({ state: 'error', error: 'boom', pending: 2 }))?.kind).toBe('error')
+  })
+})
+
+describe('online pending chip waits (#174)', () => {
+  it('shows only after pending has stayed above 0 for the delay', () => {
+    vi.useFakeTimers()
+    let latest = st({ state: 'syncing', pending: 1 })
+    let shown: SyncChipState | null = null
+    const clock = createSyncChipClock({ onFire: () => { shown = clock.show(latest) } })
+    shown = clock.show(latest)
+    expect(shown).toBeNull()
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS - 1)
+    expect(shown).toBeNull()
+    vi.advanceTimersByTime(1)
+    expect(shown).toEqual({ kind: 'pending', label: '1 to upload', icon: 'i-lucide-cloud-upload' })
+  })
+
+  it('cancels the wait when pending hits 0 first', () => {
+    vi.useFakeTimers()
+    let fires = 0
+    let latest = st({ state: 'syncing', pending: 2 })
+    const clock = createSyncChipClock({ onFire: () => { fires += 1; shown = clock.show(latest) } })
+    let shown = clock.show(latest)
+    shown = clock.show(st({ state: 'idle', pending: 0 }))
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS + 500)
+    expect(fires).toBe(0)
+    expect(shown).toBeNull()
+    // A new edit starts its own wait. The cancelled one must not reveal it early.
+    latest = st({ state: 'syncing', pending: 1 })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS - 1)
+    expect(shown).toBeNull()
+    expect(fires).toBe(0)
+  })
+
+  it('shows offline immediately, including while an online wait was running', () => {
+    vi.useFakeTimers()
+    let fires = 0
+    let latest = st({ state: 'syncing', pending: 1 })
+    const clock = createSyncChipClock({ onFire: () => { fires += 1; shown = clock.show(latest) } })
+    let shown = clock.show(latest)
+    latest = st({ state: 'offline', pending: 1 })
+    shown = clock.show(latest)
+    expect(shown).toEqual({ kind: 'offline', label: 'Offline · 1 to upload', icon: 'i-lucide-wifi-off' })
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS + 500)
+    expect(fires).toBe(0)
+    expect(clock.show(st({ state: 'offline', pending: 0 }))).toBeNull()
+    expect(clock.show(st({ state: 'error', error: 'boom' }))).toEqual({
+      kind: 'error', label: 'Sync problem', icon: 'i-lucide-triangle-alert',
+    })
+  })
+
+  it('counts the wait from when pending became non-zero, including the pre-sync idle', () => {
+    vi.useFakeTimers()
+    let latest = st({ state: 'idle', pending: 1 })
+    let shown: SyncChipState | null = null
+    const clock = createSyncChipClock({ onFire: () => { shown = clock.show(latest) } })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(1200)
+    latest = st({ state: 'syncing', pending: 1 })
+    shown = clock.show(latest)
+    expect(shown).toBeNull()
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS - 1200)
+    expect(shown).toEqual({ kind: 'pending', label: '1 to upload', icon: 'i-lucide-cloud-upload' })
+  })
+
+  it('does not show the chip for a normal edit that settles in about 3s', () => {
+    vi.useFakeTimers()
+    let latest = st({ state: 'syncing', pending: 1 })
+    let shown: SyncChipState | null = null
+    const clock = createSyncChipClock({ onFire: () => { shown = clock.show(latest) } })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(3000)
+    expect(shown).toBeNull()
+    latest = st({ state: 'idle', pending: 0 })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS)
+    expect(shown).toBeNull()
+  })
+
+  it('keeps a chip that just appeared visible for at least a second', () => {
+    vi.useFakeTimers()
+    let latest = st({ state: 'syncing', pending: 1 })
+    let shown: SyncChipState | null = null
+    const clock = createSyncChipClock({ onFire: () => { shown = clock.show(latest) } })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS)
+    expect(shown?.kind).toBe('pending')
+    latest = st({ state: 'idle', pending: 0 })
+    shown = clock.show(latest)
+    expect(shown?.kind).toBe('pending')
+    vi.advanceTimersByTime(ONLINE_PENDING_MIN_VISIBLE_MS - 1)
+    expect(shown?.kind).toBe('pending')
+    vi.advanceTimersByTime(1)
+    expect(shown).toBeNull()
+  })
+
+  it('shows the neutral chip for a slow upload that stays pending, then hides once it has been up', () => {
+    vi.useFakeTimers()
+    let latest = st({ state: 'syncing', pending: 1 })
+    let shown: SyncChipState | null = null
+    const clock = createSyncChipClock({ onFire: () => { shown = clock.show(latest) } })
+    shown = clock.show(latest)
+    vi.advanceTimersByTime(ONLINE_PENDING_DELAY_MS)
+    expect(shown).toEqual({ kind: 'pending', label: '1 to upload', icon: 'i-lucide-cloud-upload' })
+    vi.advanceTimersByTime(5000)
+    expect(shown?.kind).toBe('pending')
+    latest = st({ state: 'idle', pending: 0 })
+    shown = clock.show(latest)
+    expect(shown).toBeNull()
+  })
+})
+
+describe('sync chip layout (#174)', () => {
+  it('overlays the page instead of pushing content down', () => {
+    const src = readFileSync(new URL('../../app/components/SyncChip.vue', import.meta.url), 'utf8')
+    const css = src.slice(src.indexOf('<style'))
+    // position: fixed removes the row from document flow, so showing or
+    // hiding it cannot move the page. The old in-flow padding was the 44px jump.
+    expect(css).toContain('position: fixed')
+    expect(css).not.toContain('padding: 8px 12px 0')
+    // Sits above the tab bar and the money / action bar, and clears the home indicator.
+    expect(css).toContain('var(--tabbar-h, 0px)')
+    expect(css).toContain('var(--actionbar-h, 0px)')
+    expect(css).toContain('var(--safe-bottom)')
+    expect(css).toContain('env(safe-area-inset-left)')
+    expect(css).toContain('env(safe-area-inset-right)')
   })
 })
