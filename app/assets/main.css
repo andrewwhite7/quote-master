@@ -10,6 +10,8 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --tabbar: 64px;
+  /* Sync chip height while it is showing. 0 when hidden (useBarHeight). */
+  --syncchip-h: 0px;
   /* Sticky top bars pad for the notch. While the update banner is up it
      takes that inset itself, and html.update-shown clears this so the bar
      underneath doesn't leave a second gap. */
@@ -70,7 +72,7 @@ body {
 .large-title { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.025em; margin: 8px 4px 14px; }
 /* Room under the content for the tab bar: its measured height (useBarHeight),
    or an estimate until it's measured. Nothing ends up hidden behind it. */
-.page { max-width: 1000px; margin: 0 auto; padding: var(--space-3) var(--space-4) calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--space-8)); }
+.page { max-width: 1000px; margin: 0 auto; padding: var(--space-3) var(--space-4) calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--space-8) + var(--syncchip-h, 0px)); }
 
 /* Buttons: 44px minimum touch target (Apple HIG) */
 .btn {
@@ -165,6 +167,9 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .pills::-webkit-scrollbar { display: none; }
 .pills button { flex: 0 0 auto; min-height: 44px; min-width: 48px; border: 1px solid var(--line); background: var(--color-surface); border-radius: var(--radius-full); padding: 0 14px; font-size: var(--text-md); font-weight: 600; color: var(--ink-2); text-transform: capitalize; }
 .pills button.on { background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); }
+/* Dark: selected chip is the solid accent (7.15:1 on page, 5.72:1 on card, text 7.15:1) + a check so state isn't color-only (issue #157). */
+html.dark .pills button.on { background: var(--color-secondary); border-color: var(--color-secondary); color: var(--color-on-secondary); }
+html.dark .pills button.on::before { content: "\2713\00a0"; }
 
 .muted { color: var(--ink-3); }
 .row { display: flex; align-items: center; gap: var(--space-2); }

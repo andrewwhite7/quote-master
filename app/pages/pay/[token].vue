@@ -5,6 +5,7 @@
 // payment this page waits for that and shows it.
 import { money } from '~/utils/helpers'
 import { applyBrand } from '~/utils/brand'
+import { customerMethodPhrase, customerPayState, round2 } from '~/utils/payments'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 interface PublicInvoice {
@@ -18,8 +19,8 @@ interface PublicInvoice {
   deposit: { amount: number, due: number } | null
   paidTotal: number
   balance: number
-  payments: Array<{ amount: number, at: string, method: string }>
-  paid: { method: string, amount: number, at: string } | null
+  payments: Array<{ amount: number, at: string, method?: string | null }>
+  paid: { method?: string | null, amount: number, at: string } | null
 }
 interface Resp { invoice: PublicInvoice, business: { name: string, phone: string, email: string, website: string, brand?: string, logo?: string }, canPayOnline: boolean, testMode: boolean }
 
@@ -113,7 +114,23 @@ async function pay() {
 }
 const fmt = (iso: string) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''
 const tel = computed(() => data.value?.business.phone.replace(/[^\d+]/g, '') ?? '')
-const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check', zelle: 'Zelle', venmo: 'Venmo' } as Record<string, string>)[m] ?? m
+/** Paid / part paid / unpaid from the payment rows. A stored "paid" flag with
+ *  no rows still shows a receipt, and never a provider name. */
+const view = computed(() => {
+  const inv = data.value?.invoice
+  if (!inv) return null
+  const derived = customerPayState(inv.total, inv.payments)
+  if (derived.status === 'paid' || inv.status !== 'paid') return derived
+  return {
+    status: 'paid' as const,
+    paid: round2(inv.paid?.amount || inv.total),
+    balance: 0,
+    stillDue: null,
+    paidSoFar: null,
+    method: customerMethodPhrase([inv.paid?.method]),
+    paidAt: inv.paid?.at || '',
+  }
+})
 </script>
 
 <template>
@@ -137,7 +154,7 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
               <h1>INV-{{ data.invoice.number }}</h1>
             </div>
             <span class="spacer" />
-            <span class="badge" :class="data.invoice.status" data-testid="pay-status">{{ data.invoice.status === 'paid' ? 'Paid' : data.invoice.status === 'partial' ? 'Part paid' : 'Due' }}</span>
+            <span v-if="view?.status !== 'paid'" class="badge" :class="view?.status" data-testid="pay-status">{{ view?.status === 'partial' ? 'Part paid' : 'Due' }}</span>
           </div>
           <div class="meta">
             <div><strong>{{ data.invoice.customer.name }}</strong></div>
@@ -145,38 +162,50 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
             <div class="muted">{{ fmt(data.invoice.createdAt) }}</div>
           </div>
           <p v-if="data.invoice.description" class="desc">{{ data.invoice.description }}</p>
-          <table class="items">
+          <table v-if="view?.status !== 'paid'" class="items">
             <tr v-for="(it, i) in data.invoice.items" :key="i">
-              <td>{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span><div v-if="it.description" class="muted small">{{ it.description }}</div></td>
-              <td class="num">{{ money(it.qty * it.price) }}</td>
+              <td colspan="2">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span><div v-if="it.description" class="muted small">{{ it.description }}</div></td>
             </tr>
             <tr class="total"><td>Total</td><td class="num" data-testid="pay-total">{{ money(data.invoice.total) }}</td></tr>
-            <template v-if="data.invoice.paidTotal > 0 && data.invoice.status !== 'paid'">
-              <tr><td>Paid so far</td><td class="num">−{{ money(data.invoice.paidTotal) }}</td></tr>
-              <tr class="total"><td>Balance due</td><td class="num">{{ money(data.invoice.balance) }}</td></tr>
-            </template>
           </table>
-          <p v-if="data.invoice.deposit && data.invoice.status !== 'paid'" class="deposit-line">
+          <p v-if="data.invoice.deposit && view?.status !== 'paid'" class="deposit-line">
             Deposit requested: <strong>{{ money(data.invoice.deposit.amount) }}</strong><template v-if="data.invoice.deposit.due > 0"> ({{ money(data.invoice.deposit.due) }} still due)</template>
           </p>
 
-          <!-- Paid: no way to pay again -->
-          <div v-if="data.invoice.status === 'paid'" class="paid" role="status">
-            <div class="tick">✓</div>
-            <div>
-              <strong>Paid{{ data.invoice.paid ? ` ${money(data.invoice.paid.amount)}` : '' }}</strong>
-              <div v-if="data.invoice.paid" class="small">by {{ methodName(data.invoice.paid.method) }} on {{ fmt(data.invoice.paid.at) }}. Thank you!</div>
-            </div>
+          <!-- Paid in full: a receipt. No way to pay again, and no per-line prices. -->
+          <div v-if="view?.status === 'paid'" class="paid-receipt" role="status" data-testid="pay-receipt">
+            <svg class="check-svg" viewBox="0 0 72 72" aria-hidden="true">
+              <circle class="check-ring" cx="36" cy="36" r="33" />
+              <path class="check-mark" d="M22 37.5 31.5 47 50.5 26" />
+            </svg>
+            <h2 class="paid-headline">Paid in full</h2>
+            <p class="paid-amount" data-testid="pay-paid-amount">{{ money(view.paid) }}</p>
+            <p class="thanks">Thank you.</p>
+            <dl class="receipt">
+              <div class="receipt-row"><dt>Invoice</dt><dd>INV-{{ data.invoice.number }}</dd></div>
+              <div v-if="view.method" class="receipt-row"><dt>Method</dt><dd data-testid="pay-method">{{ view.method }}</dd></div>
+              <div v-if="view.paidAt" class="receipt-row"><dt>Date</dt><dd data-testid="pay-date">{{ fmt(view.paidAt) }}</dd></div>
+              <div class="receipt-row"><dt>From</dt><dd data-testid="pay-from">{{ data.business.name }}</dd></div>
+            </dl>
+            <p v-if="data.invoice.items.length" class="work-label">Work done</p>
+            <ul v-if="data.invoice.items.length" class="work">
+              <li v-for="(it, i) in data.invoice.items" :key="i">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span><div v-if="it.description" class="muted small">{{ it.description }}</div></li>
+            </ul>
           </div>
-          <div v-else-if="confirming" class="confirming" role="status">
+          <div v-else-if="confirming" class="confirming" role="status" data-testid="pay-confirming">
             <span class="spin" aria-hidden="true" />
             <span>
               <strong v-if="stripePaid">Payment received. Finishing up…</strong>
-              <template v-else>Confirming your payment with the card processor…</template>
+              <template v-else>Confirming your payment…</template>
               <span v-if="slow" class="small" style="display:block;font-weight:600;margin-top:2px">This can take a minute. No need to pay again; you can close this page.</span>
             </span>
           </div>
           <template v-else>
+            <div v-if="view?.status === 'partial'" class="part-paid" data-testid="pay-part">
+              <p class="still-label">Still due</p>
+              <p class="still-amount" data-testid="pay-still-due">{{ view.stillDue }}</p>
+              <p class="so-far">{{ view.paidSoFar }}</p>
+            </div>
             <p v-if="canceled" class="note">Payment canceled. You haven’t been charged.</p>
             <p v-if="route.query.paid === '1'" class="note">We couldn’t confirm a payment yet. If you were charged, there’s no need to pay again; call us and we’ll check.</p>
             <div v-if="data.canPayOnline && data.invoice.deposit && data.invoice.deposit.due > 0" class="choices" role="radiogroup" aria-label="How much to pay">
@@ -194,7 +223,7 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
             <button v-if="data.canPayOnline" class="btn green block pay-btn" :disabled="busy || !amountOk" @click="pay">{{ busy ? 'Opening secure checkout…' : `Pay ${money(amountToPay)}` }}</button>
             <p v-else class="note">To pay, call <a :href="`tel:${tel}`">{{ data.business.phone }}</a>.</p>
             <p v-if="error" class="err" role="alert">{{ error }}</p>
-            <p v-if="data.canPayOnline" class="secure muted small">Secure card payment by Stripe. We never see your card number.</p>
+            <p v-if="data.canPayOnline" class="secure muted small">Secure card payment. We never see your card number.</p>
           </template>
         </section>
         <p class="foot muted small">Questions? Call <a :href="`tel:${tel}`">{{ data.business.phone }}</a><template v-if="data.business.email"> or email <a :href="`mailto:${data.business.email}`">{{ data.business.email }}</a></template>.</p>
@@ -208,8 +237,8 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
 <style scoped>
 .pay-doc { min-height: 100vh; background: var(--bg); padding-bottom: calc(var(--safe-bottom) + 40px); }
 .wrap { max-width: 640px; margin: 0 auto; padding: 0 16px; }
-.hero { background: var(--navy); color: var(--color-on-primary); padding: calc(var(--safe-top) + 26px) 0 64px; }
-.biz { font-size: var(--qm-text-2xl); font-weight: 800; }
+.hero { background: var(--brand-band, var(--navy)); color: #fff; padding: calc(var(--safe-top) + 26px) 0 64px; }
+.biz { font-size: var(--qm-text-2xl); font-weight: 800; min-width: 0; overflow-wrap: anywhere; }
 .biz-row { display: flex; align-items: center; gap: 14px; }
 .logo-tile { flex: 0 0 auto; height: 56px; min-width: 56px; max-width: 150px; padding: 6px; border-radius: var(--qm-radius-md); background: #fff; display: grid; place-items: center; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
 .logo-tile img { max-height: 44px; max-width: 138px; object-fit: contain; display: block; }
@@ -219,7 +248,8 @@ const methodName = (m: string) => ({ card: 'card', cash: 'cash', check: 'check',
 .test-flag + .inv { margin-top: 0; }
 .label { font-size: var(--qm-text-xs); font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
 h1 { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; color: var(--navy); }
-.badge { padding: 6px 14px; border-radius: var(--radius-full); font-weight: 800; font-size: var(--text-body); background: var(--gold-soft); color: var(--gold-ink); }
+.badge { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 14px; border-radius: var(--radius-full); font-weight: 800; font-size: var(--text-body); background: var(--gold-soft); color: var(--gold-ink); }
+.badge-ico { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .badge.paid { background: var(--green-soft); color: var(--green); }
 .meta { margin: 14px 0; display: grid; gap: 2px; }
 .desc { margin: 0 0 10px; color: var(--ink-2); }
@@ -238,13 +268,55 @@ h1 { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; co
 .custom-amt span { display: block; font-size: var(--qm-text-sm); font-weight: 700; margin-bottom: 6px; }
 .pay-btn { margin-top: 20px; min-height: 60px; font-size: var(--qm-text-xl); font-weight: 800; border-radius: var(--qm-radius-lg); }
 .pay-btn:disabled { opacity: .7; }
-.paid { margin-top: 20px; display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: var(--qm-radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--qm-text-xl); }
-.tick { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; font-weight: 800; }
-.confirming { margin-top: 20px; display: flex; gap: 10px; align-items: center; padding: 16px; border-radius: var(--qm-radius-lg); background: var(--blue-soft); color: var(--blue); font-weight: 700; }
-.spin { width: 18px; height: 18px; border-radius: 50%; border: 3px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.paid-receipt { margin-top: 22px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.check-svg { width: 72px; height: 72px; display: block; transform-origin: center; }
+.check-ring { fill: var(--green); stroke: none; }
+.check-mark { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 46; stroke-dashoffset: 0; }
+.paid-headline { margin: 14px 0 0; font-size: var(--qm-text-2xl); font-weight: 800; letter-spacing: -.02em; color: var(--green); text-wrap: balance; }
+.paid-amount { margin: 6px 0 0; font-size: clamp(32px, 10vw, 40px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: var(--ink); font-variant-numeric: tabular-nums; }
+.thanks { margin: 8px 0 0; color: var(--ink-2); font-size: var(--text-body); }
+.receipt { width: 100%; margin: 22px 0 0; padding: 0; text-align: left; border-top: 1px solid var(--line); }
+.receipt-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; min-height: 44px; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.receipt dt { flex: 0 0 auto; color: var(--ink-3); font-weight: 600; font-size: var(--text-md); }
+.receipt dd { margin: 0; min-width: 0; font-weight: 700; color: var(--ink); text-align: right; overflow-wrap: anywhere; }
+.part-paid { margin: 16px 0 0; text-align: left; }
+.still-label { margin: 0; font-size: var(--text-md); font-weight: 700; color: var(--ink-2); }
+.still-amount { margin: 2px 0 0; font-size: clamp(32px, 10vw, 40px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: var(--ink); font-variant-numeric: tabular-nums; }
+.so-far { margin: 6px 0 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.work-label { width: 100%; margin: 18px 0 0; text-align: left; font-size: var(--text-md); font-weight: 700; color: var(--ink-3); }
+.work { width: 100%; margin: 0; padding: 0; list-style: none; text-align: left; border-top: 1px solid var(--line); }
+.work li { padding: 10px 0; border-bottom: 1px solid var(--line-2); color: var(--ink-2); }
+.confirming { margin-top: 20px; display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 16px; border-radius: var(--qm-radius-lg); background: var(--blue-soft); color: var(--md-sys-color-on-secondary-container, #123c6b); font-weight: 700; }
+.spin { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; border: 3px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .check-svg { animation: pay-pop 280ms ease-out; }
+  .check-mark { stroke-dashoffset: 46; animation: pay-draw 280ms ease-out 80ms forwards; }
+}
+@keyframes pay-pop { from { transform: scale(.86); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pay-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation: none; border-right-color: currentColor; opacity: .85; }
+}
 .note { margin: 16px 0 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--bg); color: var(--ink-2); }
 .err { color: var(--red); font-weight: 600; margin: 10px 0 0; }
 .secure { text-align: center; margin: 10px 0 0; }
 .foot { text-align: center; margin-top: 18px; }
+.foot a, .note a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; }
+/* Dark mode (issue #146): one accent on links, status is icon + word with no tint.
+   Customer pages stay forced light; these rules apply when the document is dark. */
+html.dark .paid-headline,
+html.dark .check-mark { color: var(--ui-success, #5ee9b5); }
+html.dark .check-ring { fill: none; stroke: var(--ui-success, #5ee9b5); stroke-width: 3; }
+html.dark .check-mark { stroke: var(--ui-success, #5ee9b5); }
+html.dark h1 { color: var(--ink); }
+html.dark .items .total td { border-top-color: var(--ink); }
+html.dark .paid-amount { color: var(--ink); }
+html.dark .badge { background: transparent; box-shadow: none; color: var(--ui-warning, #ffd230); }
+html.dark .badge.paid { background: transparent; box-shadow: none; color: var(--ui-success, #5ee9b5); }
+html.dark .pay-doc a { color: var(--color-secondary, #7ba2cf); }
+html.dark .confirming { background: transparent; color: var(--ink); }
+html.dark .choice.on { background: var(--color-surface-container); border-color: var(--color-outline); }
+html.dark .choice.on strong { color: var(--ink); }
+html.dark .deposit-line { background: transparent; color: var(--ui-warning, #ffd230); box-shadow: inset 0 0 0 1px var(--color-outline); }
 </style>

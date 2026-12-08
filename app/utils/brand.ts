@@ -62,9 +62,12 @@ export function brandCss(key: string | null | undefined): string {
   const p = (n: number) => `var(--ui-color-primary-${n})`
   const link = (main: number, soft: number, onSoft: number) => s.key === DEFAULT_BRAND ? ''
     : `--brand-link:${p(main)};--brand-link-soft:${p(soft)};--brand-link-on-soft:${p(onSoft)};`
-  return `html:root{${scale}--ui-primary:${p(s.light)};${link(s.light, 100, 800)}}`
+  // --brand-band is the light-mode brand color. It does not flip in dark mode:
+  // customer headers stay the brand anchor, and #7ba2cf stays the accent.
+  const band = `--brand-band:${p(s.light)};`
+  return `html:root{${scale}--ui-primary:${p(s.light)};${band}${link(s.light, 100, 800)}}`
     + `html.dark,html .dark{--ui-primary:${p(s.dark)};${link(s.dark, 950, 300)}}`
-    + `html .light{--ui-primary:${p(s.light)};${link(s.light, 100, 800)}}`
+    + `html .light{--ui-primary:${p(s.light)};${band}${link(s.light, 100, 800)}}`
 }
 
 /**

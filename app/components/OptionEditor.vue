@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
-import { money, optionTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
+import { money, optionTotal, itemsTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 import { restoreLine } from '~/utils/lineUndo'
 import { visibleFeatures } from '~/utils/features'
+import { addonChips, nextOptionName, isDuplicateChipTap, type AddonChip, type LastChipAdd } from '~/utils/quickAddons'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
@@ -20,14 +21,51 @@ const confirmingRemove = ref(false)
 const total = computed(() => optionTotal(o.value))
 const gm = computed(() => margin(o.value))
 
-function addItem(c: CatalogItem | null, variantId?: string) {
+// The option name follows its line items until someone types their own.
+function syncName(before: LineItem[]) {
+  o.value.name = nextOptionName(o.value.name, before, o.value.items, state.catalog)
+}
+const chips = computed(() => addonChips(state.catalog))
+// A chip tap adds one line. A second tap on the same chip within a second is a
+// double tap and adds nothing. The chip shows a check for a moment either way.
+let lastChip: LastChipAdd | null = null
+const justAdded = ref<string | null>(null)
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(flashTimer))
+const quickRow = ref<HTMLElement | null>(null)
+const announce = ref('')
+function tapChip(ch: AddonChip) {
+  const now = Date.now()
+  if (!isDuplicateChipTap(lastChip, ch.key, now)) {
+    lastChip = { key: ch.key, at: now }
+    // The new line lands above the chips. Keep the row where the finger is by
+    // scrolling the page by however far it moved, so repeat taps hit the same chip.
+    const top = quickRow.value?.getBoundingClientRect().top
+    const added = addItem(ch.item, ch.variantId)
+    announce.value = added ? `Added ${ch.label}` : ''
+    if (added && top !== undefined) {
+      nextTick(() => {
+        const moved = (quickRow.value?.getBoundingClientRect().top ?? top) - top
+        if (moved) window.scrollBy(0, moved)
+      })
+    }
+  }
+  justAdded.value = ch.key
+  clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => { justAdded.value = null }, 900)
+}
+
+function addItem(c: CatalogItem | null, variantId?: string): boolean {
   picking.value = false
   // Techs build from the pricebook at its prices; custom lines are office-only.
-  if (!c && !can.manage) return
+  if (!c && !can.manage) return false
   const line = c ? lineFromCatalog(c, variantId) : { id: uid(), name: '', qty: 1, price: 0 }
   if (!can.manage) line.addedBy = session.member!.userId
+  const before = [...o.value.items]
   o.value.items.push(line)
+  syncName(before)
   if (c?.warranty && !o.value.warranty) o.value.warranty = c.warranty
+  return true
 }
 
 const featureEls = ref<HTMLInputElement[]>([])
@@ -68,14 +106,22 @@ const appToast = useAppToast()
 let undoToast: string | number | undefined
 onBeforeUnmount(() => { appToast.dismiss(undoToast); undoToast = undefined })
 function removeItem(i: number) {
+  const before = [...o.value.items]
   const [gone] = o.value.items.splice(i, 1)
   if (!gone) return
+  syncName(before)
+  lastChip = null
   const saved: LineItem = JSON.parse(JSON.stringify(gone))
   undoToast = appToast.show(`${saved.name.trim() || 'Item'} removed`, {
     label: 'Undo',
     // Writes into the live, reactive option, so the store's normal save
     // watchers and the quote page's updatedAt stamp pick it up like any edit.
-    run: () => restoreLine(o.value.items, saved, i),
+    run: () => {
+      const prev = [...o.value.items]
+      const ok = restoreLine(o.value.items, saved, i)
+      if (ok) { syncName(prev); lastChip = null }
+      return ok
+    },
   })
 }
 function removeOption() {
@@ -185,22 +231,30 @@ function onQty(it: LineItem, e: Event, done: boolean) {
       <div class="lbl">Line items</div>
       <div class="items">
         <div v-for="(it, i) in o.items" :key="it.id" class="item">
-          <input v-model="it.name" class="input iname" aria-label="Item name" placeholder="e.g. High-Cycle Springs - Pair">
+          <div class="name-row">
+            <input v-model="it.name" class="input iname" aria-label="Item name" placeholder="e.g. High-Cycle Springs - Pair">
+            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm min-h-11 min-w-11" aria-label="Remove item" @click="removeItem(i)" />
+          </div>
           <div class="nums">
-            <div class="mini"><span>Qty</span>
-              <div class="stepper-qty">
-                <button type="button" class="step-btn" aria-label="Decrease quantity" :disabled="it.qty - 1 < qtyMin(it)" @click="it.qty = Math.max(qtyMin(it), Math.ceil(it.qty) - 1)"><UIcon name="i-lucide-minus" class="size-4" /></button>
-                <input :value="it.qty" class="input qty tabular" aria-label="Quantity" :inputmode="can.manage ? 'decimal' : 'numeric'" @input="onQty(it, $event, false)" @change="onQty(it, $event, true)">
-                <button type="button" class="step-btn" aria-label="Increase quantity" @click="it.qty = Math.floor(it.qty) + 1"><UIcon name="i-lucide-plus" class="size-4" /></button>
-              </div>
+            <div class="stepper-qty" role="group" aria-label="Quantity">
+              <button type="button" class="step-btn" aria-label="Decrease quantity" :disabled="it.qty - 1 < qtyMin(it)" @click="it.qty = Math.max(qtyMin(it), Math.ceil(it.qty) - 1)"><UIcon name="i-lucide-minus" class="size-4" /></button>
+              <input :value="it.qty" class="input qty tabular" aria-label="Quantity" :inputmode="can.manage ? 'decimal' : 'numeric'" @input="onQty(it, $event, false)" @change="onQty(it, $event, true)">
+              <button type="button" class="step-btn" aria-label="Increase quantity" @click="it.qty = Math.floor(it.qty) + 1"><UIcon name="i-lucide-plus" class="size-4" /></button>
             </div>
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
-            <UButton v-if="can.reduce(it)" color="error" variant="ghost" size="lg" icon="i-lucide-x" class="rm" aria-label="Remove item" @click="removeItem(i)" />
+            <div v-if="it.qty > 1" class="line-total tabular" data-testid="line-total" :aria-label="`Line total ${money(itemsTotal([it]))}`">{{ money(itemsTotal([it])) }}</div>
           </div>
         </div>
-        <UButton block size="lg" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
+        <div v-if="chips.length" class="quick">
+          <span :id="`quick-${o.id}`" class="quick-lbl">Quick add</span>
+          <div ref="quickRow" class="chips quick-row" role="group" :aria-labelledby="`quick-${o.id}`">
+            <button v-for="ch in chips" :key="ch.key" type="button" class="chip-btn" :class="{ added: justAdded === ch.key }" data-testid="addon-chip" @click="tapChip(ch)"><UIcon :name="justAdded === ch.key ? 'i-lucide-check' : ch.warranty ? 'i-lucide-shield-check' : 'i-lucide-plus'" class="size-4" />{{ ch.label }}</button>
+          </div>
+          <span class="sr-only" role="status" aria-live="polite">{{ announce }}</span>
+        </div>
+        <UButton block size="lg" class="min-h-11" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
       </div>
 
       <div class="lbl">What the customer reads <span class="muted" style="font-weight:500;font-size:var(--qm-text-sm)">· Enter adds a line</span></div>
@@ -219,7 +273,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
           </div>
           <p v-if="hiddenFromCustomer(f)" class="feat-note muted">Hidden from customer: the warranty badge shows the term</p>
         </div>
-        <UButton color="primary" variant="ghost" size="lg" icon="i-lucide-plus" class="self-start" @click="addFeature()">Add bullet</UButton>
+        <UButton color="primary" variant="ghost" size="lg" icon="i-lucide-plus" class="self-start min-h-11" @click="addFeature()">Add bullet</UButton>
       </div>
 
       <div class="actions">
@@ -278,20 +332,31 @@ function onQty(it: LineItem, e: Event, done: boolean) {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 8px 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: var(--radius-full);
   border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600; line-height: 1.3;
 }
+.quick { display: grid; gap: 4px; }
+.quick-lbl { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
+/* One scrolling row, so the chips never push the editor down. */
+.quick-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.quick-row .chip-btn { flex: 0 0 auto; min-height: 44px; white-space: nowrap; max-width: none; }
+.chip-btn.added { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
+:global(html.dark) .quick-row .chip-btn { color: var(--ink); }
+:global(html.dark) .quick-row .chip-btn:not(.added) { border-color: var(--ink-3); }
 .terms { display: grid; grid-template-columns: 1fr; gap: 10px; }
 @media (min-width: 720px) { .terms { grid-template-columns: 1fr 1fr 1fr; } }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
 .items { display: grid; gap: 10px; }
 .item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; background: var(--bg); border-radius: var(--qm-radius-md); }
 .item .input { background: var(--color-surface); }
+.name-row { display: flex; align-items: center; gap: 4px; }
+.name-row .iname { flex: 1; min-width: 0; }
 .nums { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
-.mini { display: grid; gap: 3px; flex: 1 1 104px; min-width: 0; }
+.mini { display: grid; gap: 3px; flex: 1 1 84px; min-width: 0; }
 .mini > span { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
-.mini:first-child { flex: 0 0 auto; }
 .rm { flex: 0 0 auto; }
 .qty { text-align: center; padding: 10px 4px; }
 .cost .input { color: var(--ink-2); }
 .price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
+/* qty x price, only when it differs from the price */
+.line-total { flex: 0 0 auto; min-height: 44px; display: flex; align-items: center; margin-left: auto; font-weight: 700; color: var(--ink); white-space: nowrap; }
 .feats { display: grid; gap: 2px; }
 .feat-row { display: grid; }
 .feat { display: flex; align-items: center; gap: 6px; }
@@ -306,9 +371,10 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-2); }
 .actions :deep(button) { min-height: 44px; }
 .chip-btn > :first-child { flex: 0 0 auto; width: 1rem; height: 1rem; }
-.stepper-qty { display: flex; align-items: stretch; gap: 4px; }
-.stepper-qty .qty { width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
-.step-btn { flex: 0 0 44px; min-height: 44px; border-radius: var(--qm-radius-md); border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); display: grid; place-items: center; }
+/* Compact pill: - qty + in one rounded outline, every part 44px tall. */
+.stepper-qty { flex: 0 0 auto; display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--color-surface); overflow: hidden; }
+.stepper-qty .qty { width: 44px; min-height: 44px; border: 0; border-radius: 0; background: transparent; text-align: center; padding-left: 2px; padding-right: 2px; box-shadow: none; }
+.step-btn { flex: 0 0 44px; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--ink); display: grid; place-items: center; }
 .step-btn:active { background: var(--bg); }
 .step-btn:disabled { opacity: .4; }
 </style>

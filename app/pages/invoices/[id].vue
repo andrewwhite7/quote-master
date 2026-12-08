@@ -103,12 +103,30 @@ async function getLink() {
   payUrl.value = r.url
   return r.url
 }
+/** Remember how and when the pay link went out (synced with the invoice). */
+function markSent(via: 'email' | 'shared' | 'copied') {
+  const now = new Date().toISOString()
+  inv.value!.lastSentAt = now
+  inv.value!.lastSentVia = via
+  inv.value!.updatedAt = now
+  void sync.run()
+}
+const SENT_VIA = { email: { label: 'Sent by email', icon: 'i-lucide-mail-check' }, shared: { label: 'Link shared', icon: 'i-lucide-share-2' }, copied: { label: 'Link copied', icon: 'i-lucide-clipboard-check' } } as const
+const sentInfo = computed(() => {
+  const i = inv.value
+  if (!i?.lastSentAt || !i.lastSentVia) return null
+  const d = new Date(i.lastSentAt)
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  const when = d.toLocaleString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' })
+  return { ...SENT_VIA[i.lastSentVia], when }
+})
 async function copyPayLink() {
   linkBusy.value = true
   try {
     const url = await getLink()
-    if (navigator.share) { try { await navigator.share({ title: `Invoice ${invoiceLabel(inv.value!.number)}`, url }) } catch { /* cancelled */ } }
-    else { await navigator.clipboard.writeText(url); toast.show('Pay link copied') }
+    if (navigator.share) {
+      try { await navigator.share({ title: `Invoice ${invoiceLabel(inv.value!.number)}`, url }); markSent('shared') } catch { /* cancelled: not sent */ }
+    } else { await navigator.clipboard.writeText(url); toast.show('Pay link copied'); markSent('copied') }
   } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
 }
 async function emailInvoice() {
@@ -117,6 +135,7 @@ async function emailInvoice() {
     await sync.run()
     const r = await api<{ to: string, url: string }>('/api/invoices/email', 'POST', { orgId: session.member!.orgId, invoiceId: inv.value!.id })
     payUrl.value = r.url
+    markSent('email')
     toast.show(`${inv.value!.status === 'paid' ? 'Receipt' : 'Invoice'} emailed to ${r.to}`)
   } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
 }
@@ -160,7 +179,7 @@ function pay() {
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px)">
+    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))">
       <div class="card head">
         <div class="row">
           <StatusBadge :status="INVOICE_STATUS[inv.status]" size="lg" data-testid="invoice-status" />
@@ -221,6 +240,11 @@ function pay() {
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
           <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'They can pay by card from it, no account' }}</div></span>
         </button>
+        <div class="list-row send-status" data-testid="send-status">
+          <span class="ico"><UIcon :name="sentInfo ? sentInfo.icon : 'i-lucide-circle-dashed'" class="size-5" /></span>
+          <span class="grow"><strong>{{ sentInfo ? `${sentInfo.label} · ${sentInfo.when}` : 'Not sent yet' }}</strong></span>
+          <span class="inv-state"><UIcon :name="INVOICE_STATUS[inv.status].icon" class="size-4" /> {{ inv.status === 'unpaid' ? 'Due' : INVOICE_STATUS[inv.status].label }}</span>
+        </div>
       </div>
       <div class="section-title">Items</div>
       <div class="list">
@@ -295,6 +319,9 @@ function pay() {
 </template>
 
 <style scoped>
+.send-status { min-height: 52px; }
+.send-status .grow { min-width: 0; font-size: 14px; }
+.inv-state { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 700; font-size: 13px; flex-shrink: 0; }
 .head { padding: 18px; margin-top: 4px; }
 .back-btn { padding-left: 4px; }
 .amount { font-size: var(--text-display); font-weight: 800; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; margin: 12px 0 6px; }

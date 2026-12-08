@@ -120,7 +120,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <div class="section-title">
         Equipment <span class="count">{{ equipment.length }}</span>
         <span class="spacer" />
-        <NuxtLink :to="`/equipment/new?customer=${c.id}`" class="btn soft add-link" aria-label="Add equipment">+ Add</NuxtLink>
+        <UButton :to="`/equipment/new?customer=${c.id}`" size="md" variant="soft" icon="i-lucide-plus" class="add-link" aria-label="Add equipment">Add</UButton>
       </div>
       <div class="list">
         <NuxtLink v-for="e in equipment" :key="e.id" :to="`/equipment/${e.id}`" class="list-row">
@@ -243,7 +243,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 .back-btn { padding-left: 4px; }
 .topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
 .add-link { min-height: 44px; }
-.page { padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8)); }
+.page { padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px)); }
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .claim-flag { font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; margin-left: 6px; white-space: nowrap; }

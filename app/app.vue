@@ -2,6 +2,7 @@
   <OtherTab v-if="otherTab" />
   <UApp v-else :toaster="toaster">
     <UpdateBanner />
+    <SyncChip />
     <NuxtLayout>
       <NuxtPage :page-key="(route) => pageKeyFor(storeGen, route)" />
     </NuxtLayout>
@@ -18,11 +19,12 @@ watch(syncNotice, (message) => {
   appToast.show(message)
   syncNotice.value = ''
 })
-// Toasts sit just above whichever bottom bar is showing. The tab bar publishes
-// --tabbar-h. The quote editor's Send / Present bar and the job / invoice
-// money bar each publish --actionbar-h (only one of those is on screen).
+// Toasts sit just above whichever bottom bar is showing, and above the sync
+// chip while that chip is up (--syncchip-h is 0 when it is hidden). The tab
+// bar publishes --tabbar-h. The quote editor's Send / Present bar and the
+// job / invoice money bar each publish --actionbar-h (only one is on screen).
 const toaster = {
   position: 'bottom-center' as const,
-  ui: { viewport: 'bottom-[calc(var(--tabbar-h,0px)+var(--actionbar-h,0px)+16px)]' },
+  ui: { viewport: 'bottom-[calc(var(--tabbar-h,0px)+var(--actionbar-h,0px)+var(--syncchip-h,0px)+16px)]' },
 }
 </script>

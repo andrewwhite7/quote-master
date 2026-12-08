@@ -106,7 +106,8 @@ test('card 4242 pays: webhook marks invoice and job Paid, and Paid this month go
   await expect(c.getByRole('heading', { name: 'Pay $1149.00' })).toBeVisible() // exact invoice total
   await enterCard(c, '4242 4242 4242 4242')
   await expect(c).toHaveURL(/\/pay\/.+\?paid=1/)
-  await expect(c.getByTestId('pay-status')).toHaveText('Paid', { timeout: 15_000 })
+  await expect(c.getByRole('heading', { name: 'Paid in full' })).toBeVisible({ timeout: 15_000 })
+  await expect(c.getByTestId('pay-status')).toHaveCount(0)
   await expect(c.getByRole('button', { name: /^Pay/ })).toHaveCount(0)
 
   const inv = (await dbRow('invoices', team.orgId, invoiceId))!
@@ -126,7 +127,8 @@ test('card 4242 pays: webhook marks invoice and job Paid, and Paid this month go
   // Paid link: shows Paid, no way to pay again (page or API).
   const again = await customer(browser, info)
   await again.goto(url)
-  await expect(again.getByTestId('pay-status')).toHaveText('Paid')
+  await expect(again.getByRole('heading', { name: 'Paid in full' })).toBeVisible()
+  await expect(again.getByTestId('pay-status')).toHaveCount(0)
   await expect(again.getByRole('button', { name: /^Pay/ })).toHaveCount(0)
   const token = url.split('/pay/')[1]
   expect((await again.request.post(`/api/public/pay/${token}/checkout`)).status()).toBe(409)
@@ -140,7 +142,8 @@ test('the same webhook event delivered again doesn’t double-count; forged even
   await c.goto(url)
   await c.getByRole('button', { name: 'Pay $300' }).click()
   await enterCard(c, '4242424242424242')
-  await expect(c.getByTestId('pay-status')).toHaveText('Paid', { timeout: 15_000 })
+  await expect(c.getByRole('heading', { name: 'Paid in full' })).toBeVisible({ timeout: 15_000 })
+  await expect(c.getByTestId('pay-status')).toHaveCount(0)
   const total = await dbPaidThisMonth(team.orgId)
   const first = (await dbRow('invoices', team.orgId, invoiceId))!.data.payment
 
@@ -179,7 +182,8 @@ test('a made-up or other invoice’s session id doesn’t count as paid', async 
   await c.goto(urlA)
   await c.getByRole('button', { name: 'Pay $40' }).click()
   await enterCard(c, '4242424242424242')
-  await expect(c.getByTestId('pay-status')).toHaveText('Paid', { timeout: 15_000 })
+  await expect(c.getByRole('heading', { name: 'Paid in full' })).toBeVisible({ timeout: 15_000 })
+  await expect(c.getByTestId('pay-status')).toHaveCount(0)
   const [paidSession] = await sessionsFor(a.invoiceId)
   // Invoice B, with invoice A's paid session id in the return address.
   await page.goto('/')

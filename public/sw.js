@@ -3,20 +3,26 @@
 //   copy after 1.5s or when offline. Network-first (not cache-first) because a
 //   stale shell from an old deploy points at page chunks that no longer exist.
 //   The SPA router handles the actual route.
-// - /_nuxt/* files are content-hashed, so cache-first is always correct.
-// - The built app is pre-cached at install so every route works offline.
-//   The per-deploy build id is appended when the app registers this file, so
-//   each deploy gets a fresh cache and the browser notices the new worker.
+// - JS chunk URLs are re-hashed after Vite injects preload lists
+//   (scripts/rebash-chunks.mjs), so cache-first for /_nuxt/* stays valid.
+// - A subresource fetch that throws falls back to the cache, or
+//   Response.error() when nothing is cached. It must not reject respondWith.
+//   404s and text/plain or text/html bodies are never stored.
+// The per-deploy build id is appended when the app registers this file, so
+// each deploy gets a fresh cache and the browser notices the new worker.
 const BUILD = new URL(self.location.href).searchParams.get('v') || 'v3'
+importScripts(`/sw-strategy.js?v=${encodeURIComponent(BUILD)}`)
+const { beginSubresource, finishSubresource, cachesToDelete } = self.qmSw
+
 const CACHE = `qm-${BUILD}`
 const SHELL = '/'
 const PRECACHE = '/precache-manifest.json'
 // Pages the server answers itself (not the app). Never answer these with the
 // cached app: the request has to reach the server.
 const SERVER_PAGES = ['/qa-login', '/dev-login']
-// "Which build is deployed" files: always straight from the network, and never
-// answered with the app shell (that showed the app's 404 page instead).
-const NETWORK_ONLY = ['/version.json', '/precache-manifest.json']
+// "Which build is deployed" files, and the worker scripts themselves: always
+// straight from the network, and never answered with the app shell.
+const NETWORK_ONLY = ['/version.json', '/precache-manifest.json', '/sw.js', '/sw-strategy.js']
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
@@ -35,7 +41,8 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k)
+    const keys = await caches.keys()
+    await Promise.all(cachesToDelete(keys, CACHE).map((key) => caches.delete(key)))
     await self.clients.claim()
   })())
 })
@@ -75,9 +82,29 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE)
     const hit = await cache.match(req)
-    if (hit) return hit
-    const r = await fetch(req)
-    if (r.ok && (url.pathname.startsWith('/_nuxt/') || /\.(svg|png|webmanifest)$/.test(url.pathname))) cache.put(req, r.clone())
-    return r
+    if (beginSubresource(!!hit) === 'cache') return hit
+    try {
+      const r = await fetch(req)
+      const plan = finishSubresource({
+        ok: r.ok,
+        contentType: r.headers.get('content-type'),
+        pathname: url.pathname,
+        thrown: false,
+        hasCache: false,
+      })
+      if (plan.store) e.waitUntil(cache.put(req, r.clone()).catch(() => {}))
+      return r
+    } catch {
+      const cached = await cache.match(req)
+      const plan = finishSubresource({
+        ok: false,
+        contentType: '',
+        pathname: url.pathname,
+        thrown: true,
+        hasCache: !!cached,
+      })
+      if (plan.use === 'cache') return cached
+      return Response.error()
+    }
   })())
 })
