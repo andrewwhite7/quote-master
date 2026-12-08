@@ -3,34 +3,16 @@
 // tap, don't type). Speaks into the bound text, adding to what's there.
 // Hidden where the browser has no speech recognition.
 import { dictateProblem, type MicPermission } from '~/utils/dictate'
-
-interface Recognition {
-  lang: string
-  interimResults: boolean
-  continuous: boolean
-  start: () => void
-  stop: () => void
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-  onend: (() => void) | null
-  onerror: ((e: { error?: string }) => void) | null
-}
-type RecognitionCtor = new () => Recognition
+import { createDictation, type RecognitionCtor } from '~/utils/dictateSession'
 
 const model = defineModel<string>({ default: '' })
 const w = typeof window === 'undefined' ? undefined : window as unknown as { SpeechRecognition?: RecognitionCtor, webkitSpeechRecognition?: RecognitionCtor }
 const Rec = w?.SpeechRecognition ?? w?.webkitSpeechRecognition
 const listening = ref(false)
 const problem = ref('')
-let rec: Recognition | undefined
 // Set only inside the click handler, before start(). Errors that fire with
 // no tap (or before the mic prompt is answered) stay off the screen.
 let requested = false
-
-/** "the spring is broken" -> "The spring is broken." */
-const sentence = (t: string) => {
-  const s = t.trim()
-  return s ? s[0]!.toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.') : ''
-}
 
 async function permission(): Promise<MicPermission> {
   try {
@@ -45,35 +27,39 @@ async function explain(error?: string) {
   if (requested) problem.value = next
 }
 
+const session = Rec
+  ? createDictation(Rec, {
+      onText: (said) => { model.value = [model.value?.trim(), said].filter(Boolean).join(' ') },
+      onListening: (on) => { listening.value = on },
+      onProblem: (kind, error) => {
+        if (kind === 'error') void explain(error)
+        else if (kind === 'start') problem.value = 'Dictation couldn’t start. Try again.'
+        else if (kind === 'silent') problem.value = 'Dictation isn’t responding. Use the mic on your keyboard instead.'
+        else problem.value = 'Dictation stopped after a minute. Tap the mic to keep going.'
+      },
+    })
+  : undefined
+
 function toggle() {
-  if (!Rec) return
-  if (listening.value) { rec?.stop(); return }
+  if (!session) return
+  if (listening.value) { session.stop(); return }
   problem.value = ''
   requested = true
-  rec = new Rec()
-  rec.lang = 'en-US'
-  rec.interimResults = false
-  rec.continuous = false
-  rec.onresult = (e) => {
-    const said = sentence(Array.from(e.results).map((r) => r[0]?.transcript ?? '').join(' '))
-    if (said) model.value = [model.value?.trim(), said].filter(Boolean).join(' ')
-  }
-  rec.onerror = (e) => {
-    listening.value = false
-    void explain(e.error)
-  }
-  rec.onend = () => { listening.value = false }
-  listening.value = true
-  try {
-    rec.start()
-  } catch {
-    // start() throws InvalidStateError when recognition is already running,
-    // not because the device has no mic. A missing mic arrives as audio-capture.
-    listening.value = false
-    problem.value = 'Dictation couldn’t start. Try again.'
-  }
+  session.start()
 }
-onBeforeUnmount(() => rec?.stop())
+
+// Backgrounding the app (or leaving the page) must never leave the mic open.
+const hardStop = () => session?.abort()
+const onVisibility = () => { if (document.visibilityState === 'hidden') hardStop() }
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('pagehide', hardStop)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibility)
+  window.removeEventListener('pagehide', hardStop)
+  hardStop()
+})
 </script>
 
 <template>
