@@ -11,7 +11,8 @@
 --   - a company with no pricebook rows at all is skipped, so the app still
 --     seeds it on first sign-in (a row here would stop that).
 --   - hw-roll-add is also skipped for any company that already has a non-deleted
---     item whose name contains both "roller" and "add-on" (any case). True Safe
+--     item whose name matches both 'roller' and 'add.?on' (any case, so "Add-On",
+--     "Add On", "AddOn" and any dash character all match). True Safe
 --     added its rollers add-on by hand as "Premium Roller Replacement - Add-On"
 --     ($299), which the exact-name check above would not match, so without this
 --     it would get a second $299 rollers add-on.
@@ -45,8 +46,8 @@ where exists (select 1 from public.catalog_items c where c.org_id = o.id)
       select 1 from public.catalog_items c
       where c.org_id = o.id
         and not c.deleted
-        and lower(c.data ->> 'name') like '%roller%'
-        and lower(c.data ->> 'name') like '%add-on%'
+        and lower(c.data ->> 'name') ~ 'roller'
+        and lower(c.data ->> 'name') ~ 'add.?on'
     )
   )
 on conflict (org_id, id) do nothing;
