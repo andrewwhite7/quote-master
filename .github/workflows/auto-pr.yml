@@ -11,6 +11,10 @@
 # GITHUB_TOKEN. A pull request opened with the default token starts CI in the
 # "Approve workflows to run" state. A fine-grained PAT or a GitHub App token
 # in PR_BOT_TOKEN starts CI on its own. This file never prints the token.
+# This repo also blocks the default token from opening pull requests until
+# Settings → Actions → General → Workflow permissions → "Allow GitHub Actions
+# to create and approve pull requests" is checked. The PAT is not subject to
+# that checkbox, and it is what lets CI start without the approval click.
 # A push made with the default GITHUB_TOKEN does not start other workflows, so
 # a push from the Claude Code workflow on main will not start this file until
 # that workflow passes PR_BOT_TOKEN as github_token. That edit is a follow-up
@@ -201,8 +205,20 @@ jobs:
 
           if [ -z "$pr_number" ]; then
             echo "No open pull request. Opening one into dev."
-            if ! gh pr create --base dev --head "$BRANCH" --title "$title" --body-file "$body_file"; then
+            create_out=""
+            # gh writes the permission error to stdout. Keep it, and do not
+            # print GH_TOKEN. A PAT is not subject to the Actions checkbox
+            # that blocks the default token from opening pull requests.
+            if ! create_out="$(gh pr create --base dev --head "$BRANCH" --title "$title" --body-file "$body_file" 2>&1)"; then
+              printf '%s\n' "$create_out"
               echo "Create failed. Checking again in case another run opened it."
+              if printf '%s\n' "$create_out" | grep -Fq "not permitted to create or approve pull requests"; then
+                echo "The default Actions token cannot open pull requests in this repository."
+                echo "Add the PR_BOT_TOKEN Actions secret (a fine-grained PAT). That token is also what lets CI start without Approve workflows to run."
+                echo "Or, for the default token only: Settings, Actions, General, Workflow permissions, Allow GitHub Actions to create and approve pull requests. CI would still wait for approval."
+              fi
+            else
+              printf '%s\n' "$create_out"
             fi
             lookup="$(read_open_pr)"
             apply_lookup "$lookup"
