@@ -156,6 +156,19 @@ describe('customer pay page, from the payments', () => {
     expect(customerPayState(80, [pay(40, 'card', '2026-12-01T12:00:00Z'), pay(40, 'venmo', '2026-12-02T12:00:00Z')]).method).toBe('card and Paid online')
   })
 
+  it('shows two digits for cents and none for whole dollars', () => {
+    expect(money(143.5)).toBe('$143.50')
+    expect(money(143.5)).toBe(money(143.50))
+    expect(money(187.25)).toBe('$187.25')
+    expect(money(0.1)).toBe('$0.10')
+    expect(money(799)).toBe('$799')
+    expect(money(1149)).toBe('$1,149')
+    const s = customerPayState(200, [pay(50.5, 'cash', '2026-12-01T12:00:00Z')])
+    expect(s.paid).toBe(50.5)
+    expect(s.balance).toBe(149.5)
+    expect(s.partLine).toBe('$50.50 paid · $149.50 still due')
+  })
+
   it('labels a missing method as Payment and does not throw', () => {
     expect(customerMethodLabel(undefined)).toBe('Payment')
     expect(customerMethodLabel(null)).toBe('Payment')

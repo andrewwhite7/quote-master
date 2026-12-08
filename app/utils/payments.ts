@@ -87,8 +87,13 @@ export function unpaidTotals(invoices: Invoice[]) {
   return { total: round2(sumMoney(open.map(balanceOf))), count: open.length }
 }
 
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 0 })
-const formatMoney = (n: number) => usd.format(round2(n))
+const usdWhole = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0, minimumFractionDigits: 0 })
+const usdCents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 2 })
+/** Same rule as money(): whole dollars have no cents; any cents use two digits. */
+const formatMoney = (n: number) => {
+  const cents = Math.round(round2(n) * 100)
+  return (Math.abs(cents) % 100 === 0 ? usdWhole : usdCents).format(cents / 100)
+}
 
 /** What a customer may read for a payment method. Card, cash and check stay.
  *  App and processor names are not shown; those read as "Paid online".
