@@ -19,8 +19,8 @@ interface PublicInvoice {
   deposit: { amount: number, due: number } | null
   paidTotal: number
   balance: number
-  payments: Array<{ amount: number, at: string, method: string }>
-  paid: { method: string, amount: number, at: string } | null
+  payments: Array<{ amount: number, at: string, method?: string | null }>
+  paid: { method?: string | null, amount: number, at: string } | null
 }
 interface Resp { invoice: PublicInvoice, business: { name: string, phone: string, email: string, website: string, brand?: string, logo?: string }, canPayOnline: boolean, testMode: boolean }
 
