@@ -74,13 +74,12 @@ describe('status colors (same for every company)', () => {
   for (const [role, scale] of Object.entries(STATUS)) {
     it(`${role}: badge text readable in light and dark`, () => {
       expect(ours).toMatch(new RegExp(`--ui-${role}: var\\(--ui-color-${role}-700\\)`))
-      expect(ours).toMatch(new RegExp(`--ui-${role}: var\\(--ui-color-${role}-400\\)`))
+      expect(ours).toMatch(new RegExp(`--ui-${role}: var\\(--ui-color-${role}-300\\)`))
       // Light: 700 on white and on the subtle tint (about shade 50).
       expect(contrast(color(scale, 700), WHITE)).toBeGreaterThanOrEqual(AA)
       expect(contrast(color(scale, 700), color(scale, 50))).toBeGreaterThanOrEqual(AA)
-      // Dark: 400 on the dark background and on a dark tint (about shade 950).
-      expect(contrast(color(scale, 400), color('slate', 900))).toBeGreaterThanOrEqual(AA)
-      expect(contrast(color(scale, 400), color(scale, 950))).toBeGreaterThanOrEqual(AA)
+      // Dark: 300 on the lifted card (#1a2540); badges have no tint in dark mode.
+      expect(contrast(color(scale, 300), fromHex('#1a2540'))).toBeGreaterThanOrEqual(AA)
     })
   }
 })
