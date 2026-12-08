@@ -6,7 +6,7 @@
 // phone / iPad-portrait stack (own top bar, back button, no tab bar). Other
 // detail screens (a quote…) still use no layout.
 import { navItems } from '~/utils/nav'
-import { companyLabel, QA_SANDBOX_LABEL } from '~/utils/companyLabel'
+import { companyLabel } from '~/utils/companyLabel'
 
 const route = useRoute()
 const { can, session } = useSession()
@@ -26,7 +26,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
     <aside class="sidebar no-print" aria-label="Main menu">
       <div class="sb-head">
         <span class="sb-mark" aria-hidden="true">{{ company.slice(0, 1).toUpperCase() || 'S' }}</span>
-        <strong class="sb-name" :class="{ full: company === QA_SANDBOX_LABEL }">{{ company }}</strong>
+        <strong class="sb-name">{{ company }}</strong>
       </div>
       <nav class="sb-nav">
         <NuxtLink
@@ -78,7 +78,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   .tabbar { display: none; }
   .shell { --tabbar: 0px; }
   .sidebar {
-    display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25; width: 248px;
+    display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25; box-sizing: border-box; width: 248px;
     padding: calc(var(--safe-top) + 16px) 12px calc(var(--safe-bottom) + 16px);
     background: var(--color-surface); border-right: 1px solid var(--line);
   }
@@ -86,13 +86,13 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 }
 .sb-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; min-width: 0; }
 .sb-mark { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--ui-primary); color: var(--ui-bg); font-weight: 700; }
-.sb-name { font-size: var(--text-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-name.full { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.25; }
-.sb-nav { display: grid; gap: 2px; }
+.sb-name { flex: 1; min-width: 0; font-size: var(--text-body); color: var(--ink); overflow-wrap: anywhere; }
+.sb-nav { display: grid; gap: 2px; min-width: 0; }
 .sb-item {
-  display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: var(--qm-radius-md);
+  display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: var(--qm-radius-md);
   color: var(--ink-2); font-weight: 600; font-size: var(--text-body);
 }
+.sb-item span { min-width: 0; overflow-wrap: anywhere; }
 .sb-item:hover { background: var(--bg); }
 .sb-item.on { background: color-mix(in srgb, var(--ui-primary) 12%, transparent); color: var(--ui-primary); }
 .sb-foot { margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: var(--qm-text-xs); font-weight: 600; color: var(--ink-3); }

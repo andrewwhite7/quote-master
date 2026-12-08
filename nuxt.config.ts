@@ -48,7 +48,25 @@ export default defineNuxtConfig({
   // default Nuxt UI would fetch any icon not bundled from the Iconify API.
   icon: {
     provider: 'none',
-    clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}'] }, icons: [], sizeLimitKb: 256 },
+    clientBundle: {
+      scan: { globInclude: ['app/**/*.{vue,ts}'] },
+      icons: [
+        'lucide:house',
+        'lucide:file-text',
+        'lucide:calendar',
+        'lucide:contact',
+        'lucide:ellipsis',
+        'lucide:receipt',
+        'lucide:book-open',
+        'lucide:users-round',
+        'lucide:shield-check',
+        'lucide:settings',
+        'lucide:trash-2',
+        'lucide:file-plus',
+        'lucide:calendar-plus',
+      ],
+      sizeLimitKb: 256,
+    },
     serverBundle: false,
     fallbackToApi: false,
   },
