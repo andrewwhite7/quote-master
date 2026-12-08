@@ -62,6 +62,8 @@ const groups = computed(() => {
 .new { flex: 0 0 auto; }
 .no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; margin: 0; }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
+.section-title.today { color: var(--blue); }
+html.dark .section-title.today { color: var(--ink); }
 .today-dot { display: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--blue); }
 html.dark .today-dot { display: inline-block; }
 html.dark .count { background: none; color: var(--ink-3); padding: 0; font-weight: 500; }
