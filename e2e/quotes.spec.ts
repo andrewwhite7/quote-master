@@ -9,6 +9,58 @@ test('a new quote is saved with a server-confirmed number', async ({ page, team 
   await expect(page.getByRole('heading', { name: `Quote #${row.number}` })).toBeVisible()
 })
 
+test('quick-add chips stay outlined in dark mode and fit at tablet widths', async ({ page }) => {
+  await newQuote(page)
+  const option = page.locator('.opt-ed').first()
+  await option.locator('.summary').click()
+  const quickRow = option.locator('.quick-row')
+  await expect(quickRow).toBeVisible()
+
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const dark of [false, true]) {
+      await page.evaluate((isDark) => document.documentElement.classList.toggle('dark', isDark), dark)
+      const layout = await quickRow.evaluate((row) => {
+        const chip = row.querySelector<HTMLElement>('.chip-btn:not(.added)')!
+        const style = getComputedStyle(chip)
+        const rgb = (value: string) => value.match(/\d+/g)!.slice(0, 3).map(Number)
+        const luminance = (value: string) => {
+          const [r, g, b] = rgb(value).map((channel) => {
+            const component = channel / 255
+            return component <= 0.04045 ? component / 12.92 : ((component + 0.055) / 1.055) ** 2.4
+          })
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        const border = luminance(style.borderTopColor)
+        const background = luminance(style.backgroundColor)
+        return {
+          clientWidth: row.clientWidth,
+          scrollWidth: row.scrollWidth,
+          flexWrap: getComputedStyle(row).flexWrap,
+          contrast: (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05),
+        }
+      })
+
+      expect(layout.clientWidth).toBeGreaterThan(0)
+      if (width >= 768) {
+        expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth)
+      }
+      if (width === 768) expect(layout.flexWrap).toBe('wrap')
+      if (dark) expect(layout.contrast).toBeGreaterThanOrEqual(3)
+
+      if (width === 375) {
+        const lastChip = quickRow.locator('.chip-btn').last()
+        await lastChip.scrollIntoViewIfNeeded()
+        const [rowBounds, chipBounds] = await Promise.all([quickRow.boundingBox(), lastChip.boundingBox()])
+        expect(rowBounds).not.toBeNull()
+        expect(chipBounds).not.toBeNull()
+        expect(chipBounds!.x).toBeGreaterThanOrEqual(rowBounds!.x)
+        expect(chipBounds!.x + chipBounds!.width).toBeLessThanOrEqual(rowBounds!.x + rowBounds!.width)
+      }
+    }
+  }
+})
+
 test('the Undo toast rests above the Send / Present bar', async ({ page }) => {
   await newQuote(page)
   await page.locator('.opt-ed .summary').first().click()

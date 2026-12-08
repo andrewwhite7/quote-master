@@ -333,12 +333,15 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 }
 .quick { display: grid; gap: 4px; }
 .quick-lbl { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
-/* One scrolling row, so the chips never push the editor down. */
+/* Keep the quick-add row swipeable on phones and fully visible on tablets. */
 .quick-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
 .quick-row .chip-btn { flex: 0 0 auto; min-height: 44px; white-space: nowrap; max-width: none; }
+@media (min-width: 600px) and (max-width: 900px) {
+  .quick-row { flex-wrap: wrap; overflow-x: visible; }
+}
 .chip-btn.added { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
-:global(html.dark) .quick-row .chip-btn { color: var(--ink); }
-:global(html.dark) .quick-row .chip-btn:not(.added) { border-color: var(--ink-3); }
+:global(html.dark .quick-row .chip-btn) { color: var(--ink); }
+:global(html.dark .quick-row .chip-btn:not(.added)) { border-color: var(--ink-3); }
 .terms { display: grid; grid-template-columns: 1fr; gap: 10px; }
 @media (min-width: 720px) { .terms { grid-template-columns: 1fr 1fr 1fr; } }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
