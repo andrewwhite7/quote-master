@@ -55,6 +55,9 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
   let watchdog: ReturnType<typeof setTimeout> | undefined
   let maxTimer: ReturnType<typeof setTimeout> | undefined
   let done = new Set<number>()
+  let on = false
+
+  const setListening = (v: boolean) => { if (on !== v) { on = v; hooks.onListening(v) } }
 
   const clearTimers = () => { clearTimeout(watchdog); clearTimeout(maxTimer); watchdog = maxTimer = undefined }
 
@@ -70,7 +73,7 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
 
   function finish() {
     release()
-    hooks.onListening(false)
+    setListening(false)
   }
 
   function start() {
@@ -95,9 +98,9 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
       if (e.error !== 'aborted') hooks.onProblem('error', e.error)
     }
     r.onend = () => { if (rec === r) finish() }
-    hooks.onListening(true)
+    setListening(true)
     watchdog = setTimeout(() => { finish(); hooks.onProblem('silent') }, limits.watchdog)
-    maxTimer = setTimeout(() => { finish(); hooks.onProblem('toolong') }, limits.max)
+    maxTimer = setTimeout(() => { hooks.onProblem('toolong'); stop() }, limits.max)
     try {
       r.start()
     } catch {
@@ -106,15 +109,19 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
     }
   }
 
-  /** Tap Stop: let the recognizer deliver what it heard, then end. */
+  /**
+   * Stop (tap, or max length): the UI goes idle at once, but the recognizer
+   * keeps its result handler so the last words still land. If iOS never
+   * sends onend, drop it after a short grace.
+   */
   function stop() {
     if (!rec) return
-    clearTimeout(watchdog)
-    // If stop() never leads to onend (iOS), give up shortly after.
-    clearTimeout(maxTimer)
-    maxTimer = setTimeout(finish, 3000)
-    try { rec.stop() } catch { finish() }
+    const r = rec
+    clearTimers()
+    setListening(false)
+    maxTimer = setTimeout(() => { if (rec === r) finish() }, 3000)
+    try { r.stop() } catch { finish() }
   }
 
-  return { start, stop, abort: finish, get active() { return !!rec } }
+  return { start, stop, abort: () => { if (rec || on) finish() }, get active() { return !!rec } }
 }

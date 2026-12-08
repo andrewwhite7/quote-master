@@ -49,13 +49,52 @@ describe('dictation session', () => {
     expect(d.active).toBe(true)
   })
 
-  it('hard-stops at the max duration', () => {
+  it('at the max duration, goes idle but still delivers the last words', () => {
+    const { d, log } = setup()
+    d.start()
+    const r = last
+    r.onstart?.()
+    vi.advanceTimersByTime(DICTATE_MAX_MS)
+    expect(log.problems).toEqual(['toolong'])
+    expect(log.listening).toEqual([true, false])
+    r.onresult?.({ results: res(['last words', true]) })
+    expect(log.text).toEqual(['Last words.'])
+    r.onend?.()
+    expect(log.listening).toEqual([true, false])
+    expect(d.active).toBe(false)
+  })
+
+  it('stop goes idle immediately and ends once on onend', () => {
+    const { d, log } = setup()
+    d.start()
+    const r = last
+    d.stop()
+    expect(log.listening).toEqual([true, false])
+    r.onresult?.({ results: res(['one more thing', true]) })
+    expect(log.text).toEqual(['One more thing.'])
+    r.onend?.()
+    expect(log.listening).toEqual([true, false])
+    expect(log.problems).toEqual([])
+    expect(d.active).toBe(false)
+  })
+
+  it('stop without onend releases after 3 s with no problem', () => {
     const { d, log } = setup()
     d.start()
     last.onstart?.()
-    vi.advanceTimersByTime(DICTATE_MAX_MS)
-    expect(log.problems).toEqual(['toolong'])
-    expect(log.listening.at(-1)).toBe(false)
+    d.stop()
+    expect(d.active).toBe(true)
+    vi.advanceTimersByTime(3000)
+    expect(d.active).toBe(false)
+    expect(last.aborted).toBe(true)
+    expect(log.listening).toEqual([true, false])
+    expect(log.problems).toEqual([])
+  })
+
+  it('abort with no active session does not touch listening', () => {
+    const { d, log } = setup()
+    d.abort()
+    expect(log.listening).toEqual([])
   })
 
   it('abort (tab hidden, unmount) clears listening and detaches handlers', () => {
