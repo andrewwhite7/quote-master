@@ -101,6 +101,12 @@ export interface SyncStatus {
   lastSynced: string | null
   pending: number
   error: string
+  /**
+   * A follow-up upload is already scheduled. Idle with pending changes and
+   * this false means push is holding those records back: the chip must not
+   * sit on "N to upload" (#174).
+   */
+  retrying?: boolean
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -255,7 +261,7 @@ function traceAlways(step: string) {
 }
 
 export class Sync {
-  status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '' })
+  status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false })
   private meta: Meta
   private running: Promise<void> | null = null
   private again = false
@@ -435,6 +441,7 @@ export class Sync {
     this.pausing = true
     clearTimeout(this.timer)
     clearTimeout(this.retryTimer)
+    this.status.retrying = false
   }
 
   /** Resolves when no run is in flight. */
@@ -490,6 +497,7 @@ export class Sync {
     this.pausing = true
     clearTimeout(this.timer)
     clearTimeout(this.retryTimer)
+    this.status.retrying = false
     this.ac.abort()
   }
 
@@ -554,7 +562,14 @@ export class Sync {
       this.hiddenOk = null
       this.froze = false
     }
-    if (!this.gate()) { saveMark('run:gate-closed'); return Promise.resolve() }
+    if (!this.gate()) {
+      saveMark('run:gate-closed')
+      // A run that never starts must not leave a false Offline painted on
+      // (#170 holds that state while a probe fails and navigator.onLine is
+      // still true). A real offline browser stays offline.
+      if (!this.running) this.stopIfUnconfirmed()
+      return Promise.resolve()
+    }
     // Offline is known before any request. Waiting on one that already left
     // would hold Save on "Saving…" until the browser gives up (several
     // seconds). Drop it and let the retry send the local copy later.
@@ -641,6 +656,7 @@ export class Sync {
    */
   private scheduleRetry() {
     clearTimeout(this.retryTimer)
+    this.status.retrying = false
     if (!this.status.pending) { this.staleLeftover = false; this.retryDelay = 3000; return }
     // Stale-revision retries stop after three passes and the run ends idle,
     // which used to skip the retry entirely. Those records are still dirty:
@@ -651,11 +667,16 @@ export class Sync {
       const delay = this.retryDelay === 3000 ? 0 : this.retryDelay
       this.retryTimer = setTimeout(() => this.run(), delay)
       this.retryDelay = Math.min(Math.max(this.retryDelay, 3000) * 2, 60_000)
+      this.status.retrying = true
       return
     }
+    // Idle with nothing scheduled: push is holding the leftovers back (a
+    // tech copy, or a table waiting for its full pull). Leave retrying false
+    // so the chip does not sit on "N to upload".
     if (this.status.state === 'idle') { this.retryDelay = 3000; return }
     this.retryTimer = setTimeout(() => this.run(), this.retryDelay)
     this.retryDelay = Math.min(this.retryDelay * 2, 60_000)
+    this.status.retrying = true
   }
 
   /** Owner/admin: set the company's next quote number. */
@@ -834,9 +855,17 @@ export class Sync {
 
   // ------------------------------------------------------------ push
 
-  /** Leave Syncing when this tab is no longer allowed to write mid-run. */
+  /**
+   * This tab is no longer allowed to write mid-run. Drop Syncing, and drop a
+   * false Offline too: #170 keeps that paint while a probe fails even though
+   * navigator.onLine is still true, and nothing else clears it once the run
+   * stops. A browser that is actually offline stays offline.
+   */
   private stopIfUnconfirmed() {
     if (this.status.state === 'syncing') this.status.state = 'idle'
+    else if (this.status.state === 'offline' && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      this.status.state = 'idle'
+    }
   }
 
   private async push() {

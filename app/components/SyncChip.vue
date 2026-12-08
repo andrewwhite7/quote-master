@@ -1,13 +1,15 @@
 <script setup lang="ts">
-// A small sync status chip at the top of the app (#134, #170). The full sync
-// row lives in Settings, which a tech in a basement with no signal would never
-// open. The chip stays up while offline, while a change is still unsynced, or
-// while there is a sync problem, and hides only when online and fully synced.
+// A small sync status chip at the top of the app (#134, #170, #174). The full
+// sync row lives in Settings. The chip shows at once while offline with
+// changes waiting, or while there is a sync problem. An ordinary online
+// upload stays hidden unless it is still waiting after a couple of seconds,
+// so the row (which sits in the page flow) does not jump on every edit.
 //
 // Like UpdateBanner it sits in the page flow in app.vue, so it never covers
 // the page title or content, and pages stack below it.
 import { currentSync, storeGen } from '~/composables/useStore'
-import { syncChipFor } from '~/utils/syncChip'
+import { createSyncChipClock, type SyncChipState } from '~/utils/syncChip'
+import type { SyncStatus } from '~/utils/sync'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,20 +23,31 @@ const hidden = computed(() => {
     || p === '/settings'
 })
 
-const chip = computed(() => {
+const chip = ref<SyncChipState | null>(null)
+
+function readStatus(): SyncStatus | null {
   // Re-read the engine whenever the store (re)builds; before sign-in there
   // is none, and the chip stays hidden.
   void storeGen.value
   if (hidden.value) return null
   const s = currentSync()
-  return s ? syncChipFor(s.status) : null
+  if (!s) return null
+  const st = s.status
+  return { state: st.state, lastSynced: st.lastSynced, pending: st.pending, error: st.error, retrying: st.retrying }
+}
+
+const clock = createSyncChipClock({
+  onFire: () => { chip.value = clock.show(readStatus()) },
 })
+
+watch(readStatus, () => { chip.value = clock.show(readStatus()) }, { immediate: true })
+onUnmounted(() => clock.stop())
 
 function tap() {
   const s = currentSync()
   if (!s) return
-  // A sync problem can be retried right here; offline goes to the Settings
-  // sync row, which spells out what will upload when signal returns.
+  // A sync problem can be retried right here; offline and a slow upload go
+  // to the Settings sync row, which spells out what will upload.
   if (s.status.state === 'error') void s.run()
   else void router.push('/settings')
 }
@@ -62,6 +75,11 @@ function tap() {
   border-radius: var(--radius-full);
   font-size: var(--qm-text-sm, 13px); font-weight: 700; line-height: 1.25;
   cursor: pointer;
+}
+.sync-chip.pending {
+  background: var(--color-surface);
+  color: var(--color-on-surface-variant);
+  border: 1px solid var(--color-outline-variant);
 }
 .sync-chip.offline {
   background: var(--color-warning-container);
