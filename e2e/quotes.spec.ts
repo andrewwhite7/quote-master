@@ -55,3 +55,15 @@ test('changing the warranty badge keeps a term bullet in the editor and hides it
   await expect(standard).toContainText('5-year spring warranty')
   await expect(standard).not.toContainText('2-year warranty')
 })
+
+test('Duplicate quote opens the copy as its own page, not the original', async ({ page }) => {
+  const a = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Original Customer')
+  await page.getByRole('button', { name: /More/i }).first().click()
+  await page.getByRole('button', { name: /Duplicate quote/ }).click()
+  await expect(page).toHaveURL(/\/q\/.+/)
+  await expect.poll(() => page.url().split('/q/')[1]).not.toBe(a)
+  // A reused component would keep the original's local state; the copy starts fresh.
+  await expect(page.getByRole('heading', { name: /Quote #/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Duplicate quote/ })).toBeHidden()
+})
