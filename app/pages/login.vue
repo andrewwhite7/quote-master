@@ -70,9 +70,13 @@ async function verify() {
 }
 
 async function finish() {
-  const m = await load()
-  // The new session is in place. From here a store may start, for them.
-  endSignIn()
+  let m: Awaited<ReturnType<typeof load>>
+  try {
+    m = await load()
+  } finally {
+    // The new session is in place (or the lookup failed). Either way a store may start.
+    endSignIn()
+  }
   busy.value = false
   if (!m) {
     error.value = session.error || 'This account is not on a team.'

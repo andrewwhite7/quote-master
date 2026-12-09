@@ -1,3 +1,12 @@
+<script lang="ts">
+// Sign-in tokens this page has already handled. Starting the store bumps
+// storeGen, which re-mounts this page while it is still waiting; route.query
+// still holds the token then, so a second run would spend the one-time token
+// again (refused), suspend the store that just started and leave the next page
+// without one. Module scope survives the re-mount.
+const handledTokens = new Set<string>()
+</script>
+
 <script setup lang="ts">
 // Google sign-in lands here. The Supabase client finishes the sign-in from the
 // URL on load; we wait for the session, check team membership, and continue.
@@ -12,6 +21,11 @@ const router = useRouter()
 const message = ref('Signing you in…')
 
 onMounted(async () => {
+  const landingKey = String(route.query.token_hash ?? '') || String(route.query.code ?? '')
+  if (landingKey) {
+    if (handledTokens.has(landingKey)) return
+    handledTokens.add(landingKey)
+  }
   const oauthError = route.query.error_description || route.query.error
   if (oauthError) return fail(String(oauthError))
 
@@ -48,9 +62,13 @@ onMounted(async () => {
     }
   }
 
-  const m = await load()
-  // The new session is in place. From here a store may start, for them.
-  endSignIn()
+  let m: Awaited<ReturnType<typeof load>>
+  try {
+    m = await load()
+  } finally {
+    // The new session is in place (or the lookup failed). Either way a store may start.
+    endSignIn()
+  }
   if (!m) {
     await signOut()
     return fail(session.error || 'This Google account is not on a team. Ask your admin to add your email, or sign in with an email code.')
