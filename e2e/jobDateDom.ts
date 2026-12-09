@@ -1,0 +1,52 @@
+// Create-job date input must not add or remove a node in .job-form.
+// iPhone Safari closes the native picker when that happens (#221).
+import type { Page } from '@playwright/test'
+import { expect } from '@playwright/test'
+
+const THURSDAY = '2026-12-17'
+const SUNDAY = '2026-12-06'
+
+export async function expectCreateDateInputKeepsFormNodes(page: Page) {
+  const members = page.waitForResponse((r) => r.url().includes('/rest/v1/members') && r.ok(), { timeout: 15_000 })
+  await page.goto('/jobs/new')
+  await members
+  await expect(page.locator('.job-form')).toBeVisible()
+  await expect.poll(() => page.getByLabel('Assigned to').locator('option').count()).toBeGreaterThan(1)
+
+  const result = await page.locator('.native-picker').evaluate(async (el: HTMLInputElement, dates: { thursday: string, sunday: string }) => {
+    const form = el.closest('.job-form')!
+    let added = 0
+    let removed = 0
+    const obs = new MutationObserver((records) => {
+      for (const r of records) {
+        added += r.addedNodes.length
+        removed += r.removedNodes.length
+      }
+    })
+    obs.observe(form, { childList: true, subtree: true })
+    const fire = async (value: string) => {
+      added = 0
+      removed = 0
+      el.value = value
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 50))
+      const confirm = form.querySelector('.confirm-row') as HTMLElement | null
+      const warn = form.querySelector('.warn-box') as HTMLElement | null
+      return {
+        added,
+        removed,
+        confirmShown: !!confirm && getComputedStyle(confirm).display !== 'none',
+        warnShown: !!warn && getComputedStyle(warn).display !== 'none',
+        date: (document.querySelector('#job-date') as HTMLInputElement).value,
+      }
+    }
+    const thursday = await fire(dates.thursday)
+    const sunday = await fire(dates.sunday)
+    obs.disconnect()
+    return { thursday, sunday }
+  }, { thursday: THURSDAY, sunday: SUNDAY })
+
+  expect(result.thursday).toEqual({ added: 0, removed: 0, confirmShown: true, warnShown: false, date: THURSDAY })
+  expect(result.sunday).toEqual({ added: 0, removed: 0, confirmShown: true, warnShown: true, date: SUNDAY })
+  await expect(page.getByRole('alert').filter({ hasText: 'closed on Sundays' })).toBeVisible()
+}
