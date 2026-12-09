@@ -33,10 +33,9 @@ const today = dayKey()
 // My Day (#148): techs see only jobs assigned to them, matched by user id,
 // never by name. Unassigned jobs stay off this screen. Owners and admins see
 // everyone by default and can switch to "Mine".
-// Techs work their own list, so the title is My Day. Owners and admins keep
-// Today even when they switch the schedule to Mine. Same helper as the nav.
+// Which jobs a tech sees follows the role, not the label. The label is text only.
+const isTech = computed(() => session.member?.role === 'tech')
 const pageTitle = computed(() => homeLabel(session.member?.role))
-const isTech = computed(() => pageTitle.value === 'My Day')
 // The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
 const showMine = ref(route.query.mine === '1')
 watch(showMine, (on) => router.replace({ query: { ...route.query, mine: on ? '1' : undefined } }))
@@ -152,7 +151,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
       </article>
     </section>
 
-    <section class="block-stack" aria-labelledby="sched-h">
+    <section aria-labelledby="sched-h">
       <div class="sec-head">
         <h2 id="sched-h">Schedule <span class="count">{{ todaysJobs.length }}</span></h2>
         <NuxtLink to="/jobs" class="sec-link">All jobs ›</NuxtLink>
@@ -197,7 +196,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
       </div>
     </section>
 
-    <section v-if="can.revenue" class="block-stack" aria-labelledby="money-h">
+    <section v-if="can.revenue" aria-labelledby="money-h">
       <div class="sec-head">
         <h2 id="money-h">This month</h2>
         <NuxtLink to="/quotes" class="sec-link">All quotes ›</NuxtLink>

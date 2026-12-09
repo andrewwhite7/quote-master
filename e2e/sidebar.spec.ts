@@ -63,14 +63,36 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   await page.keyboard.press('Tab')
   await expect(side.getByRole('link', { name: 'Today', exact: true })).toBeFocused()
   await hide.click()
+  await expect(show).toBeFocused()
   await page.keyboard.press('Tab')
-  expect(await page.evaluate(() => document.activeElement?.closest('#app-sidebar') != null)).toBe(false)
+  expect(await page.evaluate(() => document.activeElement?.closest('.sb-nav, .sb-foot') != null)).toBe(false)
+
+  await page.setViewportSize({ width: 1024, height: 800 })
+  for (const path of ['/', '/quotes']) {
+    await page.goto(path)
+    await expect(page.locator('.main h1').first()).toBeVisible()
+    const hit = await page.evaluate(() => {
+      const btn = document.querySelector('.sb-toggle')!.getBoundingClientRect()
+      const overlaps = (r: DOMRect) => r.width > 0 && r.height > 0
+        && btn.left < r.right - 1 && btn.right > r.left + 1 && btn.top < r.bottom - 1 && btn.bottom > r.top + 1
+      const heading = document.querySelector('.main h1')!.getBoundingClientRect()
+      const first = document.querySelector('.main .page h1, .main .page p')!.getBoundingClientRect()
+      return { heading: overlaps(heading), first: overlaps(first), pad: getComputedStyle(document.querySelector('.main .page')!).paddingLeft }
+    })
+    expect(hit.pad).toBe('64px')
+    expect(hit.heading).toBe(false)
+    expect(hit.first).toBe(false)
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
   await show.click()
+  await expect.poll(async () => page.evaluate(() => getComputedStyle(document.querySelector('.main .page')!).paddingLeft)).toBe('16px')
 
   // Phones keep the tab bar. The saved choice must not collapse that layout.
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.getByRole('navigation', { name: 'Tabs' })).toBeVisible()
   await expect(page.getByRole('button', { name: /sidebar/ })).toHaveCount(0)
+  await expect.poll(async () => page.evaluate(() => getComputedStyle(document.querySelector('.main .page')!).paddingLeft)).toBe('16px')
 
   await page.setViewportSize({ width: 1180, height: 820 })
   await page.goto('/jobs/new')

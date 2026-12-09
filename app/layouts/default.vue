@@ -57,6 +57,8 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   <div class="shell">
     <aside id="app-sidebar" class="sidebar no-print" aria-label="Main menu">
       <div class="sb-head">
+        <span class="sb-mark" aria-hidden="true">{{ company.slice(0, 1).toUpperCase() || 'S' }}</span>
+        <strong class="sb-name" :class="{ full: company === QA_SANDBOX_LABEL }">{{ company }}</strong>
         <button
           type="button"
           class="sb-toggle no-print"
@@ -67,8 +69,6 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
         >
           <UIcon :name="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'" class="size-5" />
         </button>
-        <span class="sb-mark" aria-hidden="true">{{ company.slice(0, 1).toUpperCase() || 'S' }}</span>
-        <strong class="sb-name" :class="{ full: company === QA_SANDBOX_LABEL }">{{ company }}</strong>
       </div>
       <nav class="sb-nav" :inert="collapsed">
         <NuxtLink
@@ -131,7 +131,8 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   .sidebar {
     display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25;
     width: var(--sidebar-w, var(--sidebar-open-w)); overflow: hidden;
-    padding: calc(var(--safe-top) + 16px) 12px calc(var(--safe-bottom) + 16px);
+    /* Fixed under the update banner (z-index 40). Padding, not .main, clears it. */
+    padding: calc(var(--safe-top) + var(--update-h, 0px) + 16px) 12px calc(var(--safe-bottom) + 16px);
     background: var(--color-surface); border-right: 1px solid var(--line);
   }
   .main { margin-left: var(--sidebar-w, var(--sidebar-open-w)); min-width: 0; }
@@ -141,7 +142,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 }
 .sb-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; min-width: 0; }
 .sb-mark { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--ui-primary); color: var(--ui-bg); font-weight: 700; }
-.sb-name { font-size: var(--text-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-name { flex: 1; min-width: 0; font-size: var(--text-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-name.full { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.25; }
 .sb-nav { display: grid; gap: 2px; }
 .sb-item {

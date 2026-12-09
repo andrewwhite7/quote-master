@@ -89,6 +89,8 @@ body {
     top: calc(var(--safe-top) + var(--update-h, 0px) + 8px); left: 12px;
   }
   html[data-sidebar="collapsed"] .topbar { padding-left: 60px; }
+  /* The fixed button sits at about x 12–56. Pages with no top bar need the inset. */
+  html[data-sidebar="collapsed"] .page { padding-left: 64px; }
   html.sidebar-ready .main,
   html.sidebar-ready .sidebar { transition: margin-left .18s ease, width .18s ease; }
   html.sidebar-ready .money-bar { transition: left .18s ease; }
@@ -238,5 +240,6 @@ html.dark .pills button.on::before { content: "\2713\00a0"; }
 
 @media print {
   .no-print { display: none !important; }
+  html[data-sidebar="collapsed"] .page { padding-left: var(--space-4); }
   body { background: var(--color-surface); }
 }
