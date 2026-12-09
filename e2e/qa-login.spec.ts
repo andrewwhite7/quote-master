@@ -55,7 +55,7 @@ test('?role=technician signs in as a non-owner in the same QA company, and repea
     await page.goto('/qa-login?role=technician')
     await page.getByLabel('QA passphrase').fill(QA_SECRET)
     await page.getByRole('button', { name: 'Sign in as QA' }).click()
-    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'My Day', exact: true })).toBeVisible()
     const m = await page.evaluate(() => JSON.parse(localStorage.getItem('qm.membership') || 'null'))
     expect(m.role).not.toBe('owner')
     expect(m).toMatchObject({ role: 'tech', orgId: qaOrg })
