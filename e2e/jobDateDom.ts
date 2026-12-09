@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { expect } from '@playwright/test'
 
 const THURSDAY = '2026-12-17'
-const SUNDAY = '2026-12-06'
+const SUNDAY = '2027-01-03'
 
 export async function expectCreateDateInputKeepsFormNodes(page: Page) {
   const members = page.waitForResponse((r) => r.url().includes('/rest/v1/members') && r.ok(), { timeout: 15_000 })

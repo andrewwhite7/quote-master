@@ -65,9 +65,9 @@ const closedHeading = computed(() => {
   const name = state.settings.businessName
   return name ? `${name} is closed ${dayName.value}s` : `We are closed ${dayName.value}s`
 })
-// The warning stays mounted (v-show). Writing the sentence onto the text node
-// it already has means a date `input` never adds or replaces a node. iPhone
-// Safari closes the native picker when the form does that.
+// Stay mounted (v-show). An interpolation compiles to a TEXT patch, which sets
+// textContent and adds/removes a text node; that childList change closes the
+// iPhone picker. Write the sentence onto the node this span already has.
 const closedText = ref<HTMLElement>()
 function paintClosedNote() {
   if (!closedDay.value) return
@@ -143,7 +143,7 @@ function pickAnotherDay() {
         </label>
       </div>
       <!-- v-show: a v-if here mounts a node on input and iPhone Safari closes the date picker. -->
-      <p v-show="closedDay" class="warn-box" :role="closedDay ? 'alert' : undefined" style="margin:12px 0 0">
+      <p v-show="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">
         <span aria-hidden="true">⚠️</span>
         <span ref="closedText">Closed</span>
       </p>
