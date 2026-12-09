@@ -4,7 +4,7 @@
 import type { PaymentMethod } from '~/utils/types'
 import { invoiceLabel, methodLabel, PAYMENT_METHODS } from '~/utils/jobs'
 import { INVOICE_STATUS } from '~/utils/status'
-import { balanceOf, depositDue, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
+import { balanceOf, depositDue, payAmountFor, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 import { termLabel, warrantyIdForJob } from '~/utils/warranty'
@@ -38,6 +38,14 @@ const payments = computed(() => inv.value ? paymentsOf(inv.value) : [])
 const paid = computed(() => inv.value ? paidTotal(inv.value) : 0)
 const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
+// The money bar only exists on an unpaid invoice; reserve room for it only then.
+const hasBar = computed(() => !!inv.value && inv.value.status !== 'paid')
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))'
+// While a deposit is outstanding the bar asks for the deposit, not the whole balance.
+const barAmount = computed(() => {
+  const n = inv.value ? payAmountFor(inv.value) : 0
+  return n ? money(n) : undefined
+})
 const paidBy = computed(() => [...new Set(payments.value.map((p) => methodLabel(p.method)))].join(' + '))
 const afterDeposit = computed(() => inv.value?.deposit && depDue.value > 0 ? Math.max(0, balance.value - depDue.value) : balance.value)
 const recordedBy = computed(() => {
@@ -62,7 +70,7 @@ onMounted(() => { updateOnline(); addEventListener('online', updateOnline); addE
 onBeforeUnmount(() => { removeEventListener('online', updateOnline); removeEventListener('offline', updateOnline) })
 const paying = ref(route.query.pay === '1' && inv.value?.status !== 'paid')
 const method = ref<PaymentMethod | ''>('')
-const amount = ref<number | string>(inv.value ? balanceOf(inv.value) : 0)
+const amount = ref<number | string>(inv.value ? payAmountFor(inv.value) : 0)
 const amountProblem = computed(() => inv.value ? paymentProblem(inv.value, Number(amount.value)) : 'Invoice unavailable.')
 const canRecord = computed(() => !!method.value && !amountProblem.value && (method.value !== 'card' || online.value))
 const error = ref('')
@@ -70,7 +78,7 @@ watch([method, amount], () => { error.value = '' })
 watch(paying, (open) => {
   if (!open || !inv.value) return
   error.value = ''
-  amount.value = depDue.value > 0 ? depDue.value : balanceOf(inv.value)
+  amount.value = payAmountFor(inv.value)
 })
 // ---- deposit requested on the invoice
 const depositOpen = ref(false)
@@ -179,7 +187,7 @@ function pay() {
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))">
+    <div class="page" :style="hasBar ? barPad : undefined">
       <div class="card head">
         <div class="row">
           <StatusBadge :status="INVOICE_STATUS[inv.status]" size="lg" data-testid="invoice-status" />
@@ -259,7 +267,7 @@ function pay() {
       <p v-if="can.manage" class="muted" style="font-size:13px;margin:6px 4px 0;text-align:center">For mistakes and tests. The job goes back to Completed.</p>
     </div>
 
-    <MoneyBar v-if="inv && inv.status !== 'paid'" label="Record payment" :amount="balance ? money(balance) : undefined" @click="paying = true" />
+    <MoneyBar v-if="hasBar" label="Record payment" :caption="depDue > 0 ? 'Deposit due' : undefined" :amount="barAmount" @click="paying = true" />
 
     <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
       <div class="sheet" role="alertdialog" aria-labelledby="del-h">

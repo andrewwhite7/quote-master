@@ -99,7 +99,7 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
         <button v-for="r in rows" :key="r.user_id" class="list-row" :class="{ off: !r.active }" :disabled="!can.manage || !canEdit(r)" @click="editing = r">
           <span class="avatar">{{ (r.display_name || r.email).slice(0, 1).toUpperCase() }}</span>
           <span class="grow">
-            <strong>{{ r.display_name || r.email }}</strong><span v-if="r.user_id === me.userId" class="muted"> (you)</span>
+            <div class="name-line"><strong class="name">{{ r.display_name || r.email }}</strong><span v-if="r.user_id === me.userId" class="muted you"> (you)</span></div>
             <div class="sub">{{ r.display_name ? r.email : '' }}{{ !r.active ? ' · No access' : '' }}</div>
           </span>
           <UBadge color="neutral" variant="outline" :icon="roleIcon[r.role]" class="role-badge">{{ roleLabel[r.role] }}</UBadge>
@@ -175,6 +175,9 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
 <style scoped>
 .back-btn { padding-left: 4px; }
 .avatar { flex: 0 0 40px; height: 40px; border-radius: 50%; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 700; }
+.name-line { display: flex; min-width: 0; }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.you { flex: none; white-space: pre; }
 .off { opacity: .55; }
 .list-row:disabled { opacity: 1; cursor: default; }
 .list-row.off:disabled { opacity: .55; }

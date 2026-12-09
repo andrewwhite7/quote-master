@@ -139,6 +139,8 @@ function read<T>(key: string): T | null {
 const confirmed = ref(true)
 /** A message from sync that the person has to see (app.vue shows it as a toast). */
 export const syncNotice = ref('')
+/** True when the message in syncNotice stays up until the person dismisses it. */
+export const syncNoticeSticky = ref(false)
 /** Bumped each time a new store state is built; app.vue keys the page on it. */
 export const storeGen = ref(0)
 /**
@@ -286,7 +288,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll, writable, (text) => toast.show(text), (message) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) syncNotice.value = message; lastNotice = message; lastNoticeAt = Date.now() })
+  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() })
   bindWrites({
     syncRun: () => sync?.run(),
     persist: () => sync?.persist(),

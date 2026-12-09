@@ -13,7 +13,8 @@ export function useAppToast() {
     const id = toast.add({
       title: text,
       duration: ms,
-      close: false,
+      // A toast that never times out (ms 0) needs a way to dismiss it. 44px tap target.
+      close: ms === 0 ? { class: 'min-h-11 min-w-11' } : false,
       progress: false,
       class: 'app-toast',
       // Announced right away by screen readers for user-action toasts.

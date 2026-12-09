@@ -66,6 +66,12 @@ interface Meta {
   tomb?: Partial<Record<Table, string[]>>
   /** The server revision each quote/job/invoice copy here is based on. */
   rev?: Partial<Record<Table, Record<string, number>>>
+  /**
+   * The server copy (JSON) each quote/job/invoice here is based on: the common
+   * starting point when two devices' changes are combined. Kept with the log so
+   * it survives an app restart.
+   */
+  base?: Partial<Record<Table, Record<string, string>>>
   /** The role this sync log was last used under. */
   role?: 'tech' | 'manager'
   /**
@@ -260,6 +266,11 @@ function traceAlways(step: string) {
   if (trace.length > TRACE_CAP) trace.splice(0, trace.length - TRACE_CAP)
 }
 
+function splitKey(key: string): [Table, string] {
+  const i = key.indexOf(':')
+  return [key.slice(0, i) as Table, key.slice(i + 1)]
+}
+
 /** First wait after a failed sync, and the wait again after a reconnect. */
 const RETRY_BASE_MS = 3_000
 /** Longest wait while the browser reports offline. A reconnect does not sit this out. */
@@ -283,12 +294,25 @@ export class Sync {
   private offlineAbort = false
   /** Set when a pull or push does not finish, so the next Save can toast without waiting. */
   private fetchFailedAt = 0
-  /**
-   * The server copy each record here is based on, as JSON: the common
-   * starting point when two devices' changes are combined. Memory only; after
-   * a restart an edited record with no base keeps this device's copy whole.
-   */
-  private bases = new Map<string, string>()
+  /** Merge bases live in `meta.base`, so they are saved with the log and survive a restart. */
+  private bases = {
+    get: (key: string) => {
+      const [table, id] = splitKey(key)
+      return this.meta.base?.[table]?.[id]
+    },
+    has: (key: string) => this.bases.get(key) !== undefined,
+    set: (key: string, json: string) => {
+      const [table, id] = splitKey(key)
+      this.meta.base ??= {}
+      ;(this.meta.base[table] ??= {})[id] = json
+    },
+    delete: (key: string) => {
+      const [table, id] = splitKey(key)
+      if (this.meta.base?.[table]) delete this.meta.base[table]![id]
+    },
+  }
+  /** True after a log write failed, so the person is told once. */
+  private saveFailed = false
   private dropped: Array<{ name: string, deleted: boolean }> = []
   private timer: ReturnType<typeof setTimeout> | undefined
   /** Warranty ids the server refused during the table being uploaded now. */
@@ -312,7 +336,7 @@ export class Sync {
     /** A warranty write the server refused. Other uploads still go through. */
     private notice: (text: string) => void = () => {},
     /** Tell the person something happened that they would otherwise not see. */
-    private notify: (message: string) => void = () => {},
+    private notify: (message: string, sticky?: boolean) => void = () => {},
   ) {
     this.meta = this.readMeta()
     this.tagCapturedRole()
@@ -324,6 +348,7 @@ export class Sync {
     }
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
+    this.rebuildBases()
     for (const table of ALL) this.remember(table)
     // Count before the first probe. Otherwise a reload with unsynced edits
     // reports nothing to upload until that probe finishes, and the chip stays
@@ -369,6 +394,27 @@ export class Sync {
     // sanitized copy: treat it like a tech-captured one.
     const base = this.meta.synced[table]?.[id]
     return !!local && !!this.meta.refresh?.includes(table) && base !== undefined && base !== this.fpOf(local)
+  }
+
+  /**
+   * Only dirty bases are written to storage (see dirtyBases), so after a
+   * restart a record that was clean has no base. Its local copy matches the
+   * last synced server copy, so that copy is its base: rebuild it here, or the
+   * first edit made now would merge with no base and overwrite another device.
+   * Tech-captured copies and tables awaiting a full refresh are not trusted.
+   */
+  private rebuildBases() {
+    for (const table of ALL) {
+      if (!hasRev(table) || this.meta.refresh?.includes(table)) continue
+      const revs = this.meta.rev?.[table]
+      if (!revs) continue
+      for (const x of this.list(table) as Item[]) {
+        if (revs[x.id] === undefined || this.bases.has(`${table}:${x.id}`)) continue
+        if (this.meta.synced[table][x.id] !== this.fpOf(x)) continue
+        if (this.isTechCaptured(table, x.id, x)) continue
+        this.bases.set(`${table}:${x.id}`, JSON.stringify(x))
+      }
+    }
   }
 
   /**
@@ -936,13 +982,17 @@ export class Sync {
       const data = { ...row.data, id: row.id } as Item
       // JSON clone, not structuredClone: `local` is a Vue reactive proxy, which structuredClone rejects (DataCloneError) and aborts the whole pull.
       if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local ? JSON.parse(JSON.stringify(local)) as Item : undefined, false)
+      // Fingerprint each side once. Only a reconcile can change `local`, and it
+      // can reorder keys, so that case alone fingerprints `local` again.
+      const fpData = this.fpOf(data)
+      let fpSynced = fpData
       if (local) {
         // Update the existing object in place rather than swapping it: screens
         // that are open (e.g. the option editor) hold references into it, and
         // a swap would leave them editing a detached copy.
-        if (this.fpOf(local) !== this.fpOf(data)) reconcile(local, data)
+        if (this.fpOf(local) !== fpData) { reconcile(local, data); fpSynced = this.fpOf(local) }
       } else list.push(data)
-      synced[row.id] = this.fpOf(local ?? data)
+      synced[row.id] = fpSynced
       if (hasRev(table) && row.rev != null) {
         this.revs(table)[row.id] = row.rev
         this.bases.set(`${table}:${row.id}`, JSON.stringify(data))
@@ -1341,10 +1391,8 @@ export class Sync {
     if (known && local) {
       const pulled = await this.pullOneWarranty(id)
       if (!this.gate()) return
+      // No fallback to a saved base: it can be days old.
       const office = pulled
-        ?? (this.bases.has(`warranties:${id}`)
-          ? { ...JSON.parse(this.bases.get(`warranties:${id}`)!) as WarrantyRecord, id }
-          : undefined)
       if (office) {
         const have = new Set((office.claims ?? []).map((c) => c.id))
         const extra = (local.claims ?? [])
@@ -1357,8 +1405,10 @@ export class Sync {
         return
       }
       // The row exists on the server but this refresh missed it. Don't drop
-      // it, and don't rebuild it as a new record. The note is in the toast.
-      this.meta.synced.warranties[id] = this.fpOf(local)
+      // it, and don't rebuild it as a new record. Don't mark the refused copy
+      // as synced either: it would look saved on this device. Leave it
+      // unsynced and download the table again so the office copy replaces it.
+      delete this.meta.lastPull.warranties
       this.tellExistingRefusal(id, [])
       return
     }
@@ -1452,10 +1502,11 @@ export class Sync {
         // Devices that synced warranties before warranties had revisions:
         // download them once more to learn each one's revision.
         if (m.rev && !('warranties' in m.rev)) { m.rev.warranties = {}; delete m.lastPull.warranties }
+        if (!m.base) m.base = {}
         return m
       }
     } catch { /* fall through */ }
-    return { first: true, lastPull: {}, rev: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {}, warranties: {} }, settings: '' }
+    return { first: true, lastPull: {}, rev: {}, base: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {}, warranties: {} }, settings: '' }
   }
 
   private saveMeta() {
@@ -1470,10 +1521,46 @@ export class Sync {
     // look like edits, so a reload uploads records this device never changed
     // (a customer's notes wiped by a quote sync). Callers must not write a
     // list without coming through here.
-    this.flush()
-    // stop() or a lost lock can land while flush() is writing. Check again
-    // immediately before the log, or a stale log lands under the new holder.
-    if (!this.logWritable()) return
-    localStorage.setItem(this.metaKey, JSON.stringify(this.meta))
+    try {
+      this.flush()
+      // stop() or a lost lock can land while flush() is writing. Check again
+      // immediately before the log, or a stale log lands under the new holder.
+      if (!this.logWritable()) return
+      localStorage.setItem(this.metaKey, JSON.stringify({ ...this.meta, base: this.dirtyBases() }))
+      this.saveFailed = false
+    } catch (e) {
+      // Storage is full (QuotaExceededError) or blocked. Nothing here may
+      // throw into the caller: the edit stays in memory, still counts as
+      // pending, and uploads on the next run. The old log stays as it was, so
+      // a reload sees the edited lists as unsynced edits, never as deletions.
+      if (!this.saveFailed) {
+        this.saveFailed = true
+        // Sticky: the person must keep the app open, so the message stays until dismissed.
+        this.notify('Phone storage is full. Keep the app open until this change uploads, or it could be lost.', true)
+      }
+      console.warn('sync log not saved', e)
+    }
+  }
+
+  /**
+   * Merge bases worth keeping across a restart: only records with edits that
+   * have not uploaded yet (and pending deletes). For a clean record mine
+   * equals base, so a merge takes the server copy anyway. All bases stay in
+   * memory; this only trims what is written to storage.
+   */
+  private dirtyBases(): Record<string, Record<string, string>> {
+    const out: Record<string, Record<string, string>> = {}
+    for (const [table, byId] of Object.entries(this.meta.base ?? {}) as Array<[Table, Record<string, string>]>) {
+      const synced = this.meta.synced[table]
+      if (!synced) continue
+      const local = new Map((this.list(table) as Item[]).map((x) => [x.id, x]))
+      for (const [id, json] of Object.entries(byId)) {
+        const x = local.get(id)
+        // Missing locally but still in synced: a delete waiting to upload.
+        const dirty = x ? synced[id] !== this.fpOf(x) : synced[id] !== undefined
+        if (dirty) (out[table] ??= {})[id] = json
+      }
+    }
+    return out
   }
 }

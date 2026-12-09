@@ -12,11 +12,12 @@
 <script setup lang="ts">
 import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
-import { syncNotice, storeGen } from '~/composables/useStore'
+import { syncNotice, syncNoticeSticky, storeGen } from '~/composables/useStore'
 const appToast = useAppToast()
 watch(syncNotice, (message) => {
   if (!message) return
-  appToast.show(message)
+  appToast.show(message, undefined, syncNoticeSticky.value ? 0 : undefined)
+  syncNoticeSticky.value = false
   syncNotice.value = ''
 })
 // Toasts sit just above whichever bottom bar is showing, and above the sync
@@ -25,6 +26,6 @@ watch(syncNotice, (message) => {
 // job / invoice money bar each publish --actionbar-h (only one is on screen).
 const toaster = {
   position: 'bottom-center' as const,
-  ui: { viewport: 'bottom-[calc(var(--tabbar-h,0px)+var(--actionbar-h,0px)+var(--syncchip-h,0px)+16px)]' },
+  ui: { viewport: 'bottom-[calc(max(var(--tabbar-h,0px)_+_var(--actionbar-h,0px),var(--safe-bottom,0px))_+_var(--syncchip-h,0px)_+_16px)]' },
 }
 </script>

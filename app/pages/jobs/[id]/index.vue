@@ -3,7 +3,7 @@
 import type { JobStatus } from '~/utils/types'
 import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobTotal, weekdayName } from '~/utils/jobs'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
-import { balanceOf } from '~/utils/payments'
+import { balanceOf, depositDue } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { digits } from '~/utils/customers'
 import { currentCoverageForEquipment, warrantyIdForJob } from '~/utils/warranty'
@@ -52,7 +52,12 @@ function completeAndInvoice() {
 
 /** The one big button: whatever comes next for this job. */
 const isMoney = computed(() => job.value?.status === 'invoiced')
-const dueNow = computed(() => money(invoice.value ? balanceOf(invoice.value) : total.value))
+// Room under the content is reserved only while the money bar is on screen.
+const hasBar = computed(() => isMoney.value && !!next.value)
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))'
+const depNow = computed(() => invoice.value ? depositDue(invoice.value) : 0)
+// While a deposit is outstanding the bar asks for the deposit, not the whole balance.
+const dueNow = computed(() => money(depNow.value > 0 ? depNow.value : invoice.value ? balanceOf(invoice.value) : total.value))
 const next = computed<{ label: string, icon: string, color: 'secondary' | 'success', run: () => void } | null>(() => {
   const j = job.value
   if (!j) return null
@@ -113,7 +118,7 @@ async function confirmAgain() {
         <UButton variant="ghost" size="lg" icon="i-lucide-ellipsis" aria-label="More" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true" />
       </div>
     </header>
-    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))">
+    <div class="page" :style="hasBar ? barPad : undefined">
       <!-- Status: where the job is, and the next step -->
       <div class="card status-card">
         <div class="row">
@@ -229,7 +234,7 @@ async function confirmAgain() {
       </div>
     </div>
 
-    <MoneyBar v-if="next && isMoney" :label="next.label" :icon="next.icon" :amount="dueNow" @click="next.run" />
+    <MoneyBar v-if="hasBar && next" :label="next.label" :icon="next.icon" :caption="depNow > 0 ? 'Deposit due' : undefined" :amount="dueNow" @click="next.run" />
   </div>
   <div v-else class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <EmptyState icon="i-lucide-search-x" title="Job not found">
