@@ -1,12 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { claimLocalData } from '../../app/composables/useStore'
+import { claimLocalData, closeStore, currentSync, initStore, useStore } from '../../app/composables/useStore'
+import { adoptCompanyPhotos, listPhotos, putPhoto, setPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import { syncChipFor } from '../../app/utils/syncChip'
 import type { Job } from '../../app/utils/types'
+import type { Membership } from '../../app/composables/useSession'
 
-// #204: the owner's local data survived a switch to the technician in the same
-// company, and the tech's refused job upserts left the chip at "All synced".
+// #204: a different person signing in on the same browser must never load or
+// upload the previous person's records, and must never cost them their
+// unsynced edits. Local data is keyed per person: qm.<org>.<user>.*
+
+// The tab lock needs real browser locks. Here this tab is always granted it.
+vi.mock('../../app/utils/tabLock', async () => {
+  const { ref } = await import('vue')
+  return {
+    otherTab: ref(false),
+    claimTab: async (_org: string, hooks: { onGranted: () => void }) => { hooks.onGranted(); return true },
+    releaseTabLock: () => {},
+    handoffTab: async () => {},
+    confirmStillHolder: async () => true,
+    tabClaimPending: () => false,
+  }
+})
+vi.mock('../../app/composables/usePhotos', () => ({ startPhotoSync: async () => {}, stopPhotoSync: () => {} }))
 
 const mem = new Map<string, string>()
 function stubStorage() {
@@ -20,53 +37,186 @@ function stubStorage() {
   })
   vi.stubGlobal('navigator', { onLine: true })
 }
-afterEach(() => { mem.clear(); vi.unstubAllGlobals() })
+afterEach(() => { closeStore(); mem.clear(); vi.unstubAllGlobals() })
 
-describe('a different person signing in on this browser (#204)', () => {
-  it('clears the previous person\'s company data, keeps the tab-lock keys, and claims it', () => {
+describe('claiming local data (#204)', () => {
+  it('moves per-company data under the person on record for it, and only them', () => {
     stubStorage()
-    for (const k of ['quotes', 'jobs', 'sync', 'sync.at', 'syncedFor', 'user', 'recentPicks']) mem.set(`qm.org.${k}`, 'x')
-    mem.set('qm.org.user', 'owner-1')
-    mem.set('qm.org.leader', 'L')
-    mem.set('qm.org.handoff', 'H')
-    mem.set('qm.other.jobs', 'keep')
-
-    expect(claimLocalData('org', 'tech-1')).toBe(true)
-    expect(mem.get('qm.org.user')).toBe('tech-1')
-    expect(mem.has('qm.org.jobs')).toBe(false)
-    expect(mem.has('qm.org.sync')).toBe(false)
-    expect(mem.has('qm.org.syncedFor')).toBe(false)
-    expect(mem.get('qm.org.leader')).toBe('L')
-    expect(mem.get('qm.org.handoff')).toBe('H')
-    expect(mem.get('qm.other.jobs')).toBe('keep')
-  })
-
-  it('leaves the same person\'s data alone, even in another role', () => {
-    stubStorage()
-    mem.set('qm.org.jobs', '[1]')
-    mem.set('qm.org.user', 'owner-1')
-    expect(claimLocalData('org', 'owner-1')).toBe(false)
-    expect(mem.get('qm.org.jobs')).toBe('[1]')
-  })
-
-  it('a device from before this check falls back to the person in syncedFor', () => {
-    stubStorage()
-    mem.set('qm.org.jobs', '[1]')
+    for (const k of ['quotes', 'jobs', 'sync', 'sync.at', 'syncedFor']) mem.set(`qm.org.${k}`, `v-${k}`)
     mem.set('qm.org.syncedFor', 'owner-1:owner')
-    expect(claimLocalData('org', 'owner-1')).toBe(false)
-    expect(mem.get('qm.org.jobs')).toBe('[1]')
-    expect(mem.get('qm.org.user')).toBe('owner-1')
-    mem.set('qm.org.user', 'owner-1')
-    expect(claimLocalData('org', 'tech-1')).toBe(true)
+    mem.set('qm.org.leader', 'L')
+
+    // Someone else signs in first: nothing is moved, nothing is deleted.
+    expect(claimLocalData('org', 'tech-1')).toBe(false)
+    expect(mem.get('qm.org.jobs')).toBe('v-jobs')
+    expect(mem.has('qm.org.tech-1.jobs')).toBe(false)
+
+    expect(claimLocalData('org', 'owner-1')).toBe(true)
+    expect(mem.get('qm.org.owner-1.jobs')).toBe('v-jobs')
+    expect(mem.get('qm.org.owner-1.sync')).toBe('v-sync')
+    expect(mem.get('qm.org.owner-1.sync.at')).toBe('v-sync.at')
     expect(mem.has('qm.org.jobs')).toBe(false)
+    expect(mem.get('qm.org.leader')).toBe('L')
   })
 
-  it('first sign-in on a device with data and no owner on record adopts it', () => {
+  it('leaves data with no owner on record parked, for everyone', () => {
     stubStorage()
     mem.set('qm.org.jobs', '[1]')
     expect(claimLocalData('org', 'tech-1')).toBe(false)
     expect(mem.get('qm.org.jobs')).toBe('[1]')
-    expect(mem.get('qm.org.user')).toBe('tech-1')
+    expect(mem.has('qm.org.tech-1.jobs')).toBe(false)
+  })
+
+  it('uses the recorded user key when there is one, and does not overwrite a person\'s own data', () => {
+    stubStorage()
+    mem.set('qm.org.user', 'owner-1')
+    mem.set('qm.org.jobs', 'old')
+    mem.set('qm.org.owner-1.sync', 'newer')
+    mem.set('qm.org.owner-1.jobs', 'newer-jobs')
+    expect(claimLocalData('org', 'owner-1')).toBe(false)
+    expect(mem.get('qm.org.owner-1.jobs')).toBe('newer-jobs')
+    expect(mem.get('qm.org.jobs')).toBe('old')
+  })
+})
+
+const emptySynced = { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {}, warranties: {} }
+const member = (userId: string, role: Membership['role'] = 'admin'): Membership =>
+  ({ userId, email: `${userId}@example.com`, orgId: 'org', orgName: 'Org', role, displayName: userId })
+
+/** A database that records every upload and which person was signed in for it. */
+function recordingDb(session: { user: string, offline: boolean }, uploads: Array<{ user: string, table: string, ids: string[] }>) {
+  let sent: Array<{ id: string }> | null = null
+  const builder = (table: string) => {
+    const b: Record<string, unknown> = {}
+    for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'in', 'abortSignal', 'delete', 'update']) b[m] = () => b
+    b.upsert = (rows: Array<{ id: string }>) => {
+      uploads.push({ user: session.user, table, ids: rows.map((r) => r.id) })
+      sent = rows
+      return b
+    }
+    b.single = () => session.offline
+      ? Promise.reject(new Error('offline'))
+      : Promise.resolve({ data: { settings: {}, next_quote_number: 1, next_invoice_number: 1 }, error: null })
+    b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => {
+      if (session.offline) return Promise.reject(new Error('offline')).then(res, rej)
+      const data = sent ? sent.map((r) => ({ id: r.id, rev: 1, number: 1, data: r })) : []
+      sent = null
+      return Promise.resolve({ data, error: null }).then(res, rej)
+    }
+    return b
+  }
+  return { from: builder, rpc: () => { const p = Promise.resolve({ data: [], error: null }); return Object.assign(p, { abortSignal: () => p }) } } as unknown as SupabaseClient
+}
+
+function stubApp(session: { user: string, offline: boolean }, uploads: Array<{ user: string, table: string, ids: string[] }>) {
+  stubStorage()
+  vi.stubGlobal('useSupabaseClient', () => recordingDb(session, uploads))
+  vi.stubGlobal('useAppToast', () => ({ show: () => {} }))
+  vi.stubGlobal('document', { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} })
+  vi.stubGlobal('addEventListener', () => {})
+  vi.stubGlobal('removeEventListener', () => {})
+}
+
+/** Person A's device state from before: one quote that never uploaded. */
+function seedOwnerEdit(user: string) {
+  mem.set(`qm.org.${user}.quotes`, JSON.stringify([{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z', title: 'offline edit' }]))
+  mem.set(`qm.org.${user}.sync`, JSON.stringify({ first: false, lastPull: {}, rev: {}, base: {}, role: 'admin', synced: emptySynced, settings: '' }))
+}
+const settle = () => new Promise<void>((r) => setTimeout(r, 0))
+
+describe('switching people in the same tab (#204)', () => {
+  it('keeps A\'s offline edit parked under A: B sees and uploads none of it, and A\'s edit syncs on return', async () => {
+    const session = { user: 'A', offline: true }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+
+    // A is signed in, offline, with the edit not yet uploaded.
+    await initStore(member('A'))
+    expect(useStore().state.quotes.map((q) => q.id)).toEqual(['q1'])
+    expect(uploads).toEqual([])
+
+    // B signs in on the same browser with no sign-out (same company, same role).
+    session.user = 'B'
+    session.offline = false
+    await initStore(member('B'))
+    await currentSync()!.run()
+    await settle()
+    expect(useStore().state.quotes).toEqual([])
+    expect(uploads.filter((u) => u.ids.includes('q1'))).toEqual([])
+    expect(mem.get('qm.org.B.quotes') ?? '[]').not.toContain('q1')
+    // A's edit is still there, under A's key, outbox included.
+    expect(mem.get('qm.org.A.quotes')).toContain('offline edit')
+    expect(mem.has('qm.org.A.sync')).toBe(true)
+
+    // A signs back in: the edit uploads, as A.
+    session.user = 'A'
+    await initStore(member('A'))
+    expect(useStore().state.quotes.map((q) => q.id)).toEqual(['q1'])
+    await currentSync()!.run()
+    await settle()
+    expect(uploads.filter((u) => u.table === 'quotes')).toEqual([{ user: 'A', table: 'quotes', ids: ['q1'] }])
+  })
+
+  it('goes through the claim path for another person with the same role (tech A to tech B)', async () => {
+    const session = { user: 'A', offline: true }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+    mem.set('qm.org.A.sync', JSON.stringify({ first: false, lastPull: {}, rev: {}, base: {}, role: 'tech', synced: emptySynced, settings: '' }))
+
+    await initStore(member('A', 'tech'))
+    const first = currentSync()
+    // The 10 second membership refresh calls initStore again for the same person: no restart.
+    await initStore(member('A', 'tech'))
+    expect(currentSync()).toBe(first)
+
+    session.user = 'B'
+    await initStore(member('B', 'tech'))
+    expect(currentSync()).not.toBe(first)
+    expect(useStore().state.quotes).toEqual([])
+    expect(mem.get('qm.org.A.quotes')).toContain('offline edit')
+  })
+
+  it('signing out deletes only that person\'s data, not another person\'s parked outbox', async () => {
+    const session = { user: 'A', offline: true }
+    stubApp(session, [])
+    seedOwnerEdit('A')
+    mem.set('qm.org.B.quotes', '[{"id":"b1"}]')
+    await initStore(member('A'))
+    closeStore(true)
+    expect(mem.has('qm.org.A.quotes')).toBe(false)
+    expect(mem.get('qm.org.B.quotes')).toBe('[{"id":"b1"}]')
+  })
+})
+
+describe('the photo queue is per person (#204)', () => {
+  const photo = (id: string): PhotoRecord => ({
+    key: '', orgId: 'org', id, jobId: 'j1', contentType: 'image/jpeg', size: 1,
+    takenAt: '2026-12-09T00:00:00.000Z', createdAt: '2026-12-09T00:00:00.000Z', status: 'queued', blob: new Blob(['x']),
+  })
+
+  it('B never lists A\'s queued photos, and A gets them back', async () => {
+    setPhotoOwner('A')
+    await putPhoto(photo('a1'))
+    setPhotoOwner('B')
+    expect(await listPhotos('org')).toEqual([])
+    await putPhoto(photo('b1'))
+    expect((await listPhotos('org')).map((r) => r.id)).toEqual(['b1'])
+    setPhotoOwner('A')
+    expect((await listPhotos('org')).map((r) => r.id)).toEqual(['a1'])
+  })
+
+  it('photos queued before the queue was per person go to the person on record, and nobody else', async () => {
+    setPhotoOwner('')
+    await putPhoto(photo('old1'))
+    setPhotoOwner('B')
+    expect(await listPhotos('org')).toEqual([])
+    await adoptCompanyPhotos('org', 'A')
+    setPhotoOwner('B')
+    expect(await listPhotos('org')).toEqual([])
+    setPhotoOwner('A')
+    expect((await listPhotos('org')).map((r) => r.id)).toEqual(['old1'])
   })
 })
 
@@ -98,16 +248,16 @@ function techDb(refuse: boolean, jobRows: () => unknown[] = () => []) {
     },
   } as unknown as SupabaseClient
 }
-const emptySynced = { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {}, warranties: {} }
 const stateWith = (jobs: Job[]) => ({
   quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs, invoices: [], equipment: [], photos: [], warranties: [],
   settings: { businessName: 'QA', nextNumber: 1, nextInvoiceNumber: 1 },
 }) as unknown as SyncState
+const techMeta = (extra: Record<string, unknown> = {}) => JSON.stringify({ first: false, lastPull: { jobs: 'x' }, rev: {}, base: {}, role: 'tech', synced: emptySynced, settings: '', ...extra })
 
 describe('a refused job upsert raises the chip (#204)', () => {
   it('counts the refused job, shows "needs attention", and survives a reload', async () => {
     stubStorage()
-    mem.set('qm.org.sync', JSON.stringify({ first: false, lastPull: { jobs: 'x' }, rev: {}, base: {}, role: 'tech', synced: emptySynced, settings: '' }))
+    mem.set('qm.org.sync', techMeta())
     const state = stateWith([job('j1', 'someone-else')])
     const notes: string[] = []
     const sync = new Sync(techDb(true), 'org', false, state, 'qm.org.sync', () => {}, () => {}, () => true, (t) => notes.push(t))
@@ -125,7 +275,7 @@ describe('a refused job upsert raises the chip (#204)', () => {
 
   it('clears once the office gives the job back and a pull downloads it', async () => {
     stubStorage()
-    mem.set('qm.org.sync', JSON.stringify({ first: false, lastPull: { jobs: 'x' }, rev: {}, base: {}, role: 'tech', synced: emptySynced, settings: '', refusedJobs: { j1: { at: '2026-12-04T16:00:00.000Z' } } }))
+    mem.set('qm.org.sync', techMeta({ refusedJobs: { j1: { at: '2026-12-04T16:00:00.000Z' } } }))
     const back = { id: 'j1', data: job('j1', 'tech-1'), deleted: false, updated_at: '2026-12-09T00:00:00Z', rev: 2 }
     const state = stateWith([])
     const sync = new Sync(techDb(false, () => [back]), 'org', false, state, 'qm.org.sync', () => {}, () => {}, () => true)
@@ -134,5 +284,34 @@ describe('a refused job upsert raises the chip (#204)', () => {
     expect(state.jobs.map((j) => j.id)).toEqual(['j1'])
     expect(sync.status.refused).toBe(0)
     expect(syncChipFor(sync.status)).toBeNull()
+  })
+
+  it('clears when a later pull shows the job is no longer the tech\'s (reassigned)', async () => {
+    stubStorage()
+    mem.set('qm.org.sync', techMeta({ refusedJobs: { j1: { at: '2026-12-04T16:00:00.000Z' } } }))
+    const state = stateWith([])
+    const sync = new Sync(techDb(false), 'org', false, state, 'qm.org.sync', () => {}, () => {}, () => true)
+    expect(sync.status.refused).toBe(1)
+    await sync.run()
+    expect(sync.status.refused).toBe(0)
+    expect(syncChipFor(sync.status)).toBeNull()
+    expect(JSON.parse(mem.get('qm.org.sync')!).refusedJobs).toEqual({})
+  })
+
+  it('Dismiss clears the chip and stays cleared after a reload', async () => {
+    stubStorage()
+    mem.set('qm.org.sync', techMeta())
+    const sync = new Sync(techDb(true), 'org', false, stateWith([job('j1', 'someone-else')]), 'qm.org.sync', () => {}, () => {}, () => true)
+    await sync.run()
+    expect(sync.status.refused).toBe(1)
+    expect(sync.hasRefusedJobs()).toBe(true)
+
+    sync.dismissRefusedJobs()
+    expect(sync.status.refused).toBe(0)
+    expect(sync.hasRefusedJobs()).toBe(false)
+    expect(syncChipFor(sync.status)).toBeNull()
+
+    const reloaded = new Sync(techDb(false), 'org', false, stateWith([]), 'qm.org.sync', () => {}, () => {}, () => true)
+    expect(reloaded.status.refused).toBe(0)
   })
 })

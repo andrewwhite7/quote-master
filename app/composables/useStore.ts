@@ -12,6 +12,7 @@ import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tab
 import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
 import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
 import { startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
+import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -43,6 +44,7 @@ let sync: Sync | null = null
 let openQuoteId = ''
 export function setOpenQuote(id: string) { openQuoteId = id }
 let currentOrg = ''
+let currentUser = ''
 let currentRole: Membership['role'] | '' = ''
 /** This tab holds the company lock and is the only one allowed to write. */
 let holding = false
@@ -119,30 +121,40 @@ let inflightKey = ''
 let lifeHooked = false
 const stops: Array<() => void> = []
 
+/** Company-level keys (the tab lock). Not data: shared by every person on this browser. */
 const keyFor = (org: string, k: string) => `qm.${org}.${k}`
+/** Data keys, per person: `qm.<org>.<user>.<name>`. One person's lists and outbox are never read or uploaded by another (#204). */
+const userKey = (org: string, user: string, k: string) => `qm.${org}.${user}.${k}`
+/** Per-company keys from before data was scoped per person. */
+const COMPANY_DATA = [...COLLECTIONS, 'sync', 'sync.at', 'sync.parked', 'syncedFor'] as const
 
 /**
- * Local data is stored per company, so a different person signing in on the
- * same browser (without a sign-out in between, e.g. a QA or session swap)
- * would load and upload the previous person's records under their own
- * session (#204). Remember who the data belongs to; when someone else signs
- * in, clear this company's data first. Tab-lock keys are left alone. A device
- * from before this check falls back to the person in `syncedFor`.
+ * Local data is stored per person within a company, so a different person
+ * signing in on the same browser (without a sign-out in between, e.g. a QA or
+ * session swap) never loads or uploads the previous person's records, and the
+ * previous person's unsynced edits stay parked under their own key until they
+ * sign in again (#204). Nothing is deleted here.
+ *
+ * Data written before this scoping sits under the company key. It is moved
+ * under a person only when that person is the one on record for it (`user`, or
+ * the person in `syncedFor`). With no owner on record, or someone else, it
+ * stays where it is and is never loaded or pushed. Returns true if adopted.
  */
 export function claimLocalData(orgId: string, userId: string): boolean {
   const owner = localStorage.getItem(keyFor(orgId, 'user')) ?? localStorage.getItem(keyFor(orgId, 'syncedFor'))?.split(':')[0] ?? ''
-  let wiped = false
-  if (owner && owner !== userId) {
-    const prefix = `qm.${orgId}.`
-    const keys: string[] = []
-    for (let i = 0; i < localStorage.length; i++) { const key = localStorage.key(i); if (key) keys.push(key) }
-    for (const key of keys) {
-      if (key.startsWith(prefix) && key !== keyFor(orgId, 'leader') && key !== keyFor(orgId, 'handoff')) localStorage.removeItem(key)
-    }
-    wiped = true
+  if (!owner || owner !== userId) return false
+  // A person who already has data of their own keeps it; the old copy is parked.
+  if (localStorage.getItem(userKey(orgId, userId, 'sync')) !== null) return false
+  let moved = false
+  for (const name of COMPANY_DATA) {
+    const v = localStorage.getItem(keyFor(orgId, name))
+    if (v === null) continue
+    localStorage.setItem(userKey(orgId, userId, name), v)
+    localStorage.removeItem(keyFor(orgId, name))
+    moved = true
   }
-  if (localStorage.getItem(keyFor(orgId, 'user')) !== userId) localStorage.setItem(keyFor(orgId, 'user'), userId)
-  return wiped
+  localStorage.removeItem(keyFor(orgId, 'user'))
+  return moved
 }
 
 function read<T>(key: string): T | null {
@@ -198,9 +210,11 @@ function ensureLife() {
  */
 export function initStore(m: Membership): Promise<void> {
   ensureLife()
-  const key = `${m.orgId}:${m.role}`
-  if (state && holding && currentOrg === m.orgId && currentRole === m.role) return Promise.resolve()
-  if (!state && otherTab.value && currentOrg === m.orgId && currentRole === m.role && tabClaimPending()) return Promise.resolve()
+  const key = `${m.orgId}:${m.userId}:${m.role}`
+  // The person counts too: another user signing in with the same role must go
+  // through a full switch, not keep the previous person's lists in memory (#204).
+  if (state && holding && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role) return Promise.resolve()
+  if (!state && otherTab.value && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role && tabClaimPending()) return Promise.resolve()
   if (inflight && inflightKey === key) return inflight
   inflightKey = key
   const run = doInit(m).finally(() => { if (inflightKey === key) inflight = null })
@@ -211,14 +225,21 @@ export function initStore(m: Membership): Promise<void> {
 async function doInit(m: Membership) {
   const gen = ++generation
   const db = useSupabaseClient()
-  if (state && currentOrg === m.orgId && m.role === 'tech' && currentRole !== 'tech') {
+  const sameUser = currentUser === m.userId
+  if (state && currentOrg === m.orgId && sameUser && m.role === 'tech' && currentRole !== 'tech') {
     sanitizeTechState(state)
+    sync?.persist()
+  } else if (state && holding && !sameUser) {
+    // Another person is signing in. Save the previous person's lists and
+    // outbox under their own key first, so nothing they did offline is lost
+    // and none of it reaches the new person's session.
     sync?.persist()
   }
   detach(false)
   releaseTabLock()
   if (gen !== generation) return
   currentOrg = m.orgId
+  currentUser = m.userId
   currentRole = m.role
   lastMembership = m
 
@@ -261,9 +282,11 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   setWriteStopped(false)
   clearSuspect()
   clearPhotoHoldError()
-  const k = (c: string) => keyFor(m.orgId, c)
+  const k = (c: string) => userKey(m.orgId, m.userId, c)
   const who = `${m.userId}:${m.role}`
-  if (writable()) claimLocalData(m.orgId, m.userId)
+  // Photo files queued on this device belong to the person who took them.
+  setPhotoOwner(m.userId)
+  if (writable() && claimLocalData(m.orgId, m.userId)) void adoptCompanyPhotos(m.orgId, m.userId).catch(() => {})
   confirmed.value = localStorage.getItem(k('syncedFor')) === who
 
   // Data made on this device before sign-in moves into the first company.
@@ -441,8 +464,9 @@ function detach(wipe: boolean) {
     for (const collection of ['quotes', 'customers', 'templates', 'catalog', 'jobs', 'invoices', 'equipment', 'photos', 'warranties'] as const) state[collection].splice(0)
     for (const id of Object.keys(state.activity)) delete state.activity[id]
   }
-  if (wipe && currentOrg) {
-    for (const key of Object.keys(localStorage)) if (key.startsWith(`qm.${currentOrg}.`)) localStorage.removeItem(key)
+  if (wipe && currentOrg && currentUser) {
+    // Only this person's data. Someone else's parked outbox on this browser stays.
+    for (const key of Object.keys(localStorage)) if (key.startsWith(`qm.${currentOrg}.${currentUser}.`)) localStorage.removeItem(key)
   }
   state = null
   sync = null
@@ -458,6 +482,7 @@ export function closeStore(wipe = false) {
   releaseTabLock()
   otherTab.value = false
   currentOrg = ''
+  currentUser = ''
   currentRole = ''
   lastMembership = null
 }

@@ -335,6 +335,8 @@ export class Sync {
   private timer: ReturnType<typeof setTimeout> | undefined
   /** Warranty ids the server refused during the table being uploaded now. */
   private refusedThisPush = new Set<string>()
+  /** When the current run began (ISO). Refused-job marks older than this can be judged by a pull. */
+  private loopStartedAt = ''
   /** Existing-record refusals already told to the user, this session. */
   private toldExistingRefusal = new Set<string>()
   private toldJobRefusal = new Set<string>()
@@ -718,6 +720,8 @@ export class Sync {
   private async runLoop(): Promise<void> {
     {
       this.staleRetries = 0
+      // A refusal made in this run is not judged by this run's own repeat pulls.
+      this.loopStartedAt = new Date().toISOString()
       try {
         do {
           this.again = false
@@ -925,6 +929,12 @@ export class Sync {
 
     // Every table has been merged: local copies are server copies again.
     delete this.meta.refresh
+    // A job refused before this run began that this pull did not bring back
+    // is no longer this tech's (the office reassigned it). Nothing is left for
+    // the tech to do, so the mark must not hold the chip up for good.
+    for (const [id, mark] of Object.entries(this.meta.refusedJobs ?? {})) {
+      if (mark.at < this.loopStartedAt &&!this.s.jobs.some((j) => j.id === id)) delete this.meta.refusedJobs![id]
+    }
 
     if (first) {
       // Brand-new company with nothing in it: owner/admin starts from the
@@ -1558,6 +1568,16 @@ export class Sync {
       this.toldJobRefusal.add(id)
       this.notice("Job reassigned. Your offline changes weren't saved.")
     }
+  }
+
+  hasRefusedJobs() { return Object.keys(this.meta.refusedJobs ?? {}).length > 0 }
+
+  /** The person dismissed the "needs attention" note for refused jobs (Settings). */
+  dismissRefusedJobs() {
+    if (!Object.keys(this.meta.refusedJobs ?? {}).length) return
+    delete this.meta.refusedJobs
+    this.saveMeta()
+    this.refreshPending()
   }
 
   /** Set pending, and how many of those the server refused (#196). */

@@ -2,13 +2,16 @@
 //
 // Metadata lives in the normal store/sync path; the full-resolution File/Blob
 // lives here so a photo taken without signal survives reloads and is never
-// recompressed. Records are scoped by org and keyed `${orgId}/${id}`.
+// recompressed. Records are scoped by org and by person, keyed
+// `${orgId}/${owner}/${id}` (#204).
 
 export type PhotoUploadStatus = 'queued' | 'uploading' | 'uploaded' | 'failed'
 
 export interface PhotoRecord {
   key: string
   orgId: string
+  /** The person who took the photo. Another person on this device never sees or uploads it. */
+  owner?: string
   id: string
   jobId: string
   customerId?: string
@@ -71,6 +74,13 @@ export function uploadsToRequeue<T extends { id: string, status: string }>(rows:
 export function shouldForgetPhoto(id: string, deletedIds: readonly string[], tombstones: readonly string[] = []) {
   return deletedIds.includes(id) || tombstones.includes(id)
 }
+
+let owner = ''
+let adopting: Promise<void> | null = null
+const keyOf = (orgId: string, id: string) => owner ? `${orgId}/${owner}/${id}` : `${orgId}/${id}`
+
+/** Whose queue this tab works on. Set at sign-in, before the queue is read. */
+export function setPhotoOwner(userId: string) { owner = userId }
 
 const DB_NAME = 'qm-photos'
 const STORE_NAME = 'photos'
@@ -162,7 +172,7 @@ async function withDatabase<T>(run: (db: IDBDatabase) => Promise<T>, fallback: (
 }
 
 export async function putPhoto(record: PhotoRecord): Promise<void> {
-  const value = copy({ ...record, key: `${record.orgId}/${record.id}` })
+  const value = copy({ ...record, owner: owner || record.owner, key: keyOf(record.orgId, record.id) })
   await withDatabase((db) => new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).put(value)
@@ -173,20 +183,22 @@ export async function putPhoto(record: PhotoRecord): Promise<void> {
 }
 
 export async function listPhotos(orgId: string): Promise<PhotoRecord[]> {
+  if (adopting) { try { await adopting } catch { /* adoption is best effort */ } }
+  const mine = (r: PhotoRecord) => r.orgId === orgId && (r.owner ?? '') === owner
   return withDatabase((db) => new Promise<PhotoRecord[]>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly')
     const req = tx.objectStore(STORE_NAME).getAll()
     req.onsuccess = () => {
-      const rows = (req.result as PhotoRecord[]).filter((r) => r.orgId === orgId)
+      const rows = (req.result as PhotoRecord[]).filter(mine)
       resolve(rows.map(copy))
     }
     req.onerror = () => reject(req.error)
     tx.onabort = () => reject(tx.error)
-  }), () => [...memory.values()].filter((r) => r.orgId === orgId).map(copy))
+  }), () => [...memory.values()].filter(mine).map(copy))
 }
 
 export async function deletePhoto(orgId: string, id: string): Promise<void> {
-  const key = `${orgId}/${id}`
+  const key = keyOf(orgId, id)
   await withDatabase((db) => new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).delete(key)
@@ -194,4 +206,33 @@ export async function deletePhoto(orgId: string, id: string): Promise<void> {
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error)
   }), () => { memory.delete(key) })
+}
+
+/**
+ * Photos queued before the queue was per person have no owner. They move to
+ * the person on record as owning this device's data, and nobody else.
+ */
+export function adoptCompanyPhotos(orgId: string, userId: string): Promise<void> {
+  const run = (async () => {
+    const legacy = await withDatabase((db) => new Promise<PhotoRecord[]>((resolve, reject) => {
+      const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll()
+      req.onsuccess = () => resolve((req.result as PhotoRecord[]).filter((r) => r.orgId === orgId && !r.owner))
+      req.onerror = () => reject(req.error)
+    }), () => [...memory.values()].filter((r) => r.orgId === orgId && !r.owner))
+    for (const r of legacy) {
+      const oldKey = r.key
+      const next = copy({ ...r, owner: userId, key: `${orgId}/${userId}/${r.id}` })
+      await withDatabase((db) => new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        const store = tx.objectStore(STORE_NAME)
+        store.put(next)
+        store.delete(oldKey)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error)
+      }), () => { memory.delete(oldKey); memory.set(next.key, next) })
+    }
+  })()
+  adopting = run
+  return run.finally(() => { if (adopting === run) adopting = null })
 }
