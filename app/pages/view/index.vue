@@ -6,7 +6,7 @@ import { decodeQuote } from '~/utils/share'
 import { applyBrand } from '~/utils/brand'
 import { money } from '~/utils/helpers'
 
-definePageMeta({ layout: false, colorMode: 'light' })
+definePageMeta({ layout: false, colorMode: 'system' })
 
 const quote = ref<SharedQuote | null>(null)
 const error = ref(false)

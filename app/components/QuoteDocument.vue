@@ -12,10 +12,10 @@
 // Visual rules: the dark card is always the customer's current choice, and
 // the ribbon marks the one option you recommend.
 import type { SharedQuote } from '~/utils/types'
-import { money, itemsTotal } from '~/utils/helpers'
+import { money } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
-import { visibleFeatures } from '~/utils/features'
+import { approvalMoment, customerFacingText, presentOptions, type DepositFact } from '~/utils/estimatePresent'
 
 export interface ApprovePayload {
   optionId: string
@@ -40,36 +40,75 @@ const props = defineProps<{
   /** Link mode: the parent is sending the approval (shows a spinner / error). */
   busy?: boolean
   error?: string
+  /**
+   * Deposit already stored on the invoice, if one exists.
+   * Null means we looked and nothing was requested.
+   */
+  deposit?: DepositFact | null
 }>()
 
 const emit = defineEmits<{ approve: [payload: ApprovePayload], decline: [] }>()
 
-const q = computed(() => props.quote)
-
-const opts = computed(() => {
-  const list = [...q.value.o]
-  const order = q.value.b.presentOrder ?? 'high-low'
-  if (order === 'high-low') list.sort((a, b) => itemsTotal(b.items) - itemsTotal(a.items))
-  if (order === 'low-high') list.sort((a, b) => itemsTotal(a.items) - itemsTotal(b.items))
-  return list
+const q = computed(() => {
+  const raw = props.quote
+  const b = raw?.b
+  return {
+    ...raw,
+    o: Array.isArray(raw?.o) ? raw.o : [],
+    a: Array.isArray(raw?.a) ? raw.a : [],
+    c: { name: raw?.c?.name ?? '', address: raw?.c?.address ?? '' },
+    t: raw?.t ?? '',
+    note: raw?.note ?? '',
+    n: raw?.n ?? 0,
+    d: raw?.d ?? '',
+    b: {
+      businessName: b?.businessName ?? '',
+      phone: b?.phone ?? '',
+      email: b?.email ?? '',
+      website: b?.website ?? '',
+      license: b?.license ?? '',
+      validDays: b?.validDays || 30,
+      terms: b?.terms ?? '',
+      preparedBy: b?.preparedBy ?? '',
+      rating: b?.rating ?? '',
+      reviewCount: b?.reviewCount ?? '',
+      presentOrder: b?.presentOrder ?? 'high-low',
+      brand: b?.brand,
+      logo: b?.logo,
+    },
+  }
 })
-// Only one recommendation, even if more than one option has a ribbon saved.
-const recommendedId = computed(() => q.value.o.find((o) => o.badge)?.id)
-const preselect = recommendedId.value ?? opts.value[Math.floor((opts.value.length - 1) / 2)]?.id
 
-// Nothing is the customer's choice until they tap it. The recommended option is
-// only where the phone carousel starts.
+const presented = computed(() => presentOptions(q.value.o, q.value.b.presentOrder))
+
+// Nothing is the customer's choice until they tap it.
 const selectedId = ref<string | undefined>(props.approved?.optionId)
-const addOnSel = reactive<Record<string, boolean>>(Object.fromEntries(q.value.a.map((a) => [a.id, a.selected])))
-const openItems = reactive<Record<string, boolean>>({})
+const addOns = computed(() => q.value.a.filter((a) => a && typeof a.id === 'string'))
+const addOnSel = reactive<Record<string, boolean>>({})
+for (const a of addOns.value) addOnSel[a.id] = !!a.selected
 
-const selected = computed(() => q.value.o.find((o) => o.id === selectedId.value))
-const addOnTotal = computed(() => q.value.a.filter((a) => addOnSel[a.id]).reduce((s, a) => s + a.price, 0))
-const total = computed(() => (selected.value ? itemsTotal(selected.value.items) : 0) + addOnTotal.value)
+function addonPrice(id: string): number | null {
+  const price = addOns.value.find((a) => a.id === id)?.price
+  return typeof price === 'number' && Number.isFinite(price) ? price : null
+}
+const selected = computed(() => presented.value.find((o) => o.id === selectedId.value))
+const addOnTotal = computed(() => addOns.value.reduce((s, a) => s + (addOnSel[a.id] ? (addonPrice(a.id) ?? 0) : 0), 0))
+const total = computed(() => (selected.value ? selected.value.total : 0) + addOnTotal.value)
+const momentOpen = ref(!!props.approved)
+const moment = computed(() => props.approved
+  ? approvalMoment({
+      optionName: presented.value.find((o) => o.id === props.approved!.optionId)?.name,
+      signedName: props.approved.signedName,
+      deposit: props.deposit,
+    })
+  : null)
 
 const fmtDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 const validUntil = computed(() => expiryLabel(q.value.d, q.value.b.validDays || 30))
-const issued = computed(() => fmtDate(new Date(q.value.d)))
+const issued = computed(() => {
+  const d = new Date(q.value.d)
+  return Number.isNaN(d.getTime()) ? '' : fmtDate(d)
+})
 /** No logo: the business's initials on the same tile. */
 const initials = computed(() => (q.value.b.businessName || '').split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '★')
 const tel = computed(() => 'tel:' + q.value.b.phone.replace(/[^\d+]/g, ''))
@@ -87,25 +126,24 @@ const slide = ref(0)
 const slides = ref<HTMLElement>()
 
 function goSlide(i: number) {
-  slide.value = Math.max(0, Math.min(opts.value.length - 1, i))
+  slide.value = Math.max(0, Math.min(presented.value.length - 1, i))
   const el = slides.value
   if (el) el.scrollTo({ left: el.clientWidth * slide.value, behavior: 'smooth' })
 }
 function onSlideScroll() {
-  const el = slides.value!
+  const el = slides.value
+  if (!el || !el.clientWidth) return
   slide.value = Math.round(el.scrollLeft / el.clientWidth)
 }
 // Rotating the iPad changes the slide width; keep the same option on screen.
 function onResize() {
   if (view.value === 'walk' && slides.value) slides.value.scrollLeft = slides.value.clientWidth * slide.value
-  else centerCarousel()
 }
 onMounted(() => addEventListener('resize', onResize))
 onBeforeUnmount(() => removeEventListener('resize', onResize))
 function showAll() {
   view.value = 'all'
   window.scrollTo({ top: 0 })
-  nextTick(centerCarousel)
 }
 function walk() {
   view.value = 'walk'
@@ -117,30 +155,6 @@ function walk() {
 function chooseFromWalk(id: string) {
   selectedId.value = id
   showAll()
-}
-
-// ---------------- overview carousel (phones) ----------------
-const track = ref<HTMLElement>()
-const inView = ref(0)
-function centerCarousel() {
-  const el = track.value
-  if (!el || getComputedStyle(el).display !== 'flex') return
-  const i = opts.value.findIndex((o) => o.id === (selectedId.value ?? preselect))
-  const card = el.children[i] as HTMLElement | undefined
-  if (card) el.scrollLeft = card.offsetLeft - (el.clientWidth - card.clientWidth) / 2
-  inView.value = Math.max(0, i)
-}
-onMounted(() => { if (view.value === 'all') centerCarousel() })
-function onScroll() {
-  const el = track.value!
-  const mid = el.scrollLeft + el.clientWidth / 2
-  let best = 0, dist = Infinity
-  Array.from(el.children).forEach((c, i) => {
-    const h = c as HTMLElement
-    const d = Math.abs(h.offsetLeft + h.clientWidth / 2 - mid)
-    if (d < dist) { dist = d; best = i }
-  })
-  inView.value = best
 }
 function choose(id: string) {
   if (!props.approved && !props.expired && !props.declined && !props.superseded) selectedId.value = id
@@ -154,7 +168,7 @@ const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty:
 const consented = ref(false)
 const canConfirm = computed(() => signedName.value.trim().length > 1 && consented.value && !!pad.value && !pad.value.empty && !props.busy)
 // Link mode: the sheet stays open until the server confirms (or shows why not).
-watch(() => props.approved, (a) => { if (a) showSign.value = false })
+watch(() => props.approved, (a) => { if (a) { showSign.value = false; momentOpen.value = true } })
 watch(() => props.declined, (value) => { if (value) confirmingDecline.value = false })
 
 function confirm() {
@@ -162,7 +176,7 @@ function confirm() {
   if (props.mode === 'device') showSign.value = false
   emit('approve', {
     optionId: selected.value.id,
-    addOnIds: q.value.a.filter((a) => addOnSel[a.id]).map((a) => a.id),
+    addOnIds: addOns.value.filter((a) => addOnSel[a.id]).map((a) => a.id),
     total: total.value,
     signedName: signedName.value.trim(),
     signature: pad.value!.toDataURL()!,
@@ -188,8 +202,8 @@ function confirm() {
         <div class="row" style="gap:12px">
           <div class="meta">
             <div class="qnum">Quote #{{ q.n }}</div>
-            <div>{{ issued }}</div>
-            <div class="valid-until">Valid until {{ validUntil }}</div>
+            <div v-if="issued">{{ issued }}</div>
+            <div v-if="validUntil" class="valid-until">Valid until {{ validUntil }}</div>
           </div>
           <slot name="corner" />
         </div>
@@ -197,7 +211,7 @@ function confirm() {
 
       <div v-if="view === 'all'" class="wrap headline">
         <div class="eyebrow">{{ q.c.name ? `Prepared for ${q.c.name}` : 'Your quote' }}</div>
-        <h1>{{ q.t }}</h1>
+        <h1>{{ customerFacingText(q.t) }}</h1>
         <div v-if="q.c.address" class="addr">{{ q.c.address }}</div>
         <div class="trust">
           <span v-if="q.b.rating" class="pill"><span class="stars">★★★★★</span> {{ q.b.rating }}<template v-if="q.b.reviewCount"> · {{ q.b.reviewCount }} Google reviews</template></span>
@@ -210,41 +224,30 @@ function confirm() {
     <section v-if="view === 'walk'" class="walk">
       <div class="wrap walk-head">
         <div>
-          <div class="eyebrow dark">{{ q.t }}<template v-if="q.c.name"> · {{ q.c.name }}</template></div>
-          <div class="walk-count">Option {{ slide + 1 }} of {{ opts.length }}</div>
+          <div class="eyebrow dark">{{ customerFacingText(q.t) }}<template v-if="q.c.name"> · {{ q.c.name }}</template></div>
+          <div class="walk-count">Option {{ slide + 1 }} of {{ presented.length }}</div>
         </div>
         <button class="btn ghost see-all" @click="showAll"><span class="long">See all side by side</span><span class="short">See all</span></button>
       </div>
 
       <div ref="slides" class="slides" @scroll.passive="onSlideScroll">
-        <div v-for="o in opts" :key="o.id" class="slide">
-          <article class="big" :class="{ rec: o.id === recommendedId }">
-            <div v-if="o.id === recommendedId && o.badge" class="ribbon">★ {{ o.badge }}</div>
+        <div v-for="o in presented" :key="o.id" class="slide">
+          <article class="big" :class="{ rec: o.recommended }">
+            <div v-if="o.recommended && o.badge" class="ribbon">★ {{ o.badge }}</div>
             <div class="big-main">
-            <div class="tier">{{ o.tier }}</div>
+            <div v-if="o.tier" class="tier">{{ o.tier }}</div>
             <h2 class="big-name">{{ o.name }}</h2>
             <p v-if="o.tagline" class="big-tag">{{ o.tagline }}</p>
-            <div class="big-price tabular"><sup>$</sup>{{ dollars(itemsTotal(o.items)) }}</div>
+            <div class="big-price tabular"><sup>$</sup>{{ dollars(o.total) }}</div>
             <div v-if="o.warranty" class="warranty big-w"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
             </div>
             <div class="big-detail">
-            <ul class="big-features">
-              <li v-for="(f, k) in visibleFeatures(o)" :key="k">
+            <ul v-if="o.benefits.length" class="big-features">
+              <li v-for="(f, k) in o.benefits" :key="k">
                 <svg viewBox="0 0 20 20" width="24" height="24" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="currentColor" opacity=".15" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
                 <span>{{ f }}</span>
               </li>
             </ul>
-            <div v-if="q.si && o.items.length > 1" class="items">
-              <button class="items-toggle" @click="openItems[o.id] = !openItems[o.id]">
-                {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
-              </button>
-              <table v-if="openItems[o.id]">
-                <tr v-for="(it, k) in o.items" :key="k">
-                  <td>{{ it.name }}<span v-if="it.qty !== 1" class="x"> × {{ it.qty }}</span></td>
-                  <td class="tabular">{{ money(it.qty * it.price) }}</td>
-                </tr>
-              </table>
-            </div>
             </div>
             <button class="btn take" @click="chooseFromWalk(o.id)">Choose this option</button>
           </article>
@@ -254,20 +257,20 @@ function confirm() {
       <div class="wrap walk-nav no-print">
         <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)"><UIcon name="i-lucide-chevron-left" class="size-5" />Back</button>
         <div class="steps">
-          <button v-for="(o, i) in opts" :key="o.id" :class="{ on: i === slide }" :aria-label="o.name" @click="goSlide(i)" />
+          <button v-for="(o, i) in presented" :key="o.id" :class="{ on: i === slide }" :aria-label="o.name" @click="goSlide(i)" />
         </div>
-        <button v-if="slide < opts.length - 1" class="btn primary nav" @click="goSlide(slide + 1)">Next<UIcon name="i-lucide-chevron-right" class="size-5" /></button>
+        <button v-if="slide < presented.length - 1" class="btn primary nav" @click="goSlide(slide + 1)">Next<UIcon name="i-lucide-chevron-right" class="size-5" /></button>
         <button v-else class="btn primary nav" @click="showAll">Compare all</button>
       </div>
     </section>
 
     <!-- ================= OVERVIEW: all options side by side ================= -->
     <main v-else class="wrap body">
-      <div v-if="approved" class="approved-banner">
+      <div v-if="approved && !momentOpen" class="approved-banner">
         <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
         <div>
           <strong>Approved by {{ approved.signedName }}</strong>
-          <div class="muted">{{ q.o.find(o => o.id === approved!.optionId)?.name }} · {{ money(approved.total) }} ·
+          <div class="muted">{{ moment?.option }} · {{ money(approved.total) }} ·
             {{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
         </div>
       </div>
@@ -290,77 +293,66 @@ function confirm() {
         <a class="btn primary" :href="updateHref">Request an updated quote</a>
       </div>
 
-      <div v-if="q.note" class="note">
+      <div v-if="customerFacingText(q.note)" class="note">
         <div class="note-from">A note from {{ q.b.preparedBy || q.b.businessName }}</div>
-        {{ q.note }}
+        {{ customerFacingText(q.note) }}
       </div>
 
-      <div v-if="q.o.length > 1" class="row step-row">
+      <p v-if="!presented.length" class="note" role="status">This quote doesn't include any options yet. Call us and we'll send an updated one.</p>
+
+      <div v-if="presented.length > 1" class="row step-row">
         <h2 class="step"><span>1</span>{{ approved ? 'Your choice' : 'Choose your option' }}</h2>
         <span class="spacer" />
         <button v-if="!approved && !expired && !declined && !superseded" class="btn ghost sm no-print" @click="walk">One at a time</button>
       </div>
 
-      <div ref="track" class="options" :class="[`n${Math.min(q.o.length, 5)}`, { single: q.o.length === 1 }]" @scroll.passive="onScroll">
+      <div class="options" data-testid="estimate-options" :class="[`n${Math.min(presented.length, 5)}`, { single: presented.length === 1 }]">
         <article
-          v-for="o in opts" :key="o.id"
-          class="opt" :class="{ sel: o.id === selectedId, dim: approved && o.id !== approved.optionId }"
+          v-for="o in presented" :key="o.id"
+          class="opt" :class="{ sel: o.id === selectedId, rec: o.recommended, dim: approved && o.id !== approved.optionId }"
           @click="choose(o.id)"
         >
-          <div v-if="o.id === recommendedId && o.badge" class="ribbon">★ {{ o.badge }}</div>
-          <div class="tier">{{ o.tier }}</div>
+          <div v-if="o.recommended && o.badge" class="ribbon">★ {{ o.badge }}</div>
+          <span v-if="o.id === selectedId" class="chosen-check" aria-hidden="true"><UIcon name="i-lucide-check" class="size-5" /></span>
+          <div v-if="o.tier" class="tier">{{ o.tier }}</div>
           <h3>{{ o.name }}</h3>
           <p v-if="o.tagline" class="tagline">{{ o.tagline }}</p>
-          <div class="price tabular"><sup>$</sup>{{ dollars(itemsTotal(o.items)) }}</div>
+          <div class="price tabular" data-testid="option-price"><sup>$</sup>{{ dollars(o.total) }}</div>
           <div v-if="o.warranty" class="warranty"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
-          <ul class="features">
-            <li v-for="(f, i) in visibleFeatures(o)" :key="i">
+          <ul v-if="o.benefits.length" class="features">
+            <li v-for="(f, i) in o.benefits" :key="i">
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="currentColor" opacity=".15" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
               <span>{{ f }}</span>
             </li>
           </ul>
-          <div v-if="q.si && o.items.length" class="items">
-            <button class="items-toggle" @click.stop="openItems[o.id] = !openItems[o.id]">
-              {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
-            </button>
-            <table v-if="openItems[o.id]">
-              <tr v-for="(it, i) in o.items" :key="i">
-                <td>{{ it.name }}<span v-if="it.qty !== 1" class="x"> × {{ it.qty }}</span></td>
-                <td class="tabular">{{ money(it.qty * it.price) }}</td>
-              </tr>
-            </table>
-          </div>
           <div v-if="!approved && !expired && !declined && !superseded" class="pick">
             <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose this' }}
           </div>
           <div v-else-if="o.id === approved?.optionId" class="pick approved-pick"><UIcon name="i-lucide-circle-check" class="size-5" />Approved</div>
         </article>
       </div>
-      <div v-if="q.o.length > 1" class="dots no-print">
-        <span v-for="(o, i) in opts" :key="o.id" :class="{ on: i === inView }" />
-      </div>
 
-      <section v-if="q.a.length" class="addons">
-        <h2 class="step"><span>2</span>Add anything else?</h2>
-        <label v-for="a in q.a" :key="a.id" class="addon" :class="{ on: addOnSel[a.id] }">
+      <section v-if="addOns.length" class="addons">
+        <h2 class="step"><span>{{ presented.length > 1 ? '2' : '1' }}</span>Add anything else?</h2>
+        <label v-for="a in addOns" :key="a.id" class="addon" :class="{ on: addOnSel[a.id] }">
           <input v-model="addOnSel[a.id]" type="checkbox" :disabled="!!approved">
           <span class="box"><UIcon name="i-lucide-check" class="size-4" /></span>
           <span class="addon-text">
-            <strong>{{ a.name }}</strong>
-            <span v-if="a.description">{{ a.description }}</span>
+            <strong>{{ customerFacingText(a.name) }}</strong>
+            <span v-if="customerFacingText(a.description)">{{ customerFacingText(a.description) }}</span>
           </span>
-          <span class="addon-price tabular">+{{ money(a.price) }}</span>
+          <span v-if="addonPrice(a.id) != null" class="addon-price tabular">+{{ money(addonPrice(a.id)!) }}</span>
         </label>
       </section>
 
       <section class="fine">
         <p v-if="q.b.terms">{{ q.b.terms }}</p>
-        <p>Valid until {{ validUntil }}.</p>
+        <p v-if="validUntil">Valid until {{ validUntil }}.</p>
         <p>Questions? Call <a :href="tel">{{ q.b.phone }}</a><template v-if="q.b.email"> or email <a :href="`mailto:${q.b.email}`">{{ q.b.email }}</a></template>.</p>
       </section>
     </main>
 
-    <div v-if="view === 'all' && !approved && !expired && !declined && !superseded" class="bar no-print">
+    <div v-if="view === 'all' && presented.length && !approved && !expired && !declined && !superseded" class="bar no-print">
       <div class="wrap bar-inner">
         <div class="bar-text">
           <template v-if="selected">
@@ -373,7 +365,7 @@ function confirm() {
         <a v-if="mode === 'link'" :href="tel" class="btn bar-call" aria-label="Call">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z" fill="currentColor" /></svg>
         </a>
-        <button class="btn green bar-cta" :disabled="!selected" @click="showSign = true">{{ selected ? `Approve ${money(total)}` : 'Choose an option' }}</button>
+        <button type="button" class="btn green bar-cta" :disabled="!selected" @click="showSign = true">{{ selected ? `Approve ${money(total)}` : 'Choose an option' }}</button>
       </div>
     </div>
 
@@ -393,8 +385,8 @@ function confirm() {
         <div class="grab" />
         <div class="sheet-head"><h2>Your agreement</h2><button class="btn ghost sm" @click="showSign = false">Cancel</button></div>
         <div class="summary-box">
-          <div class="row"><span>{{ selected?.tier }} · {{ selected?.name }}</span><span class="spacer" /><span class="tabular">{{ money(selected ? itemsTotal(selected.items) : 0) }}</span></div>
-          <div v-for="a in q.a.filter(x => addOnSel[x.id])" :key="a.id" class="row"><span>{{ a.name }}</span><span class="spacer" /><span class="tabular">{{ money(a.price) }}</span></div>
+          <div class="row"><span>{{ selected?.tier }} · {{ selected?.name }}</span><span class="spacer" /><span class="tabular">{{ money(selected ? selected.total : 0) }}</span></div>
+          <div v-for="a in addOns.filter(x => addOnSel[x.id])" :key="a.id" class="row"><span>{{ customerFacingText(a.name) }}</span><span class="spacer" /><span v-if="addonPrice(a.id) != null" class="tabular">{{ money(addonPrice(a.id)!) }}</span></div>
           <div class="row tot"><span>Total</span><span class="spacer" /><span class="tabular">{{ money(total) }}</span></div>
         </div>
         <label class="field" style="margin:16px 0 12px">
@@ -417,20 +409,34 @@ function confirm() {
         </button>
       </div>
     </div>
+
+    <div v-if="momentOpen && moment" class="moment" role="status" data-testid="approval-moment">
+      <svg class="moment-check" viewBox="0 0 72 72" aria-hidden="true">
+        <circle class="moment-ring" cx="36" cy="36" r="33" />
+        <path class="moment-mark" d="M22 37.5 31.5 47 50.5 26" />
+      </svg>
+      <h2>{{ moment.title }}</h2>
+      <p class="moment-option">{{ moment.option }}</p>
+      <p class="moment-signed">{{ moment.signed }}</p>
+      <p class="moment-deposit">{{ moment.deposit }}</p>
+      <p class="moment-next">{{ moment.next }}</p>
+      <button type="button" class="btn moment-done" @click="momentOpen = false">See your quote</button>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .doc { min-height: 100vh; background: var(--bg); }
+.doc :deep(.btn), .doc .btn { min-height: 48px; }
 .wrap { max-width: 1120px; margin: 0 auto; }
 
 /* Hero: brand navy, with faint horizontal bands that read as garage door panels */
 .hero {
-  color: var(--color-on-primary);
+  color: #fff;
   background:
     repeating-linear-gradient(180deg, transparent 0 46px, rgba(255, 255, 255, .035) 46px 48px),
-    radial-gradient(900px 380px at 90% -20%, rgba(74, 144, 217, .45), transparent 65%),
-    linear-gradient(165deg, var(--navy) 0%, var(--navy-ink) 100%);
+    radial-gradient(900px 380px at 90% -20%, rgba(255, 255, 255, .16), transparent 65%),
+    var(--brand-band, #1b3a5c);
   padding: calc(var(--safe-top) + 16px) 20px 30px;
 }
 .hero.compact { padding-bottom: 16px; }
@@ -465,9 +471,9 @@ function confirm() {
 .walk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 20px 20px 4px; }
 .see-all .short { display: none; }
 .walk-count { font-size: var(--qm-text-2xl); font-weight: 800; letter-spacing: -.02em; margin-top: 2px; }
-.slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.slides { display: flex; max-width: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .slides::-webkit-scrollbar { display: none; }
-.slide { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; padding: 26px 16px 8px; display: flex; justify-content: center; }
+.slide { flex: 0 0 100%; max-width: 100%; min-width: 0; scroll-snap-align: center; scroll-snap-stop: always; padding: 26px 16px 8px; display: flex; justify-content: center; }
 .big {
   position: relative; width: 100%; max-width: 720px; background: var(--color-surface); border-radius: var(--qm-radius-xl);
   border: 1px solid var(--line); box-shadow: var(--qm-shadow-lg); padding: 34px 30px 26px;
@@ -517,16 +523,14 @@ function confirm() {
 .walk-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-width: none;
   display: flex; align-items: center; gap: 12px; padding: 12px 16px calc(var(--safe-bottom) + 12px);
-  background: rgba(255, 255, 255, .92); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
   border-top: 1px solid var(--line);
 }
-.nav { min-height: 52px; min-width: 120px; border-radius: var(--qm-radius-lg); font-size: var(--qm-text-lg); }
+.nav { min-height: 48px; min-width: 48px; border-radius: var(--qm-radius-lg); font-size: var(--qm-text-lg); }
 .steps { flex: 1; display: flex; justify-content: center; gap: 0; min-width: 0; }
-/* 44px tap area around a small visual dot */
-.steps button { width: 44px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.steps button { width: 48px; height: 48px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
 .steps button::before { content: ""; width: 10px; height: 10px; border-radius: 5px; background: var(--color-outline); transition: all .2s; }
 .steps button.on::before { width: 28px; background: var(--navy); }
-@media (max-width: 400px) { .steps button { width: 32px; } }
 
 /* ---------- Overview ---------- */
 .body { padding: 26px 16px calc(var(--safe-bottom) + 130px); }
@@ -540,10 +544,10 @@ function confirm() {
 .step { display: flex; align-items: center; gap: 10px; font-size: var(--qm-text-lg); font-weight: 800; margin: 4px 2px 6px; }
 .step span { width: 26px; height: 26px; border-radius: 50%; background: var(--navy); color: var(--color-on-primary); font-size: var(--qm-text-sm); display: grid; place-items: center; }
 
-.options { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; align-items: stretch; padding: 22px 0 6px; }
+.options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: stretch; padding: 20px 0 8px; }
 .options.single { grid-template-columns: minmax(0, 520px); justify-content: center; }
-/* Column count by number of options, so nothing ends up alone on a row */
-@media (min-width: 721px) {
+/* Side by side from tablet up. Phones stay one full-width card, recommended first. */
+@media (min-width: 768px) {
   .options.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 820px; margin: 0 auto; }
   .options.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   .options.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -553,24 +557,18 @@ function confirm() {
   .options.n3 { gap: 18px; }
   .options.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 }
-/* iPad portrait: three cards across are ~240px wide, so tighten them */
-@media (min-width: 721px) and (max-width: 1099px) {
+@media (min-width: 1280px) {
+  .options.n3 { gap: 22px; }
+  .options { padding-left: 8px; padding-right: 8px; }
+}
+/* iPad portrait: three cards across are tight, so reduce the type */
+@media (min-width: 768px) and (max-width: 1099px) {
   .options.n3 .opt { padding: 24px 16px 16px; }
   .options.n3 .opt h3 { font-size: var(--qm-text-2xl); }
   .options.n3 .price { font-size: var(--text-display); }
   .options.n3 .features li { font-size: var(--text-md); }
 }
-.dots { display: none; }
-@media (max-width: 720px) {
-  .options:not(.single) {
-    display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 12px;
-    margin: 0 -16px; padding: 22px 16px 10px; scrollbar-width: none;
-  }
-  .options::-webkit-scrollbar { display: none; }
-  .options:not(.single) .opt { flex: 0 0 86%; scroll-snap-align: center; }
-  .dots { display: flex; justify-content: center; gap: 6px; margin-top: 4px; }
-  .dots span { width: 7px; height: 7px; border-radius: 4px; background: var(--color-outline); transition: all .2s; }
-  .dots span.on { width: 20px; background: var(--navy); }
+@media (max-width: 767px) {
   .see-all .long { display: none; }
   .see-all .short { display: inline; }
   /* Phone walkthrough: tighter so most options fit without scrolling */
@@ -587,7 +585,8 @@ function confirm() {
   .big-features li { font-size: var(--text-body); }
   .big-features svg { width: 21px; height: 21px; flex-basis: 21px; }
   .take { min-height: 54px; font-size: var(--qm-text-lg); }
-  .nav { min-width: 88px; min-height: 50px; padding: 0 14px; }
+  .walk-nav { gap: 8px; padding-left: 12px; padding-right: 12px; }
+  .nav { min-width: 48px; min-height: 48px; padding: 0 12px; }
 }
 
 .opt {
@@ -604,7 +603,7 @@ function confirm() {
 
 .ribbon {
   position: absolute; top: -13px; left: 50%; transform: translateX(-50%);
-  background: linear-gradient(135deg, var(--color-star), var(--gold)); color: var(--color-on-warning-container);
+  background: linear-gradient(135deg, var(--color-star), var(--gold)); color: #3d2600;
   font-size: var(--qm-text-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
   padding: 6px 14px; border-radius: var(--radius-full); box-shadow: 0 6px 16px rgba(245, 158, 11, .4); white-space: nowrap;
 }
@@ -640,8 +639,14 @@ function confirm() {
 .items td:last-child { text-align: right; padding-left: 10px; white-space: nowrap; }
 .x { opacity: .6; }
 
+.chosen-check {
+  position: absolute; top: 16px; right: 16px; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--green); color: #fff;
+}
+.opt.sel .chosen-check { background: var(--gold); color: #3d2600; }
+.opt.rec:not(.sel) { border-color: var(--color-warning-outline); box-shadow: 0 0 0 2px var(--gold-soft), var(--qm-shadow); }
 .pick {
-  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; border-radius: var(--qm-radius-lg);
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; margin-top: auto; border-radius: var(--qm-radius-lg);
   background: var(--bg); font-weight: 700; color: var(--ink-2); transition: background .15s, color .15s;
 }
 .radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; opacity: .6; transition: all .15s; }
@@ -654,7 +659,7 @@ function confirm() {
 .addons { margin-top: 34px; }
 .addons .step { margin-bottom: 14px; }
 .addon {
-  display: flex; align-items: center; gap: 14px; background: var(--color-surface); border-radius: var(--qm-radius-lg); padding: 16px;
+  display: flex; align-items: center; gap: 14px; min-height: 48px; background: var(--color-surface); border-radius: var(--qm-radius-lg); padding: 12px 16px;
   border: 1px solid var(--line); margin-bottom: 10px; cursor: pointer; transition: border-color .15s, box-shadow .15s;
 }
 .addon.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
@@ -676,7 +681,7 @@ function confirm() {
 .bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
   padding: 12px 16px calc(var(--safe-bottom) + 12px);
-  background: rgba(255, 255, 255, .92); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
   border-top: 1px solid var(--line);
 }
 .bar-inner { display: flex; align-items: center; gap: 10px; }
@@ -689,11 +694,50 @@ function confirm() {
 @media (max-width: 560px) { .bar-call { display: none; } }
 @media (max-width: 380px) { .bar-total { font-size: var(--qm-text-xl); } .bar-cta { padding: 0 16px; } .bar-decline { padding: 0 10px; } }
 
-.consent { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; font-size: var(--qm-text-sm); line-height: 1.45; color: var(--ink-2); cursor: pointer; }
-.consent input { flex: 0 0 22px; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--green); }
+.consent { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; margin-top: 14px; font-size: var(--qm-text-sm); line-height: 1.45; color: var(--ink-2); cursor: pointer; }
+.consent input { flex: 0 0 24px; width: 24px; height: 24px; margin: 1px 0 0; accent-color: var(--green); }
 .sign-err { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--qm-radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; font-size: var(--text-md); }
 .summary-box { background: var(--bg); border-radius: var(--qm-radius-lg); padding: 12px 14px; display: grid; gap: 6px; font-size: var(--text-body); }
 .summary-box .tot { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; font-weight: 800; font-size: var(--qm-text-lg); }
+
+.moment {
+  position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 32px 24px calc(var(--safe-bottom) + 32px); background: var(--bg); color: var(--ink);
+}
+.moment h2 { margin: 16px 0 0; font-size: clamp(32px, 8vw, 44px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
+.moment-option { margin: 10px 0 0; font-size: var(--qm-text-xl); font-weight: 700; }
+.moment-signed, .moment-deposit, .moment-next { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
+.moment-next { margin-top: 14px; font-weight: 700; color: var(--ink); }
+.moment-done { min-height: 48px; min-width: 180px; margin-top: 28px; padding: 0 22px; border-radius: var(--qm-radius-lg); background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); font-size: var(--qm-text-lg); }
+.moment-check { width: 72px; height: 72px; display: block; }
+.moment-ring { fill: var(--green); stroke: none; }
+.moment-mark { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 46; stroke-dashoffset: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .moment-check { animation: moment-pop 280ms ease-out; }
+  .moment-mark { stroke-dashoffset: 46; animation: moment-draw 280ms ease-out 80ms forwards; }
+}
+@keyframes moment-pop { from { transform: scale(.86); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes moment-draw { to { stroke-dashoffset: 0; } }
+
+html.dark .opt.sel {
+  background: var(--color-surface-container); color: var(--ink); border-color: var(--color-success);
+  box-shadow: inset 0 0 0 2px var(--color-success);
+}
+html.dark .opt.sel .tier { color: var(--color-success); }
+html.dark .opt.sel .tagline { color: var(--ink-2); }
+html.dark .opt.sel .price,
+html.dark .price,
+html.dark .big-price,
+html.dark .bar-total,
+html.dark .addon-price { color: var(--ink); }
+html.dark .opt.sel .features { border-top-color: var(--line); }
+html.dark .opt.sel .features svg { color: var(--color-success); }
+html.dark .opt.sel .warranty { background: transparent; color: var(--color-success); box-shadow: inset 0 0 0 1px var(--color-outline); }
+html.dark .opt.sel .pick { background: var(--color-success); color: var(--color-on-success); }
+html.dark .opt.sel .chosen-check { background: var(--color-success); color: var(--color-on-success); }
+html.dark .moment-ring { fill: none; stroke: var(--color-success); stroke-width: 3; }
+html.dark .moment-mark { stroke: var(--color-success); }
+html.dark .moment h2 { color: var(--ink); }
 
 @media print {
   .hero { padding-bottom: 22px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }

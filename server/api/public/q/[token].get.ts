@@ -1,8 +1,10 @@
 // What a customer's link shows. Public (no account), so it returns only the
-// sent snapshot (no costs) and the approval, and records the view.
+// sent snapshot (no costs), the approval, and a deposit fact if an invoice
+// already has one. It also records the view.
 //
 // Views by signed-in team members, repeat opens from the same device within
 // 30 minutes, and ?preview=1 aren't counted.
+import { depositFactFromInvoice } from '../../../../app/utils/estimatePresent'
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token') ?? ''
   if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
@@ -52,10 +54,21 @@ export default defineEventHandler(async (event) => {
   // still shows (the snapshot keeps what it had at send time).
   const look = orgLook(link.org_id, (await getOrg(link.org_id)).settings)
   const snap = link.snapshot as { b?: Record<string, unknown> }
+  // Deposit lives on the invoice, which already exists in the database.
+  // A missing invoice is "nothing requested", not a made-up amount.
+  let deposit: { amount: number, due: number } | null = null
+  const { data: invRows, error: invError } = await db.from('invoices').select('data').eq('org_id', link.org_id).eq('deleted', false).eq('data->>quoteId', link.quote_id)
+  if (!invError && Array.isArray(invRows)) {
+    for (const row of invRows) {
+      const fact = depositFactFromInvoice((row as { data?: unknown } | null)?.data)
+      if (fact) { deposit = fact; break }
+    }
+  }
   return {
     quote: { ...snap, b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } },
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
+    deposit,
     declined,
     superseded: !approval && superseded,
     expiresAt: quoteLinkExpiresAt(link),

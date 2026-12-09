@@ -163,7 +163,7 @@
 /* Dark mode (Settings › Appearance; per device, Light by default). Same roles,
  * dark values: page #0a101e, cards #1a2540, dividers #33415f (lifted slate-navy, issue #146), text slate-100. Accent colors
  * use their 400 shade, so text on a filled button is dark (on-* = slate-950).
- * Customer-facing pages (Present, shared quote, pay) stay light. */
+ * The customer estimate follows the device or the app appearance. Pay stays light. */
 html.dark {
   color-scheme: dark;
   --md-sys-color-inverse-primary: var(--ui-color-primary-700);

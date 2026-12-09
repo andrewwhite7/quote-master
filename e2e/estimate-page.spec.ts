@@ -1,0 +1,176 @@
+// Customer estimate: recommended option first, one price per option, and the
+// approval moment. Offline, from a quote already on the device. No company is created.
+import { test, expect, type Page } from '@playwright/test'
+
+const ORG = 'ui-org'
+const quoteId = 'q-estimate'
+
+const membership = {
+  userId: 'ui-user',
+  email: 'owner',
+  orgId: ORG,
+  orgName: 'UI Company',
+  role: 'owner' as const,
+  displayName: 'Owner',
+}
+
+const quote = {
+  id: quoteId,
+  number: 1370,
+  status: 'draft',
+  createdAt: '2026-12-01T12:00:00.000Z',
+  updatedAt: '2026-12-01T12:00:00.000Z',
+  customer: { name: 'Casey Buyer', phone: '', email: '', address: '1 Oak Street' },
+  title: 'Spring replacement',
+  note: 'LiftMaster is not for the customer to read.',
+  showItems: true,
+  addOns: [],
+  options: [
+    {
+      id: 'good',
+      tier: 'Good',
+      name: 'Standard',
+      badge: '',
+      features: ['Gets the door moving'],
+      warranty: '2-year parts & labor warranty',
+      items: [{ id: 'i1', name: 'Standard Springs - Pair', qty: 1, price: 799 }],
+    },
+    {
+      id: 'better',
+      tier: 'Better',
+      name: 'High-Cycle',
+      badge: 'Most popular',
+      features: ['LiftMaster quiet drive', 'DuraMaster drums', '5-year spring warranty'],
+      warranty: '5-year spring warranty',
+      items: [{ id: 'i2', name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }],
+    },
+    {
+      id: 'best',
+      tier: 'Best',
+      name: 'Lifetime DuraMaster',
+      badge: '',
+      features: [],
+      items: [{ id: 'i3', name: 'Lifetime DuraMaster Springs', qty: 1, price: 1399 }],
+    },
+  ],
+}
+
+const WIDTHS = [375, 768, 1280]
+
+async function overflow(page: Page) {
+  return page.evaluate(() => {
+    const W = innerWidth
+    const inScroller = (el: Element) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const s = getComputedStyle(p)
+        if (/(auto|scroll)/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1) return true
+      }
+      return false
+    }
+    const off = [...document.querySelectorAll('.doc *')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.right > W + 1 && !inScroller(el)
+      })
+      .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`)
+    return { sideways: document.documentElement.scrollWidth - W, off: [...new Set(off)].slice(0, 8) }
+  })
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(({ membership: m, quote: q }) => {
+    localStorage.setItem('qm.membership', JSON.stringify(m))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
+      businessName: 'UI Company', phone: '469-555-0100', validDays: 30, closedDays: [0],
+      presentOrder: 'high-low', nextNumber: 1371, nextInvoiceNumber: 1001,
+    }))
+    localStorage.setItem('sf-color-mode', 'light')
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    const sw = navigator.serviceWorker
+    if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  }, { membership, quote })
+  await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+})
+
+async function expectFits(page: Page, label: string) {
+  const fit = await overflow(page)
+  expect(fit.sideways, `${label} scrolls by ${fit.sideways}`).toBeLessThanOrEqual(1)
+  expect(fit.off, label).toEqual([])
+  const small = await page.locator('.doc button, .doc a.btn, .exit').evaluateAll((els) => els
+    .map((e) => ({ t: (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 24), r: e.getBoundingClientRect() }))
+    .filter(({ r }) => r.width > 0 && (r.width < 48 || r.height < 48))
+    .map(({ t, r }) => `${t} ${Math.round(r.width)}x${Math.round(r.height)}`))
+  expect(small, `${label} tap targets`).toEqual([])
+}
+
+test('the estimate sells one price per option, then confirms approval', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.goto(`/q/${quoteId}/present`)
+  await expect(page.getByRole('heading', { name: 'High-Cycle' })).toBeVisible()
+  await expect(page.locator('article').first()).toContainText('Most popular')
+  await expect(page.getByText('price breakdown')).toHaveCount(0)
+  await expect(page.getByText('LiftMaster')).toHaveCount(0)
+  await expect(page.getByText('DuraMaster drums')).toBeVisible()
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 })
+    await expectFits(page, `light ${width}px`)
+  }
+
+  await page.addInitScript(() => localStorage.setItem('sf-color-mode', 'dark'))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.getByText('LiftMaster')).toHaveCount(0)
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expectFits(page, `dark ${width}px`)
+  }
+
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.getByRole('button', { name: /See all/ }).click()
+  const first = page.locator('article.opt').first()
+  await expect(first.getByRole('heading', { name: 'High-Cycle', exact: true })).toBeVisible()
+  await expect(first.getByTestId('option-price')).toContainText('1,149')
+  await expect(page.getByText('Lifetime DuraMaster Springs')).toBeVisible()
+  await expect(page.getByText('Your choice')).toHaveCount(0)
+  await first.click()
+  await expect(page.getByText('Your choice')).toBeVisible()
+  // A dev overlay or a sync retry can sit on the fixed bar. Dispatch the click
+  // on the button itself so the sign sheet still opens.
+  await page.locator('.bar-cta').evaluate((el: HTMLButtonElement) => el.click())
+  const approve = page.getByRole('button', { name: 'Approve & sign' })
+  await expect(approve).toBeDisabled()
+  const pad = page.locator('canvas.sig')
+  const b = (await pad.boundingBox())!
+  await page.mouse.move(b.x + 20, b.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(b.x + 160, b.y + 90, { steps: 8 })
+  await page.mouse.up()
+  await page.locator('.consent input').check({ force: true })
+  await approve.click({ force: true })
+  const moment = page.getByTestId('approval-moment')
+  await expect(moment).toBeVisible()
+  await expect(moment.getByRole('heading', { name: "You're approved" })).toBeVisible()
+  await expect(moment).toContainText('High-Cycle')
+  await expect(moment).toContainText('Approved by Casey Buyer')
+  await expect(moment).toContainText('No deposit requested')
+  await expect(moment).toContainText("We'll be in touch to schedule")
+  await moment.getByRole('button', { name: 'See your quote' }).click()
+  await expect(moment).toBeHidden()
+  await expect(page.getByText('Approved by Casey Buyer')).toBeVisible()
+})
+
+test('a stored quote with no options asks for one instead of crashing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'qm.ui-org.ui-user.quotes'
+    const list = JSON.parse(localStorage.getItem(key) || '[]') as Array<{ options?: unknown }>
+    for (const row of list) delete row.options
+    localStorage.setItem(key, JSON.stringify(list))
+  })
+  await page.goto(`/q/${quoteId}/present`)
+  await expect(page.getByText(/at least one option/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Approve/ })).toHaveCount(0)
+})

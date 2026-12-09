@@ -2,6 +2,7 @@
 // e-signature record (consent, time, IP, device, fingerprint of the version).
 // Stored privately (bucket "agreements") and emailed to the customer and you.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import { customerFacingText } from '../../app/utils/estimatePresent'
 import { visibleFeatures } from '../../app/utils/features'
 
 interface Item { name: string, qty: number, price: number }
@@ -97,24 +98,34 @@ export async function buildAgreementPdf(o: {
 
   heading('Work approved')
   if (opt) {
-    text(`${opt.tier ? opt.tier + ' - ' : ''}${opt.name}`, { size: 13, f: bold, gap: 6 })
-    if (opt.warranty) text(`Warranty: ${opt.warranty}`)
-    for (const f of visibleFeatures(opt)) text(`•  ${f}`, { x: M + 6 })
+    const tier = customerFacingText(opt.tier)
+    const name = customerFacingText(opt.name)
+    text(`${tier ? tier + ' - ' : ''}${name}`, { size: 13, f: bold, gap: 6 })
+    const warranty = customerFacingText(opt.warranty)
+    if (warranty) text(`Warranty: ${warranty}`)
+    for (const f of visibleFeatures(opt)) {
+      const line = customerFacingText(f)
+      if (line) text(`•  ${line}`, { x: M + 6 })
+    }
     y -= 4
-    for (const it of opt.items) {
+    // Names of the work only. The customer sees one total, not a price on each line.
+    const lines = Array.isArray(opt.items) ? opt.items : []
+    for (const it of lines) {
+      const label = customerFacingText(`${it?.name ?? ''}${it?.qty != null && it.qty !== 1 ? `  x ${it.qty}` : ''}`)
+      if (!label) continue
       need(16)
-      const label = `${it.name}${it.qty !== 1 ? `  x ${it.qty}` : ''}`
       page.drawText(safe(label).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
-      right(money(it.qty * it.price), 10.5, font, y - 10.5)
       y -= 16
     }
   } else {
     text('(The option chosen was later removed from the quote. Total below is what was approved.)', { color: GREY })
   }
   for (const x of extras) {
+    const label = customerFacingText(x.name)
+    if (!label) continue
     need(16)
-    page.drawText(safe(`Extra: ${x.name}`).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
-    right(money(x.price), 10.5, font, y - 10.5)
+    page.drawText(safe(`Extra: ${label}`).slice(0, 70), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
+    if (typeof x.price === 'number' && Number.isFinite(x.price)) right(money(x.price), 10.5, font, y - 10.5)
     y -= 16
   }
   rule()
