@@ -3,8 +3,17 @@
 import type { Page } from '@playwright/test'
 import { expect } from '@playwright/test'
 
-const THURSDAY = '2026-12-17'
-const SUNDAY = '2027-01-03'
+/** The next date with this weekday (0 = Sunday), always after today. */
+function upcoming(weekday: number) {
+  const d = new Date()
+  d.setHours(12, 0, 0, 0)
+  const delta = (weekday - d.getDay() + 7) % 7 || 7
+  d.setDate(d.getDate() + delta)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+const THURSDAY = upcoming(4)
+const SUNDAY = upcoming(0)
 
 export async function expectCreateDateInputKeepsFormNodes(page: Page) {
   const members = page.waitForResponse((r) => r.url().includes('/rest/v1/members') && r.ok(), { timeout: 15_000 })
