@@ -291,8 +291,12 @@ function splitKey(key: string): [Table, string] {
 
 /** First wait after a failed sync, and the wait again after a reconnect. */
 const RETRY_BASE_MS = 3_000
-/** Longest wait while the browser reports offline. A reconnect does not sit this out. */
-const RETRY_MAX_MS = 60_000
+/**
+ * Longest wait between retries while edits are pending (#184). A minute-long
+ * step plus the 20s request timeout left the chip stuck for 45-85s after the
+ * network came back without an "online" event. A reconnect does not sit this out.
+ */
+const RETRY_MAX_MS = 12_000
 
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false })
@@ -809,7 +813,7 @@ export class Sync {
   private onlineListening = false
   /**
    * Changes still waiting after a failed or offline attempt: try again soon
-   * (3s, 6s, 12s … up to 1 min) instead of waiting for the next "online"
+   * (3s, 6s, then every 12s) instead of waiting for the next "online"
    * event, which phones don't always send when signal comes back.
    *
    * A network failure while the browser still says online stays on the 3s
@@ -844,7 +848,12 @@ export class Sync {
     const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false
     const shortProbe = browserOnline && this.status.state === 'offline'
     const delay = immediate ? 0 : (shortProbe ? RETRY_BASE_MS : this.retryDelay)
-    this.retryTimer = setTimeout(() => this.run(), delay)
+    // The timed retry probes even when navigator.onLine is false: some phones
+    // leave it false and never fire "online" once signal returns (#184).
+    this.retryTimer = setTimeout(() => {
+      if (this.status.pending && this.status.state !== 'error') this.probeDespiteOffline = true
+      void this.run()
+    }, delay)
     this.retryDelay = immediate || shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, RETRY_MAX_MS)
     if (immediate) {
       this.probeDespiteOffline = true
