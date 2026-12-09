@@ -15,8 +15,8 @@ vi.mock('../../app/composables/useSession', () => ({
 }))
 
 import { listPhotos, resetPhotoStoreForTests, setPhotoOwner } from '../../app/utils/photoStore'
-import { photoPumpSettled, startPhotoSync, stopPhotoSync, usePhotos } from '../../app/composables/usePhotos'
-import { resetWriteGate, setWriteHolding } from '../../app/utils/writeGate'
+import { failedPhotoCount, photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync, usePhotos } from '../../app/composables/usePhotos'
+import { photoTick, resetWriteGate, setWriteHolding } from '../../app/utils/writeGate'
 
 afterEach(() => {
   stopPhotoSync()
@@ -63,5 +63,41 @@ describe('photo queue across a user switch, through the real pump (#204)', () =>
     const mine = await listPhotos('org')
     expect(mine).toHaveLength(1)
     expect(mine[0]!.owner).toBe('A')
+  })
+})
+
+describe('a failed upload retries on its own (#210)', () => {
+  it('is counted while failed, then uploads after a retry once the network is back', async () => {
+    let up = false
+    const upload = vi.fn(async () => (up ? { error: null } : { error: new Error('network') }))
+    const client = { storage: { from: () => ({ upload, remove: async () => ({ error: null }) }) } } as unknown as SupabaseClient
+    vi.stubGlobal('useSupabaseClient', () => client)
+    setPhotoOwner('A')
+    setWriteHolding(true)
+    await startPhotoSync(client, 'org')
+
+    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    expect(failedPhotoCount()).toBe(1)
+
+    up = true
+    await retryFailedPhotos()
+    expect(failedPhotoCount()).toBe(0)
+    expect(addPhoto).toHaveBeenCalledTimes(1)
+  })
+
+  it('the 15 s timer tick retries a failed photo without "online" firing', async () => {
+    let up = false
+    const upload = vi.fn(async () => (up ? { error: null } : { error: new Error('network') }))
+    const client = { storage: { from: () => ({ upload, remove: async () => ({ error: null }) }) } } as unknown as SupabaseClient
+    vi.stubGlobal('useSupabaseClient', () => client)
+    setPhotoOwner('A')
+    setWriteHolding(true)
+    await startPhotoSync(client, 'org')
+    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    expect(failedPhotoCount()).toBe(1)
+
+    up = true
+    photoTick()
+    await vi.waitFor(() => expect(failedPhotoCount()).toBe(0))
   })
 })

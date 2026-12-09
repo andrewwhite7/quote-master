@@ -11,7 +11,7 @@ import { dayKey } from '~/utils/jobs'
 import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
 import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
 import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
-import { photoPumpSettled, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
+import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -347,6 +347,8 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   const syncer = sync
   stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
     if (!at || at === before || !writable()) return
+    // A sync got through, so the network is back: retry photos that failed.
+    void retryFailedPhotos()
     confirmed.value = true
     localStorage.setItem(k('syncedFor'), who)
   }))
@@ -454,6 +456,26 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
 
   // Ask the browser not to evict our data under storage pressure.
   navigator.storage?.persist?.()
+}
+
+/**
+ * Call right before a sign-in that can swap the session (verifyOtp). From the
+ * moment the new session lands, anything A's sync or photo upload sends goes
+ * out under B's token. Save A's copy under A's key, then stop both. If the
+ * sign-in fails, call resumeAfterFailedSignIn.
+ */
+export function suspendForSignIn() {
+  if (!state) return
+  if (holding) sync?.persist()
+  detach(false)
+}
+
+/** The sign-in did not happen: the person is still who they were. Start their store again. */
+export function resumeAfterFailedSignIn() {
+  const m = lastMembership
+  if (!m || state) return
+  releaseTabLock()
+  void initStore(m)
 }
 
 function detach(wipe: boolean) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Google sign-in lands here. The Supabase client finishes the sign-in from the
 // URL on load; we wait for the session, check team membership, and continue.
-import { initStore } from '~/composables/useStore'
+import { initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -20,8 +20,9 @@ onMounted(async () => {
   const tokenHash = String(route.query.token_hash ?? '')
   if (tokenHash && route.query.type === 'magiclink') {
     history.replaceState(null, '', '/confirm')
+    suspendForSignIn()
     const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' })
-    if (error) return fail(error.message)
+    if (error) { resumeAfterFailedSignIn(); return fail(error.message) }
   }
   const code = String(route.query.code ?? '')
   if (code) {

@@ -131,6 +131,11 @@ export interface SyncStatus {
    * these need attention instead of "uploading" (#196).
    */
   refused?: number
+  /**
+   * Photos whose upload failed and are waiting to retry. Not part of `pending`
+   * (photos are not sync records). Filled in by the chip, not by Sync.
+   */
+  photosFailed?: number
 }
 
 /** Settings that belong to this device/person, not the company. */

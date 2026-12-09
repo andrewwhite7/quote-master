@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { claimLocalData, closeStore, currentSync, initStore, useStore } from '../../app/composables/useStore'
+import { claimLocalData, closeStore, currentSync, initStore, resumeAfterFailedSignIn, suspendForSignIn, useStore } from '../../app/composables/useStore'
 import { adoptCompanyPhotos, deletePhoto, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, withPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import { syncChipFor } from '../../app/utils/syncChip'
@@ -23,7 +23,8 @@ vi.mock('../../app/utils/tabLock', async () => {
     tabClaimPending: () => false,
   }
 })
-vi.mock('../../app/composables/usePhotos', () => ({ startPhotoSync: async () => {}, stopPhotoSync: () => {}, photoPumpSettled: async () => {} }))
+const stopPhotos = vi.fn()
+vi.mock('../../app/composables/usePhotos', () => ({ startPhotoSync: async () => {}, stopPhotoSync: () => stopPhotos(), photoPumpSettled: async () => {}, retryFailedPhotos: async () => {} }))
 
 const mem = new Map<string, string>()
 function stubStorage() {
@@ -189,6 +190,42 @@ describe('switching people in the same tab (#204)', () => {
     closeStore(true)
     expect(mem.has('qm.org.A.quotes')).toBe(false)
     expect(mem.get('qm.org.B.quotes')).toBe('[{"id":"b1"}]')
+  })
+})
+
+describe('the gap between verifyOtp and initStore (#210)', () => {
+  it('stops A\'s sync before the session swaps, so nothing of A\'s goes out as B', async () => {
+    const session = { user: 'A', offline: false }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+    await initStore(member('A'))
+    const a = currentSync()!
+    stopPhotos.mockClear()
+
+    suspendForSignIn()
+    // verifyOtp lands: the client now speaks as B. A's sync was already stopped.
+    session.user = 'B'
+    await a.run()
+    await settle()
+    expect(stopPhotos).toHaveBeenCalled()
+    expect(currentSync()).toBeNull()
+    expect(uploads).toEqual([])
+    // A's edit stays parked under A.
+    expect(mem.get('qm.org.A.quotes')).toContain('offline edit')
+  })
+
+  it('starts the same person again when the sign-in fails', async () => {
+    const session = { user: 'A', offline: true }
+    stubApp(session, [])
+    seedOwnerEdit('A')
+    await initStore(member('A'))
+    suspendForSignIn()
+    expect(currentSync()).toBeNull()
+    resumeAfterFailedSignIn()
+    await settle()
+    expect(currentSync()).not.toBeNull()
+    expect(useStore().state.quotes.map((q) => q.id)).toEqual(['q1'])
   })
 })
 

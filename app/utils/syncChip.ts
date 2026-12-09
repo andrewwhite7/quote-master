@@ -38,8 +38,12 @@ export function syncChipFor(
   clock?: { now: number, pendingSince: number | null },
 ): SyncChipState | null {
   if (st.state === 'error') return { kind: 'error', label: 'Sync problem', icon: 'i-lucide-triangle-alert' }
+  const photos = st.photosFailed ?? 0
+  const photoChip: SyncChipState | null = photos > 0
+    ? { kind: 'refused', label: `${photos} photo${photos > 1 ? 's' : ''} not uploaded`, icon: 'i-lucide-image-off' }
+    : null
   if (st.state === 'offline') {
-    if (st.pending <= 0) return null
+    if (st.pending <= 0) return photoChip
     return { kind: 'offline', label: `Offline · ${st.pending} to upload`, icon: 'i-lucide-wifi-off' }
   }
   // Refused changes never retry on their own, so idle with nothing scheduled
@@ -48,6 +52,7 @@ export function syncChipFor(
   if (n > 0) {
     return { kind: 'refused', label: `${n} change${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} attention`, icon: 'i-lucide-triangle-alert' }
   }
+  if (photoChip) return photoChip
   if (st.pending <= 0 || (st.state !== 'syncing' && !st.retrying)) return null
   const since = clock?.pendingSince
   if (since == null || (clock?.now ?? 0) - since < ONLINE_PENDING_DELAY_MS) return null

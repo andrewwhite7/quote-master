@@ -60,6 +60,11 @@ function touch() {
   records.value = [...records.value]
 }
 
+/** Photos whose upload failed. The sync chip counts them so a tech does not leave thinking they are up. */
+export function failedPhotoCount(): number {
+  return records.value.filter((r) => r.status === 'failed' && (!loadedOrg.value || r.orgId === loadedOrg.value)).length
+}
+
 function hasPending() {
   return records.value.some((r) => r.status === 'queued' || r.status === 'failed')
 }
@@ -154,7 +159,7 @@ export async function startPhotoSync(client: SupabaseClient, orgId: string) {
     try { await pumping } catch { /* the upload records its own failure */ }
   }
   active = true
-  bindWrites({ photoPump: () => { if (active && writable()) void pump() } })
+  bindWrites({ photoPump: () => { if (active && writable()) void retryFailedOnline() } })
   loadGen++
   loaded = false
   loadPromise = null
@@ -198,7 +203,12 @@ export async function photoPumpSettled(maxMs = 3000) {
   try { await Promise.race([pumping.catch(() => {}), timeout]) } finally { clearTimeout(timer) }
 }
 
-/** Failed uploads get another chance when signal comes back. */
+/**
+ * Failed uploads get another chance when signal comes back, when a sync gets
+ * through, and on the 15 s timer. Phones often never fire "online".
+ */
+export async function retryFailedPhotos() { await retryFailedOnline() }
+
 async function retryFailedOnline() {
   if (!active || !writable()) return
   const orgId = orgRef

@@ -2,7 +2,7 @@
 // Sign in with an email code (works inside the iPhone home-screen app)
 // or Google. Accounts are invite-only: shouldCreateUser is false, and public
 // sign-ups are off in Supabase.
-import { initStore } from '~/composables/useStore'
+import { initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 
 
 definePageMeta({ layout: false, colorMode: 'light' })
@@ -50,8 +50,11 @@ async function verify() {
   if (!codeOk.value || busy.value) return
   busy.value = true
   error.value = ''
+  // Stop the signed-in person's sync before the session can change under it.
+  suspendForSignIn()
   const { error: e } = await supabase.auth.verifyOtp({ email: email.value.trim().toLowerCase(), token, type: 'email' })
   if (e) {
+    resumeAfterFailedSignIn()
     busy.value = false
     error.value = /expired|invalid/i.test(e.message) ? 'That code is wrong or expired. Check the newest email, or send a new code.' : e.message
     return
