@@ -93,7 +93,13 @@ interface Meta {
    * New warranty ids the server refused (42501). Survives reload. Cleared
    * when that job is edited, or when a pull brings the row back.
    */
-  refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean }>
+  refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean, gone?: boolean }>
+  /**
+   * Existing warranty ids the server refused (42501) that stayed local and
+   * dirty. Counted as refused while still dirty. Cleared when an upload of
+   * the id succeeds or a pull brings the row back (#196).
+   */
+  heldWarranties?: Record<string, true>
 }
 
 const PAGE = 1000
@@ -113,6 +119,12 @@ export interface SyncStatus {
    * sit on "N to upload" (#174).
    */
   retrying?: boolean
+  /**
+   * Pending changes the server refused (42501) that are held back and will
+   * not upload on their own. Part of `pending`. The chip and Settings say
+   * these need attention instead of "uploading" (#196).
+   */
+  refused?: number
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -357,7 +369,7 @@ export class Sync {
     // Count before the first probe. Otherwise a reload with unsynced edits
     // reports nothing to upload until that probe finishes, and the chip stays
     // hidden for the whole failing request (#170).
-    this.status.pending = this.countDirty()
+    this.refreshPending()
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('online', this.onOnline)
       this.onlineListening = true
@@ -478,7 +490,7 @@ export class Sync {
     }
     if (!this.canWrite()) return
     this.saveMeta()
-    this.status.pending = this.countDirty()
+    this.refreshPending()
     if (this.pausing || !this.status.pending) return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.run(), 1200)
@@ -532,7 +544,7 @@ export class Sync {
     this.status.error = ''
     this.fetchFailedAt = Date.now()
     if (!this.running) {
-      this.status.pending = this.countDirty()
+      this.refreshPending()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
       saveMark('noteOffline:idle')
       return Promise.resolve()
@@ -709,7 +721,7 @@ export class Sync {
           this.again = false
           this.inPush = false
           if (!this.gate()) return this.stopIfUnconfirmed()
-          this.status.pending = this.countDirty()
+          this.refreshPending()
           if (typeof navigator !== 'undefined' && navigator.onLine === false && !this.probeDespiteOffline) {
             this.status.state = 'offline'
             saveMark('loop:offline')
@@ -758,7 +770,7 @@ export class Sync {
         this.status.state = 'error'
         this.status.error = msg
       } finally {
-        this.status.pending = this.countDirty()
+        this.refreshPending()
         this.running = null
         this.offlineAbort = false
         this.hiddenOk = null
@@ -953,7 +965,18 @@ export class Sync {
       const i = list.findIndex((x) => x.id === row.id)
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
-      if (table === 'warranties') delete this.meta.refusedWarranties?.[row.id]
+      // A "gone" mark only clears when the office brings back a live row.
+      // A deleted row keeps or sets a permanent "gone" mark, so the backfill
+      // never rebuilds a warranty the office removed from its completed job.
+      if (table === 'warranties') {
+        if (!row.deleted) delete this.meta.refusedWarranties?.[row.id]
+        else if (!this.meta.refusedWarranties?.[row.id]?.gone) {
+          const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === row.id)
+          if (job) (this.meta.refusedWarranties ??= {})[row.id] = { jobUpdatedAt: job.updatedAt ?? '', noticed: true, gone: true }
+          else delete this.meta.refusedWarranties?.[row.id]
+        }
+        delete this.meta.heldWarranties?.[row.id]
+      }
       if (row.deleted) {
         if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
@@ -1127,6 +1150,7 @@ export class Sync {
               break
             }
             delete this.meta.refusedWarranties?.[row.id]
+            delete this.meta.heldWarranties?.[row.id]
             this.toldExistingRefusal.delete(row.id)
             data.push(...((result.data ?? []) as typeof data))
           }
@@ -1346,6 +1370,8 @@ export class Sync {
   private warrantyStillRefused(id: string): boolean {
     const mark = this.meta.refusedWarranties?.[id]
     if (!mark) return false
+    // The office removed it: a job edit does not make a rebuild valid.
+    if (mark.gone) return true
     const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
     if (job && job.updatedAt !== mark.jobUpdatedAt) {
       delete this.meta.refusedWarranties![id]
@@ -1363,45 +1389,96 @@ export class Sync {
       : 'A warranty change was not saved.')
   }
 
-  private rememberRefused(id: string, jobId: string) {
+  private rememberRefused(id: string, jobId: string, quiet = false, gone = false) {
     const job = this.s.jobs.find((j) => j.id === jobId) ?? this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
     const jobUpdatedAt = job?.updatedAt ?? ''
     const book = (this.meta.refusedWarranties ??= {})
     const prev = book[id]
-    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt) return
-    book[id] = { jobUpdatedAt, noticed: true }
+    // A gone mark is sticky: only a live office row (merge) clears it.
+    const keepGone = gone || !!prev?.gone
+    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt && !!prev.gone === keepGone) return
+    book[id] = keepGone ? { jobUpdatedAt, noticed: true, gone: true } : { jobUpdatedAt, noticed: true }
+    if (quiet) return
     this.notice('A warranty change was not saved. It will be tried again if that job is updated.')
   }
 
-  /** The office's row for one warranty, or nothing if the server has no row. */
-  private async pullOneWarranty(id: string): Promise<WarrantyRecord | undefined> {
-    const result = await this.db.from('warranties').select('*').eq('org_id', this.orgId).eq('id', id).abortSignal(this.limit())
-    if (!this.gate() || result.error) return undefined
+  /**
+   * The office's row for one warranty. 'gone' means the server answered and
+   * has no live row (missing or soft-deleted). 'failed' means we could not
+   * find out (offline, fetch error, or the run was stopped).
+   */
+  private async pullOneWarranty(id: string): Promise<WarrantyRecord | 'gone' | 'failed'> {
+    let result
+    try {
+      result = await this.db.from('warranties').select('*').eq('org_id', this.orgId).eq('id', id).abortSignal(this.limit())
+    } catch {
+      return 'failed'
+    }
+    if (!this.gate() || result.error) return 'failed'
     const row = ((result.data ?? []) as { id: string, deleted?: boolean, data?: WarrantyRecord, rev?: number }[])
       .find((r) => r.id === id && !r.deleted && r.data)
-    if (!row?.data) return undefined
+    if (!row?.data) return 'gone'
     if (row.rev != null) this.revs('warranties')[id] = row.rev
     const copy = { ...row.data, id } as WarrantyRecord
     this.bases.set(`warranties:${id}`, JSON.stringify(copy))
     return copy
   }
 
+  /** The office removed this warranty: drop it here and never rebuild it. */
+  private dropGoneWarranty(id: string, local: WarrantyRecord) {
+    // The office removed this warranty. Drop the refused write and its base so
+    // it stops retrying. Remember the id (permanently) so the backfill does not
+    // rebuild it from the completed job and upload it again. Park the tech's
+    // claim notes and name them in the notice.
+    const list = this.s.warranties
+    const notes = (local.claims ?? []).map((c) => c.note).filter(Boolean)
+    try {
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
+      parked.push({ table: 'warranties', id, at: new Date().toISOString(), data: JSON.parse(JSON.stringify(local)) })
+      localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
+    } catch { /* storage full: the notice still names the notes */ }
+    const jobId = local.jobId ?? ''
+    const i = list.findIndex((w) => w.id === id)
+    if (i >= 0) list.splice(i, 1)
+    delete this.meta.synced.warranties[id]
+    this.forgetRev('warranties', id)
+    this.bases.delete(`warranties:${id}`)
+    this.rememberRefused(id, jobId, true, true)
+    this.notice('A warranty change was not saved because the warranty was removed in the office.'
+      + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''))
+  }
+
   /**
    * A tech write the server refused. An existing record keeps the office
-   * copy plus any claim the tech just wrote (visit and outcome stripped,
-   * so they upload next). A new record is dropped and not rebuilt until
+   * copy plus any claim the tech just wrote, without the visit link and
+   * resolution fields a tech may not set. That claim uploads on the next run.
+   * If there is no such claim, the office copy is marked synced now. If the
+   * office copy cannot be fetched, the record stays unsynced and the next
+   * run tries again. A new record is dropped and not rebuilt until
    * the job changes. The rest of the warranties table is not re-downloaded.
    */
   private async holdRefusedWarranty(id: string) {
     if (!this.gate()) return
     const list = this.s.warranties
     const local = list.find((w) => w.id === id)
+    // A permanent gone mark means the office removed it: no one-row pull
+    // and no plain-mark path, whether or not we have a base for it.
+    if (local && this.meta.refusedWarranties?.[id]?.gone) {
+      this.dropGoneWarranty(id, local)
+      return
+    }
     const known = this.bases.has(`warranties:${id}`) || this.meta.synced.warranties[id] !== undefined
     if (known && local) {
+      ;(this.meta.heldWarranties ??= {})[id] = true
       const pulled = await this.pullOneWarranty(id)
       if (!this.gate()) return
+      if (pulled === 'gone') {
+        this.dropGoneWarranty(id, local)
+        return
+      }
       // No fallback to a saved base: it can be days old.
-      const office = pulled
+      const office = pulled === 'failed' ? undefined : pulled
       if (office) {
         const have = new Set((office.claims ?? []).map((c) => c.id))
         const extra = (local.claims ?? [])
@@ -1413,11 +1490,12 @@ export class Sync {
         this.tellExistingRefusal(id, extra.map((c) => c.note))
         return
       }
-      // The row exists on the server but this refresh missed it. Don't drop
-      // it, and don't rebuild it as a new record. Don't mark the refused copy
-      // as synced either: it would look saved on this device. Leave it
-      // unsynced and download the table again so the office copy replaces it.
-      delete this.meta.lastPull.warranties
+      // The office row could not be fetched (offline, or a gate change).
+      // Don't drop the record, and don't mark the refused copy as synced: it
+      // would look saved on this device. Leave it unsynced. The next run
+      // uploads it, the server refuses it again, and the one-row pull is
+      // tried again. lastPull stays as it is, so a failed fetch does not make
+      // every run download the whole warranties table.
       this.tellExistingRefusal(id, [])
       return
     }
@@ -1473,10 +1551,57 @@ export class Sync {
     this.bases.delete(`jobs:${id}`)
     this.remember('jobs')
     this.rollbackJobWarranty(id)
+    // The job is gone from this device, so a refusal mark on its warranty
+    // would hold the chip up with nothing the tech can do.
+    delete this.meta.refusedWarranties?.[warrantyIdForJob(id)]
     if (!this.toldJobRefusal.has(id)) {
       this.toldJobRefusal.add(id)
       this.notice("Job reassigned. Your offline changes weren't saved.")
     }
+  }
+
+  /** Set pending, and how many of those the server refused (#196). */
+  private refreshPending() {
+    this.status.pending = this.countDirty()
+    this.pruneRefused()
+    this.status.refused = this.countRefused()
+  }
+
+  /**
+   * Refused changes the device is holding back. A refused new record was
+   * dropped from the list (not in `pending`), but the tech still needs to
+   * know, while its job is still on this device. A refused existing record
+   * counts while it is still dirty. No side effects: stale marks are pruned
+   * in pruneRefused.
+   */
+  private countRefused() {
+    let n = 0
+    for (const [id, mark] of Object.entries(this.meta.refusedWarranties ?? {})) {
+      const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+      // A "gone" mark is permanent and needs nothing from the tech: the office
+      // removed that warranty, so it never holds the chip up.
+      if (mark.gone) continue
+      if (job && job.updatedAt === mark.jobUpdatedAt) n++
+    }
+    for (const id of Object.keys(this.meta.heldWarranties ?? {})) {
+      if (this.meta.refusedWarranties?.[id]?.gone) continue
+      const w = this.s.warranties.find((x) => x.id === id)
+      if (w && this.isDirty('warranties', w)) n++
+    }
+    return n
+  }
+
+  /** Drop marks for changed jobs, and held ids that are no longer dirty. */
+  private pruneRefused() {
+    this.refusedWarrantyIds()
+    const held = this.meta.heldWarranties
+    if (!held) return
+    let changed = false
+    for (const id of Object.keys(held)) {
+      const w = this.s.warranties.find((x) => x.id === id)
+      if (!(w && this.isDirty('warranties', w))) { delete held[id]; changed = true }
+    }
+    if (changed) this.saveMeta()
   }
 
   private countDirty() {

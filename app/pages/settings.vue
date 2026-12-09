@@ -74,6 +74,7 @@ const syncLabel = computed(() => {
   if (st.state === 'syncing') return 'Syncing…'
   if (st.state === 'offline') return st.pending ? `Offline · ${st.pending} change${st.pending > 1 ? 's' : ''} will upload when you have signal` : 'Offline · everything is saved on this device'
   if (st.state === 'error') return `Sync problem: ${st.error}`
+  if (st.refused) return `${st.refused} change${st.refused > 1 ? 's' : ''} not saved: no permission. Ask the office.`
   if (st.pending) return `${st.pending} change${st.pending > 1 ? 's' : ''} uploading…`
   return st.lastSynced ? `All synced · ${new Date(st.lastSynced).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Not synced yet'
 })

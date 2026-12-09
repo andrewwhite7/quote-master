@@ -6,7 +6,7 @@ import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
-import { ensureWarrantyRecord, planWarrantyBackfill } from '~/utils/warranty'
+import { ensureWarrantyRecord, reconcileWarrantyState } from '~/utils/warranty'
 import { dayKey } from '~/utils/jobs'
 import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
 import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
@@ -523,17 +523,7 @@ function generateForJob(s: State, j: Job): WarrantyRecord | undefined {
  * runs write nothing (no re-stamped jobs, no re-upload churn).
  */
 function reconcileWarranties(s: State) {
-  const plan = planWarrantyBackfill(
-    s.jobs, s.warranties,
-    (j) => (j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined),
-    s.catalog, new Date().toISOString(),
-    sync?.refusedWarrantyIds(),
-  )
-  for (const stamp of plan.stamps) {
-    const j = s.jobs.find((x) => x.id === stamp.jobId)
-    if (j && !j.completedAt) j.completedAt = stamp.completedAt
-  }
-  if (plan.created.length) s.warranties = plan.records
+  reconcileWarrantyState(s, new Date().toISOString(), sync?.refusedWarrantyIds())
 }
 
 /** One-time cleanup for data made before options had a warranty field. */

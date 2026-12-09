@@ -297,6 +297,29 @@ export function planWarrantyBackfill(
 }
 
 /**
+ * The store's post-sync reconcile pass, as a pure-ish function over the state
+ * slices it touches (stamps completion dates, replaces `warranties` when the
+ * plan created records). `skipIds` is Sync.refusedWarrantyIds().
+ */
+export function reconcileWarrantyState(
+  s: { jobs: Job[], warranties: WarrantyRecord[], quotes: Quote[], catalog: CatalogItem[] },
+  nowIso: string,
+  skipIds?: ReadonlySet<string>,
+) {
+  const plan = planWarrantyBackfill(
+    s.jobs, s.warranties,
+    (j) => (j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined),
+    s.catalog, nowIso, skipIds,
+  )
+  for (const stamp of plan.stamps) {
+    const j = s.jobs.find((x) => x.id === stamp.jobId)
+    if (j && !j.completedAt) j.completedAt = stamp.completedAt
+  }
+  if (plan.created.length) s.warranties = plan.records
+  return plan
+}
+
+/**
  * Build the record for a job (not yet stored). Undefined when the job
  * installed nothing warrantable (e.g. a diagnostic-only visit) — the
  * register holds no empty records.
