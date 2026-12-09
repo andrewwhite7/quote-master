@@ -17,6 +17,8 @@ export default async function globalSetup() {
   const { data: org, error: e1 } = await admin.from('organizations')
     .insert({ name: `E2E QA Sandbox ${runId}`, qa_sandbox: true }).select('id').single()
   if (e1) throw e1
+  const { error: billingErr } = await admin.from('company_billing').upsert({ org_id: org.id, comped: true }, { onConflict: 'org_id' })
+  if (billingErr && !/company_billing|schema cache|does not exist|PGRST|42P01/i.test(billingErr.message)) throw billingErr
   const { data: u, error: e2 } = await admin.auth.admin.createUser({ email, email_confirm: true })
   if (e2) { await admin.from('organizations').delete().eq('id', org.id); throw e2 }
   const { error: e3 } = await admin.from('members').insert({ org_id: org.id, user_id: u.user.id, role: 'owner', email, active: true })

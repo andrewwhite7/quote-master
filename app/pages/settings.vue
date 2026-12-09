@@ -288,6 +288,11 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
       </button>
     </UCard>
 
+    <template v-if="can.manage">
+      <h2 class="sec">Billing</h2>
+      <BillingSection />
+    </template>
+
     <h2 class="sec">Your Profile · Customers Will See This</h2>
     <UCard>
       <div class="grid gap-3">

@@ -1,0 +1,203 @@
+// Who may use the app, and how a Stripe subscription maps onto that decision.
+// Pure: no network, no secrets. The route middleware, Settings, and the
+// paywall all use this so they can't drift apart.
+
+/** Access continues this long after a subscription first becomes past_due. */
+export const BILLING_GRACE_MS = 7 * 24 * 60 * 60 * 1000
+
+/** First subscription trial when STRIPE_TRIAL_DAYS is unset. */
+export const DEFAULT_TRIAL_DAYS = 14
+
+/** Stripe rejects a trial longer than two years. */
+const MAX_TRIAL_DAYS = 730
+
+export interface CompanyBilling {
+  comped: boolean
+  status: string | null
+  currentPeriodEnd: string | null
+  trialEnd: string | null
+  pastDueSince: string | null
+  hadSubscription: boolean
+  stripeCustomerId: string | null
+  stripeSubscriptionId: string | null
+}
+
+export function emptyBilling(): CompanyBilling {
+  return {
+    comped: false,
+    status: null,
+    currentPeriodEnd: null,
+    trialEnd: null,
+    pastDueSince: null,
+    hadSubscription: false,
+    stripeCustomerId: null,
+    stripeSubscriptionId: null,
+  }
+}
+
+/**
+ * Comped companies, and subscriptions that are active or trialing, may use
+ * the app. past_due may use it until the grace period after pastDueSince.
+ * Anything else (including a missing row) may not. Cancel at period end stays
+ * `active` in Stripe until the period actually ends, so access continues
+ * until then.
+ */
+export function companyHasAccess(row: Pick<CompanyBilling, 'comped' | 'status' | 'pastDueSince'> | null, now = Date.now()): boolean {
+  if (!row) return false
+  if (row.comped) return true
+  if (row.status === 'active' || row.status === 'trialing') return true
+  if (row.status === 'past_due' && row.pastDueSince) {
+    const since = Date.parse(row.pastDueSince)
+    if (Number.isNaN(since)) return false
+    return now <= since + BILLING_GRACE_MS
+  }
+  return false
+}
+
+/**
+ * A failed read must not lock a garage that has no signal and no saved
+ * answer. A saved "no" still locks. A successful read is authoritative,
+ * including "no billing row".
+ */
+export function billingAccessDecision(
+  read: { ok: true, row: CompanyBilling | null } | { ok: false },
+  cached: CompanyBilling | null,
+  now = Date.now(),
+): boolean {
+  if (read.ok) return companyHasAccess(read.row, now)
+  if (cached) return companyHasAccess(cached, now)
+  return true
+}
+
+/** Customer pages and sign-in stay reachable. `/settings` is not included. */
+const UNGATED = ['/view', '/s', '/pay', '/sms-privacy', '/login', '/confirm']
+
+export function isUngatedPath(path: string): boolean {
+  return UNGATED.some((p) => path === p || path.startsWith(p + '/'))
+}
+
+export function trialDaysFromEnv(raw: string | undefined | null): number {
+  if (raw == null || raw.trim() === '') return DEFAULT_TRIAL_DAYS
+  const n = Number(raw.trim())
+  if (!Number.isInteger(n) || n < 0 || n > MAX_TRIAL_DAYS) return DEFAULT_TRIAL_DAYS
+  return n
+}
+
+/**
+ * Trial length to put on Checkout, or null when this company should not get
+ * one. A company that already reached a real subscription (trialing, active,
+ * or any paid state) does not get a second trial. Closing Checkout before
+ * the trial starts does not use it up.
+ */
+export function shouldGrantTrial(
+  row: Pick<CompanyBilling, 'hadSubscription'> | null,
+  configuredDays: number,
+): number | null {
+  if (!Number.isInteger(configuredDays) || configuredDays <= 0) return null
+  if (row?.hadSubscription) return null
+  return configuredDays
+}
+
+/** A new Checkout Session, rather than the billing portal for the one they have. */
+export function needsNewSubscription(row: CompanyBilling | null): boolean {
+  if (!row || row.comped) return false
+  if (!row.stripeSubscriptionId) return true
+  return row.status == null || row.status === 'canceled' || row.status === 'incomplete' || row.status === 'incomplete_expired'
+}
+
+export function billingStatusLabel(row: CompanyBilling | null): string {
+  if (!row || row.comped) return row?.comped ? 'Active' : 'Not subscribed'
+  switch (row.status) {
+    case 'active': return 'Active'
+    case 'trialing': return 'Free trial'
+    case 'past_due': return 'Payment due'
+    case 'canceled': return 'Canceled'
+    case 'unpaid': return 'Unpaid'
+    case 'paused': return 'Paused'
+    default: return 'Not subscribed'
+  }
+}
+
+export function formatBillingDate(iso: string, timeZone?: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', ...(timeZone ? { timeZone } : {}),
+  }).format(d)
+}
+
+/** "Trial ends Mar 1, 2027", or null when this company is not in a trial. */
+export function trialEndsLabel(row: CompanyBilling | null, timeZone?: string): string | null {
+  if (!row || row.comped || row.status !== 'trialing') return null
+  const iso = row.trialEnd || row.currentPeriodEnd
+  if (!iso) return 'Trial ends soon'
+  const date = formatBillingDate(iso, timeZone)
+  return date ? `Trial ends ${date}` : null
+}
+
+export function nextBillLabel(row: CompanyBilling | null, timeZone?: string): string | null {
+  if (!row || row.comped || row.status !== 'active' || !row.currentPeriodEnd) return null
+  const date = formatBillingDate(row.currentPeriodEnd, timeZone)
+  return date ? `Next bill date ${date}` : null
+}
+
+/** Last moment of the past_due grace window, for the Settings note. */
+export function graceEndsLabel(row: CompanyBilling | null, timeZone?: string): string | null {
+  if (!row || row.status !== 'past_due' || !row.pastDueSince) return null
+  const since = Date.parse(row.pastDueSince)
+  if (Number.isNaN(since)) return null
+  const date = formatBillingDate(new Date(since + BILLING_GRACE_MS).toISOString(), timeZone)
+  return date ? `Access continues until ${date}` : null
+}
+
+/** Display copy from a Stripe Price. The amount is whatever Stripe returned. */
+export function formatRecurringPrice(
+  unitAmount: number | null | undefined,
+  currency: string | null | undefined,
+  interval: string | null | undefined,
+  intervalCount: number | null | undefined,
+): string | null {
+  if (unitAmount == null || !currency) return null
+  let amount: string
+  try {
+    amount = new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() }).format(unitAmount / 100)
+  } catch {
+    return null
+  }
+  const count = intervalCount && intervalCount > 0 ? intervalCount : 1
+  if (!interval) return amount
+  if (count === 1) return `${amount} per ${interval}`
+  return `${amount} every ${count} ${interval}s`
+}
+
+const CACHE_PREFIX = 'qm.billing.'
+
+export function billingCacheKey(orgId: string): string {
+  return CACHE_PREFIX + orgId
+}
+
+export function serializeBilling(row: CompanyBilling): string {
+  return JSON.stringify(row)
+}
+
+export function billingFromCache(raw: string | null): CompanyBilling | null {
+  if (!raw) return null
+  try {
+    const v = JSON.parse(raw) as Partial<CompanyBilling>
+    if (!v || typeof v.comped !== 'boolean') return null
+    return {
+      ...emptyBilling(),
+      ...v,
+      comped: v.comped,
+      hadSubscription: v.hadSubscription === true,
+      stripeCustomerId: v.stripeCustomerId ?? null,
+      stripeSubscriptionId: v.stripeSubscriptionId ?? null,
+      status: v.status ?? null,
+      currentPeriodEnd: v.currentPeriodEnd ?? null,
+      trialEnd: v.trialEnd ?? null,
+      pastDueSince: v.pastDueSince ?? null,
+    }
+  } catch {
+    return null
+  }
+}

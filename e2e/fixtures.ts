@@ -19,6 +19,19 @@ export const admin: SupabaseClient = createClient(process.env.SUPABASE_URL!, pro
   auth: { persistSession: false, autoRefreshToken: false },
 })
 
+/**
+ * Throwaway companies must stay in the app. The billing migration marks only
+ * companies that already existed as covered; a company created by a test
+ * would otherwise hit the paywall. Missing table (migration not applied yet)
+ * is ignored — the app then treats a failed billing read as open.
+ */
+export async function coverCompany(orgId: string) {
+  const { error } = await admin.from('company_billing').upsert({ org_id: orgId, comped: true }, { onConflict: 'org_id' })
+  if (!error) return
+  if (/company_billing|schema cache|does not exist|PGRST|42P01/i.test(error.message)) return
+  throw error
+}
+
 export interface Team {
   orgId: string
   owner: { id: string, email: string }
@@ -136,6 +149,7 @@ export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam:
     const { data: org, error } = await admin.from('organizations')
       .insert({ name: `E2E worker ${info.workerIndex} ${Date.now()}` }).select().single()
     if (error) throw error
+    await coverCompany(org.id)
     const team: Team = { orgId: org.id, owner: { id: '', email: '' }, statePath: '', users: [] }
     team.owner = await createUser(team, 'owner', `owner-w${info.workerIndex}`)
 
