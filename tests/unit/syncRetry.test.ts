@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   Sync, retryCap, type SyncState,
@@ -145,5 +145,109 @@ describe('stale-revision retries', () => {
     sync.persist()
     expect(store.has(metaKey)).toBe(false)
     expect([...store.keys()].filter((k) => k.startsWith('qm.race'))).toEqual([])
+  })
+})
+
+// Real scheduling path with fake timers (#214). Literal numbers on purpose.
+function harness(upsertError: () => unknown) {
+  store.clear()
+  const metaKey = 'qm.storm.sync'
+  store.set(metaKey, JSON.stringify({
+    first: false, lastPull: {}, rev: {},
+    synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {} },
+    settings: '',
+  }))
+  const state = {
+    quotes: [{ id: 'q1', note: 'mine', number: 1, createdAt: '2020-01-01T00:00:00.000Z' }],
+    activity: {}, customers: [], catalog: [], templates: [], jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const calls: number[] = []
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') {
+        return {
+          select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })),
+          update: () => query(() => ({ data: null, error: null })),
+        }
+      }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: () => query(() => {
+          if (table === 'quotes') calls.push(Date.now())
+          const e = table === 'quotes' ? upsertError() : null
+          if (e) throw e
+          return { data: [], error: null }
+        }),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+  } as unknown as SupabaseClient
+  const sync = new Sync(db, 'org', true, state, metaKey, () => {}, () => {})
+  return { sync, calls, state }
+}
+
+describe('server rejection backoff (#214)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
+  })
+
+  const cases: Array<[string, unknown]> = [
+    ['P0001 trigger', { code: 'P0001', message: 'quote number already used', details: '', hint: '' }],
+    ['P0001 whose text mentions fetch/network', { code: 'P0001', message: 'could not fetch the network rate', details: '', hint: '' }],
+    ['HTTP 500', { code: 'PGRST000', status: 500, message: 'Failed to fetch upstream', details: '', hint: '' }],
+  ]
+  for (const [label, err] of cases) {
+    it(`${label}: gaps climb 3s, 6s, 12s, 24s, 48s, 60s and never storm`, async () => {
+      vi.useFakeTimers()
+      const { sync, calls } = harness(() => err)
+      try {
+        await sync.run()
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+        const gaps = calls.slice(1).map((t, i) => t - calls[i]!)
+        expect(sync.status.state).toBe('error')
+        expect(gaps.slice(0, 6)).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 60_000])
+        expect(Math.min(...gaps.slice(5))).toBe(60_000)
+        // First attempt plus about 10 minutes of backoff, not hundreds.
+        expect(calls.length).toBeLessThan(20)
+        // The edit is kept for the next attempt, never dropped.
+        expect(sync.status.pending).toBeGreaterThan(0)
+      } finally {
+        sync.stop()
+      }
+    })
+  }
+
+  it('a real network failure still retries on the short 3s probe while the browser says online', async () => {
+    vi.useFakeTimers()
+    const { sync, calls } = harness(() => new TypeError('Failed to fetch'))
+    try {
+      await sync.run()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(sync.status.state).toBe('offline')
+      expect(calls.slice(1).map((t, i) => t - calls[i]!).every((g) => g === 3_000)).toBe(true)
+    } finally {
+      sync.stop()
+    }
+  })
+
+  it('long offline: probes go 3s, 6s, 12s, then 12s until 3 minutes, then a steady 30s', async () => {
+    vi.useFakeTimers()
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true })
+    const { sync, calls } = harness(() => new TypeError('Failed to fetch'))
+    try {
+      await sync.run()
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      const start = calls[0] ?? 0
+      const late = calls.filter((t) => t - start > 4 * 60_000)
+      const gaps = late.slice(1).map((t, i) => t - late[i]!)
+      expect(gaps.length).toBeGreaterThan(5)
+      expect(gaps.every((g) => g === 30_000)).toBe(true)
+      const early = calls.filter((t) => t - start < 150_000)
+      expect(early.slice(1).every((t, i) => t - early[i]! <= 12_000)).toBe(true)
+    } finally {
+      sync.stop()
+    }
   })
 })

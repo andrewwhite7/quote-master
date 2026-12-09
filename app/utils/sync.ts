@@ -796,9 +796,16 @@ export class Sync {
         // Leave it offline: the pass did not upload, so Save must not say it did.
         const name = (e as Error)?.name ?? ''
         const msg = (e as Error)?.message ?? String(e)
+        // The server answered, so it is not a network failure, whatever the
+        // message says (a trigger's text can contain "fetch" or "network").
+        // PostgREST/Postgres errors carry a code; HTTP errors carry a status.
+        // supabase-js reports a dead fetch with an empty code and no status.
+        const err = e as { code?: unknown, status?: unknown }
+        const serverAnswered = (typeof err?.code === 'string' && err.code !== '')
+          || (typeof err?.status === 'number' && err.status >= 400)
         const network = name === 'TimeoutError' || name === 'AbortError'
           || (typeof navigator !== 'undefined' && navigator.onLine === false)
-          || /fetch|network|load failed|failed to fetch|networkerror|aborted|timed out/i.test(msg)
+          || (!serverAnswered && /fetch|network|load failed|failed to fetch|networkerror|aborted|timed out/i.test(msg))
         if (name === 'AbortError' && !network) return
         if (network) {
           this.status.state = 'offline'
