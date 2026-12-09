@@ -6,6 +6,36 @@ Push notifications (APNs / FCM) are **out of scope** for the Capacitor wrap PR. 
 
 App id: `com.squatchflow.app` · App name: `SquatchFlow` · Domain for deep links: `app.squatchflow.com`
 
+## How the shell loads the app (`server.url`)
+
+The native shell does **not** run a bundled static SPA against `capacitor://localhost`. It loads the **hosted** web app via Capacitor `server.url`, chosen at sync/build time:
+
+| Build | `CAP_SERVER_URL` |
+| --- | --- |
+| TestFlight / internal QA | `https://dev.squatchflow.com` |
+| Store / production | `https://app.squatchflow.com` |
+
+Optional QA slots: `https://qa.squatchflow.com` or `https://qa2.squatchflow.com` when that PR claimed the slot.
+
+Because the WebView origin is the real HTTPS host:
+
+- Relative `/api/…` calls hit Nitro on Vercel (no CORS / apiBase hacks).
+- Invite links and `location.origin` stay on squatchflow.com.
+- `isNativeApp()` still uses `Capacitor.isNativePlatform()` (not origin), so the purchase-UI gate works while the page is the hosted site.
+
+`webDir` (`.output/public` from `nuxt generate`) remains required by Capacitor as a local fallback; the live UI comes from `server.url`.
+
+### Scripts
+
+```bash
+npm run cap:sync:dev    # CAP_SERVER_URL=https://dev.squatchflow.com
+npm run cap:sync:prod   # CAP_SERVER_URL=https://app.squatchflow.com
+npm run cap:ios         # sync:dev + open Xcode
+npm run cap:android     # sync:dev + open Android Studio
+```
+
+Or: `CAP_SERVER_URL=https://dev.squatchflow.com npm run cap:sync`
+
 ## Prerequisites (Mac)
 
 - Node **24+** (repo `.nvmrc` is `24`; Capacitor CLI 9 requires it). `nvm use` from the repo root.
@@ -26,42 +56,44 @@ nvm use
 npm install
 ```
 
-Pull env for a generate that can talk to the **dev** Supabase project (QA Sandbox only — never production keys in a TestFlight debug build unless Andrew says so):
+## Build / sync / open
 
 ```bash
-npm run env:pull
+npm run cap:sync:dev
+npm run cap:ios       # or: npm run cap:android
 ```
 
-## Build the web bundle and sync native projects
+After any Capacitor config or plugin change: sync again before archiving. Web deploys to `dev` / `app` update what the shell shows without a new store build (the shell still needs a store update when native config or plugins change).
 
-`webDir` is Nuxt’s static output (`.output/public` from `nuxt generate`).
+## Google sign-in (native)
 
-```bash
-npm run cap:sync
-# same as: npm run generate && npx cap sync
-```
+Google blocks OAuth inside the Capacitor WebView (`disallowed_useragent`). On native, **Continue with Google** opens the **system browser** (`@capacitor/browser`) and returns via:
 
-Open the native IDEs:
+`com.squatchflow.app://confirm?…`
 
-```bash
-npm run cap:ios       # generate + sync + open Xcode
-npm run cap:android   # generate + sync + open Android Studio
-```
+That custom scheme is registered in iOS `Info.plist` and Android `AndroidManifest.xml`. `deepLinks.client.ts` routes it to `/confirm`, which already exchanges the auth code.
 
-After any web change: `npm run cap:sync` again before archiving.
+**Manual (Supabase dashboard, dev project for TestFlight):** Authentication → URL Configuration → Redirect URLs, add:
+
+- `com.squatchflow.app://confirm`
+- `com.squatchflow.app://confirm/**`
+
+Do not paste secrets. Email sign-in codes work without this step.
 
 ## iOS — signing, archive, TestFlight
 
-1. Open `ios/App/App.xcworkspace` (CocoaPods) via `npm run cap:ios` or Xcode.
+1. Open via `npm run cap:ios` (or `ios/App/App.xcodeproj`).
 2. Select the **App** target → **Signing & Capabilities**.
 3. Check **Automatically manage signing**.
-4. Team: pick Andrew’s Apple Developer team in the Xcode UI. For CLI archives you may pass `APPLE_TEAM_ID` into `xcodebuild` / `DEVELOPMENT_TEAM` locally — **do not commit a real Team ID** into `project.pbxproj`.
+4. Team: pick Andrew’s Apple Developer team in the Xcode UI. For CLI archives you may pass `APPLE_TEAM_ID` into `xcodebuild` locally — **do not commit a real Team ID** into `project.pbxproj`.
 5. Bundle Identifier must stay `com.squatchflow.app`.
-6. Confirm **Associated Domains** includes `applinks:app.squatchflow.com` (checked into `ios/App/App/App.entitlements`).
+6. Confirm **Associated Domains** includes `applinks:app.squatchflow.com` (`ios/App/App/App.entitlements`).
 7. Product → Destination → **Any iOS Device (arm64)**.
 8. Product → **Archive**.
 9. Organizer → Distribute App → **App Store Connect** → Upload.
 10. In App Store Connect: create the app if needed, enable **TestFlight**, add internal testers, wait for processing.
+
+For a **production** store archive, sync with `npm run cap:sync:prod` before opening Xcode.
 
 ### Store console steps that stay manual (iOS)
 
@@ -69,6 +101,7 @@ After any web change: `npm run cap:sync` again before archiving.
 - Creating the App Store Connect record, screenshots, privacy policy URL, age rating, export compliance answers.
 - Adding TestFlight testers and submitting for external TestFlight review (if used).
 - Final App Store submission and Andrew’s “OK to ship” after Muse QA.
+- Supabase redirect URL for `com.squatchflow.app://confirm` (above).
 
 ## Android — bundle and internal testing
 
@@ -84,6 +117,8 @@ After any web change: `npm run cap:sync` again before archiving.
 5. Build → Generate Signed Bundle / APK → **Android App Bundle**.
 6. Play Console → Create app → **Internal testing** track → upload the `.aab` → add testers.
 
+Use `npm run cap:sync:prod` before a production Play upload.
+
 ### Store console steps that stay manual (Android)
 
 - Play developer account payment and identity.
@@ -93,11 +128,13 @@ After any web change: `npm run cap:sync` again before archiving.
 
 ## Deep links (host these on the website)
 
-Native projects already declare Associated Domains / App Links for `app.squatchflow.com`. Apple and Google also need association files on the **HTTPS** site. **Do not change `vercel.json` in the Capacitor PR** — host these through whatever production static/hosting path Andrew already uses, or a follow-up that only adds the well-known files.
+Native projects declare Associated Domains / App Links for `app.squatchflow.com` (staff paths only). Apple and Google also need association files on the **HTTPS** site. **Do not change `vercel.json` in the Capacitor PR** — host these through the existing production path, or a follow-up that only adds the well-known files.
 
 ### `https://app.squatchflow.com/.well-known/apple-app-site-association`
 
-No file extension. Serve as `application/json`. Replace `TEAMID` with the Apple Team ID / App ID Prefix (from developer.apple.com → Identifiers). Prefer reading Team ID from the Apple account at host time — do not commit a real Team ID if it is treated as sensitive; a placeholder is fine in docs.
+No file extension. Serve as `application/json`. Replace `TEAMID` with the Apple Team ID / App ID Prefix. Prefer reading Team ID from the Apple account at host time — do not commit a real Team ID.
+
+Exclude customer paths so `/pay`, `/view`, and `/s/` stay in Safari:
 
 ```json
 {
@@ -106,7 +143,15 @@ No file extension. Serve as `application/json`. Replace `TEAMID` with the Apple 
     "details": [
       {
         "appID": "TEAMID.com.squatchflow.app",
-        "paths": ["*"]
+        "paths": [
+          "NOT /pay/*",
+          "NOT /view",
+          "NOT /view/*",
+          "NOT /s/*",
+          "NOT /sms-privacy",
+          "NOT /sms-privacy/*",
+          "*"
+        ]
       }
     ]
   }
@@ -136,25 +181,24 @@ Validate with Apple’s AASA validator and Google’s Statement List Generator /
 
 Central helpers (web behavior unchanged):
 
-- `isNativeApp()` / `purchaseUiAllowed()` in `app/utils/nativeApp.ts`
+- `isNativeApp()` / `purchaseUiAllowed()` in `app/utils/nativeApp.ts` (`Capacitor.isNativePlatform()`)
 - `usePurchaseUi()` composable for templates
 - Middleware `native-purchase.global.ts` keeps purchase-shaped routes on `/billing` when native
-- `app/pages/billing.vue` on native shows only “Manage your subscription on the web” (**no** link or button). On the web this PR’s stub redirects home; #239 replaces the web half with Subscribe / portal UI and **must keep** the native `!purchaseUiAllowed` branch (or equivalent).
+- `app/pages/billing.vue` on native shows only “Manage your subscription on the web” (**no** link or button)
 
-When wiring Subscribe / Manage billing in #239:
+When wiring Subscribe / Manage billing in #239: wrap buttons with `v-if="purchaseUiAllowed"` and keep the native `/billing` message branch.
 
-1. Wrap every Subscribe / Manage billing / Checkout button with `v-if="purchaseUiAllowed"` (or `usePurchaseUi()`).
-2. Keep `/billing` reachable for locked companies (your existing gate), but if `!purchaseUiAllowed()` render the neutral message only — never Stripe Checkout or the Customer Portal from the native shell.
-3. Do not add a second ad-hoc `Capacitor.isNativePlatform()` check.
+## QA reminder (native)
 
-## QA reminder
-
-- Test only in the **QA Sandbox** company on https://dev.squatchflow.com (or a claimed qa/qa2 slot). Never https://app.squatchflow.com for QA.
-- Smoke: sign in via `/qa-login` on the host that has QA login enabled, Today, Quotes, open a quote, add a job photo offline, confirm it survives restart.
+- Test only in the **QA Sandbox** company. Shell → `https://dev.squatchflow.com` via `cap:sync:dev`. Never use production data; never point a TestFlight QA build at production unless Andrew says so.
+- Sign in with the **email code** for the QA Sandbox account (or Google via the system browser after the Supabase redirect URL is added). `/qa-login` is a server route on the hosted site — it works when `server.url` points at a host that has QA login enabled (dev), same as the browser.
+- Smoke: Today, Quotes, open a quote, add a job photo offline, confirm it survives restart; **kill the app, relaunch offline, confirm still signed in** (cookie/session persistence in the WebView).
 - Native `/billing` must show only “Manage your subscription on the web” with no purchase CTA.
+- Confirm customer links (`/pay/…`) open in the browser, not the staff app.
 
 ## Follow-ups (not this PR)
 
 - Push notifications (APNs + FCM) for job/quote events.
 - Hosting the `.well-known` association files on production (if not already done).
 - Store listing assets and USPTO trademark check (epic #236).
+- If offline relaunch drops the session, switch the native Supabase client to localStorage-backed auth storage.

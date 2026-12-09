@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest'
+import { isCustomerDeepLinkPath, pathFromAppOpenUrl } from '../../app/utils/deepLinks'
+
+describe('isCustomerDeepLinkPath', () => {
+  it('flags customer pay/view/share/privacy paths', () => {
+    expect(isCustomerDeepLinkPath('/pay/abc')).toBe(true)
+    expect(isCustomerDeepLinkPath('/view')).toBe(true)
+    expect(isCustomerDeepLinkPath('/s/token')).toBe(true)
+    expect(isCustomerDeepLinkPath('/sms-privacy')).toBe(true)
+  })
+
+  it('leaves staff paths alone', () => {
+    expect(isCustomerDeepLinkPath('/')).toBe(false)
+    expect(isCustomerDeepLinkPath('/quotes')).toBe(false)
+    expect(isCustomerDeepLinkPath('/q/1')).toBe(false)
+    expect(isCustomerDeepLinkPath('/login')).toBe(false)
+  })
+})
+
+describe('pathFromAppOpenUrl', () => {
+  it('maps the OAuth custom scheme to /confirm', () => {
+    expect(pathFromAppOpenUrl('com.squatchflow.app://confirm?code=abc&next=%2F'))
+      .toBe('/confirm?code=abc&next=%2F')
+  })
+
+  it('maps staff https deep links', () => {
+    expect(pathFromAppOpenUrl('https://app.squatchflow.com/quotes')).toBe('/quotes')
+    expect(pathFromAppOpenUrl('https://dev.squatchflow.com/jobs/1')).toBe('/jobs/1')
+  })
+
+  it('ignores customer https deep links', () => {
+    expect(pathFromAppOpenUrl('https://app.squatchflow.com/pay/tok')).toBeNull()
+    expect(pathFromAppOpenUrl('https://app.squatchflow.com/view')).toBeNull()
+  })
+
+  it('ignores foreign hosts', () => {
+    expect(pathFromAppOpenUrl('https://example.com/quotes')).toBeNull()
+  })
+})
