@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import { syncChipFor } from '../../app/utils/syncChip'
 
-// #176: a long offline stretch grows the retry wait (3s, 6s, … up to 1 min).
+// #176: a long offline stretch grows the retry wait (3s, 6s, … capped at 12s, #184).
 // Coming back online has to drop that wait and upload within about 3s.
 // DevTools "Offline" and some phones leave navigator.onLine true and never
 // fire "online", so the probe itself has to stay on the short interval.
@@ -76,6 +76,27 @@ function db(mode: { fail: boolean }, fetches: { n: number }) {
 }
 
 describe('reconnect resets retry backoff (#176)', () => {
+  it('syncs within 15s once the network is back, with no online event and navigator.onLine stuck false (#184)', async () => {
+    vi.useFakeTimers()
+    storage()
+    vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} })
+    net.onLine = false
+    const mode = { fail: true }
+    const fetches = { n: 0 }
+    const sync = open = new Sync(db(mode, fetches), 'org', true, state(), 'qm.noevent', () => {}, () => {}, () => true)
+
+    await sync.run()
+    expect(sync.status.state).toBe('offline')
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(sync.status.state).toBe('offline')
+    expect(sync.status.pending).toBeGreaterThan(0)
+
+    mode.fail = false
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(sync.status.state).toBe('idle')
+    expect(sync.status.pending).toBe(0)
+  })
+
   it('syncs within 3s after a long offline stretch when the connection comes back', async () => {
     vi.useFakeTimers()
     storage()
@@ -102,12 +123,12 @@ describe('reconnect resets retry backoff (#176)', () => {
       kind: 'offline', label: `Offline · ${sync.status.pending} to upload`, icon: 'i-lucide-wifi-off',
     })
 
-    // 3s, 6s, 12s, 24s, 48s. The next automatic retry is a minute out.
-    await vi.advanceTimersByTimeAsync(3_000 + 6_000 + 12_000 + 24_000 + 48_000)
-    await vi.advanceTimersByTimeAsync(3_000)
-    expect(fetches.n).toBe(0)
+    // Still offline: timed retries probe (and fail) but never grow past 12s.
+    mode.fail = true
+    await vi.advanceTimersByTimeAsync(60_000)
     expect(sync.status.state).toBe('offline')
 
+    mode.fail = false
     net.onLine = true
     for (const fn of online) fn()
     await vi.advanceTimersByTimeAsync(3_000)
