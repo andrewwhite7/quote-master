@@ -1,6 +1,7 @@
 // Emails, signed-copy PDFs and team notifications. Nothing is really sent:
 // the test server writes each email to e2e/.outbox as a JSON file.
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
+import { inflateSync } from 'node:zlib'
 import { PDFDocument } from 'pdf-lib'
 import { test, expect, admin, newQuote, dbQuote, sendLink, customerPhone, signAndApprove, holds } from './fixtures'
 
@@ -119,11 +120,35 @@ async function pdfBytes(orgId: string, quoteId: string) {
   return Buffer.from(await data.arrayBuffer())
 }
 
-/** True when the PDF content stream contains this exact string. */
-function pdfHas(buf: Buffer, text: string) {
-  if (buf.includes(text)) return true
-  const hex = Buffer.from(text, 'utf8').toString('hex')
-  return buf.toString('latin1').toLowerCase().includes(hex)
+function decodeHex(hex: string): string {
+  let out = ''
+  for (let i = 0; i < hex.length; i += 2) out += String.fromCharCode(Number.parseInt(hex.slice(i, i + 2), 16))
+  return out
+}
+
+/** Text drawn in the PDF. The streams are compressed, so a raw byte search misses it. */
+function pdfText(buf: Buffer): string {
+  const chunks: string[] = []
+  const source = buf.toString('latin1')
+  let from = 0
+  while (from < source.length) {
+    const at = source.indexOf('stream', from)
+    if (at < 0) break
+    let start = at + 'stream'.length
+    if (source[start] === '\r') start++
+    if (source[start] === '\n') start++
+    const end = source.indexOf('endstream', start)
+    if (end < 0) break
+    const body = buf.subarray(start, end)
+    for (const slice of [body, body.subarray(0, Math.max(0, body.length - 1)), body.subarray(0, Math.max(0, body.length - 2))]) {
+      try {
+        chunks.push(inflateSync(slice).toString('latin1'))
+        break
+      } catch { /* try the next cut */ }
+    }
+    from = end + 'endstream'.length
+  }
+  return chunks.flatMap((chunk) => [...chunk.matchAll(/<([0-9A-Fa-f]+)> Tj/g)].map((m) => decodeHex(m[1]!))).join('\n')
 }
 
 async function ownerToken(email: string) {
@@ -188,10 +213,10 @@ test('resend keeps the stored signed PDF, and a missing file is rebuilt from the
     data: { orgId: team.orgId, quoteId: id, resend: true },
   })
   expect(rebuiltCall.status()).toBe(200)
-  const rebuilt = await pdfBytes(team.orgId, id)
-  expect(pdfHas(rebuilt, signedOption!.name)).toBe(true)
-  expect(pdfHas(rebuilt, 'EDITEDAFTERSIGNING')).toBe(false)
-  expect(pdfHas(rebuilt, 'EDITEDLINEAFTERSIGNING')).toBe(false)
+  const rebuilt = pdfText(await pdfBytes(team.orgId, id))
+  expect(rebuilt).toContain(signedOption!.name)
+  expect(rebuilt).not.toContain('EDITEDAFTERSIGNING')
+  expect(rebuilt).not.toContain('EDITEDLINEAFTERSIGNING')
 
   const again = await request.post('/api/quotes/agreement', {
     headers: { Authorization: `Bearer ${token}` },
