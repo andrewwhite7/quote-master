@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, admin, createUser, newQuote, dbQuote, signAndApprove, signIn, confirmClosedDay } from './fixtures'
+import { expectCreateDateInputKeepsFormNodes } from './jobDateDom'
 
 interface Mail { to: string[], subject: string, text: string, html: string }
 const OUTBOX = 'e2e/.outbox'
@@ -50,6 +51,10 @@ async function directJob(page: Page, name: string, price: number) {
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   return page.url().split('/jobs/')[1]!
 }
+
+test('create job: the date input does not add or remove a node in the form', async ({ page }) => {
+  await expectCreateDateInputKeepsFormNodes(page)
+})
 
 test('approved quote → job → assigned → Sunday warning → complete → invoice → paid; revenue goes up', async ({ page, team }, info) => {
   // Someone on the team to assign it to (any member can be assigned).

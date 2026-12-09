@@ -1,6 +1,7 @@
 // Phone checks that need a real iPhone-sized browser. The Chromium job does not run these.
 import type { Page } from '@playwright/test'
 import { test, expect, admin, newQuote } from './fixtures'
+import { expectCreateDateInputKeepsFormNodes } from './jobDateDom'
 
 const rand = () => Math.random().toString(36).slice(2, 8)
 const box = async (page: Page, sel: string) => (await page.locator(sel).first().boundingBox())!
@@ -75,6 +76,10 @@ test('touch date picker: a finger tap opens the phone’s picker and the chosen 
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
   await expect.poll(async () => (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).maybeSingle()).data?.data.scheduledDate).toBe(day)
+})
+
+test('create job: the date input does not add or remove a node in the form', { tag: '@iphone' }, async ({ page }) => {
+  await expectCreateDateInputKeepsFormNodes(page)
 })
 
 test('offline: the app reloads from the offline cache and Check for updates says it needs signal', { tag: '@iphone' }, async ({ page, context }) => {
