@@ -12,7 +12,39 @@ const route = useRoute()
 const { can, session } = useSession()
 const { state } = useStore()
 
-const items = computed(() => navItems(can))
+// Same screen for every role. Techs see it as My Day in the tab bar and the sidebar.
+const homeLabel = computed(() => session.member?.role === 'tech' ? 'My Day' as const : 'Today' as const)
+const items = computed(() => navItems(can, homeLabel.value))
+
+// Collapsed state is per device. The head script in nuxt.config sets
+// data-sidebar and --sidebar-w before first paint; this reads the same key
+// so the first Vue render matches. 248px is the open width (MoneyBar uses
+// the same variable).
+const SIDEBAR_KEY = 'sf-sidebar'
+const collapsed = ref(false)
+
+function readCollapsed() {
+  try { return localStorage.getItem(SIDEBAR_KEY) === 'collapsed' } catch { return false }
+}
+
+function applySidebar(next: boolean, persist: boolean) {
+  collapsed.value = next
+  if (!import.meta.client) return
+  const root = document.documentElement
+  root.dataset.sidebar = next ? 'collapsed' : 'open'
+  root.style.setProperty('--sidebar-w', next ? '0px' : '248px')
+  if (!persist) return
+  try { localStorage.setItem(SIDEBAR_KEY, next ? 'collapsed' : 'open') } catch { /* private mode */ }
+}
+
+if (import.meta.client) applySidebar(readCollapsed(), false)
+
+function toggleSidebar() {
+  applySidebar(!collapsed.value, true)
+}
+
+onMounted(() => document.documentElement.classList.add('sidebar-ready'))
+onUnmounted(() => document.documentElement.classList.remove('sidebar-ready'))
 const tabs = computed(() => items.value.filter((i) => i.tab))
 const showCompactTabs = computed(() => route.meta.compactTabs !== false)
 const isOn = (i: { match: (p: string) => boolean }) => i.match(route.path)
@@ -23,7 +55,17 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 
 <template>
   <div class="shell">
-    <aside class="sidebar no-print" aria-label="Main menu">
+    <button
+      type="button"
+      class="sb-toggle no-print"
+      :aria-expanded="!collapsed"
+      aria-controls="app-sidebar"
+      :aria-label="collapsed ? 'Show sidebar' : 'Hide sidebar'"
+      @click="toggleSidebar"
+    >
+      <UIcon name="i-lucide-panel-left" class="size-5" />
+    </button>
+    <aside id="app-sidebar" class="sidebar no-print" aria-label="Main menu" :inert="collapsed">
       <div class="sb-head">
         <span class="sb-mark" aria-hidden="true">{{ company.slice(0, 1).toUpperCase() || 'S' }}</span>
         <strong class="sb-name" :class="{ full: company === QA_SANDBOX_LABEL }">{{ company }}</strong>
@@ -73,16 +115,31 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 .tab.on { color: var(--ui-primary); }
 
 .tabbar.compact-off { display: none; }
+.sb-toggle { display: none; }
 .sidebar { display: none; }
 @media (min-width: 1024px) {
   .tabbar { display: none; }
   .shell { --tabbar: 0px; }
+  .sb-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    position: fixed; z-index: 26;
+    top: calc(var(--safe-top) + var(--update-h, 0px) + 8px); left: 12px;
+    width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
+    border: 0; border-radius: var(--qm-radius-md);
+    background: var(--color-surface); color: var(--ink-2); border: 1px solid var(--line);
+  }
+  .sb-toggle:hover { background: var(--bg); }
+  .sb-toggle:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
   .sidebar {
-    display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25; width: 248px;
-    padding: calc(var(--safe-top) + 16px) 12px calc(var(--safe-bottom) + 16px);
+    display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25;
+    width: var(--sidebar-w, 248px); overflow: hidden;
+    padding: calc(var(--safe-top) + var(--update-h, 0px) + 60px) 12px calc(var(--safe-bottom) + 16px);
     background: var(--color-surface); border-right: 1px solid var(--line);
   }
-  .main { margin-left: 248px; }
+  .main { margin-left: var(--sidebar-w, 248px); min-width: 0; }
+}
+@media print {
+  .main { margin-left: 0 !important; padding-top: 0 !important; }
 }
 .sb-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; min-width: 0; }
 .sb-mark { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--ui-primary); color: var(--ui-bg); font-weight: 700; }

@@ -33,6 +33,9 @@ const today = dayKey()
 // never by name. Unassigned jobs stay off this screen. Owners and admins see
 // everyone by default and can switch to "Mine".
 const isTech = computed(() => session.member?.role === 'tech')
+// Techs work their own list, so the title is My Day. Owners and admins keep
+// Today even when they switch the schedule to Mine.
+const pageTitle = computed(() => isTech.value ? 'My Day' : 'Today')
 // The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
 const showMine = ref(route.query.mine === '1')
 watch(showMine, (on) => router.replace({ query: { ...route.query, mine: on ? '1' : undefined } }))
@@ -90,7 +93,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
     <header class="head">
       <div class="head-text">
         <p class="date">{{ dateLine }}</p>
-        <h1 class="large-title">Today</h1>
+        <h1 class="large-title">{{ pageTitle }}</h1>
         <p class="hello">{{ greeting }}</p>
       </div>
     </header>
@@ -115,13 +118,13 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 
     <section class="hero" :class="{ compact: isTech }" data-testid="today-hero" aria-labelledby="hero-label" :aria-busy="!confirmed">
       <template v-if="confirmed">
-        <p id="hero-label" class="hero-k">{{ hero.showCount ? hero.label : 'Today' }}</p>
+        <p id="hero-label" class="hero-k">{{ hero.showCount ? hero.label : pageTitle }}</p>
         <p v-if="hero.showCount" class="hero-n tabular" data-testid="today-hero-value">{{ hero.value }}</p>
         <p v-else class="hero-n hero-word" data-testid="today-hero-value">{{ hero.label }}</p>
         <p class="hero-d">{{ hero.detail }}</p>
       </template>
       <template v-else>
-        <p id="hero-label" class="hero-k">Today</p>
+        <p id="hero-label" class="hero-k">{{ pageTitle }}</p>
         <span class="hero-skel" data-testid="today-hero-pending" aria-hidden="true"></span>
         <p class="hero-d">Checking what’s saved on this device</p>
       </template>
@@ -212,6 +215,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 </template>
 
 <style scoped>
+.today-page { min-width: 0; }
 .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 8px; }
 .head-text { min-width: 0; }
 .date { margin: 8px 4px 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-3); }
@@ -238,9 +242,9 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 }
 @keyframes hero-pulse { 50% { opacity: .45; } }
 
-.quick { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 18px; }
+.quick { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 18px; min-width: 0; max-width: 100%; }
 .qact {
-  flex: 1 1 72px; max-width: 96px; min-width: 72px; min-height: 48px;
+  flex: 1 1 72px; max-width: 96px; min-width: min(72px, 100%); min-height: 48px;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   color: var(--ink-2); font-size: 14px; font-weight: 600; line-height: 1.2; text-align: center;
   -webkit-tap-highlight-color: transparent;
@@ -250,7 +254,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
   background: var(--navy-soft); color: var(--ui-primary);
   transition: filter .12s, transform .12s;
 }
-.qlabel { display: block; max-width: 100%; }
+.qlabel { display: block; max-width: 100%; overflow-wrap: anywhere; }
 .qact:active .qball { filter: brightness(.88); transform: scale(.97); }
 .qact:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; border-radius: 12px; }
 @media (hover: hover) { .qact:hover .qball { filter: brightness(.94); } }
@@ -259,13 +263,19 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
   .qact:active .qball, .acard-btn:active { transform: none; }
 }
 
-.cards { display: grid; gap: 10px; margin-bottom: 18px; }
+/* The row layout follows the card's own width, not the window. A 1024px
+   iPad with the sidebar open only has ~750px of page, and a viewport
+   min-width of 768px was putting the button beside a sentence that then
+   spilled past the screen. */
+.cards { display: grid; gap: 10px; margin-bottom: 18px; min-width: 0; max-width: 100%; container-type: inline-size; }
 .acard {
-  display: flex; flex-direction: column; align-items: stretch; gap: 12px;
+  display: flex; flex-flow: column wrap; align-items: stretch; gap: 12px;
+  min-width: 0; max-width: 100%;
   padding: 14px 16px; border-radius: var(--qm-radius-lg);
   background: var(--color-surface); border: 1px solid var(--line);
 }
-.acard-copy { display: grid; gap: 2px; min-width: 0; }
+.acard-copy { display: grid; gap: 2px; min-width: 0; flex: 1 1 12rem; }
+.acard-copy strong, .acard-d { min-width: 0; overflow-wrap: anywhere; }
 .acard-copy strong { font-size: var(--qm-text-lg); }
 .acard-d { color: var(--ink-2); font-size: var(--qm-text-sm); font-weight: 500; }
 .acard-btn {
@@ -278,10 +288,10 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 .acard-btn:active { filter: brightness(.82); transform: scale(.97); }
 .acard-btn.alt:active { filter: brightness(.9); }
 .acard-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
-@media (min-width: 768px) {
+@container (min-width: 40rem) {
   .acard { flex-direction: row; align-items: center; }
-  .acard-copy { flex: 1; }
-  .acard-btn { flex: 0 0 auto; min-width: 140px; }
+  .acard-copy { flex: 1 1 12rem; }
+  .acard-btn { flex: 0 1 auto; min-width: 140px; max-width: 100%; }
 }
 
 section { margin-bottom: 22px; }
@@ -319,7 +329,8 @@ section { margin-bottom: 22px; }
 .none .grow { flex: 1; min-width: 0; }
 .none-link { color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 48px; display: inline-flex; align-items: center; }
 
-.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.list { min-width: 0; max-width: 100%; }
 @media (max-width: 560px) { .tiles { grid-template-columns: 1fr; } }
 .tile {
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;
