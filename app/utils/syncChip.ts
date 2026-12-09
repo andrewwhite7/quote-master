@@ -44,8 +44,8 @@ export function syncChipFor(
   }
   // Refused changes never retry on their own, so idle with nothing scheduled
   // is exactly when the chip must stay up (#196). No wait: it needs attention.
-  if ((st.refused ?? 0) > 0) {
-    const n = st.refused!
+  const n = st.refused ?? 0
+  if (n > 0) {
     return { kind: 'refused', label: `${n} change${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} attention`, icon: 'i-lucide-triangle-alert' }
   }
   if (st.pending <= 0 || (st.state !== 'syncing' && !st.retrying)) return null

@@ -94,6 +94,12 @@ interface Meta {
    * when that job is edited, or when a pull brings the row back.
    */
   refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean }>
+  /**
+   * Existing warranty ids the server refused (42501) that stayed local and
+   * dirty. Counted as refused while still dirty. Cleared when an upload of
+   * the id succeeds or a pull brings the row back (#196).
+   */
+  heldWarranties?: Record<string, true>
 }
 
 const PAGE = 1000
@@ -950,7 +956,10 @@ export class Sync {
       const i = list.findIndex((x) => x.id === row.id)
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
-      if (table === 'warranties') delete this.meta.refusedWarranties?.[row.id]
+      if (table === 'warranties') {
+        delete this.meta.refusedWarranties?.[row.id]
+        delete this.meta.heldWarranties?.[row.id]
+      }
       if (row.deleted) {
         if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
@@ -1124,6 +1133,7 @@ export class Sync {
               break
             }
             delete this.meta.refusedWarranties?.[row.id]
+            delete this.meta.heldWarranties?.[row.id]
             this.toldExistingRefusal.delete(row.id)
             data.push(...((result.data ?? []) as typeof data))
           }
@@ -1398,6 +1408,7 @@ export class Sync {
     const local = list.find((w) => w.id === id)
     const known = this.bases.has(`warranties:${id}`) || this.meta.synced.warranties[id] !== undefined
     if (known && local) {
+      ;(this.meta.heldWarranties ??= {})[id] = true
       const pulled = await this.pullOneWarranty(id)
       if (!this.gate()) return
       // No fallback to a saved base: it can be days old.
@@ -1483,13 +1494,25 @@ export class Sync {
   /** Set pending, and how many of those the server refused (#196). */
   private refreshPending() {
     this.status.pending = this.countDirty()
-    this.status.refused = this.status.pending ? this.countRefusedDirty() : 0
+    this.status.refused = this.countRefused()
   }
 
-  private countRefusedDirty() {
-    const refused = this.refusedWarrantyIds()
-    if (!refused.size) return 0
-    return this.s.warranties.filter((w) => refused.has(w.id) && this.isDirty('warranties', w)).length
+  /**
+   * Refused changes the device is holding back. A refused new record was
+   * dropped from the list (not in `pending`), but the tech still needs to
+   * know. A refused existing record counts while it is still dirty.
+   */
+  private countRefused() {
+    let n = this.refusedWarrantyIds().size
+    const held = this.meta.heldWarranties
+    if (held) {
+      for (const id of Object.keys(held)) {
+        const w = this.s.warranties.find((x) => x.id === id)
+        if (w && this.isDirty('warranties', w)) n++
+        else delete held[id]
+      }
+    }
+    return n
   }
 
   private countDirty() {

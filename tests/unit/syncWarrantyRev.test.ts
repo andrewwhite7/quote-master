@@ -4,6 +4,7 @@ import { Sync, type SyncState } from '../../app/utils/sync'
 import type { CatalogItem, Job, LineItem, Quote, QuoteOption, Settings, WarrantyClaim, WarrantyComponent, WarrantyRecord } from '../../app/utils/types'
 import { ensureWarrantyRecord, planWarrantyBackfill, supersedeComponents } from '../../app/utils/warranty'
 import { seedCatalog } from '../../app/utils/seed'
+import { syncChipFor } from '../../app/utils/syncChip'
 
 // Warranties carry a server revision like quotes/jobs/invoices: an upload
 // based on an older copy is refused by the server (a0_check_rev / the tech
@@ -29,6 +30,10 @@ class FakeServer {
   upserts = 0
   /** New warranty inserts come back 42501, the way a permanent server refusal does. */
   refuseInserts = false
+  /** Every tech warranty write comes back 42501, existing records included. */
+  refuseAll = false
+  /** One-row warranty pulls fail, like an office copy that cannot be fetched. */
+  failOnePull = false
   /** Each warranties select: a full table, an incremental pull, or one row. */
   warrantyPulls: Array<'full' | 'since' | 'one'> = []
   /** Fires once, just before the next upsert is processed (a save landing between pull and push). */
@@ -77,7 +82,7 @@ class FakeServer {
     const t = this.tables.get('warranties') ?? new Map<string, Row>()
     this.tables.set('warranties', t)
     const existing = t.get(id)
-    if (!existing && this.refuseInserts) {
+    if (this.refuseAll || (!existing && this.refuseInserts)) {
       return { data: [], error: { code: '42501', message: 'not assigned to this job' } }
     }
     if (existing && pRev != null && pRev !== existing.rev) {
@@ -145,6 +150,7 @@ class FakeServer {
         }
         if (table === 'warranties' && mode === 'select') {
           server.warrantyPulls.push(idEq ? 'one' : gteValue ? 'since' : 'full')
+          if (idEq && server.failOnePull) return { data: null, error: { message: 'network', code: 'PGRST000' } }
         }
         const rows = [...(server.tables.get(table)?.values() ?? [])]
           .filter((r) => !idEq || r.id === idEq)
@@ -548,6 +554,76 @@ describe('warranty revisions in sync', () => {
     expect(reloaded.refusedWarrantyIds().has('w_job-1')).toBe(false)
     expect(backfill(reloaded).created.map((r) => r.id)).toEqual(['w_job-1'])
   })
+  it('a refused new warranty sets status.refused and keeps the chip up (#196)', async () => {
+    const server = new FakeServer()
+    server.refuseInserts = true
+    const state = emptyState()
+    const job: Job = {
+      id: 'job-1', createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T16:00:00.000Z',
+      status: 'completed',
+      customer: { name: 'Test Person', phone: '', email: '', address: '1 Main St' },
+      serviceAddress: '1 Main St', description: '',
+      items: [{ id: 'li-springs', name: 'Springs', qty: 1, price: 0, warrantyMonths: 24 }],
+      scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+      completedAt: '2026-12-04T16:00:00.000Z',
+    }
+    state.jobs = [job]
+    state.warranties = ensureWarrantyRecord([], job, undefined, [], '2026-12-04T17:00:00.000Z').records
+    const client = server.client()
+    const rawRpc = (client as unknown as { rpc: (n: string, a?: Record<string, unknown>) => unknown }).rpc
+    ;(client as unknown as { rpc: unknown }).rpc = (name: string, args?: Record<string, unknown>) => {
+      if (name === 'tech_upsert_job') {
+        const result = Promise.resolve({ data: [{ id: String(args?.p_id), rev: 1 }], error: null })
+        return Object.assign(result, { abortSignal: () => result })
+      }
+      return rawRpc(name, args)
+    }
+    vi.useFakeTimers()
+    try {
+      const sync = new Sync(client, 'org-1', false, state, 'test-meta-refused-chip-new', () => {}, () => {}, () => true, () => {})
+      await sync.run()
+      expect(state.warranties).toEqual([]) // dropped locally
+      expect(sync.status.state).toBe('idle')
+      expect(sync.status.refused).toBeGreaterThan(0)
+      expect(syncChipFor(sync.status)?.kind).toBe('refused')
+      // Still there on the next run, and after a reload.
+      await sync.run()
+      expect(sync.status.refused).toBeGreaterThan(0)
+      // A later edit of the job lets a valid record be tried again: no longer refused.
+      state.jobs[0]!.updatedAt = '2026-12-05T00:00:00.000Z'
+      await sync.run()
+      expect(sync.status.refused ?? 0).toBe(0)
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a refused existing warranty whose office copy cannot be fetched sets status.refused and keeps the chip up (#196)', async () => {
+    const server = new FakeServer()
+    const withClaim = record('original')
+    withClaim.claims = [{ ...claim }]
+    server.put('warranties', 'w_1', withClaim, 0)
+    const state = emptyState()
+    vi.useFakeTimers()
+    try {
+      const sync = new Sync(server.client(), 'org-1', false, state, 'test-meta-refused-chip-existing', () => {}, () => {}, () => true, () => {})
+      await sync.run()
+      expect(sync.status.refused ?? 0).toBe(0)
+      server.refuseAll = true
+      server.failOnePull = true
+      state.warranties[0]!.claims[0]!.resolution = 'Covered — repaired at no charge'
+      await sync.run()
+      expect(sync.status.state).toBe('idle')
+      expect(sync.status.pending).toBeGreaterThan(0)
+      expect(sync.status.refused).toBeGreaterThan(0)
+      expect(syncChipFor(sync.status)?.kind).toBe('refused')
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
   it('a refused job upsert (42501) stops, removes the job without a tombstone, and never uploads its warranty', async () => {
     const server = new FakeServer()
     const base: Job = {
