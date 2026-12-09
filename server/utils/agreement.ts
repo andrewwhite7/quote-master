@@ -11,6 +11,8 @@ interface AddOn { id: string, name: string, price: number }
 interface Approval {
   optionId: string, addOnIds?: string[], total: number, signedName: string, signature?: string, at: string,
   via?: 'device' | 'link' | 'owner', markedBy?: string, consent?: string, hash?: string, ip?: string, userAgent?: string
+  /** Breakdown flag at the moment of approval. Missing on older approvals. */
+  showItems?: boolean
 }
 export interface QuoteData {
   number?: number, title?: string, note?: string, createdAt?: string
@@ -100,8 +102,12 @@ export async function buildAgreementPdf(o: {
   for (const l of [c.address, c.phone, c.email]) if (l) text(l, { color: GREY })
 
   heading('Work approved')
-  // Line prices only when the customer estimate showed them. Everything else matches the previous agreement.
-  const showLinePrices = o.quote.showItems === true || o.quote.si === true
+  // Prefer the flag recorded at approval. Older approvals have none, so they
+  // follow the quote's current flag.
+  const recorded = o.quote.approval?.showItems
+  const showLinePrices = typeof recorded === 'boolean'
+    ? recorded
+    : (o.quote.showItems === true || o.quote.si === true)
   if (opt) {
     text(`${opt.tier ? opt.tier + ' - ' : ''}${opt.name}`, { size: 13, f: bold, gap: 6 })
     if (opt.warranty) text(`Warranty: ${opt.warranty}`)

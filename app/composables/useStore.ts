@@ -868,6 +868,7 @@ export function useStore() {
       signedName: q.customer.name.trim(),
       at: now,
       via: 'owner',
+      showItems: q.showItems === true,
       markedBy: by.name,
       markedById: by.userId,
     }

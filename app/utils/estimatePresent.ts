@@ -205,6 +205,12 @@ export function customerLinePrices(option: { items?: unknown } | null | undefine
   return workLines(option)
 }
 
+/** One option starts selected. An approval wins. Several options wait for a tap. */
+export function startingOptionId(approvedId: string | undefined, ids: readonly string[]): string | undefined {
+  if (approvedId) return approvedId
+  return ids.length === 1 ? ids[0] : undefined
+}
+
 /** One rule for the walkthrough and the overview: show the breakdown only when it has lines. */
 export function showsLineBreakdown(option: { items?: unknown } | null | undefined, showItems: unknown): boolean {
   return customerLinePrices(option, showItems).length > 0

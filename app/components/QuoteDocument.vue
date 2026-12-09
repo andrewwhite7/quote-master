@@ -15,7 +15,7 @@ import type { SharedQuote } from '~/utils/types'
 import { money } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
-import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, type DepositFact } from '~/utils/estimatePresent'
+import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, startingOptionId, type DepositFact } from '~/utils/estimatePresent'
 
 export interface ApprovePayload {
   optionId: string
@@ -83,8 +83,8 @@ const q = computed(() => {
 
 const presented = computed(() => presentOptions(q.value.o, q.value.b.presentOrder))
 
-// Nothing is the customer's choice until they tap it.
-const selectedId = ref<string | undefined>(props.approved?.optionId)
+// One option is already the customer's choice. More than one waits for a tap.
+const selectedId = ref<string | undefined>(startingOptionId(props.approved?.optionId, presented.value.map((o) => o.id)))
 const addOns = computed(() => q.value.a.filter((a) => a && typeof a.id === 'string'))
 const addOnSel = reactive<Record<string, boolean>>({})
 for (const a of addOns.value) addOnSel[a.id] = !!a.selected
@@ -182,6 +182,7 @@ onMounted(() => addEventListener('resize', onResize))
 onBeforeUnmount(() => {
   removeEventListener('resize', onResize)
   document.removeEventListener('keydown', onMomentKey)
+  document.removeEventListener('keydown', onSignKey)
   document.documentElement.style.overflow = ''
 })
 function showAll() {
@@ -205,6 +206,35 @@ function choose(id: string) {
 
 // ---------------- approval ----------------
 const showSign = ref(false)
+const signTitle = ref<HTMLElement | null>(null)
+let restoreSignFocus: HTMLElement | null = null
+function closeSign() {
+  showSign.value = false
+}
+/** A backdrop tap must not throw away ink already on the pad. */
+function backdropSign() {
+  if (pad.value && !pad.value.empty) return
+  closeSign()
+}
+function onSignKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && showSign.value) {
+    e.preventDefault()
+    closeSign()
+  }
+}
+watch(showSign, (open) => {
+  if (open) {
+    const current = document.activeElement
+    restoreSignFocus = current instanceof HTMLElement ? current : null
+    document.addEventListener('keydown', onSignKey)
+    nextTick(() => signTitle.value?.focus())
+  } else {
+    document.removeEventListener('keydown', onSignKey)
+    const back = restoreSignFocus
+    restoreSignFocus = null
+    nextTick(() => { if (back?.isConnected) back.focus() })
+  }
+})
 const confirmingDecline = ref(false)
 const signedName = ref(q.value.c.name)
 const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty: boolean }>()
@@ -233,7 +263,7 @@ function confirm() {
 
 <template>
   <div class="doc">
-  <div class="doc-main" :inert="momentOpen ? true : undefined">
+  <div class="doc-main" :inert="momentOpen || showSign ? true : undefined">
     <header class="hero" :class="{ compact: view === 'walk' }">
       <div class="wrap top">
         <div class="brand">
@@ -459,10 +489,12 @@ function confirm() {
       </div>
     </div>
 
-    <div v-if="showSign" class="sheet-backdrop" @click.self="showSign = false">
-      <div class="sheet">
+    </div>
+
+    <div v-if="showSign" class="sheet-backdrop" @click.self="backdropSign">
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sign-title">
         <div class="grab" />
-        <div class="sheet-head"><h2>Your agreement</h2><button class="btn ghost sm" @click="showSign = false">Cancel</button></div>
+        <div class="sheet-head"><h2 id="sign-title" ref="signTitle" tabindex="-1">Your agreement</h2><button class="btn ghost sm" @click="closeSign">Cancel</button></div>
         <div class="summary-box">
           <div class="row"><span>{{ selected?.tier }} · {{ selected?.name }}</span><span class="spacer" /><span class="tabular">{{ money(selected ? selected.total : 0) }}</span></div>
           <div v-for="a in addOns.filter(x => addOnSel[x.id])" :key="a.id" class="row"><span>{{ a.name }}</span><span class="spacer" /><span v-if="addonPrice(a.id) != null" class="tabular">{{ money(addonPrice(a.id)!) }}</span></div>
@@ -487,8 +519,6 @@ function confirm() {
           {{ busy ? 'Saving…' : 'Approve & sign' }}
         </button>
       </div>
-    </div>
-
     </div>
     <div
       v-if="momentOpen && moment"

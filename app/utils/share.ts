@@ -1,3 +1,4 @@
+import { publicCustomerQuote } from './estimatePresent'
 import type { Quote, Settings, SharedQuote } from './types'
 
 // A shared quote travels entirely inside the link, after the '#'. The part
@@ -51,11 +52,14 @@ export function toShared(q: Quote, b: Settings): SharedQuote {
 }
 
 export async function encodeQuote(q: Quote, b: Settings) {
-  const json = new TextEncoder().encode(JSON.stringify(toShared(q, b)))
+  // /view carries the quote in the hash. With the breakdown off, that hash
+  // must not include per-line prices. The option total stays.
+  const json = new TextEncoder().encode(JSON.stringify(publicCustomerQuote(toShared(q, b))))
   return toB64Url(await pipe(json, new CompressionStream('deflate-raw')))
 }
 
 export async function decodeQuote(hash: string): Promise<SharedQuote> {
   const bytes = await pipe(fromB64Url(hash), new DecompressionStream('deflate-raw'))
-  return JSON.parse(new TextDecoder().decode(bytes))
+  // Older hashes were encoded with line prices still in them.
+  return publicCustomerQuote(JSON.parse(new TextDecoder().decode(bytes)) as SharedQuote)
 }

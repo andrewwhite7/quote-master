@@ -33,7 +33,7 @@ async function approve(p: ApprovePayload) {
   const quote = q.value!
   const hash = await hashOf(shared.value)
   quote.addOns.forEach((a) => (a.selected = p.addOnIds.includes(a.id)))
-  quote.approval = { ...p, at: new Date().toISOString(), via: 'device', hash, userAgent: navigator.userAgent.slice(0, 400) }
+  quote.approval = { ...p, showItems: quote.showItems === true, at: new Date().toISOString(), via: 'device', hash, userAgent: navigator.userAgent.slice(0, 400) }
   quote.status = 'approved'
   ensureJobForApproval(quote)
   // Background: upload, then email the signed copy. Offline is fine; the editor retries.

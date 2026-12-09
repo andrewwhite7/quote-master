@@ -9,6 +9,7 @@ import {
   publicCustomerQuote,
   recordedOptionTotal,
   showsLineBreakdown,
+  startingOptionId,
   workLines,
 } from '../../app/utils/estimatePresent'
 
@@ -68,6 +69,14 @@ describe('presentOptions', () => {
   it('does not put a dollar amount on a benefit line', () => {
     const [first] = presentOptions(options, 'low-high')
     expect(first?.benefits.join(' ')).not.toMatch(/\$/)
+  })
+})
+
+describe('startingOptionId', () => {
+  it('preselects the only option and leaves a choice when there are several', () => {
+    expect(startingOptionId(undefined, ['only'])).toBe('only')
+    expect(startingOptionId(undefined, ['a', 'b'])).toBeUndefined()
+    expect(startingOptionId('approved', ['a'])).toBe('approved')
   })
 })
 

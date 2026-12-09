@@ -112,6 +112,31 @@ describe('buildAgreementPdf', () => {
     expect(withoutLinePrices(on)).toBe(withoutLinePrices(off))
   })
 
+  it('does not change the signed PDF when showItems is toggled after approval', async () => {
+    const seenOff = { ...quote(true), approval: { ...approval, showItems: false } }
+    const flippedOn = { ...seenOff, showItems: true }
+    const first = await buildAgreementPdf({ business: 'UI Company', settings: { terms: 'Pay when the work is done.' }, quote: seenOff })
+    const after = await buildAgreementPdf({ business: 'UI Company', settings: { terms: 'Pay when the work is done.' }, quote: flippedOn })
+    expect(pdfText(first)).toBe(pdfText(after))
+    expect(pdfText(after)).not.toContain('$10.00')
+    expect(pdfText(after)).not.toContain('$21.00')
+
+    const seenOn = { ...quote(false), approval: { ...approval, showItems: true } }
+    const flippedOff = { ...seenOn, showItems: false }
+    const priced = await buildAgreementPdf({ business: 'UI Company', settings: { terms: 'Pay when the work is done.' }, quote: seenOn })
+    const stillPriced = await buildAgreementPdf({ business: 'UI Company', settings: { terms: 'Pay when the work is done.' }, quote: flippedOff })
+    expect(pdfText(priced)).toBe(pdfText(stillPriced))
+    expect(pdfText(stillPriced)).toContain('$10.00')
+    expect(pdfText(stillPriced)).toContain('$21.00')
+  })
+
+  it('uses the current flag when an older approval did not record one', async () => {
+    const legacy = await pdf(true)
+    expect(legacy).toContain('$10.00')
+    const legacyOff = await pdf(false)
+    expect(legacyOff).not.toContain('$10.00')
+  })
+
   it('treats the shared-link si flag the same way', async () => {
     const bytes = await buildAgreementPdf({
       business: 'UI Company',
