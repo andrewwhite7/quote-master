@@ -45,7 +45,9 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
     document.documentElement.style.removeProperty('--update-h')
   })
   const closedTitle = (await page.locator('h1').first().boundingBox())!
-  expect(closedTitle.x).toBeLessThan(openTitle.x - 80)
+  // The page is centered, and collapsed pages keep a 64px inset for the button,
+  // so the title moves left by less than the full sidebar width.
+  expect(closedTitle.x).toBeLessThan(openTitle.x - 48)
   expect(await page.evaluate(() => localStorage.getItem('sf-sidebar'))).toBe('collapsed')
 
   await page.reload()
