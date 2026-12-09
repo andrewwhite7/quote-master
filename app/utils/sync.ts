@@ -1354,13 +1354,14 @@ export class Sync {
       : 'A warranty change was not saved.')
   }
 
-  private rememberRefused(id: string, jobId: string) {
+  private rememberRefused(id: string, jobId: string, quiet = false) {
     const job = this.s.jobs.find((j) => j.id === jobId) ?? this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
     const jobUpdatedAt = job?.updatedAt ?? ''
     const book = (this.meta.refusedWarranties ??= {})
     const prev = book[id]
     if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt) return
     book[id] = { jobUpdatedAt, noticed: true }
+    if (quiet) return
     this.notice('A warranty change was not saved. It will be tried again if that job is updated.')
   }
 
@@ -1405,13 +1406,25 @@ export class Sync {
       if (!this.gate()) return
       if (pulled === 'gone') {
         // The office removed this warranty. Drop the refused write and its
-        // base so it stops retrying, and tell the user.
+        // base so it stops retrying. Remember the id so the backfill does not
+        // rebuild it from the completed job and upload it again. Park the
+        // tech's claim notes and name them in the notice.
+        const notes = (local.claims ?? []).map((c) => c.note).filter(Boolean)
+        try {
+          const key = this.metaKey + '.parked'
+          const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
+          parked.push({ table: 'warranties', id, at: new Date().toISOString(), data: JSON.parse(JSON.stringify(local)) })
+          localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
+        } catch { /* storage full: the notice still names the notes */ }
+        const jobId = local.jobId ?? ''
         const i = list.findIndex((w) => w.id === id)
         if (i >= 0) list.splice(i, 1)
         delete this.meta.synced.warranties[id]
         this.forgetRev('warranties', id)
         this.bases.delete(`warranties:${id}`)
-        this.notice('A warranty change was not saved because the warranty was removed in the office.')
+        this.rememberRefused(id, jobId, true)
+        this.notice('A warranty change was not saved because the warranty was removed in the office.'
+          + (notes.length ? ` Your claim note was not kept: ${notes.join('; ')}` : ''))
         return
       }
       // No fallback to a saved base: it can be days old.

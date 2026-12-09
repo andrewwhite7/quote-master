@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Sync, type SyncState } from '../../app/utils/sync'
+import { planWarrantyBackfill, warrantyIdForJob } from '../../app/utils/warranty'
 
 // rebuildBases() restores the merge base of a clean record after a restart.
 // It must not trust a copy that is tech-captured or waiting for a full refresh,
@@ -143,7 +144,32 @@ describe('refused warranty the office removed', () => {
     expect((state as unknown as { warranties: unknown[] }).warranties).toHaveLength(0)
     expect(inner.meta.synced.warranties.w1).toBeUndefined()
     expect(inner.bases.has('warranties:w1')).toBe(false)
-    expect(notices).toEqual(['A warranty change was not saved because the warranty was removed in the office.'])
+    expect(notices).toEqual(['A warranty change was not saved because the warranty was removed in the office. Your claim note was not kept: late'])
+    expect((inner.meta as unknown as { rev: { warranties: Record<string, number> } }).rev.warranties.w1).toBeUndefined()
+    const parked = JSON.parse(store.get(KEY + '.parked') ?? '[]') as Array<{ id: string }>
+    expect(parked.map((p) => p.id)).toEqual(['w1'])
+  })
+
+  it('is not rebuilt from the completed job by the next backfill', async () => {
+    const job = { id: 'j1', status: 'completed', completedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', items: [] }
+    const wid = warrantyIdForJob('j1')
+    const w = { id: wid, jobId: 'j1', claims: [] }
+    const state = emptyState([])
+    ;(state as unknown as { warranties: unknown[] }).warranties = [w]
+    ;(state as unknown as { jobs: unknown[] }).jobs = [job]
+    store.set(KEY, JSON.stringify({
+      first: false, lastPull: { warranties: 'x' }, rev: { warranties: { [wid]: 2 } }, role: 'tech', settings: '',
+      synced: { ...emptySynced, warranties: { [wid]: 'old' } },
+    }))
+    const sync = new Sync({} as SupabaseClient, 'org', false, state, KEY, () => {}, () => {}, () => true, () => {})
+    const inner = sync as unknown as { holdRefusedWarranty: (id: string) => Promise<void>, pullOneWarranty: (id: string) => Promise<unknown> }
+    vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue('gone')
+    await inner.holdRefusedWarranty(wid)
+    const skip = sync.refusedWarrantyIds()
+    expect(skip.has(wid)).toBe(true)
+    const plan = planWarrantyBackfill(state.jobs as never, state.warranties as never, () => undefined, [], '2026-12-09T00:00:00Z', skip)
+    expect(plan.created).toHaveLength(0)
+    expect(plan.records).toHaveLength(0)
   })
 })
 
