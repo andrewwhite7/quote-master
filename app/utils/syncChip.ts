@@ -38,8 +38,12 @@ export function syncChipFor(
   clock?: { now: number, pendingSince: number | null },
 ): SyncChipState | null {
   if (st.state === 'error') return { kind: 'error', label: 'Sync problem', icon: 'i-lucide-triangle-alert' }
+  const photos = st.photosFailed ?? 0
+  const photoChip: SyncChipState | null = photos > 0
+    ? { kind: 'refused', label: `${photos} photo${photos > 1 ? 's' : ''} not uploaded`, icon: 'i-lucide-image-off' }
+    : null
   if (st.state === 'offline') {
-    if (st.pending <= 0) return null
+    if (st.pending <= 0) return photoChip
     return { kind: 'offline', label: `Offline · ${st.pending} to upload`, icon: 'i-lucide-wifi-off' }
   }
   // Refused changes never retry on their own, so idle with nothing scheduled
@@ -48,6 +52,7 @@ export function syncChipFor(
   if (n > 0) {
     return { kind: 'refused', label: `${n} change${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} attention`, icon: 'i-lucide-triangle-alert' }
   }
+  if (photoChip) return photoChip
   if (st.pending <= 0 || (st.state !== 'syncing' && !st.retrying)) return null
   const since = clock?.pendingSince
   if (since == null || (clock?.now ?? 0) - since < ONLINE_PENDING_DELAY_MS) return null
@@ -132,7 +137,13 @@ export function createSyncChipClock(opts?: {
   function show(st: SyncStatus | null, now = Date.now()): SyncChipState | null {
     if (!st) { stop(); return null }
     // Nothing waiting, and the device is offline: never keep a leftover chip.
-    if (st.state === 'offline' && st.pending <= 0) { stop(); return null }
+    const photosFailed = (st.photosFailed ?? 0) > 0
+    if (st.state === 'offline' && st.pending <= 0) {
+      // A failed photo still needs attention offline (#210).
+      if (photosFailed) return reveal(syncChipFor(st)!, now)
+      stop()
+      return null
+    }
     if (st.state === 'error') {
       if (st.pending <= 0) since = null
       else if (since == null) since = now
@@ -142,7 +153,8 @@ export function createSyncChipClock(opts?: {
       if (since == null) since = now
       return reveal(syncChipFor(st)!, now)
     }
-    if ((st.refused ?? 0) > 0) return reveal(syncChipFor(st)!, now)
+    // Refused changes and failed photos never clear on their own wait: show now.
+    if ((st.refused ?? 0) > 0 || photosFailed) return reveal(syncChipFor(st)!, now)
     if (st.pending <= 0) {
       const kept = hold(now)
       if (kept) { since = null; return kept }
