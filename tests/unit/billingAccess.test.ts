@@ -4,6 +4,7 @@ import {
   DEFAULT_TRIAL_DAYS,
   billingAccessDecision,
   billingFromCache,
+  billingGateTarget,
   billingStatusLabel,
   cancelsOnLabel,
   checkoutBlockedStatus,
@@ -68,6 +69,16 @@ describe('company access gate', () => {
     for (const status of ['canceled', 'unpaid', 'incomplete', 'incomplete_expired', 'paused', null]) {
       expect(companyHasAccess(row({ status, currentPeriodEnd: '2099-01-01T00:00:00.000Z' }))).toBe(false)
     }
+  })
+
+  it('sends an inactive native company to the status screen, not checkout', () => {
+    expect(billingGateTarget('/', false, true)).toBe('/billing')
+    expect(billingGateTarget('/settings', false, true)).toBe('/billing')
+    expect(billingGateTarget('/subscribe', false, true)).toBe('/billing')
+    expect(billingGateTarget('/billing/checkout', false, true)).toBe('/billing')
+    expect(billingGateTarget('/billing', false, true)).toBeNull()
+    expect(billingGateTarget('/billing', true, true)).toBe('/')
+    expect(billingGateTarget('/jobs', false, false)).toBe('/billing')
   })
 
   it('uses a saved denial when the read fails, and stays open when nothing is known', () => {

@@ -10,7 +10,9 @@ import {
   trialEndsLabel,
   type CompanyBilling,
 } from '~/utils/billingAccess'
+import { isNativeApp } from '~/utils/nativeApp'
 
+const native = isNativeApp()
 const { session } = useSession()
 const billing = useCompanyBilling()
 const api = useApi()
@@ -51,6 +53,7 @@ async function load() {
     return
   }
   row.value = read.row
+  if (native) return
   try {
     const summary = await api<{ priceLabel: string | null, trialDays: number }>(`/api/billing/summary?orgId=${me.orgId}`, 'GET')
     priceLabel.value = summary.priceLabel
@@ -99,6 +102,12 @@ async function portal() {
     <div v-else-if="missing" class="grid gap-3">
       <p class="text-sm text-muted">Billing status isn’t available right now.</p>
       <UButton size="xl" color="neutral" variant="outline" @click="load">Retry</UButton>
+    </div>
+    <div v-else-if="native" class="grid gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <strong class="block text-lg">Subscription</strong>
+        <UBadge :color="badgeColor" variant="subtle">{{ billingStatusLabel(row) }}</UBadge>
+      </div>
     </div>
     <div v-else class="grid gap-3">
       <div>

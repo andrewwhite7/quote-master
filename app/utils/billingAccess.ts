@@ -82,6 +82,24 @@ export function isUngatedPath(path: string): boolean {
   return UNGATED.some((p) => path === p || path.startsWith(p + '/'))
 }
 
+function isPurchasePath(path: string): boolean {
+  return path === '/subscribe' || path.startsWith('/subscribe/') || path.startsWith('/billing/')
+}
+
+/**
+ * Where the billing gate sends this visit.
+ * An inactive company goes to `/billing`. On the web that page is the paywall.
+ * On native it is the status screen, so a purchase path never continues to
+ * checkout. An active company leaves `/billing` for home.
+ */
+export function billingGateTarget(path: string, hasAccess: boolean, native: boolean): '/' | '/billing' | null {
+  if (isUngatedPath(path)) return null
+  if (native && isPurchasePath(path)) return hasAccess ? '/' : '/billing'
+  if (!hasAccess && path !== '/billing') return '/billing'
+  if (hasAccess && path === '/billing') return '/'
+  return null
+}
+
 export function trialDaysFromEnv(raw: string | undefined | null): number {
   if (raw == null || raw.trim() === '') return DEFAULT_TRIAL_DAYS
   const n = Number(raw.trim())

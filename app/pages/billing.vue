@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { closeStore, useStore } from '~/composables/useStore'
 import { companyHasAccess, paywallAction, paywallTerms, type CompanyBilling } from '~/utils/billingAccess'
+import { isNativeApp } from '~/utils/nativeApp'
 
 definePageMeta({ layout: false, colorMode: 'light' })
+
+const native = isNativeApp()
 
 const { session, signOut } = useSession()
 const { sync } = useStore()
@@ -67,6 +70,7 @@ async function confirmSubscription() {
 }
 
 onMounted(async () => {
+  if (native) return
   if (await allowed()) {
     await router.replace('/')
     return
@@ -78,8 +82,8 @@ onMounted(async () => {
 function onPageShow(e: PageTransitionEvent) {
   if (e.persisted) busy.value = false
 }
-onMounted(() => addEventListener('pageshow', onPageShow))
-onUnmounted(() => removeEventListener('pageshow', onPageShow))
+onMounted(() => { if (!native) addEventListener('pageshow', onPageShow) })
+onUnmounted(() => { if (!native) removeEventListener('pageshow', onPageShow) })
 
 async function subscribe() {
   const member = session.member
@@ -120,7 +124,17 @@ async function doSignOut() {
 </script>
 
 <template>
-  <div class="gate" data-testid="paywall">
+  <!-- Native stays status-only. Another change adds Check again, Sign out, and a resume re-check here. -->
+  <div v-if="native" class="wrap" data-testid="subscription-on-web">
+    <div class="box">
+      <img src="/icon.svg" alt="" width="64" height="64" class="logo">
+      <h1>Manage your subscription on the web</h1>
+      <p class="lead">
+        This app is for signing in and doing field work. Subscriptions are managed in a browser, not here.
+      </p>
+    </div>
+  </div>
+  <div v-else class="gate" data-testid="paywall">
     <div class="box" :aria-busy="busy || confirming || summary === 'loading'">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
       <h1>Subscription needed</h1>
@@ -170,6 +184,19 @@ async function doSignOut() {
 </template>
 
 <style scoped>
+.wrap {
+  min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+  padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 24px);
+  background: linear-gradient(165deg, var(--navy) 0%, var(--navy-ink) 100%);
+}
+.wrap .box {
+  width: 100%; max-width: 420px; background: var(--color-surface);
+  border-radius: 24px; padding: 32px 24px 24px; box-shadow: var(--qm-shadow-lg);
+  display: grid; gap: 12px;
+}
+.wrap .logo { display: block; margin: 0 auto; border-radius: var(--qm-radius-lg); }
+.wrap h1 { text-align: center; font-size: var(--qm-text-3xl); font-weight: 800; margin: 0; }
+.wrap .lead { text-align: center; margin: 0; line-height: 1.45; color: var(--ink-2); }
 .gate {
   min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
   padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 24px);
