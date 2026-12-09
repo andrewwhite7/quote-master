@@ -79,6 +79,9 @@ const syncLabel = computed(() => {
   return st.lastSynced ? `All synced · ${new Date(st.lastSynced).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Not synced yet'
 })
 
+// A refused job has no screen to open, so the note can always be dismissed.
+const hasRefusedJobs = computed(() => (sync.status.refused ?? 0) > 0 && sync.hasRefusedJobs())
+
 // Next quote number lives on the company record (shared by every device).
 const nextNumber = ref(s.nextNumber)
 watch(() => s.nextNumber, (n) => { nextNumber.value = n })
@@ -186,6 +189,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
           <strong class="block">Sync</strong>
           <div class="text-sm text-muted">{{ syncLabel }}</div>
         </div>
+        <UButton v-if="hasRefusedJobs" color="neutral" variant="outline" class="min-h-11" @click="sync.dismissRefusedJobs()">Dismiss</UButton>
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :disabled="sync.status.state === 'syncing'" @click="sync.run()">Sync now</UButton>
       </div>
     </UCard>
