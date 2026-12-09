@@ -11,7 +11,7 @@ import { dayKey } from '~/utils/jobs'
 import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
 import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
 import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
-import { startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
+import { photoPumpSettled, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -237,6 +237,9 @@ async function doInit(m: Membership) {
   }
   detach(false)
   releaseTabLock()
+  // An upload still in the air belongs to the previous person. Let it finish
+  // before the queue moves to the new owner (records also carry their owner).
+  if (!sameUser) await photoPumpSettled()
   if (gen !== generation) return
   currentOrg = m.orgId
   currentUser = m.userId

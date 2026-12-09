@@ -34,7 +34,7 @@ export function searchCustomers(list: SavedCustomer[], q: string, limit = 6) {
 }
 
 /** Worth saving: has a name, and it's not just one stray letter. */
-export const hasCustomerDetails = (c: Customer) => norm(c.name).length >= 2
+export const hasCustomerDetails = (c?: Customer | null) => !!c && norm(c.name).length >= 2
 
 export const pickDetails = (c: Customer): Customer => ({ name: c.name.trim(), phone: c.phone.trim(), email: c.email.trim(), address: c.address.trim() })
 

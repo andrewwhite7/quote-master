@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { claimLocalData, closeStore, currentSync, initStore, useStore } from '../../app/composables/useStore'
-import { adoptCompanyPhotos, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
+import { adoptCompanyPhotos, deletePhoto, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import { syncChipFor } from '../../app/utils/syncChip'
 import type { Job } from '../../app/utils/types'
@@ -23,7 +23,7 @@ vi.mock('../../app/utils/tabLock', async () => {
     tabClaimPending: () => false,
   }
 })
-vi.mock('../../app/composables/usePhotos', () => ({ startPhotoSync: async () => {}, stopPhotoSync: () => {} }))
+vi.mock('../../app/composables/usePhotos', () => ({ startPhotoSync: async () => {}, stopPhotoSync: () => {}, photoPumpSettled: async () => {} }))
 
 const mem = new Map<string, string>()
 function stubStorage() {
@@ -121,7 +121,7 @@ function stubApp(session: { user: string, offline: boolean }, uploads: Array<{ u
 
 /** Person A's device state from before: one quote that never uploaded. */
 function seedOwnerEdit(user: string) {
-  mem.set(`qm.org.${user}.quotes`, JSON.stringify([{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z', title: 'offline edit' }]))
+  mem.set(`qm.org.${user}.quotes`, JSON.stringify([{ id: 'q1', createdAt: '2020-01-01T00:00:00.000Z', title: 'offline edit', customer: { name: '', phone: '', email: '', address: '' }, items: [] }]))
   mem.set(`qm.org.${user}.sync`, JSON.stringify({ first: false, lastPull: {}, rev: {}, base: {}, role: 'admin', synced: emptySynced, settings: '' }))
 }
 const settle = () => new Promise<void>((r) => setTimeout(r, 0))
@@ -223,6 +223,19 @@ describe('the photo queue is per person (#204)', () => {
     const mine = await listPhotos('org')
     expect(mine.map((r) => r.id)).toEqual(['a1'])
     expect(mine[0]).toMatchObject({ owner: 'A', status: 'uploaded', rowPending: true })
+  })
+
+  it('removing A\'s finished upload uses A\'s owner, so B\'s own photos are untouched', async () => {
+    setPhotoOwner('A')
+    const a1 = { ...photo('a1'), owner: 'A' }
+    await putPhoto(a1)
+    setPhotoOwner('B')
+    await putPhoto(photo('b1'))
+    // A's pump finishes after the switch and forgets its record.
+    await deletePhoto('org', 'a1', 'A')
+    expect((await listPhotos('org')).map((r) => r.id)).toEqual(['b1'])
+    setPhotoOwner('A')
+    expect(await listPhotos('org')).toEqual([])
   })
 
   it('photos queued before the queue was per person go to the person on record, and nobody else', async () => {

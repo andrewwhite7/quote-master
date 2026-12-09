@@ -186,6 +186,18 @@ export function stopPhotoSync() {
   }
 }
 
+/**
+ * Resolves when the upload running now (if any) has finished, or after a short
+ * wait so a stalled network never blocks a sign-in. A user switch waits on this
+ * before moving the queue to the new owner (#204).
+ */
+export async function photoPumpSettled(maxMs = 3000) {
+  if (!pumping) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<void>((r) => { timer = setTimeout(r, maxMs) })
+  try { await Promise.race([pumping.catch(() => {}), timeout]) } finally { clearTimeout(timer) }
+}
+
 /** Failed uploads get another chance when signal comes back. */
 async function retryFailedOnline() {
   if (!active || !writable()) return
