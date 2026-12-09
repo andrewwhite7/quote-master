@@ -1,8 +1,16 @@
 <script setup lang="ts">
+import { isNativeApp } from '~/utils/nativeApp'
+
 const updateReady = useState('updateReady', () => false)
 const route = useRoute()
 // Never interrupt a customer mid-presentation or on a shared link.
-const hidden = computed(() => route.path.endsWith('/present') || route.path === '/view' || route.path.startsWith('/pay/') || route.path === '/sms-privacy')
+// Native shell: skip the web PWA update banner (store builds update differently).
+const hidden = computed(() => isNativeApp()
+  || route.path.endsWith('/present')
+  || route.path === '/view'
+  || route.path.startsWith('/pay/')
+  || route.path === '/sms-privacy')
+
 
 const { $applyUpdate } = useNuxtApp()
 const update = () => ($applyUpdate as () => Promise<void>)()

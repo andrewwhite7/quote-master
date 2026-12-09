@@ -24,3 +24,32 @@ test-results
 
 # Written by scripts/write-version.mjs before each build
 /public/version.json
+
+# Capacitor / native secrets (never commit)
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.cer
+*.cert
+*.keystore
+*.jks
+google-services.json
+GoogleService-Info.plist
+**/GoogleService-Info.plist
+**/google-services.json
+ios/App/App/GoogleService-Info.plist
+android/app/google-services.json
+android/key.properties
+android/app/release/**
+*.ipa
+*.apk
+*.aab
+.idea/
+*.xcuserstate
+**/xcuserdata/
+**/.DS_Store
+DerivedData/
+local.properties
+.capacitor/
+
+dist

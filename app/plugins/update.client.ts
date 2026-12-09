@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { isNativeApp } from '~/utils/nativeApp'
 
 // Detects a new deploy and offers a one-tap update.
 //
@@ -12,6 +13,9 @@ import { ref } from 'vue'
 // applyUpdate() is the only way to move to the new build. A plain reload is
 // intercepted by the service worker, which fetch()es "/" — a subresource Vercel
 // pins to this tab's deployment — so the reload was the same build again.
+//
+// Native Capacitor builds skip this path: the web update banner must not run
+// inside the store wrapper (see UpdateBanner + sw.client.ts).
 export type UpdateCheck = 'ready' | 'current' | 'unknown'
 /** The build the server reported at the last check, shown in Settings. */
 export const serverBuild = ref('')
@@ -22,7 +26,8 @@ export default defineNuxtPlugin(() => {
   let last = 0
 
   async function check(force = false): Promise<UpdateCheck> {
-    if (import.meta.dev) return 'current'
+    if (import.meta.dev || isNativeApp()) return 'current'
+
     if (!force && Date.now() - last < 30_000) return updateReady.value ? 'ready' : 'current'
     last = Date.now()
     // Two independent answers, because one alone has let an old build be
@@ -57,6 +62,7 @@ export default defineNuxtPlugin(() => {
   }
 
   async function applyUpdate() {
+    if (isNativeApp()) return
     // Leave the pinned deployment. unpin=1 is sent only here, not on a plain
     // check: clearing __vdpl while the old build is still on screen would send
     // its chunk requests to the new deploy. /api/ is not handled by the worker,
@@ -75,9 +81,14 @@ export default defineNuxtPlugin(() => {
     location.replace(u.toString())
   }
 
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
-  addEventListener('online', () => check())
-  setTimeout(() => check(), 3000)
+  // Native: still provide the same inject keys so Settings does not break,
+  // but never poll for a web deploy or show the banner.
+  if (!isNativeApp()) {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
+    addEventListener('online', () => check())
+    setTimeout(() => check(), 3000)
+  }
 
   return { provide: { checkForUpdate: check, applyUpdate } }
 })
+
