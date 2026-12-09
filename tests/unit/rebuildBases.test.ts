@@ -213,6 +213,45 @@ describe('refused warranty the office removed', () => {
     expect(rpcs.filter((n) => n === 'tech_upsert_warranty')).toHaveLength(0)
     expect(sync.refusedWarrantyIds().has(wid)).toBe(true)
   })
+
+  it('a soft-deleted row pulled over a plain refusal mark becomes a permanent gone mark: no rebuild, no upload', async () => {
+    const job = { id: 'j1', status: 'completed', completedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', items: [] }
+    const wid = warrantyIdForJob('j1')
+    const state = emptyState([])
+    ;(state as unknown as { jobs: unknown[] }).jobs = [job]
+    store.set(KEY, JSON.stringify({
+      first: false, lastPull: { warranties: '2026-12-01T00:00:00Z' }, rev: {}, role: 'tech', settings: '',
+      synced: { ...emptySynced },
+      refusedWarranties: { [wid]: { jobUpdatedAt: job.updatedAt, noticed: true } },
+    }))
+    const rpcs: string[] = []
+    const deletedRow = { id: wid, data: { id: wid, jobId: 'j1', claims: [] }, deleted: true, updated_at: '2026-12-08T00:00:00Z', rev: 4 }
+    const q = (result: () => { data: unknown, error: null }) => {
+      const b: Record<string, unknown> = {}
+      for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'gt', 'in', 'abortSignal']) b[m] = () => b
+      b.single = () => Promise.resolve(result())
+      b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej)
+      return b
+    }
+    const db = {
+      from(table: string) {
+        if (table === 'organizations') return { select: () => q(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => q(() => ({ data: null, error: null })) }
+        return { select: () => q(() => ({ data: table === 'warranties' ? [deletedRow] : [], error: null })), upsert: () => q(() => ({ data: [], error: null })), update: () => q(() => ({ data: null, error: null })) }
+      },
+      rpc: (name: string) => { rpcs.push(name); return q(() => ({ data: [], error: null })) },
+    } as unknown as SupabaseClient
+    const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true, () => {})
+    await sync.run()
+    // The store's reconcileWarranties does exactly this with the skip set.
+    ;(state.jobs[0] as unknown as { updatedAt: string }).updatedAt = '2026-12-05T00:00:00Z'
+    const skip = sync.refusedWarrantyIds()
+    expect(skip.has(wid)).toBe(true)
+    const plan = planWarrantyBackfill(state.jobs as never, state.warranties as never, () => undefined, [], '2026-12-09T00:00:00Z', skip)
+    expect(plan.created).toHaveLength(0)
+    await sync.run()
+    expect(state.warranties).toHaveLength(0)
+    expect(rpcs.filter((n) => n === 'tech_upsert_warranty')).toHaveLength(0)
+  })
 })
 
 describe('storage full', () => {

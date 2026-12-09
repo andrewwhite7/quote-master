@@ -945,8 +945,15 @@ export class Sync {
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
       // A "gone" mark only clears when the office brings back a live row.
-      if (table === 'warranties' && !(row.deleted && this.meta.refusedWarranties?.[row.id]?.gone)) {
-        delete this.meta.refusedWarranties?.[row.id]
+      // A deleted row keeps or sets a permanent "gone" mark, so the backfill
+      // never rebuilds a warranty the office removed from its completed job.
+      if (table === 'warranties') {
+        if (!row.deleted) delete this.meta.refusedWarranties?.[row.id]
+        else if (!this.meta.refusedWarranties?.[row.id]?.gone) {
+          const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === row.id)
+          if (job) (this.meta.refusedWarranties ??= {})[row.id] = { jobUpdatedAt: job.updatedAt ?? '', noticed: true, gone: true }
+          else delete this.meta.refusedWarranties?.[row.id]
+        }
       }
       if (row.deleted) {
         if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
