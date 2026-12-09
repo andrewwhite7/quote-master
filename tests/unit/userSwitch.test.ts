@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { claimLocalData, closeStore, currentSync, initStore, useStore } from '../../app/composables/useStore'
-import { adoptCompanyPhotos, listPhotos, putPhoto, setPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
+import { adoptCompanyPhotos, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import { syncChipFor } from '../../app/utils/syncChip'
 import type { Job } from '../../app/utils/types'
@@ -27,17 +27,19 @@ vi.mock('../../app/composables/usePhotos', () => ({ startPhotoSync: async () => 
 
 const mem = new Map<string, string>()
 function stubStorage() {
-  vi.stubGlobal('localStorage', {
+  // Enumerable like a real Storage: length, key(i), and own keys for Object.keys.
+  const storage = {
     getItem: (k: string) => mem.get(k) ?? null,
     setItem: (k: string, v: string) => { mem.set(k, String(v)) },
     removeItem: (k: string) => { mem.delete(k) },
     clear: () => mem.clear(),
     key: (i: number) => [...mem.keys()][i] ?? null,
     get length() { return mem.size },
-  })
+  }
+  vi.stubGlobal('localStorage', storage)
   vi.stubGlobal('navigator', { onLine: true })
 }
-afterEach(() => { closeStore(); mem.clear(); vi.unstubAllGlobals() })
+afterEach(() => { closeStore(); mem.clear(); resetPhotoStoreForTests(); vi.unstubAllGlobals() })
 
 describe('claiming local data (#204)', () => {
   it('moves per-company data under the person on record for it, and only them', () => {
@@ -207,6 +209,22 @@ describe('the photo queue is per person (#204)', () => {
     expect((await listPhotos('org')).map((r) => r.id)).toEqual(['a1'])
   })
 
+  it('an upload still running when B signs in stays in A\'s queue: nothing in B\'s, and A gets it back', async () => {
+    setPhotoOwner('A')
+    const inFlight = { ...photo('a1'), owner: 'A', status: 'uploading' as const }
+    await putPhoto(inFlight)
+    // B signs in while A's upload is still in the air.
+    setPhotoOwner('B')
+    // The upload finishes and A's pump writes the record back.
+    await putPhoto({ ...inFlight, status: 'uploaded', path: 'org/j1/a1.jpg', rowPending: true })
+    // B has nothing to list, so no row is adopted into B's store.
+    expect(await listPhotos('org')).toEqual([])
+    setPhotoOwner('A')
+    const mine = await listPhotos('org')
+    expect(mine.map((r) => r.id)).toEqual(['a1'])
+    expect(mine[0]).toMatchObject({ owner: 'A', status: 'uploaded', rowPending: true })
+  })
+
   it('photos queued before the queue was per person go to the person on record, and nobody else', async () => {
     setPhotoOwner('')
     await putPhoto(photo('old1'))
@@ -286,16 +304,18 @@ describe('a refused job upsert raises the chip (#204)', () => {
     expect(syncChipFor(sync.status)).toBeNull()
   })
 
-  it('clears when a later pull shows the job is no longer the tech\'s (reassigned)', async () => {
+  it('keeps the mark across several sync runs while the job has not come back', async () => {
     stubStorage()
     mem.set('qm.org.sync', techMeta({ refusedJobs: { j1: { at: '2026-12-04T16:00:00.000Z' } } }))
-    const state = stateWith([])
-    const sync = new Sync(techDb(false), 'org', false, state, 'qm.org.sync', () => {}, () => {}, () => true)
+    const sync = new Sync(techDb(false), 'org', false, stateWith([]), 'qm.org.sync', () => {}, () => {}, () => true)
     expect(sync.status.refused).toBe(1)
     await sync.run()
-    expect(sync.status.refused).toBe(0)
-    expect(syncChipFor(sync.status)).toBeNull()
-    expect(JSON.parse(mem.get('qm.org.sync')!).refusedJobs).toEqual({})
+    expect(sync.status.refused).toBe(1)
+    await sync.run()
+    await sync.run()
+    expect(sync.status.refused).toBe(1)
+    expect(syncChipFor(sync.status)).toMatchObject({ kind: 'refused' })
+    expect(Object.keys(JSON.parse(mem.get('qm.org.sync')!).refusedJobs)).toEqual(['j1'])
   })
 
   it('Dismiss clears the chip and stays cleared after a reload', async () => {

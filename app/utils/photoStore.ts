@@ -77,7 +77,14 @@ export function shouldForgetPhoto(id: string, deletedIds: readonly string[], tom
 
 let owner = ''
 let adopting: Promise<void> | null = null
-const keyOf = (orgId: string, id: string) => owner ? `${orgId}/${owner}/${id}` : `${orgId}/${id}`
+const keyOf = (orgId: string, id: string, who: string = owner) => who ? `${orgId}/${who}/${id}` : `${orgId}/${id}`
+
+/** Test helper: forget the in-memory queue and the current owner. */
+export function resetPhotoStoreForTests() {
+  memory.clear()
+  owner = ''
+  adopting = null
+}
 
 /** Whose queue this tab works on. Set at sign-in, before the queue is read. */
 export function setPhotoOwner(userId: string) { owner = userId }
@@ -172,7 +179,10 @@ async function withDatabase<T>(run: (db: IDBDatabase) => Promise<T>, fallback: (
 }
 
 export async function putPhoto(record: PhotoRecord): Promise<void> {
-  const value = copy({ ...record, owner: owner || record.owner, key: keyOf(record.orgId, record.id) })
+  // The record's own owner wins: an upload still running when another person
+  // signs in must stay in the first person's queue.
+  const who = record.owner ?? owner
+  const value = copy({ ...record, owner: who || undefined, key: keyOf(record.orgId, record.id, who) })
   await withDatabase((db) => new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).put(value)
@@ -197,8 +207,8 @@ export async function listPhotos(orgId: string): Promise<PhotoRecord[]> {
   }), () => [...memory.values()].filter(mine).map(copy))
 }
 
-export async function deletePhoto(orgId: string, id: string): Promise<void> {
-  const key = keyOf(orgId, id)
+export async function deletePhoto(orgId: string, id: string, who?: string): Promise<void> {
+  const key = keyOf(orgId, id, who ?? owner)
   await withDatabase((db) => new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).delete(key)

@@ -929,12 +929,10 @@ export class Sync {
 
     // Every table has been merged: local copies are server copies again.
     delete this.meta.refresh
-    // A job refused before this run began that this pull did not bring back
-    // is no longer this tech's (the office reassigned it). Nothing is left for
-    // the tech to do, so the mark must not hold the chip up for good.
-    for (const [id, mark] of Object.entries(this.meta.refusedJobs ?? {})) {
-      if (mark.at < this.loopStartedAt &&!this.s.jobs.some((j) => j.id === id)) delete this.meta.refusedJobs![id]
-    }
+    // A refused-job mark is NOT cleared here. A tech never gets back a job they
+    // can't see, so an absent job says nothing: clearing on the next run would
+    // flip the chip to "All synced" while the job is still refused (#204). It
+    // clears when the job comes back (pruneRefused) or on Dismiss.
 
     if (first) {
       // Brand-new company with nothing in it: owner/admin starts from the

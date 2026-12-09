@@ -318,7 +318,7 @@ async function pump(): Promise<void> {
         const forget = async (storedPath?: string) => {
           if (!writable()) return
           try {
-            await deletePhoto(orgId, record.id)
+            await deletePhoto(orgId, record.id, record.owner)
           } catch {
             // Already gone.
           }
