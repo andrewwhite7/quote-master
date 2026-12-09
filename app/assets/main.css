@@ -12,6 +12,10 @@
   --tabbar: 64px;
   /* Sync chip height while it is showing. 0 when hidden (useBarHeight). */
   --syncchip-h: 0px;
+  /* Desktop sidebar. --sidebar-w is the open width, or 0px when it is collapsed.
+     The head script and the layout set --sidebar-w; everything else reads it. */
+  --sidebar-open-w: 248px;
+  --sidebar-w: var(--sidebar-open-w);
   /* Sticky top bars pad for the notch. While the update banner is up it
      takes that inset itself, and html.update-shown clears this so the bar
      underneath doesn't leave a second gap. */
@@ -67,6 +71,35 @@ body {
   display: flex; align-items: center; gap: var(--space-2);
 }
 .topbar h1 { font-size: var(--qm-text-lg); text-align: left; padding-left: var(--space-1); font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Collapsed desktop sidebar: the menu button is fixed at the top left, so a
+   sticky top bar must sit below it instead of sliding underneath. */
+@media (min-width: 1024px) {
+  /* The update banner is in normal flow above the shell, so .main does not
+     add --update-h (that would leave a second gap). The collapsed menu button
+     is fixed and does not reserve a band. Nav links are hidden; the button stays. */
+  html[data-sidebar="collapsed"] .sidebar {
+    width: 0; padding: 0; border-width: 0; overflow: visible; pointer-events: none;
+  }
+  html[data-sidebar="collapsed"] .sb-nav,
+  html[data-sidebar="collapsed"] .sb-foot,
+  html[data-sidebar="collapsed"] .sb-mark,
+  html[data-sidebar="collapsed"] .sb-name { visibility: hidden; }
+  html[data-sidebar="collapsed"] .sb-toggle {
+    position: fixed; z-index: 26; pointer-events: auto;
+    top: calc(var(--safe-top) + var(--update-h, 0px) + 8px); left: 12px;
+  }
+  html[data-sidebar="collapsed"] .topbar { padding-left: 60px; }
+  /* The fixed button sits at about x 12–56. Pages with no top bar need the inset. */
+  html[data-sidebar="collapsed"] .page { padding-left: 64px; }
+  html.sidebar-ready .main,
+  html.sidebar-ready .sidebar { transition: margin-left .18s ease, width .18s ease; }
+  html.sidebar-ready .money-bar { transition: left .18s ease; }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: reduce) {
+  html.sidebar-ready .main,
+  html.sidebar-ready .sidebar,
+  html.sidebar-ready .money-bar { transition: none; }
+}
 .topbar .side { min-width: 72px; display: flex; gap: 4px; }
 .topbar .side.end { justify-content: flex-end; }
 .large-title { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.025em; margin: 8px 4px 14px; }
@@ -207,5 +240,6 @@ html.dark .pills button.on::before { content: "\2713\00a0"; }
 
 @media print {
   .no-print { display: none !important; }
+  html[data-sidebar="collapsed"] .page { padding-left: var(--space-4); }
   body { background: var(--color-surface); }
 }

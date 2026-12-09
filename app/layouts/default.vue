@@ -6,13 +6,45 @@
 // phone / iPad-portrait stack (own top bar, back button, no tab bar). Other
 // detail screens (a quote…) still use no layout.
 import { navItems } from '~/utils/nav'
+import { homeLabel } from '~/utils/homeLabel'
 import { companyLabel, QA_SANDBOX_LABEL } from '~/utils/companyLabel'
 
 const route = useRoute()
 const { can, session } = useSession()
 const { state } = useStore()
 
-const items = computed(() => navItems(can))
+// Same screen for every role. Techs see it as My Day in the tab bar and the sidebar.
+const title = computed(() => homeLabel(session.member?.role))
+const items = computed(() => navItems(can, title.value))
+
+// Collapsed state is per device. The head script in nuxt.config sets
+// data-sidebar and --sidebar-w before first paint; this reads the same key
+// so the first Vue render matches. The open width is --sidebar-open-w.
+const SIDEBAR_KEY = 'sf-sidebar'
+const collapsed = ref(false)
+
+function readCollapsed() {
+  try { return localStorage.getItem(SIDEBAR_KEY) === 'collapsed' } catch { return false }
+}
+
+function applySidebar(next: boolean, persist: boolean) {
+  collapsed.value = next
+  if (!import.meta.client) return
+  const root = document.documentElement
+  root.dataset.sidebar = next ? 'collapsed' : 'open'
+  root.style.setProperty('--sidebar-w', next ? '0px' : 'var(--sidebar-open-w)')
+  if (!persist) return
+  try { localStorage.setItem(SIDEBAR_KEY, next ? 'collapsed' : 'open') } catch { /* private mode */ }
+}
+
+if (import.meta.client) applySidebar(readCollapsed(), false)
+
+function toggleSidebar() {
+  applySidebar(!collapsed.value, true)
+}
+
+onMounted(() => document.documentElement.classList.add('sidebar-ready'))
+onUnmounted(() => document.documentElement.classList.remove('sidebar-ready'))
 const tabs = computed(() => items.value.filter((i) => i.tab))
 const showCompactTabs = computed(() => route.meta.compactTabs !== false)
 const isOn = (i: { match: (p: string) => boolean }) => i.match(route.path)
@@ -23,12 +55,22 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 
 <template>
   <div class="shell">
-    <aside class="sidebar no-print" aria-label="Main menu">
+    <aside id="app-sidebar" class="sidebar no-print" aria-label="Main menu">
       <div class="sb-head">
         <span class="sb-mark" aria-hidden="true">{{ company.slice(0, 1).toUpperCase() || 'S' }}</span>
         <strong class="sb-name" :class="{ full: company === QA_SANDBOX_LABEL }">{{ company }}</strong>
+        <button
+          type="button"
+          class="sb-toggle no-print"
+          :aria-expanded="!collapsed"
+          aria-controls="app-sidebar"
+          :aria-label="collapsed ? 'Show sidebar' : 'Hide sidebar'"
+          @click="toggleSidebar"
+        >
+          <UIcon :name="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'" class="size-5" />
+        </button>
       </div>
-      <nav class="sb-nav">
+      <nav class="sb-nav" :inert="collapsed">
         <NuxtLink
           v-for="i in items.filter((x) => x.side)" :key="i.to" :to="i.to"
           class="sb-item" :class="{ on: isOn(i) }" :aria-current="isOn(i) ? 'page' : undefined"
@@ -37,7 +79,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
           <span>{{ i.label }}</span>
         </NuxtLink>
       </nav>
-      <div class="sb-foot"><UIcon name="i-lucide-footprints" class="size-4" /> SquatchFlow</div>
+      <div class="sb-foot" :inert="collapsed"><UIcon name="i-lucide-footprints" class="size-4" /> SquatchFlow</div>
     </aside>
 
     <div class="main">
@@ -73,20 +115,34 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 .tab.on { color: var(--ui-primary); }
 
 .tabbar.compact-off { display: none; }
+.sb-toggle { display: none; }
 .sidebar { display: none; }
 @media (min-width: 1024px) {
   .tabbar { display: none; }
   .shell { --tabbar: 0px; }
+  .sb-toggle {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 44px;
+    width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
+    border: 1px solid var(--line); border-radius: var(--qm-radius-md);
+    background: var(--color-surface); color: var(--ink-2);
+  }
+  .sb-toggle:hover { background: var(--bg); }
+  .sb-toggle:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
   .sidebar {
-    display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25; width: 248px;
-    padding: calc(var(--safe-top) + 16px) 12px calc(var(--safe-bottom) + 16px);
+    display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25;
+    width: var(--sidebar-w, var(--sidebar-open-w)); overflow: hidden;
+    /* Fixed under the update banner (z-index 40). Padding, not .main, clears it. */
+    padding: calc(var(--safe-top) + var(--update-h, 0px) + 16px) 12px calc(var(--safe-bottom) + 16px);
     background: var(--color-surface); border-right: 1px solid var(--line);
   }
-  .main { margin-left: 248px; }
+  .main { margin-left: var(--sidebar-w, var(--sidebar-open-w)); min-width: 0; }
+}
+@media print {
+  .main { margin-left: 0 !important; padding-top: 0 !important; }
 }
 .sb-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; min-width: 0; }
 .sb-mark { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--ui-primary); color: var(--ui-bg); font-weight: 700; }
-.sb-name { font-size: var(--text-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-name { flex: 1; min-width: 0; font-size: var(--text-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-name.full { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.25; }
 .sb-nav { display: grid; gap: 2px; }
 .sb-item {

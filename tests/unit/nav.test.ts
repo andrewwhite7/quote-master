@@ -14,4 +14,10 @@ describe('invoice navigation', () => {
   it('hides invoices from tech navigation', () => {
     expect(navItems({ manage: false, revenue: false }).some((item) => item.to === '/invoices')).toBe(false)
   })
+
+  it('calls the home item My Day for a tech and Today for the office', () => {
+    expect(navItems({ manage: false, revenue: false }, 'My Day').find((item) => item.to === '/')?.label).toBe('My Day')
+    expect(navItems({ manage: true, revenue: true }).find((item) => item.to === '/')?.label).toBe('Today')
+    expect(navItems({ manage: true, revenue: true }, 'Today').find((item) => item.to === '/')?.tab).toBe(true)
+  })
 })

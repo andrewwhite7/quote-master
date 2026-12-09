@@ -9,6 +9,7 @@ import { navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
 import { callUrl } from '~/utils/phone'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
+import { homeLabel } from '~/utils/homeLabel'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 
 const { state, confirmed } = useStore()
@@ -32,7 +33,9 @@ const today = dayKey()
 // My Day (#148): techs see only jobs assigned to them, matched by user id,
 // never by name. Unassigned jobs stay off this screen. Owners and admins see
 // everyone by default and can switch to "Mine".
+// Which jobs a tech sees follows the role, not the label. The label is text only.
 const isTech = computed(() => session.member?.role === 'tech')
+const pageTitle = computed(() => homeLabel(session.member?.role))
 // The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
 const showMine = ref(route.query.mine === '1')
 watch(showMine, (on) => router.replace({ query: { ...route.query, mine: on ? '1' : undefined } }))
@@ -90,7 +93,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
     <header class="head">
       <div class="head-text">
         <p class="date">{{ dateLine }}</p>
-        <h1 class="large-title">Today</h1>
+        <h1 class="large-title">{{ pageTitle }}</h1>
         <p class="hello">{{ greeting }}</p>
       </div>
     </header>
@@ -113,15 +116,19 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
       <span class="grow"><strong>All done for today</strong><span class="done-sub">Nice work. Every job on your list is finished.</span></span>
     </div>
 
-    <section class="hero" :class="{ compact: isTech }" data-testid="today-hero" aria-labelledby="hero-label" :aria-busy="!confirmed">
+    <section
+      class="hero" :class="{ compact: isTech }" data-testid="today-hero" :aria-busy="!confirmed"
+      :aria-labelledby="confirmed && hero.showCount ? 'hero-label' : undefined"
+      :aria-label="confirmed && hero.showCount ? undefined : (confirmed ? hero.label : 'Checking what’s saved on this device')"
+    >
       <template v-if="confirmed">
-        <p id="hero-label" class="hero-k">{{ hero.showCount ? hero.label : 'Today' }}</p>
+        <!-- The h1 already names the screen. The empty day shows All clear, not the title again. -->
+        <p v-if="hero.showCount" id="hero-label" class="hero-k">{{ hero.label }}</p>
         <p v-if="hero.showCount" class="hero-n tabular" data-testid="today-hero-value">{{ hero.value }}</p>
         <p v-else class="hero-n hero-word" data-testid="today-hero-value">{{ hero.label }}</p>
         <p class="hero-d">{{ hero.detail }}</p>
       </template>
       <template v-else>
-        <p id="hero-label" class="hero-k">Today</p>
         <span class="hero-skel" data-testid="today-hero-pending" aria-hidden="true"></span>
         <p class="hero-d">Checking what’s saved on this device</p>
       </template>
@@ -212,6 +219,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 </template>
 
 <style scoped>
+.today-page { min-width: 0; }
 .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 8px; }
 .head-text { min-width: 0; }
 .date { margin: 8px 4px 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-3); }
@@ -238,9 +246,9 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 }
 @keyframes hero-pulse { 50% { opacity: .45; } }
 
-.quick { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 18px; }
+.quick { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 18px; min-width: 0; max-width: 100%; }
 .qact {
-  flex: 1 1 72px; max-width: 96px; min-width: 72px; min-height: 48px;
+  flex: 1 1 72px; max-width: 96px; min-width: min(72px, 100%); min-height: 48px;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   color: var(--ink-2); font-size: 14px; font-weight: 600; line-height: 1.2; text-align: center;
   -webkit-tap-highlight-color: transparent;
@@ -250,7 +258,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
   background: var(--navy-soft); color: var(--ui-primary);
   transition: filter .12s, transform .12s;
 }
-.qlabel { display: block; max-width: 100%; }
+.qlabel { display: block; max-width: 100%; overflow-wrap: anywhere; }
 .qact:active .qball { filter: brightness(.88); transform: scale(.97); }
 .qact:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; border-radius: 12px; }
 @media (hover: hover) { .qact:hover .qball { filter: brightness(.94); } }
@@ -259,13 +267,20 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
   .qact:active .qball, .acard-btn:active { transform: none; }
 }
 
-.cards { display: grid; gap: 10px; margin-bottom: 18px; }
+/* The row layout follows the card's own width, not the window. A 1024px
+   iPad with the sidebar open only has ~750px of page, and a viewport
+   min-width of 768px was putting the button beside a sentence that then
+   spilled past the screen. */
+.cards { display: grid; gap: 10px; margin-bottom: 18px; min-width: 0; max-width: 100%; container-type: inline-size; }
 .acard {
-  display: flex; flex-direction: column; align-items: stretch; gap: 12px;
+  display: flex; flex-flow: column nowrap; align-items: stretch; gap: 12px;
+  min-width: 0; max-width: 100%;
   padding: 14px 16px; border-radius: var(--qm-radius-lg);
   background: var(--color-surface); border: 1px solid var(--line);
 }
-.acard-copy { display: grid; gap: 2px; min-width: 0; }
+/* Basis is auto while stacked. 12rem is a width, and on a column it becomes a min-height. */
+.acard-copy { display: grid; gap: 2px; min-width: 0; flex: 0 1 auto; }
+.acard-copy strong, .acard-d { min-width: 0; overflow-wrap: anywhere; }
 .acard-copy strong { font-size: var(--qm-text-lg); }
 .acard-d { color: var(--ink-2); font-size: var(--qm-text-sm); font-weight: 500; }
 .acard-btn {
@@ -278,21 +293,27 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 .acard-btn:active { filter: brightness(.82); transform: scale(.97); }
 .acard-btn.alt:active { filter: brightness(.9); }
 .acard-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
-@media (min-width: 768px) {
-  .acard { flex-direction: row; align-items: center; }
-  .acard-copy { flex: 1; }
-  .acard-btn { flex: 0 0 auto; min-width: 140px; }
+@container (min-width: 40rem) {
+  .acard { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .acard-copy { flex: 1 1 12rem; }
+  .acard-btn { flex: 0 1 auto; min-width: 140px; max-width: 100%; }
 }
 
-section { margin-bottom: 22px; }
-.sec-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 4px 8px; }
-.sec-head h2 { font-size: var(--qm-text-xl); font-weight: 700; display: flex; align-items: center; gap: 8px; }
+section { display: flex; flex-direction: column; align-items: stretch; min-width: 0; margin-bottom: 22px; }
+.sec-head {
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; min-width: 0; min-height: 48px; margin: 0 0 8px;
+}
+.sec-head h2 { min-width: 0; margin: 0; font-size: var(--qm-text-xl); font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .count { background: var(--navy-soft); color: var(--ui-primary); border-radius: var(--radius-full); padding: 1px 9px; font-size: var(--qm-text-sm); font-weight: 700; }
-.sec-link { color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 48px; display: inline-flex; align-items: center; }
+.sec-link { flex: 0 0 auto; white-space: nowrap; color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 48px; display: inline-flex; align-items: center; }
 .sec-link.solo { margin: 0 4px; }
 
-.seg { display: flex; gap: 4px; padding: 3px; margin-bottom: 10px; border-radius: var(--qm-radius-lg); background: var(--navy-soft); }
-.seg button { flex: 1; min-height: 48px; border-radius: var(--qm-radius-lg); font-weight: 600; color: var(--ink-2); }
+.seg {
+  display: flex; flex-flow: row nowrap; align-items: stretch; width: 100%; min-width: 0; box-sizing: border-box;
+  gap: 4px; padding: 3px; margin-bottom: 10px; border-radius: var(--qm-radius-lg); background: var(--navy-soft);
+}
+.seg button { flex: 1 1 0; min-width: 0; height: 48px; min-height: 48px; margin: 0; border-radius: var(--qm-radius-lg); font-weight: 600; color: var(--ink-2); }
 .seg button.on { background: var(--color-surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 .next { margin-bottom: 12px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 2px solid var(--ui-primary); overflow: hidden; }
 .next-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 14px 16px 10px; }
@@ -315,11 +336,12 @@ section { margin-bottom: 22px; }
 
 .trail { display: grid; justify-items: end; gap: 4px; flex: 0 0 auto; }
 .amt { font-weight: 700; font-size: 15px; }
-.none { gap: 10px; color: var(--ink-3); }
+.none { flex-wrap: nowrap; align-items: center; width: 100%; gap: 10px; color: var(--ink-3); }
 .none .grow { flex: 1; min-width: 0; }
-.none-link { color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 48px; display: inline-flex; align-items: center; }
+.none-link { flex: 0 0 auto; color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 48px; display: inline-flex; align-items: center; }
 
-.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.list { min-width: 0; max-width: 100%; }
 @media (max-width: 560px) { .tiles { grid-template-columns: 1fr; } }
 .tile {
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;

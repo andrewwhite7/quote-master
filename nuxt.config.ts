@@ -26,6 +26,13 @@ export default defineNuxtConfig({
         { rel: 'icon', type: 'image/svg+xml', href: '/icon.svg' },
         { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
       ],
+      // Read the sidebar choice before first paint so a collapsed menu does
+      // not flash open. The layout writes the same key (sf-sidebar).
+      script: [{
+        key: 'sf-sidebar',
+        tagPriority: 'critical',
+        innerHTML: `(function(){try{var c=localStorage.getItem('sf-sidebar')==='collapsed';var d=document.documentElement;d.dataset.sidebar=c?'collapsed':'open';d.style.setProperty('--sidebar-w',c?'0px':'var(--sidebar-open-w)')}catch(e){}})();`,
+      }],
     },
   },
 
