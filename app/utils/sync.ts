@@ -1379,8 +1379,11 @@ export class Sync {
 
   /**
    * A tech write the server refused. An existing record keeps the office
-   * copy plus any claim the tech just wrote (visit and outcome stripped,
-   * so they upload next). A new record is dropped and not rebuilt until
+   * copy plus any claim the tech just wrote, without the visit link and
+   * resolution fields a tech may not set. That claim uploads on the next run.
+   * If there is no such claim, the office copy is marked synced now. If the
+   * office copy cannot be fetched, the record stays unsynced and the next
+   * run tries again. A new record is dropped and not rebuilt until
    * the job changes. The rest of the warranties table is not re-downloaded.
    */
   private async holdRefusedWarranty(id: string) {
@@ -1404,11 +1407,12 @@ export class Sync {
         this.tellExistingRefusal(id, extra.map((c) => c.note))
         return
       }
-      // The row exists on the server but this refresh missed it. Don't drop
-      // it, and don't rebuild it as a new record. Don't mark the refused copy
-      // as synced either: it would look saved on this device. Leave it
-      // unsynced and download the table again so the office copy replaces it.
-      delete this.meta.lastPull.warranties
+      // The office row could not be fetched (offline, or a gate change).
+      // Don't drop the record, and don't mark the refused copy as synced: it
+      // would look saved on this device. Leave it unsynced. The next run
+      // uploads it, the server refuses it again, and the one-row pull is
+      // tried again. lastPull stays as it is, so a failed fetch does not make
+      // every run download the whole warranties table.
       this.tellExistingRefusal(id, [])
       return
     }

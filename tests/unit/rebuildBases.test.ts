@@ -106,7 +106,7 @@ describe('rebuildBases', () => {
 })
 
 describe('refused warranty with no office copy', () => {
-  it('is not marked synced and the warranties table is downloaded again', async () => {
+  it('is not marked synced and the warranties table is not downloaded again', async () => {
     const w = { id: 'w1', jobId: 'j1', claims: [{ id: 'c1', note: 'late' }] }
     const state = emptyState([])
     ;(state as unknown as { warranties: unknown[] }).warranties = [w]
@@ -120,7 +120,7 @@ describe('refused warranty with no office copy', () => {
     vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue(undefined)
     await inner.holdRefusedWarranty('w1')
     expect(inner.meta.synced.warranties.w1).toBe('old')
-    expect(inner.meta.lastPull.warranties).toBeUndefined()
+    expect(inner.meta.lastPull.warranties).toBe('x')
     expect(notices).toHaveLength(1)
   })
 })
