@@ -16,6 +16,7 @@ import { money } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
 import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, startingOptionId, type DepositFact } from '~/utils/estimatePresent'
+import { callUrl } from '~/utils/phone'
 
 export interface ApprovePayload {
   optionId: string
@@ -150,7 +151,7 @@ const issued = computed(() => {
 })
 /** No logo: the business's initials on the same tile. */
 const initials = computed(() => (q.value.b.businessName || '').split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '★')
-const tel = computed(() => 'tel:' + q.value.b.phone.replace(/[^\d+]/g, ''))
+const tel = computed(() => callUrl(q.value.b.phone))
 const updateHref = computed(() => {
   const subject = `Please update quote #${q.value.n}`
   return q.value.b.email

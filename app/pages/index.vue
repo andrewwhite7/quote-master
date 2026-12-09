@@ -1,35 +1,68 @@
 <script setup lang="ts">
-// Today: the daily home (docs/DESIGN-SYSTEM.md §5). What's on today, what
-// needs attention, and (owners/admins) the money.
+// Today: the daily home (docs/DESIGN-SYSTEM.md §5) and the command center (#136).
+// One headline number, round quick actions, then attention cards that only
+// appear when something needs a decision. My Day (#148) stays the tech mode:
+// own assigned jobs only, matched by user id, Next up with Navigate and Call.
 import { money } from '~/utils/helpers'
-import { dayKey, jobTotal, showJobStatus } from '~/utils/jobs'
-import { callUrl, navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
+import { dayKey, jobTotal } from '~/utils/jobs'
+import { navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
+import { callUrl } from '~/utils/phone'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
+import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 
 const { state, confirmed } = useStore()
 const { can, session } = useSession()
+const route = useRoute()
+const router = useRouter()
+
+const quotes = computed(() => Array.isArray(state.quotes) ? state.quotes : [])
+const jobs = computed(() => Array.isArray(state.jobs) ? state.jobs : [])
+const moneyInvoices = computed(() => invoicesForMoney(state.invoices))
 
 // Money comes from paid invoices only (not approved quotes): every payment
 // recorded this month (local time), summed. Recomputed from the data each
 // time, so a second payment always moves it.
 const stats = computed(() => ({
-  waiting: state.quotes.filter((q) => q.status === 'sent').length,
-  paid: paidInMonth(state.invoices),
-  unpaid: unpaidTotals(state.invoices),
+  waiting: waitingQuotes(quotes.value),
+  paid: paidInMonth(moneyInvoices.value),
+  unpaid: unpaidTotals(moneyInvoices.value),
 }))
 const today = dayKey()
-// My Day (#148): techs only ever see their own jobs; owners/admins see everyone
-// by default and can switch to "Mine". Matched by user id, never by name.
+// My Day (#148): techs see only jobs assigned to them, matched by user id,
+// never by name. Unassigned jobs stay off this screen. Owners and admins see
+// everyone by default and can switch to "Mine".
 const isTech = computed(() => session.member?.role === 'tech')
-const showMine = ref(false)
+// The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
+const showMine = ref(route.query.mine === '1')
+watch(showMine, (on) => router.replace({ query: { ...route.query, mine: on ? '1' : undefined } }))
 const mineOnly = computed(() => isTech.value || showMine.value)
-const todaysJobs = computed(() => todaysJobsFor(state.jobs, today, { mineOnly: mineOnly.value, userId: session.member?.userId }))
+const todaysJobs = computed(() => todaysJobsFor(jobs.value, today, {
+  mineOnly: mineOnly.value,
+  userId: session.member?.userId,
+}))
+const officeToday = computed(() => todaysJobsFor(jobs.value, today, { mineOnly: false }))
 const nextUp = computed(() => (mineOnly.value ? nextUpJob(todaysJobs.value) : undefined))
-// Everything assigned to this person today is finished (not the same as "no jobs").
+// Everything on this list today is finished (not the same as "no jobs").
 const allDone = computed(() => mineOnly.value && todaysJobs.value.length > 0 && !nextUp.value)
 const restJobs = computed(() => todaysJobs.value.filter((j) => j.id !== nextUp.value?.id))
-const unscheduledJobs = computed(() => state.jobs.filter((j) => !j.scheduledDate && !['paid', 'cancelled'].includes(j.status)))
+const unscheduled = computed(() => unscheduledJobs(jobs.value))
+const hero = computed(() => todayHero({
+  revenue: can.revenue,
+  waiting: stats.value.waiting,
+  jobsToday: isTech.value ? todaysJobs.value.length : officeToday.value.length,
+  nextWindow: nextUp.value?.arrivalWindow,
+}))
+const actions = computed(() => quickActions({
+  manage: can.manage,
+  revenue: can.revenue,
+  unpaidIds: payableInvoices(state.invoices).map((i) => i.id),
+}))
+const cards = computed(() => attentionCards({
+  office: !isTech.value,
+  unscheduled: unscheduled.value.length,
+  waiting: stats.value.waiting,
+}))
 
 const now = new Date()
 const dateLine = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
@@ -40,6 +73,16 @@ const greeting = computed(() => {
   return first ? `${part}, ${first}` : part
 })
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const customerName = (j: { customer?: { name?: string } }) => j.customer?.name || 'No name'
+/** Price only when the job actually has a line-item list. A missing list is not $0. */
+const rowTotal = (j: { items?: unknown }) => Array.isArray(j.items)
+  ? jobTotal({ items: j.items.filter((i) => !!i && typeof i === 'object') })
+  : null
+const badgeFor = (j: { status?: string, scheduledDate?: string }) => {
+  if (!j?.status || j.status === 'scheduled') return undefined
+  return jobStatus(j as Parameters<typeof jobStatus>[0])
+}
+const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOnly.value ? 'No jobs assigned to you today' : 'No jobs scheduled today.')
 </script>
 
 <template>
@@ -50,20 +93,56 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
         <h1 class="large-title">Today</h1>
         <p class="hello">{{ greeting }}</p>
       </div>
-      <div class="actions">
-        <UButton to="/quotes?new=1" size="xl" icon="i-lucide-file-plus" class="act">New quote</UButton>
-        <UButton to="/jobs/new" size="xl" color="neutral" variant="outline" icon="i-lucide-calendar-plus" class="act">New job</UButton>
-      </div>
     </header>
 
-    <NuxtLink v-if="unscheduledJobs.length && !isTech" to="/jobs#unscheduled" class="attention" role="status">
-      <span class="att-ico"><UIcon name="i-lucide-calendar-x" class="size-5" /></span>
-      <span class="grow">
-        <strong>{{ unscheduledJobs.length }} job{{ unscheduledJobs.length === 1 ? '' : 's' }} need{{ unscheduledJobs.length === 1 ? 's' : '' }} scheduling</strong>
-        <span class="att-sub">Add a date and assignee so the work doesn’t fall through the cracks.</span>
-      </span>
-      <UIcon name="i-lucide-chevron-right" class="size-5 chev" />
-    </NuxtLink>
+    <!-- Techs: Next up is the first thing under the title, so it is on screen at 375 without scrolling. -->
+    <div v-if="isTech && nextUp" class="next" data-testid="next-up">
+      <NuxtLink :to="`/jobs/${nextUp.id}`" class="next-main">
+        <span class="next-k">Next up<template v-if="nextUp.status === 'in_progress'"> · In progress</template></span>
+        <strong class="next-name">{{ customerName(nextUp) }}</strong>
+        <span class="next-when">{{ nextUp.arrivalWindow || 'Any time' }}</span>
+        <span v-if="nextUp.serviceAddress" class="next-addr">{{ nextUp.serviceAddress }}</span>
+      </NuxtLink>
+      <div v-if="navigateUrl(nextUp.serviceAddress) || callUrl(nextUp.customer?.phone || '')" class="next-acts">
+        <a v-if="navigateUrl(nextUp.serviceAddress)" :href="navigateUrl(nextUp.serviceAddress)" target="_blank" rel="noopener" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
+        <a v-if="callUrl(nextUp.customer?.phone || '')" :href="callUrl(nextUp.customer?.phone || '')" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+      </div>
+    </div>
+    <div v-if="isTech && allDone" class="done" data-testid="all-done" role="status">
+      <UIcon name="i-lucide-circle-check-big" class="size-6" />
+      <span class="grow"><strong>All done for today</strong><span class="done-sub">Nice work. Every job on your list is finished.</span></span>
+    </div>
+
+    <section class="hero" :class="{ compact: isTech }" data-testid="today-hero" aria-labelledby="hero-label" :aria-busy="!confirmed">
+      <template v-if="confirmed">
+        <p id="hero-label" class="hero-k">{{ hero.showCount ? hero.label : 'Today' }}</p>
+        <p v-if="hero.showCount" class="hero-n tabular" data-testid="today-hero-value">{{ hero.value }}</p>
+        <p v-else class="hero-n hero-word" data-testid="today-hero-value">{{ hero.label }}</p>
+        <p class="hero-d">{{ hero.detail }}</p>
+      </template>
+      <template v-else>
+        <p id="hero-label" class="hero-k">Today</p>
+        <span class="hero-skel" data-testid="today-hero-pending" aria-hidden="true"></span>
+        <p class="hero-d">Checking what’s saved on this device</p>
+      </template>
+    </section>
+
+    <nav class="quick" data-testid="quick-actions" aria-label="Quick actions">
+      <NuxtLink v-for="a in actions" :key="a.id" :to="a.to" class="qact" :data-testid="`quick-${a.id}`">
+        <span class="qball"><UIcon :name="a.icon" class="size-6" /></span>
+        <span class="qlabel">{{ a.label }}</span>
+      </NuxtLink>
+    </nav>
+
+    <section v-if="cards.length" class="cards" data-testid="attention-cards" aria-label="Needs attention">
+      <article v-for="(c, i) in cards" :key="c.id" class="acard" :data-testid="`attention-${c.id}`">
+        <span class="acard-copy">
+          <strong>{{ c.title }}</strong>
+          <span class="acard-d">{{ c.detail }}</span>
+        </span>
+        <NuxtLink :to="c.to" class="acard-btn" :class="{ alt: i > 0 }">{{ c.action }}</NuxtLink>
+      </article>
+    </section>
 
     <section aria-labelledby="sched-h">
       <div class="sec-head">
@@ -74,19 +153,19 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
         <button type="button" :aria-pressed="!showMine" :class="{ on: !showMine }" @click="showMine = false">Everyone</button>
         <button type="button" :aria-pressed="showMine" :class="{ on: showMine }" @click="showMine = true">Mine</button>
       </div>
-      <div v-if="nextUp" class="next" data-testid="next-up">
+      <div v-if="!isTech && nextUp" class="next" data-testid="next-up">
         <NuxtLink :to="`/jobs/${nextUp.id}`" class="next-main">
           <span class="next-k">Next up<template v-if="nextUp.status === 'in_progress'"> · In progress</template></span>
-          <strong class="next-name">{{ nextUp.customer.name || 'No name' }}</strong>
+          <strong class="next-name">{{ customerName(nextUp) }}</strong>
           <span class="next-when">{{ nextUp.arrivalWindow || 'Any time' }}</span>
           <span v-if="nextUp.serviceAddress" class="next-addr">{{ nextUp.serviceAddress }}</span>
         </NuxtLink>
-        <div v-if="navigateUrl(nextUp.serviceAddress) || callUrl(nextUp.customer.phone)" class="next-acts">
-          <a v-if="navigateUrl(nextUp.serviceAddress)" :href="navigateUrl(nextUp.serviceAddress)" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
-          <a v-if="callUrl(nextUp.customer.phone)" :href="callUrl(nextUp.customer.phone)" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+        <div v-if="navigateUrl(nextUp.serviceAddress) || callUrl(nextUp.customer?.phone || '')" class="next-acts">
+          <a v-if="navigateUrl(nextUp.serviceAddress)" :href="navigateUrl(nextUp.serviceAddress)" target="_blank" rel="noopener" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
+          <a v-if="callUrl(nextUp.customer?.phone || '')" :href="callUrl(nextUp.customer?.phone || '')" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
         </div>
       </div>
-      <div v-if="allDone" class="done" data-testid="all-done" role="status">
+      <div v-if="!isTech && allDone" class="done" data-testid="all-done" role="status">
         <UIcon name="i-lucide-circle-check-big" class="size-6" />
         <span class="grow"><strong>All done for today</strong><span class="done-sub">Nice work. Every job on your list is finished.</span></span>
       </div>
@@ -94,18 +173,18 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
         <NuxtLink v-for="j in (nextUp ? restJobs : todaysJobs)" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
           <JobTime :window="j.arrivalWindow" />
           <span class="grow">
-            <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
+            <strong class="ellipsis" style="display:block">{{ customerName(j) }}</strong>
             <span class="sub" style="display:block">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</span>
           </span>
           <span class="trail">
-            <span v-if="can.revenue" class="tabular amt">{{ money(jobTotal(j)) }}</span>
-            <StatusBadge v-if="showJobStatus(j)" :status="jobStatus(j)" />
+            <span v-if="can.revenue && rowTotal(j) != null" class="tabular amt">{{ money(rowTotal(j) ?? 0) }}</span>
+            <StatusBadge v-if="badgeFor(j)" :status="badgeFor(j)!" />
           </span>
         </NuxtLink>
         <div v-if="!todaysJobs.length" class="list-row none" data-testid="no-jobs">
           <UIcon name="i-lucide-sun" class="size-5" />
-          <span class="grow">{{ mineOnly ? 'No jobs assigned to you today' : 'No jobs scheduled today.' }}</span>
-          <NuxtLink v-if="unscheduledJobs.length && !isTech" to="/jobs#unscheduled" class="none-link">See unscheduled ›</NuxtLink>
+          <span class="grow">{{ emptyCopy }}</span>
+          <NuxtLink v-if="unscheduled.length && !isTech" to="/jobs#unscheduled" class="none-link">See unscheduled ›</NuxtLink>
         </div>
       </div>
     </section>
@@ -116,11 +195,6 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
         <NuxtLink to="/quotes" class="sec-link">All quotes ›</NuxtLink>
       </div>
       <div class="tiles">
-        <NuxtLink to="/quotes?status=sent" class="tile">
-          <span class="t-ico info"><UIcon name="i-lucide-send" class="size-5" /></span>
-          <span class="t-n tabular">{{ confirmed ? stats.waiting : '…' }}</span>
-          <span class="t-l">Waiting on customer</span>
-        </NuxtLink>
         <NuxtLink to="/jobs" class="tile">
           <span class="t-ico good"><UIcon name="i-lucide-banknote" class="size-5" /></span>
           <span class="t-n tabular" data-testid="paid-this-month">{{ confirmed ? money(stats.paid.total) : '…' }}</span>
@@ -138,32 +212,87 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 </template>
 
 <style scoped>
-.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 8px; }
 .head-text { min-width: 0; }
 .date { margin: 8px 4px 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-3); }
 .head .large-title { margin: 0 4px; }
 .hello { margin: 2px 4px 0; color: var(--ink-2); font-weight: 500; }
-.actions { display: flex; gap: 10px; }
-@media (max-width: 560px) { .actions { width: 100%; } .act { flex: 1; justify-content: center; } }
 
-.attention {
-  display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 18px; border-radius: var(--qm-radius-lg);
-  background: var(--color-warning-container); color: var(--color-on-warning-container); border: 1px solid var(--color-warning-outline);
+.hero { margin: 4px 4px 16px; }
+.hero-k { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-3); }
+/* 56px / 700 is the hero step in DESIGN-SYSTEM 4.3. Three tabular digits fit in the 375px page. */
+.hero-n {
+  margin: 2px 0 0; font-size: 56px; line-height: 1; font-weight: 700;
+  letter-spacing: -.03em; color: var(--ink); max-width: 100%;
 }
-.att-ico { flex: 0 0 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--color-surface); color: var(--color-warning); }
-.attention .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.att-sub { font-size: var(--qm-text-sm); font-weight: 500; }
-.chev { flex: 0 0 auto; opacity: .7; }
+.hero-word { font-size: 40px; letter-spacing: -.03em; }
+.hero.compact .hero-n { font-size: 34px; }
+.hero-d { margin: 6px 0 0; color: var(--ink-2); font-weight: 500; }
+.hero-skel {
+  display: block; width: 88px; height: 56px; margin-top: 6px; border-radius: var(--qm-radius-md);
+  background: var(--navy-soft);
+}
+.hero.compact .hero-skel { width: 72px; height: 34px; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-skel { animation: hero-pulse 1.2s ease-in-out infinite; }
+}
+@keyframes hero-pulse { 50% { opacity: .45; } }
+
+.quick { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 18px; }
+.qact {
+  flex: 1 1 72px; max-width: 96px; min-width: 72px; min-height: 48px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  color: var(--ink-2); font-size: 14px; font-weight: 600; line-height: 1.2; text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.qball {
+  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--navy-soft); color: var(--ui-primary);
+  transition: filter .12s, transform .12s;
+}
+.qlabel { display: block; max-width: 100%; }
+.qact:active .qball { filter: brightness(.88); transform: scale(.97); }
+.qact:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; border-radius: 12px; }
+@media (hover: hover) { .qact:hover .qball { filter: brightness(.94); } }
+@media (prefers-reduced-motion: reduce) {
+  .qball, .acard-btn { transition: none; }
+  .qact:active .qball, .acard-btn:active { transform: none; }
+}
+
+.cards { display: grid; gap: 10px; margin-bottom: 18px; }
+.acard {
+  display: flex; flex-direction: column; align-items: stretch; gap: 12px;
+  padding: 14px 16px; border-radius: var(--qm-radius-lg);
+  background: var(--color-surface); border: 1px solid var(--line);
+}
+.acard-copy { display: grid; gap: 2px; min-width: 0; }
+.acard-copy strong { font-size: var(--qm-text-lg); }
+.acard-d { color: var(--ink-2); font-size: var(--qm-text-sm); font-weight: 500; }
+.acard-btn {
+  min-height: 48px; min-width: 48px; padding: 0 18px; border-radius: var(--qm-radius-md);
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--ui-primary); color: var(--ui-bg); font-weight: 700;
+  transition: filter .12s, transform .12s; -webkit-tap-highlight-color: transparent;
+}
+.acard-btn.alt { background: var(--navy-soft); color: var(--ui-primary); }
+.acard-btn:active { filter: brightness(.82); transform: scale(.97); }
+.acard-btn.alt:active { filter: brightness(.9); }
+.acard-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
+@media (min-width: 768px) {
+  .acard { flex-direction: row; align-items: center; }
+  .acard-copy { flex: 1; }
+  .acard-btn { flex: 0 0 auto; min-width: 140px; }
+}
 
 section { margin-bottom: 22px; }
 .sec-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 4px 8px; }
 .sec-head h2 { font-size: var(--qm-text-xl); font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .count { background: var(--navy-soft); color: var(--ui-primary); border-radius: var(--radius-full); padding: 1px 9px; font-size: var(--qm-text-sm); font-weight: 700; }
-.sec-link { color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 44px; display: inline-flex; align-items: center; }
+.sec-link { color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 48px; display: inline-flex; align-items: center; }
 .sec-link.solo { margin: 0 4px; }
 
 .seg { display: flex; gap: 4px; padding: 3px; margin-bottom: 10px; border-radius: var(--qm-radius-lg); background: var(--navy-soft); }
-.seg button { flex: 1; min-height: 44px; border-radius: var(--qm-radius-lg); font-weight: 600; color: var(--ink-2); }
+.seg button { flex: 1; min-height: 48px; border-radius: var(--qm-radius-lg); font-weight: 600; color: var(--ink-2); }
 .seg button.on { background: var(--color-surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 .next { margin-bottom: 12px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 2px solid var(--ui-primary); overflow: hidden; }
 .next-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 14px 16px 10px; }
@@ -173,8 +302,7 @@ section { margin-bottom: 22px; }
 .next-when { font-weight: 600; color: var(--ink-2); }
 .next-addr { color: var(--ink-3); }
 .next-acts { display: flex; gap: 10px; padding: 0 16px 14px; }
-.next-btn { flex: 1; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--qm-radius-lg); font-weight: 700; background: var(--ui-primary); color: var(--ui-bg); }
-.next-btn { min-width: 0; text-align: center; transition: filter .12s, transform .12s; -webkit-tap-highlight-color: transparent; }
+.next-btn { flex: 1; min-width: 0; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--qm-radius-md); font-weight: 700; text-align: center; background: var(--ui-primary); color: var(--ui-bg); transition: filter .12s, transform .12s; -webkit-tap-highlight-color: transparent; }
 .next-btn:active { filter: brightness(.82); transform: scale(.97); }
 .next-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 .next-btn.alt { background: var(--navy-soft); color: var(--ui-primary); }
@@ -189,9 +317,9 @@ section { margin-bottom: 22px; }
 .amt { font-weight: 700; font-size: 15px; }
 .none { gap: 10px; color: var(--ink-3); }
 .none .grow { flex: 1; min-width: 0; }
-.none-link { color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 44px; display: inline-flex; align-items: center; }
+.none-link { color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 48px; display: inline-flex; align-items: center; }
 
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 @media (max-width: 560px) { .tiles { grid-template-columns: 1fr; } }
 .tile {
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;

@@ -8,6 +8,7 @@
 // bottom bar is showing (quote Send / Present, or the job / invoice money
 // bar). It is not in the page flow, so appearing never pushes content.
 import { currentSync, storeGen } from '~/composables/useStore'
+import { failedPhotoCount } from '~/composables/usePhotos'
 import { createSyncChipClock, type SyncChipState } from '~/utils/syncChip'
 import type { SyncStatus } from '~/utils/sync'
 
@@ -36,7 +37,7 @@ function readStatus(): SyncStatus | null {
   const s = currentSync()
   if (!s) return null
   const st = s.status
-  return { state: st.state, lastSynced: st.lastSynced, pending: st.pending, error: st.error, retrying: st.retrying, refused: st.refused }
+  return { state: st.state, lastSynced: st.lastSynced, pending: st.pending, error: st.error, retrying: st.retrying, refused: st.refused, photosFailed: failedPhotoCount() }
 }
 
 const clock = createSyncChipClock({

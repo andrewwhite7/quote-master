@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { callUrl, navigateUrl, textUrl } from '~/utils/myDay'
+import { navigateUrl } from '~/utils/myDay'
+import { callUrl, textUrl } from '~/utils/phone'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
@@ -106,7 +107,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
         <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
         <a v-if="tel" :href="textUrl(c.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
         <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><UIcon name="i-lucide-mail" class="size-5" />Email</a>
-        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Map</a>
+        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
       </div>
 
       <div class="section-title">Details</div>

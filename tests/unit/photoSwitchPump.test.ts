@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Job } from '../../app/utils/types'
 
@@ -15,10 +15,14 @@ vi.mock('../../app/composables/useSession', () => ({
 }))
 
 import { listPhotos, resetPhotoStoreForTests, setPhotoOwner } from '../../app/utils/photoStore'
-import { photoPumpSettled, startPhotoSync, stopPhotoSync, usePhotos } from '../../app/composables/usePhotos'
-import { resetWriteGate, setWriteHolding } from '../../app/utils/writeGate'
+import { failedPhotoCount, photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync, usePhotos } from '../../app/composables/usePhotos'
+import { photoTick, resetWriteGate, setWriteHolding } from '../../app/utils/writeGate'
+
+// Only the clock is faked, so the retry wait can be stepped over without real waiting.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
 
 afterEach(() => {
+  vi.useRealTimers()
   stopPhotoSync()
   resetWriteGate()
   resetPhotoStoreForTests()
@@ -63,5 +67,90 @@ describe('photo queue across a user switch, through the real pump (#204)', () =>
     const mine = await listPhotos('org')
     expect(mine).toHaveLength(1)
     expect(mine[0]!.owner).toBe('A')
+  })
+})
+
+describe('a failed upload retries on its own (#210)', () => {
+  it('is counted while failed, then uploads after a retry once the network is back', async () => {
+    let up = false
+    const upload = vi.fn(async () => (up ? { error: null } : { error: new Error('network') }))
+    const client = { storage: { from: () => ({ upload, remove: async () => ({ error: null }) }) } } as unknown as SupabaseClient
+    vi.stubGlobal('useSupabaseClient', () => client)
+    setPhotoOwner('A')
+    setWriteHolding(true)
+    await startPhotoSync(client, 'org')
+
+    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    expect(failedPhotoCount()).toBe(1)
+
+    up = true
+    vi.setSystemTime(Date.now() + 16_000) // past the first retry wait
+    await retryFailedPhotos()
+    expect(failedPhotoCount()).toBe(0)
+    expect(addPhoto).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits longer after each failure instead of re-sending every tick', async () => {
+    const upload = vi.fn(async () => ({ error: new Error('too big') }))
+    const client = { storage: { from: () => ({ upload, remove: async () => ({ error: null }) }) } } as unknown as SupabaseClient
+    vi.stubGlobal('useSupabaseClient', () => client)
+    setPhotoOwner('A')
+    setWriteHolding(true)
+    await startPhotoSync(client, 'org')
+    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    expect(upload).toHaveBeenCalledTimes(1)
+
+    // Inside the first 15 s: no new upload, still counted.
+    vi.setSystemTime(Date.now() + 10_000)
+    await retryFailedPhotos()
+    expect(upload).toHaveBeenCalledTimes(1)
+    expect(failedPhotoCount()).toBe(1)
+
+    // Past 15 s: one retry, which fails and doubles the wait to 30 s.
+    vi.setSystemTime(Date.now() + 6_000)
+    await retryFailedPhotos()
+    expect(upload).toHaveBeenCalledTimes(2)
+    vi.setSystemTime(Date.now() + 20_000)
+    await retryFailedPhotos()
+    expect(upload).toHaveBeenCalledTimes(2)
+    vi.setSystemTime(Date.now() + 11_000)
+    await retryFailedPhotos()
+    expect(upload).toHaveBeenCalledTimes(3)
+    expect(failedPhotoCount()).toBe(1)
+  })
+
+  it('does not flip a failed photo back to queued while offline', async () => {
+    const upload = vi.fn(async () => ({ error: new Error('network') }))
+    const client = { storage: { from: () => ({ upload, remove: async () => ({ error: null }) }) } } as unknown as SupabaseClient
+    vi.stubGlobal('useSupabaseClient', () => client)
+    setPhotoOwner('A')
+    setWriteHolding(true)
+    await startPhotoSync(client, 'org')
+    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    expect(failedPhotoCount()).toBe(1)
+
+    vi.stubGlobal('navigator', { onLine: false })
+    vi.setSystemTime(Date.now() + 60_000)
+    photoTick()
+    await retryFailedPhotos()
+    expect(failedPhotoCount()).toBe(1)
+    expect(upload).toHaveBeenCalledTimes(1)
+  })
+
+  it('the 15 s timer tick retries a failed photo without "online" firing', async () => {
+    let up = false
+    const upload = vi.fn(async () => (up ? { error: null } : { error: new Error('network') }))
+    const client = { storage: { from: () => ({ upload, remove: async () => ({ error: null }) }) } } as unknown as SupabaseClient
+    vi.stubGlobal('useSupabaseClient', () => client)
+    setPhotoOwner('A')
+    setWriteHolding(true)
+    await startPhotoSync(client, 'org')
+    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    expect(failedPhotoCount()).toBe(1)
+
+    up = true
+    vi.setSystemTime(Date.now() + 16_000)
+    photoTick()
+    await vi.waitFor(() => expect(failedPhotoCount()).toBe(0))
   })
 })
