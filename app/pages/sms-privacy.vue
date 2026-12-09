@@ -1,7 +1,10 @@
 <script setup lang="ts">
 // Public SMS privacy policy for A2P 10DLC registration. No account, no app
 // shell: carriers and customers must be able to read it signed out.
+import { callUrl } from '~/utils/phone'
+
 definePageMeta({ layout: false, colorMode: 'light' })
+const tel = callUrl('(469) 238-1831')
 useHead({
   title: 'SMS Privacy Policy · TrueSafe Garage Door Repair',
   meta: [{ name: 'description', content: 'How TrueSafe Garage Door Repair uses text messages, and how to opt out.' }],
@@ -22,7 +25,7 @@ useHead({
 
       <p>We do not sell your information. Mobile information will not be shared with third parties or affiliates for marketing or promotional purposes.</p>
 
-      <p class="questions">Questions: call <a href="tel:+14692381831">(469) 238-1831</a> or email <a href="mailto:truesafegaragedoors@gmail.com">truesafegaragedoors@gmail.com</a>.</p>
+      <p class="questions">Questions: call <a :href="tel">(469) 238-1831</a> or email <a href="mailto:truesafegaragedoors@gmail.com">truesafegaragedoors@gmail.com</a>.</p>
     </article>
   </main>
 </template>

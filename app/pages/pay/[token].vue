@@ -6,6 +6,7 @@
 import { money } from '~/utils/helpers'
 import { applyBrand } from '~/utils/brand'
 import { customerMethodPhrase, customerPayState, round2 } from '~/utils/payments'
+import { callUrl } from '~/utils/phone'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 interface PublicInvoice {
@@ -113,7 +114,7 @@ async function pay() {
   }
 }
 const fmt = (iso: string) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''
-const tel = computed(() => data.value?.business.phone.replace(/[^\d+]/g, '') ?? '')
+const tel = computed(() => callUrl(data.value?.business.phone ?? ''))
 /** Paid / part paid / unpaid from the payment rows. A stored "paid" flag with
  *  no rows still shows a receipt, and never a provider name. */
 const view = computed(() => {
@@ -221,12 +222,12 @@ const view = computed(() => {
             </div>
             <label v-if="data.canPayOnline && choice === 'custom'" class="custom-amt"><span>Amount to pay</span><input v-model="custom" class="input" type="number" inputmode="decimal" min="0.50" step="0.01" :max="data.invoice.balance" aria-label="Amount to pay"></label>
             <button v-if="data.canPayOnline" class="btn green block pay-btn" :disabled="busy || !amountOk" @click="pay">{{ busy ? 'Opening secure checkout…' : `Pay ${money(amountToPay)}` }}</button>
-            <p v-else class="note">To pay, call <a :href="`tel:${tel}`">{{ data.business.phone }}</a>.</p>
+            <p v-else class="note">To pay, call <a :href="tel">{{ data.business.phone }}</a>.</p>
             <p v-if="error" class="err" role="alert">{{ error }}</p>
             <p v-if="data.canPayOnline" class="secure muted small">Secure card payment. We never see your card number.</p>
           </template>
         </section>
-        <p class="foot muted small">Questions? Call <a :href="`tel:${tel}`">{{ data.business.phone }}</a><template v-if="data.business.email"> or email <a :href="`mailto:${data.business.email}`">{{ data.business.email }}</a></template>.</p>
+        <p class="foot muted small">Questions? Call <a :href="tel">{{ data.business.phone }}</a><template v-if="data.business.email"> or email <a :href="`mailto:${data.business.email}`">{{ data.business.email }}</a></template>.</p>
       </main>
     </template>
     <div v-else-if="failed" class="page empty" style="padding-top:80px"><h2>{{ failed }}</h2></div>

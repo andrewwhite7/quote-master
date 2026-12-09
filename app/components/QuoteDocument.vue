@@ -16,6 +16,7 @@ import { money, itemsTotal } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
 import { visibleFeatures } from '~/utils/features'
+import { callUrl } from '~/utils/phone'
 
 export interface ApprovePayload {
   optionId: string
@@ -72,7 +73,7 @@ const validUntil = computed(() => expiryLabel(q.value.d, q.value.b.validDays || 
 const issued = computed(() => fmtDate(new Date(q.value.d)))
 /** No logo: the business's initials on the same tile. */
 const initials = computed(() => (q.value.b.businessName || '').split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '★')
-const tel = computed(() => 'tel:' + q.value.b.phone.replace(/[^\d+]/g, ''))
+const tel = computed(() => callUrl(q.value.b.phone))
 const updateHref = computed(() => {
   const subject = `Please update quote #${q.value.n}`
   return q.value.b.email
