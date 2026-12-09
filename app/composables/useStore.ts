@@ -1,7 +1,8 @@
 import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
-import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
+import { uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
+import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
@@ -815,28 +816,28 @@ export function useStore() {
     const options = (list: unknown) => listedOptions<QuoteOption>(list)
     return {
       templates: s.templates.filter((t) => options(t.options).some(hit)),
-      drafts: s.quotes.filter((q) => q.status === 'draft' && options(q.options).some(hit)),
+      drafts: s.quotes.filter((q) => isPushableQuote(q) && options(q.options).some(hit)),
     }
   }
 
   /**
-   * Push a pricebook item's current details into every template and draft
-   * quote using it. With dryRun, changes nothing and just counts the options
-   * that are out of date.
+   * Push a pricebook item's current details into every template and open
+   * draft that uses it. Sent, approved, and signed quotes are left alone.
+   * A hand-set line keeps its price unless its key is in `overwrite`, and still
+   * takes the other catalog fields. A line with no price is left as it is.
+   * With dryRun, nothing is written.
    */
-  function syncCatalogItem(c: CatalogItem, dryRun = false) {
+  function syncCatalogItem(c: CatalogItem, dryRun = false, opts?: { previous?: CatalogItem, overwrite?: ReadonlySet<string> }) {
+    const { changed, lines, handSet } = applyCatalogPush({
+      next: c,
+      previous: opts?.previous,
+      quotes: s.quotes,
+      templates: s.templates,
+      overwrite: opts?.overwrite,
+      dryRun,
+    })
     const { templates, drafts } = usesOf(c)
-    let changed = 0
-    for (const o of [...templates, ...drafts].flatMap((x) => listedOptions<QuoteOption>(x.options))) {
-      if (!Array.isArray(o.items)) continue
-      const before = JSON.stringify([o.items, o.warranty])
-      const target = dryRun ? structuredClone(toRaw(o)) : o
-      let used = false
-      for (const li of target.items) if (linksTo(li, c)) { refreshLine(li, c); used = true }
-      if (used && c.warranty) target.warranty = c.warranty
-      if (JSON.stringify([target.items, target.warranty]) !== before) changed++
-    }
-    return { changed, templates: templates.length, drafts: drafts.length }
+    return { changed, lines, templates: templates.length, drafts: drafts.length, handSet }
   }
 
   // ---------------------------------------------------------- jobs

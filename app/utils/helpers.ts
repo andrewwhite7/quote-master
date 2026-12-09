@@ -29,10 +29,26 @@ export function linksTo(li: LineItem, c: CatalogItem) {
   return li.name === c.name || li.name.startsWith(`${c.name} - `)
 }
 
+/** The variant refreshLine would copy, matched by id, then by the line's name. */
+function matchedVariant(li: Pick<LineItem, 'variantId' | 'name'>, c: CatalogItem) {
+  return c.variants?.find((x) => x.id === li.variantId)
+    ?? c.variants?.find((x) => li.name === `${c.name} - ${x.name}`)
+}
+
+/**
+ * The price refreshLine would copy onto this line: the matched variant's
+ * price, or the item's price. Undefined when the line would be left alone
+ * (its variant is gone). This is that stored number, not a new price.
+ */
+export function catalogLinePrice(li: Pick<LineItem, 'variantId' | 'name'>, c: CatalogItem): number | undefined {
+  const v = matchedVariant(li, c)
+  if (c.variants?.length && !v) return undefined
+  return v ? v.price : c.price
+}
+
 /** Copy a pricebook item's current name, price, cost and description onto a line item. */
 export function refreshLine(li: LineItem, c: CatalogItem) {
-  const v = c.variants?.find((x) => x.id === li.variantId)
-    ?? c.variants?.find((x) => li.name === `${c.name} - ${x.name}`)
+  const v = matchedVariant(li, c)
   if (c.variants?.length && !v) return // its variant was deleted: leave it alone
   Object.assign(li, {
     name: v ? `${c.name} - ${v.name}` : c.name,
