@@ -1,0 +1,146 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { Sync, type SyncState } from '../../app/utils/sync'
+
+// rebuildBases() restores the merge base of a clean record after a restart.
+// It must not trust a copy that is tech-captured or waiting for a full refresh,
+// or a sanitized tech copy ($0 prices) becomes the base for an owner edit.
+
+const store = new Map<string, string>()
+const memory = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => { store.set(k, String(v)) },
+  removeItem: (k: string) => { store.delete(k) },
+  clear: () => store.clear(),
+  key: () => null,
+  length: 0,
+}
+const prevNav = globalThis.navigator
+const prevLS = globalThis.localStorage
+Object.defineProperty(globalThis, 'localStorage', { value: memory, configurable: true })
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
+afterAll(() => {
+  Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true })
+  Object.defineProperty(globalThis, 'localStorage', { value: prevLS, configurable: true })
+})
+beforeEach(() => store.clear())
+
+const KEY = 'qm.org.sync'
+const emptySynced = { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {}, warranties: {} }
+const quote = (price: number, note = '') => ({ id: 'q1', number: 7, note, customer: { name: 'Pat' }, options: [{ id: 'o1', items: [{ id: 'l1', name: 'Spring', qty: 1, price }] }] })
+
+function emptyState(quotes: unknown[]): SyncState {
+  return {
+    quotes, activity: {}, customers: [], catalog: [], templates: [], jobs: [], invoices: [], equipment: [], photos: [], warranties: [],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+}
+
+function fingerprint(x: unknown) {
+  const probe = new Sync({} as SupabaseClient, 'org', false, emptyState([]), 'probe', () => {})
+  return (probe as unknown as { fpOf: (v: unknown) => string }).fpOf(x)
+}
+
+/** Write a log in which q1 (rev 3) is clean, then open it as an owner. */
+function openOwner(log: Record<string, unknown>, local: unknown, db: SupabaseClient = {} as SupabaseClient) {
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: { quotes: 'x' }, rev: { quotes: { q1: 3 } }, settings: '',
+    synced: { ...emptySynced, quotes: { q1: fingerprint(local) } }, ...log,
+  }))
+  const state = emptyState([local])
+  const notes: string[] = []
+  const sync = new Sync(db, 'org', true, state, KEY, () => {}, () => {}, () => true, () => {}, (m) => notes.push(m))
+  return { sync, state, notes }
+}
+const hasBase = (s: Sync) => (s as unknown as { bases: Map<string, string> }).bases.has('quotes:q1')
+
+describe('rebuildBases', () => {
+  it('rebuilds the base of a clean record (control)', () => {
+    const { sync } = openOwner({ role: 'manager' }, quote(500))
+    expect(hasBase(sync)).toBe(true)
+  })
+
+  it('skips a table waiting for a full refresh (meta.refresh)', () => {
+    const { sync } = openOwner({ role: 'manager', refresh: ['quotes'] }, quote(500))
+    expect(hasBase(sync)).toBe(false)
+  })
+
+  it('skips a tech-captured record', () => {
+    const { sync } = openOwner({ role: 'manager', techCaptured: { quotes: ['q1'] } }, quote(0))
+    expect(hasBase(sync)).toBe(false)
+  })
+
+  it('tech to owner switch: a saved sanitized copy gets no base and cannot overwrite owner-only fields', async () => {
+    // The tech device holds q1 with $0 prices and it counts as clean.
+    const sanitized = quote(0)
+    const server = { id: 'q1', data: quote(500), deleted: false, updated_at: '2026-12-07T00:00:00Z', rev: 3, number: 7 }
+    const upserts: unknown[][] = []
+    const q = (result: () => { data: unknown, error: null }) => {
+      const b: Record<string, unknown> = {}
+      for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'in', 'abortSignal']) b[m] = () => b
+      b.single = () => Promise.resolve(result())
+      b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej)
+      return b
+    }
+    const db = {
+      from(table: string) {
+        if (table === 'organizations') return { select: () => q(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => q(() => ({ data: null, error: null })) }
+        return {
+          select: () => q(() => ({ data: table === 'quotes' ? [server] : [], error: null })),
+          upsert: (rows: unknown[]) => { if (table === 'quotes') upserts.push(rows); return q(() => ({ data: [], error: null })) },
+          update: () => q(() => ({ data: null, error: null })),
+        }
+      },
+      rpc: () => q(() => ({ data: [], error: null })),
+    } as unknown as SupabaseClient
+    const { sync, state } = openOwner({ role: 'tech' }, sanitized, db)
+    // Role switch marks every table for a full refresh, so no base is trusted.
+    expect(hasBase(sync)).toBe(false)
+    // The owner edits before the pull lands.
+    ;(state.quotes[0] as unknown as { note: string }).note = 'owner note'
+    await sync.run()
+    const sent = upserts.flat() as Array<{ data: ReturnType<typeof quote> }>
+    for (const row of sent) expect(row.data.options[0]!.items[0]!.price).not.toBe(0)
+    expect((state.quotes[0] as unknown as ReturnType<typeof quote>).options[0]!.items[0]!.price).toBe(500)
+  })
+})
+
+describe('refused warranty with no office copy', () => {
+  it('is not marked synced and the warranties table is downloaded again', async () => {
+    const w = { id: 'w1', jobId: 'j1', claims: [{ id: 'c1', note: 'late' }] }
+    const state = emptyState([])
+    ;(state as unknown as { warranties: unknown[] }).warranties = [w]
+    store.set(KEY, JSON.stringify({
+      first: false, lastPull: { warranties: 'x' }, rev: { warranties: { w1: 2 } }, role: 'tech', settings: '',
+      synced: { ...emptySynced, warranties: { w1: 'old' } },
+    }))
+    const notices: string[] = []
+    const sync = new Sync({} as SupabaseClient, 'org', false, state, KEY, () => {}, () => {}, () => true, (t) => notices.push(t))
+    const inner = sync as unknown as { holdRefusedWarranty: (id: string) => Promise<void>, pullOneWarranty: (id: string) => Promise<unknown>, meta: { synced: { warranties: Record<string, string> }, lastPull: Record<string, string> } }
+    vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue(undefined)
+    await inner.holdRefusedWarranty('w1')
+    expect(inner.meta.synced.warranties.w1).toBe('old')
+    expect(inner.meta.lastPull.warranties).toBeUndefined()
+    expect(notices).toHaveLength(1)
+  })
+})
+
+describe('storage full', () => {
+  it('tells the person with the action first, and asks for a toast that stays up', () => {
+    const notes: Array<[string, boolean | undefined]> = []
+    const state = emptyState([quote(500)])
+    store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'manager', settings: '', synced: emptySynced }))
+    const sync = new Sync({} as SupabaseClient, 'org', true, state, KEY, () => {}, () => {}, () => true, () => {}, (m, sticky) => notes.push([m, sticky]))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failing = { ...memory, setItem: () => { throw new DOMException('full', 'QuotaExceededError') } }
+    Object.defineProperty(globalThis, 'localStorage', { value: failing, configurable: true })
+    try {
+      sync.changed()
+      sync.changed()
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', { value: memory, configurable: true })
+      sync.stop()
+    }
+    expect(notes).toEqual([['Phone storage is full. Keep the app open until this change uploads, or it could be lost.', true]])
+  })
+})

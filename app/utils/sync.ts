@@ -336,7 +336,7 @@ export class Sync {
     /** A warranty write the server refused. Other uploads still go through. */
     private notice: (text: string) => void = () => {},
     /** Tell the person something happened that they would otherwise not see. */
-    private notify: (message: string) => void = () => {},
+    private notify: (message: string, sticky?: boolean) => void = () => {},
   ) {
     this.meta = this.readMeta()
     this.tagCapturedRole()
@@ -982,13 +982,17 @@ export class Sync {
       const data = { ...row.data, id: row.id } as Item
       // JSON clone, not structuredClone: `local` is a Vue reactive proxy, which structuredClone rejects (DataCloneError) and aborts the whole pull.
       if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local ? JSON.parse(JSON.stringify(local)) as Item : undefined, false)
+      // Fingerprint each side once. Only a reconcile can change `local`, and it
+      // can reorder keys, so that case alone fingerprints `local` again.
+      const fpData = this.fpOf(data)
+      let fpSynced = fpData
       if (local) {
         // Update the existing object in place rather than swapping it: screens
         // that are open (e.g. the option editor) hold references into it, and
         // a swap would leave them editing a detached copy.
-        if (this.fpOf(local) !== this.fpOf(data)) reconcile(local, data)
+        if (this.fpOf(local) !== fpData) { reconcile(local, data); fpSynced = this.fpOf(local) }
       } else list.push(data)
-      synced[row.id] = this.fpOf(local ?? data)
+      synced[row.id] = fpSynced
       if (hasRev(table) && row.rev != null) {
         this.revs(table)[row.id] = row.rev
         this.bases.set(`${table}:${row.id}`, JSON.stringify(data))
@@ -1401,8 +1405,10 @@ export class Sync {
         return
       }
       // The row exists on the server but this refresh missed it. Don't drop
-      // it, and don't rebuild it as a new record. The note is in the toast.
-      this.meta.synced.warranties[id] = this.fpOf(local)
+      // it, and don't rebuild it as a new record. Don't mark the refused copy
+      // as synced either: it would look saved on this device. Leave it
+      // unsynced and download the table again so the office copy replaces it.
+      delete this.meta.lastPull.warranties
       this.tellExistingRefusal(id, [])
       return
     }
@@ -1529,7 +1535,8 @@ export class Sync {
       // a reload sees the edited lists as unsynced edits, never as deletions.
       if (!this.saveFailed) {
         this.saveFailed = true
-        this.notify("Your device is out of storage, so this change isn't saved on it yet. Keep the app open until it uploads.")
+        // Sticky: the person must keep the app open, so the message stays until dismissed.
+        this.notify('Phone storage is full. Keep the app open until this change uploads, or it could be lost.', true)
       }
       console.warn('sync log not saved', e)
     }
