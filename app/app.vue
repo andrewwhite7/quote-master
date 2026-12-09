@@ -12,11 +12,12 @@
 <script setup lang="ts">
 import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
-import { syncNotice, storeGen } from '~/composables/useStore'
+import { syncNotice, syncNoticeSticky, storeGen } from '~/composables/useStore'
 const appToast = useAppToast()
 watch(syncNotice, (message) => {
   if (!message) return
-  appToast.show(message)
+  appToast.show(message, undefined, syncNoticeSticky.value ? 0 : undefined)
+  syncNoticeSticky.value = false
   syncNotice.value = ''
 })
 // Toasts sit just above whichever bottom bar is showing, and above the sync
