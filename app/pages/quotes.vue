@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Quote, QuoteStatus } from '~/utils/types'
-import { money, optionTotal, quoteDate } from '~/utils/helpers'
+import type { Quote, QuoteOption, QuoteStatus } from '~/utils/types'
+import { listedOptions, money, optionTotal, quoteDate } from '~/utils/helpers'
 import { showsExpiredBadge } from '~/utils/expiry'
 import { QUOTE_STATUS } from '~/utils/status'
 
@@ -40,12 +40,23 @@ const quotes = computed(() => {
     && (!s || [q.customer.name, q.customer.address, q.title, String(q.number)].some((x) => x.toLowerCase().includes(s))))
 })
 
+/** Priced options only. A missing list, a null entry, or an option with no items contributes nothing. */
+function pricedOptions(options: unknown) {
+  return listedOptions<QuoteOption>(options).filter((o) => Array.isArray(o.items))
+}
 function range(q: Quote) {
   if (q.approval) return money(q.approval.total)
-  const t = q.options.map(optionTotal)
+  const t = pricedOptions(q.options).map(optionTotal)
   if (!t.length) return '-'
   const lo = Math.min(...t), hi = Math.max(...t)
   return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
+}
+/** Template row in the new-quote sheet. Counts every real option; the "from" price skips ones with no items. */
+function templateChoice(options: unknown) {
+  const n = listedOptions<QuoteOption>(options).length
+  const priced = pricedOptions(options)
+  const from = priced.length ? ` · from ${money(Math.min(...priced.map(optionTotal)))}` : ''
+  return `${n} option${n === 1 ? '' : 's'}${from}`
 }
 // Sent or draft past its valid-until date shows as Expired (same rule as the editor).
 const badge = (q: Quote) => showsExpiredBadge(q, state.settings.validDays)
@@ -137,7 +148,7 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
           <button v-for="t in state.templates" :key="t.id" class="tpl" :class="{ picked: picked === t.id }" :aria-pressed="picked === t.id" @click="picked = t.id">
             <span class="tpl-cat">{{ t.category }}</span>
             <strong>{{ t.name }}</strong>
-            <span class="muted">{{ t.options.length }} option{{ t.options.length === 1 ? '' : 's' }}<template v-if="t.options.length"> · from {{ money(Math.min(...t.options.map(optionTotal))) }}</template></span>
+            <span class="muted">{{ templateChoice(t.options) }}</span>
           </button>
           <button class="tpl blank" :class="{ picked: picked === null }" :aria-pressed="picked === null" @click="picked = null">
             <span class="tpl-cat">Blank</span>

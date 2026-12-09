@@ -71,6 +71,15 @@ export const itemsCost = (items: LineItem[]) =>
 
 export const optionTotal = (o: Pick<QuoteOption, 'items'>) => itemsTotal(o.items)
 
+/**
+ * Options as stored on this device. A template or draft can omit the array,
+ * or hold a null entry, and list screens still have to render.
+ */
+export function listedOptions<T extends object>(options: unknown): T[] {
+  if (!Array.isArray(options)) return []
+  return options.filter((o): o is T => !!o && typeof o === 'object')
+}
+
 /** Gross margin as a 0-100 percentage, or null when no costs are entered. */
 export const margin = (o: QuoteOption) => {
   const price = optionTotal(o)
@@ -83,7 +92,8 @@ export const margin = (o: QuoteOption) => {
 /** A copy with new ids. Who added the original doesn't carry over. */
 export const cloneOption = (o: QuoteOption): QuoteOption => {
   const { addedBy: _by, ...rest } = structuredClone(toRaw(o))
-  return { ...rest, id: uid(), items: o.items.map(({ addedBy: _i, ...i }) => ({ ...toRaw(i), id: uid() })) }
+  const items = Array.isArray(o.items) ? o.items : []
+  return { ...rest, id: uid(), items: items.map(({ addedBy: _i, ...i }) => ({ ...toRaw(i), id: uid() })) }
 }
 /** Mark an option and its lines as added by a tech (they may change or remove them). */
 export const markAddedBy = (o: QuoteOption, userId: string): QuoteOption => {
