@@ -38,6 +38,15 @@ export const depositDue = (inv: Pick<Invoice, 'total' | 'deposit' | 'payment' | 
   inv.deposit ? Math.max(0, round2(Math.min(inv.total, inv.deposit.amount) - paidTotal(inv))) : 0
 
 /**
+ * Amount to pre-fill when taking a payment and to show on the money bar:
+ * the deposit while one is still due, otherwise the balance.
+ */
+export function payAmountFor(inv: Pick<Invoice, 'total' | 'deposit' | 'payment' | 'payments'>) {
+  const dep = depositDue(inv)
+  return dep > 0 ? dep : balanceOf(inv)
+}
+
+/**
  * Add one payment and work out the resulting status. `payment` (the legacy
  * single-payment field) is kept for old app versions: set only once the
  * invoice is fully paid.

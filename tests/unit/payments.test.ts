@@ -3,7 +3,7 @@ import type { Invoice, Payment } from '../../app/utils/types'
 import { money } from '../../app/utils/helpers'
 import {
   applyPayment, balanceOf, customerMethodPhrase, customerPayState, depositAmountFor, depositDue, isPaid, mergePayments,
-  paidInMonth, paidTotal, paymentProblem, paymentsOf, statusOf, unpaidTotals,
+  paidInMonth, paidTotal, payAmountFor, paymentProblem, paymentsOf, statusOf, unpaidTotals,
 } from '../../app/utils/payments'
 
 const inv = (total: number, extra: Partial<Invoice> = {}): Invoice => ({
@@ -70,6 +70,20 @@ describe('deposits', () => {
     expect(depositDue(partial)).toBe(150)
     const rest = applyPayment(partial, p(900, '2026-12-01T13:00:00Z', 'b'))
     expect(depositDue(rest)).toBe(0)
+  })
+})
+
+describe('pay amount pre-fill (?pay=1 and the money bar)', () => {
+  const dep = (amount: number) => ({ type: 'amount' as const, value: amount, amount, requestedAt: '2026-12-01T10:00:00Z' })
+  it('is the deposit while the deposit is unpaid', () => {
+    expect(payAmountFor(inv(1249, { deposit: dep(100) }))).toBe(100)
+  })
+  it('is the balance once the deposit is paid and a balance remains', () => {
+    const i = applyPayment(inv(1249, { deposit: dep(100) }), p(100, '2026-12-01T12:00:00Z', 'a'))
+    expect(payAmountFor(i)).toBe(1149)
+  })
+  it('is the balance when there is no deposit', () => {
+    expect(payAmountFor(inv(1249))).toBe(1249)
   })
 })
 

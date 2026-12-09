@@ -4,7 +4,7 @@
 import type { PaymentMethod } from '~/utils/types'
 import { invoiceLabel, methodLabel, PAYMENT_METHODS } from '~/utils/jobs'
 import { INVOICE_STATUS } from '~/utils/status'
-import { balanceOf, depositDue, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
+import { balanceOf, depositDue, payAmountFor, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 import { termLabel, warrantyIdForJob } from '~/utils/warranty'
@@ -43,7 +43,7 @@ const hasBar = computed(() => !!inv.value && inv.value.status !== 'paid')
 const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))'
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const barAmount = computed(() => {
-  const n = depDue.value > 0 ? depDue.value : balance.value
+  const n = inv.value ? payAmountFor(inv.value) : 0
   return n ? money(n) : undefined
 })
 const paidBy = computed(() => [...new Set(payments.value.map((p) => methodLabel(p.method)))].join(' + '))
@@ -70,7 +70,7 @@ onMounted(() => { updateOnline(); addEventListener('online', updateOnline); addE
 onBeforeUnmount(() => { removeEventListener('online', updateOnline); removeEventListener('offline', updateOnline) })
 const paying = ref(route.query.pay === '1' && inv.value?.status !== 'paid')
 const method = ref<PaymentMethod | ''>('')
-const amount = ref<number | string>(inv.value ? balanceOf(inv.value) : 0)
+const amount = ref<number | string>(inv.value ? payAmountFor(inv.value) : 0)
 const amountProblem = computed(() => inv.value ? paymentProblem(inv.value, Number(amount.value)) : 'Invoice unavailable.')
 const canRecord = computed(() => !!method.value && !amountProblem.value && (method.value !== 'card' || online.value))
 const error = ref('')
@@ -78,7 +78,7 @@ watch([method, amount], () => { error.value = '' })
 watch(paying, (open) => {
   if (!open || !inv.value) return
   error.value = ''
-  amount.value = depDue.value > 0 ? depDue.value : balanceOf(inv.value)
+  amount.value = payAmountFor(inv.value)
 })
 // ---- deposit requested on the invoice
 const depositOpen = ref(false)
