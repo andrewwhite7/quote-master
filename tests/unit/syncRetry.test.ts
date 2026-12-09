@@ -219,6 +219,50 @@ describe('server rejection backoff (#214)', () => {
     })
   }
 
+  for (const [label, err] of cases.slice(0, 1).concat([['HTTP 503 status only', { status: 503, message: 'network gateway error' }]])) {
+    it(`${label}: re-writing the same state every 500ms does not skip the backoff`, async () => {
+      vi.useFakeTimers()
+      const { sync, calls } = harness(() => err)
+      try {
+        await sync.run()
+        const start = calls[0]!
+        // 5 minutes of a screen calling changed() twice a second, dirty set unchanged.
+        for (let i = 0; i < 600; i++) {
+          await vi.advanceTimersByTimeAsync(500)
+          sync.changed()
+        }
+        const gaps = calls.slice(1).map((t, i) => t - calls[i]!)
+        expect(gaps.slice(0, 6)).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 60_000])
+        // Backoff over 5 minutes: 0, 3, 9, 21, 45, 93, 153, 213, 273 s = 9 pushes.
+        expect(calls.length).toBeLessThan(15)
+        expect(calls.length).toBe(9)
+        expect(calls[1]! - start).toBe(3_000)
+        expect(sync.status.state).toBe('error')
+      } finally {
+        sync.stop()
+      }
+    })
+  }
+
+  it('a real new edit during backoff still syncs promptly (1.2s)', async () => {
+    vi.useFakeTimers()
+    const { sync, calls, state } = harness(() => ({ code: 'P0001', message: 'rejected', details: '', hint: '' }))
+    try {
+      await sync.run()
+      await vi.advanceTimersByTimeAsync(40_000) // next retry is 24s after the 9s one: far off
+      const before = calls.length
+      expect(before).toBe(4) // pushes at 0, 3, 9, 21 s; the next is due at 45 s
+      ;(state.quotes[0] as { note: string }).note = 'edited again'
+      sync.changed()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(calls.length).toBe(before)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(calls.length).toBe(before + 1)
+    } finally {
+      sync.stop()
+    }
+  })
+
   it('a real network failure still retries on the short 3s probe while the browser says online', async () => {
     vi.useFakeTimers()
     const { sync, calls } = harness(() => new TypeError('Failed to fetch'))
