@@ -298,6 +298,12 @@ const RETRY_BASE_MS = 3_000
  */
 const RETRY_MAX_MS = 12_000
 
+/** True for the errors browsers throw when localStorage is out of room. */
+export function isQuotaError(e: unknown): boolean {
+  const x = e as { name?: string, code?: number } | null
+  return !!x && (x.name === 'QuotaExceededError' || x.name === 'NS_ERROR_DOM_QUOTA_REACHED' || x.code === 22 || x.code === 1014)
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false })
   private meta: Meta
@@ -1699,12 +1705,31 @@ export class Sync {
       // throw into the caller: the edit stays in memory, still counts as
       // pending, and uploads on the next run. The old log stays as it was, so
       // a reload sees the edited lists as unsynced edits, never as deletions.
+      // Only a real quota error says storage is full. Any other failure gets
+      // its own accurate notice: it is never silent, because the edit lives
+      // only in memory until it uploads.
       if (!this.saveFailed) {
         this.saveFailed = true
         // Sticky: the person must keep the app open, so the message stays until dismissed.
-        this.notify('Phone storage is full. Keep the app open until this change uploads, or it could be lost.', true)
+        this.notify(
+          isQuotaError(e)
+            ? 'Phone storage is full. Keep the app open until this change uploads, or it could be lost.'
+            : "Couldn't save this change on the phone. Keep the app open until it uploads, or it could be lost.",
+          true,
+        )
       }
-      console.warn('sync log not saved', e)
+      // Breadcrumb so QA can confirm the cause: error name, message, and how
+      // much localStorage holds (keys + values, 2 bytes per UTF-16 unit).
+      const err = e as { name?: unknown, message?: unknown } | null
+      let bytes = -1
+      try {
+        bytes = 0
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i)
+          if (k != null) bytes += (k.length + (localStorage.getItem(k)?.length ?? 0)) * 2
+        }
+      } catch { /* size unknown */ }
+      console.warn('sync log not saved', { name: err?.name, message: err?.message, localStorageBytes: bytes }, e)
     }
   }
 
