@@ -1,8 +1,10 @@
 import type Stripe from 'stripe'
 import type { H3Event } from 'h3'
 import {
+  checkoutBlockedStatus,
+  checkoutIdempotencyKey,
+  checkoutNextStep,
   formatRecurringPrice,
-  needsNewSubscription,
   shouldGrantTrial,
   trialDaysFromEnv,
   type CompanyBilling,
@@ -12,14 +14,12 @@ import { adminClient, caller, isUuid, type Role } from './team'
 import { appOrigin, getOrg } from './quotes'
 import { isEmail } from './email'
 import {
+  billingFromLiveSubscription,
   eventStamp,
   idOf,
   invoiceSubscriptionId,
   isCompanySubscriptionCheckout,
-  isStaleBillingEvent,
   nextBilling,
-  patchFromPaymentFailed,
-  patchFromSubscription,
   type BillingPatch,
   type InvoiceLike,
   type SubscriptionLike,
@@ -33,6 +33,7 @@ interface BillingDb {
   current_period_end: string | null
   trial_end: string | null
   past_due_since: string | null
+  cancel_at_period_end: boolean
   comped: boolean
   had_subscription: boolean
   status_event_at: string | null
@@ -48,12 +49,13 @@ export function billingFromDb(row: BillingDb | null): CompanyBilling | null {
     trialEnd: row.trial_end,
     pastDueSince: row.past_due_since,
     hadSubscription: row.had_subscription,
+    cancelAtPeriodEnd: row.cancel_at_period_end === true,
     stripeCustomerId: row.stripe_customer_id,
     stripeSubscriptionId: row.stripe_subscription_id,
   }
 }
 
-const BILLING_COLUMNS = 'org_id, stripe_customer_id, stripe_subscription_id, status, current_period_end, trial_end, past_due_since, comped, had_subscription, status_event_at, checkout_session_id'
+const BILLING_COLUMNS = 'org_id, stripe_customer_id, stripe_subscription_id, status, current_period_end, trial_end, past_due_since, cancel_at_period_end, comped, had_subscription, status_event_at, checkout_session_id'
 
 export async function loadBilling(orgId: string): Promise<BillingDb | null> {
   const { data, error } = await adminClient().from('company_billing').select(BILLING_COLUMNS).eq('org_id', orgId).maybeSingle()
@@ -92,9 +94,15 @@ export async function startCompanyCheckout(event: H3Event, orgId: string): Promi
   assertSubscriptionReady(org.qaSandbox)
   const row = await loadBilling(orgId)
   const billing = billingFromDb(row)
-  if (billing?.comped) throw createError({ statusCode: 409, statusMessage: 'This company is already covered.' })
-  if (billing && !needsNewSubscription(billing)) {
-    throw createError({ statusCode: 409, statusMessage: 'This company already has a subscription. Use Manage billing to change or cancel it.' })
+  const step = checkoutNextStep(billing)
+  if (step === 'covered') throw createError({ statusCode: 409, statusMessage: 'This company is already covered.' })
+  // A locked company still has a subscription to fix. Open the portal
+  // instead of refusing Checkout and leaving them on the paywall.
+  const blocked = checkoutBlockedStatus(billing)
+  // incomplete still has a subscription. Send them to the portal, not a second Checkout.
+  if (step === 'portal' || blocked === 'incomplete') return startBillingPortal(event, orgId, '/billing')
+  if (step === 'current' || blocked === 'active' || blocked === 'trialing') {
+    throw createError({ statusCode: 409, statusMessage: 'This company already has a subscription. Use Update payment / Manage billing to change it.' })
   }
 
   const s = stripe()
@@ -127,7 +135,7 @@ export async function startCompanyCheckout(event: H3Event, orgId: string): Promi
     success_url: `${origin}/billing?subscribed=1`,
     cancel_url: `${origin}/billing`,
   }, {
-    idempotencyKey: `company-sub:${orgId}:${row?.checkout_session_id ?? 'none'}:${trial ?? 0}`,
+    idempotencyKey: checkoutIdempotencyKey(orgId, row?.checkout_session_id ?? null),
   }).catch((e: unknown) => {
     console.error('[billing] checkout failed', (e as Error).message)
     throw createError({ statusCode: 502, statusMessage: 'Couldn’t start the subscription. Try again in a moment.' })
@@ -142,7 +150,7 @@ export async function startCompanyCheckout(event: H3Event, orgId: string): Promi
   return session.url
 }
 
-export async function startBillingPortal(event: H3Event, orgId: string): Promise<string> {
+export async function startBillingPortal(event: H3Event, orgId: string, returnPath: '/billing' | '/settings' = '/settings'): Promise<string> {
   await requireBillingManager(event, orgId)
   const org = await getOrg(orgId)
   if (!stripeEnabled()) throw createError({ statusCode: 503, statusMessage: 'Subscriptions aren’t set up yet.' })
@@ -150,12 +158,26 @@ export async function startBillingPortal(event: H3Event, orgId: string): Promise
     throw createError({ statusCode: 403, statusMessage: 'This QA company can’t open live billing management.' })
   }
   const row = await loadBilling(orgId)
-  const customerId = row?.stripe_customer_id
-  if (!customerId) throw createError({ statusCode: 409, statusMessage: 'Subscribe first, then you can manage or cancel.' })
+  let customerId = row?.stripe_customer_id ?? null
+  if (!customerId && row?.stripe_subscription_id) {
+    const live = await readLiveSubscription(row.stripe_subscription_id)
+    if (live && live !== 'gone') {
+      customerId = idOf(live.customer)
+      if (customerId) await adminClient().from('company_billing').update({ stripe_customer_id: customerId }).eq('org_id', orgId)
+    }
+  }
+  if (!customerId) {
+    // A locked company must not get "subscribe first" with no other button.
+    const locked = checkoutNextStep(billingFromDb(row)) === 'portal'
+    throw createError({
+      statusCode: locked ? 502 : 409,
+      statusMessage: locked ? 'Couldn’t open billing management. Try again in a moment.' : 'Subscribe first, then you can manage or cancel.',
+    })
+  }
   try {
     const portal = await stripe().billingPortal.sessions.create({
       customer: customerId,
-      return_url: `${appOrigin(event)}/settings`,
+      return_url: `${appOrigin(event)}${returnPath}`,
     })
     if (!portal.url) throw new Error('no portal url')
     return portal.url
@@ -227,42 +249,48 @@ async function settle(evt: Stripe.Event, orgId: string | null, work: () => Promi
   }
 }
 
+/** Live subscription, or 'gone' when Stripe no longer has it. Other errors retry. */
+async function readLiveSubscription(id: string): Promise<SubscriptionLike | 'gone'> {
+  try {
+    return asSubscription(await stripe().subscriptions.retrieve(id))
+  } catch (e) {
+    const err = e as { code?: string, statusCode?: number }
+    if (err.code === 'resource_missing' || err.statusCode === 404) return 'gone'
+    console.error('[billing] could not read subscription', id, (e as Error).message)
+    throw createError({ statusCode: 500, statusMessage: 'Could not update billing' })
+  }
+}
+
 async function applyPatch(orgId: string, eventAt: string, patch: Omit<BillingPatch, 'eventAt'>): Promise<string> {
   const existing = await loadBilling(orgId)
-  if (isStaleBillingEvent(existing?.status_event_at, eventAt)) return 'stale'
   const next = nextBilling(billingFromDb(existing), { ...patch, eventAt })
-  const row = {
-    org_id: orgId,
-    stripe_customer_id: next.stripeCustomerId,
-    stripe_subscription_id: next.stripeSubscriptionId,
-    status: next.status,
-    current_period_end: next.currentPeriodEnd,
-    trial_end: next.trialEnd,
-    past_due_since: next.pastDueSince,
-    comped: existing?.comped ?? false,
-    had_subscription: next.hadSubscription,
-    status_event_at: eventAt,
-    checkout_session_id: existing?.checkout_session_id ?? null,
-  }
-  const db = adminClient()
-  if (!existing) {
-    const { error } = await db.from('company_billing').insert(row)
-    if (error?.code === '23505') return applyPatch(orgId, eventAt, patch)
-    if (error) {
-      console.error('[billing] insert failed', orgId, error.message)
-      throw createError({ statusCode: 500, statusMessage: 'Could not update billing' })
-    }
-    return 'updated'
-  }
-  const { data, error } = await db.from('company_billing').update(row).eq('org_id', orgId)
-    .or(`status_event_at.is.null,status_event_at.lt."${eventAt}"`)
-    .select('org_id')
+  // apply_company_billing writes every time. It does not compare event time,
+  // so a second event in the same second is stored.
+  const { error } = await adminClient().rpc('apply_company_billing', {
+    p_org: orgId,
+    p_customer: next.stripeCustomerId,
+    p_subscription: next.stripeSubscriptionId,
+    p_status: next.status,
+    p_period_end: next.currentPeriodEnd,
+    p_trial_end: next.trialEnd,
+    p_past_due_since: next.pastDueSince,
+    p_had_subscription: next.hadSubscription,
+    p_event_at: eventAt,
+    p_cancel_at_period_end: next.cancelAtPeriodEnd,
+  })
   if (error) {
     console.error('[billing] update failed', orgId, error.message)
     throw createError({ statusCode: 500, statusMessage: 'Could not update billing' })
   }
-  if (!data?.length) return 'stale'
   return 'updated'
+}
+
+async function applyLiveSubscription(orgId: string, eventAt: string, subId: string): Promise<string> {
+  const live = await readLiveSubscription(subId)
+  const existing = billingFromDb(await loadBilling(orgId))
+  const { patch } = billingFromLiveSubscription(existing, live === 'gone' ? null : live, eventAt)
+  if (live === 'gone' && !patch.stripeSubscriptionId) patch.stripeSubscriptionId = subId
+  return applyPatch(orgId, eventAt, patch)
 }
 
 function asSubscription(obj: Stripe.Subscription): SubscriptionLike {
@@ -287,23 +315,18 @@ export async function dispatchCompanyBillingEvent(evt: Stripe.Event): Promise<{ 
       if (!orgId || !await orgExists(orgId)) return 'ignored'
       const subId = idOf(session.subscription)
       if (!subId) return 'ignored'
-      let sub: SubscriptionLike
-      try {
-        sub = asSubscription(await stripe().subscriptions.retrieve(subId))
-      } catch (e) {
-        console.error('[billing] could not read subscription', subId, (e as Error).message)
-        throw createError({ statusCode: 500, statusMessage: 'Could not update billing' })
-      }
-      sub.metadata = { ...sub.metadata, orgId }
-      return applyPatch(orgId, eventStamp(evt.created), patchFromSubscription(sub))
+      return applyLiveSubscription(orgId, eventStamp(evt.created), subId)
     })
   }
 
   if (evt.type === 'customer.subscription.created' || evt.type === 'customer.subscription.updated' || evt.type === 'customer.subscription.deleted') {
     const sub = asSubscription(evt.data.object as Stripe.Subscription)
     const orgId = await resolveOrgId(sub.metadata?.orgId, sub.id ?? null, idOf(sub.customer))
-    if (!orgId) return { received: true, outcome: 'ignored' }
-    return settle(evt, orgId, () => applyPatch(orgId, eventStamp(evt.created), patchFromSubscription(sub)))
+    if (!orgId || !sub.id) return { received: true, outcome: 'ignored' }
+    const subId = sub.id
+    // The event body is not the source of truth. Re-read the subscription so
+    // two events in one second, or an older one arriving last, store the same live state.
+    return settle(evt, orgId, () => applyLiveSubscription(orgId, eventStamp(evt.created), subId))
   }
 
   if (evt.type === 'invoice.payment_failed') {
@@ -313,12 +336,7 @@ export async function dispatchCompanyBillingEvent(evt: Stripe.Event): Promise<{ 
     const customerId = idOf(invoice.customer)
     const orgId = await resolveOrgId(null, subId, customerId)
     if (!orgId) return { received: true, outcome: 'ignored' }
-    return settle(evt, orgId, async () => {
-      const existing = await loadBilling(orgId)
-      const patch = patchFromPaymentFailed(invoice, existing?.status ?? null)
-      if (!patch) return 'unchanged'
-      return applyPatch(orgId, eventStamp(evt.created), patch)
-    })
+    return settle(evt, orgId, () => applyLiveSubscription(orgId, eventStamp(evt.created), subId))
   }
 
   return null

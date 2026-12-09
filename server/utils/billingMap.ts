@@ -12,7 +12,8 @@ export interface BillingPatch {
   currentPeriodEnd?: string | null
   trialEnd?: string | null
   hadSubscription?: boolean
-  /** Stripe event `created` time, ISO. Older than the row's last write is ignored. */
+  cancelAtPeriodEnd?: boolean
+  /** When this write happened. Not used to drop an older event. */
   eventAt: string
 }
 
@@ -32,12 +33,28 @@ export function eventStamp(created: number): string {
   return new Date(created * 1000).toISOString().replace('.000Z', 'Z')
 }
 
-export function isStaleBillingEvent(currentEventAt: string | null | undefined, incomingEventAt: string): boolean {
-  if (!currentEventAt) return false
-  const current = Date.parse(currentEventAt)
-  const incoming = Date.parse(incomingEventAt)
-  if (Number.isNaN(current) || Number.isNaN(incoming)) return false
-  return incoming < current
+/**
+ * The subscription Stripe just returned, written over whatever we had.
+ * Event order and `event.created` do not matter: two events in the same
+ * second, or an older one arriving last, both store this live object.
+ * `live` null means Stripe no longer has the subscription.
+ */
+export function billingFromLiveSubscription(
+  current: CompanyBilling | null,
+  live: SubscriptionLike | null,
+  eventAt: string,
+): { billing: CompanyBilling, patch: Omit<BillingPatch, 'eventAt'> } {
+  if (!live) {
+    const patch: Omit<BillingPatch, 'eventAt'> = {
+      status: 'canceled',
+      hadSubscription: true,
+      stripeSubscriptionId: current?.stripeSubscriptionId ?? null,
+      stripeCustomerId: current?.stripeCustomerId ?? null,
+    }
+    return { billing: nextBilling(current, { ...patch, eventAt }), patch }
+  }
+  const patch = patchFromSubscription(live)
+  return { billing: nextBilling(current, { ...patch, eventAt }), patch }
 }
 
 /** Statuses that mean the company has started a subscription, so no second trial. */
@@ -68,6 +85,7 @@ export function nextBilling(current: CompanyBilling | null, patch: BillingPatch)
     trialEnd: patch.trialEnd !== undefined ? patch.trialEnd : base.trialEnd,
     pastDueSince,
     hadSubscription: base.hadSubscription || TRIAL_USED.has(status ?? ''),
+    cancelAtPeriodEnd: patch.cancelAtPeriodEnd !== undefined ? patch.cancelAtPeriodEnd === true : base.cancelAtPeriodEnd,
     stripeCustomerId,
     stripeSubscriptionId,
   }
@@ -78,6 +96,7 @@ export interface SubscriptionLike {
   customer?: string | { id?: string | null } | null
   status?: string | null
   trial_end?: number | null
+  cancel_at_period_end?: boolean | null
   current_period_end?: number | null
   metadata?: { orgId?: string | null, kind?: string | null } | null
   items?: { data?: Array<{ current_period_end?: number | null }> | null } | null
@@ -96,6 +115,7 @@ export function patchFromSubscription(sub: SubscriptionLike): Omit<BillingPatch,
     currentPeriodEnd: subscriptionPeriodEnd(sub),
     trialEnd: unixIso(sub.trial_end),
     hadSubscription: true,
+    cancelAtPeriodEnd: sub.cancel_at_period_end === true,
   }
 }
 

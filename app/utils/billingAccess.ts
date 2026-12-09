@@ -18,6 +18,7 @@ export interface CompanyBilling {
   trialEnd: string | null
   pastDueSince: string | null
   hadSubscription: boolean
+  cancelAtPeriodEnd: boolean
   stripeCustomerId: string | null
   stripeSubscriptionId: string | null
 }
@@ -30,6 +31,7 @@ export function emptyBilling(): CompanyBilling {
     trialEnd: null,
     pastDueSince: null,
     hadSubscription: false,
+    cancelAtPeriodEnd: false,
     stripeCustomerId: null,
     stripeSubscriptionId: null,
   }
@@ -85,24 +87,60 @@ export function trialDaysFromEnv(raw: string | undefined | null): number {
 
 /**
  * Trial length to put on Checkout, or null when this company should not get
- * one. A company that already reached a real subscription (trialing, active,
- * or any paid state) does not get a second trial. Closing Checkout before
- * the trial starts does not use it up.
+ * one. A first subscription gets the trial. A canceled one does not, and
+ * neither does a company that already reached a real subscription. Closing
+ * Checkout before the trial starts does not use it up.
  */
 export function shouldGrantTrial(
-  row: Pick<CompanyBilling, 'hadSubscription'> | null,
+  row: Pick<CompanyBilling, 'hadSubscription' | 'status'> | null,
   configuredDays: number,
 ): number | null {
   if (!Number.isInteger(configuredDays) || configuredDays <= 0) return null
+  if (row?.status === 'canceled') return null
   if (row?.hadSubscription) return null
   return configuredDays
 }
 
-/** A new Checkout Session, rather than the billing portal for the one they have. */
+/**
+ * A new Checkout Session, rather than the portal for a subscription that
+ * still exists. past_due, unpaid, paused, and incomplete are updated in the
+ * portal. Canceled, expired, or missing subscriptions start Checkout.
+ */
 export function needsNewSubscription(row: CompanyBilling | null): boolean {
   if (!row || row.comped) return false
   if (!row.stripeSubscriptionId) return true
-  return row.status == null || row.status === 'canceled' || row.status === 'incomplete' || row.status === 'incomplete_expired'
+  return row.status == null || row.status === 'canceled' || row.status === 'incomplete_expired'
+}
+
+export type CheckoutStep = 'checkout' | 'portal' | 'covered' | 'current'
+
+/**
+ * What the server should do. A locked company (no access, subscription still
+ * open) gets the portal, never a 409 with nowhere to go. A current
+ * subscription is left alone. A covered company does not need Checkout.
+ */
+export function checkoutNextStep(row: CompanyBilling | null, now = Date.now()): CheckoutStep {
+  if (row?.comped) return 'covered'
+  if (needsNewSubscription(row)) return 'checkout'
+  if (!companyHasAccess(row, now)) return 'portal'
+  return 'current'
+}
+
+/** The paywall button. Locked owners with an open subscription manage it here. */
+export function paywallAction(row: CompanyBilling | null, now = Date.now()): 'subscribe' | 'portal' {
+  return checkoutNextStep(row, now) === 'portal' ? 'portal' : 'subscribe'
+}
+
+/** Active, trialing, and incomplete subscriptions must not start another Checkout. */
+export function checkoutBlockedStatus(row: CompanyBilling | null): 'active' | 'trialing' | 'incomplete' | null {
+  if (!row?.stripeSubscriptionId) return null
+  if (row.status === 'active' || row.status === 'trialing' || row.status === 'incomplete') return row.status
+  return null
+}
+
+/** One Stripe idempotency key per company and checkout attempt. */
+export function checkoutIdempotencyKey(orgId: string, previousSessionId: string | null): string {
+  return `company-sub:${orgId}:${previousSessionId ?? 'first'}`
 }
 
 export function billingStatusLabel(row: CompanyBilling | null): string {
@@ -135,10 +173,30 @@ export function trialEndsLabel(row: CompanyBilling | null, timeZone?: string): s
   return date ? `Trial ends ${date}` : null
 }
 
+/** "Cancels on Jul 1, 2026" when the customer canceled at period end. */
+export function cancelsOnLabel(row: CompanyBilling | null, timeZone?: string): string | null {
+  if (!row?.cancelAtPeriodEnd || row.comped) return null
+  const iso = row.currentPeriodEnd || row.trialEnd
+  if (!iso) return 'Cancels at the end of the period'
+  const date = formatBillingDate(iso, timeZone)
+  return date ? `Cancels on ${date}` : null
+}
+
 export function nextBillLabel(row: CompanyBilling | null, timeZone?: string): string | null {
-  if (!row || row.comped || row.status !== 'active' || !row.currentPeriodEnd) return null
+  if (!row || row.comped || row.cancelAtPeriodEnd) return null
+  if (row.status !== 'active' || !row.currentPeriodEnd) return null
   const date = formatBillingDate(row.currentPeriodEnd, timeZone)
   return date ? `Next bill date ${date}` : null
+}
+
+/** Price and trial terms shown before Subscribe is usable. The amount comes from Stripe. */
+export function paywallTerms(priceLabel: string | null, trialDays: number | null, row: CompanyBilling | null): string {
+  const trial = trialDays == null ? null : shouldGrantTrial(row, trialDays)
+  if (trial) {
+    const then = priceLabel ? `then ${priceLabel}` : 'then the monthly plan'
+    return `${trial} days free, ${then}. Cancel any time before then and you pay nothing.`
+  }
+  return priceLabel ?? ''
 }
 
 /** Last moment of the past_due grace window, for the Settings note. */
@@ -196,6 +254,7 @@ export function billingFromCache(raw: string | null): CompanyBilling | null {
       currentPeriodEnd: v.currentPeriodEnd ?? null,
       trialEnd: v.trialEnd ?? null,
       pastDueSince: v.pastDueSince ?? null,
+      cancelAtPeriodEnd: v.cancelAtPeriodEnd === true,
     }
   } catch {
     return null

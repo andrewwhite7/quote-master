@@ -24,6 +24,8 @@ create table public.company_billing (
   -- this instant, then locks the company. Cleared when the subscription is
   -- active, trialing, or ended.
   past_due_since          timestamptz,
+  -- True when the customer canceled and access lasts until the period ends.
+  cancel_at_period_end    boolean not null default false,
   comped                  boolean not null default false,
   -- True once this company has ever had a subscription. A later checkout
   -- does not get another free trial.
@@ -49,9 +51,18 @@ create trigger touch before update on public.company_billing
 
 -- New companies start un-comped. Existing companies are backfilled below and
 -- do not go through this trigger.
+--
+-- security definer: the billing insert runs as the function owner. An
+-- authenticated signup can insert a company, but insert on company_billing
+-- is revoked and there is no insert policy, so a normal trigger would fail
+-- and roll back the new company. The body only inserts the new company's id
+-- with column defaults (comped false). It is a trigger function, so it cannot
+-- be called as a query. Authenticated still needs EXECUTE or the trigger
+-- will not fire for them.
 create function public.ensure_company_billing()
 returns trigger
 language plpgsql
+security definer
 set search_path = public
 as $$
 begin
@@ -65,8 +76,8 @@ create trigger company_billing_for_new_org
   after insert on public.organizations
   for each row execute function public.ensure_company_billing();
 
-revoke all on function public.ensure_company_billing() from public, anon, authenticated;
-grant execute on function public.ensure_company_billing() to service_role, postgres;
+revoke all on function public.ensure_company_billing() from public, anon;
+grant execute on function public.ensure_company_billing() to authenticated, service_role, postgres;
 
 -- Every company that exists right now is comped. This does not insert
 -- organization rows.
@@ -81,7 +92,53 @@ create policy "members read their company billing"
   to authenticated
   using ((select public.my_role(org_id)) is not null);
 
--- No insert, update, or delete policy: authenticated and anon cannot write.
-revoke all on public.company_billing from anon;
-revoke insert, update, delete on public.company_billing from authenticated;
+-- revoke all drops TRUNCATE as well as insert, update, and delete.
+-- Members may only read. The service role writes, and it bypasses RLS.
+revoke all on public.company_billing from anon, authenticated;
 grant select on public.company_billing to authenticated;
+
+-- Webhook write. No status_event_at comparison: Stripe's event time is one
+-- second, so a second event in that second must still be stored. The caller
+-- passes the subscription it just read from Stripe. comped is left alone.
+create function public.apply_company_billing(
+  p_org uuid,
+  p_customer text,
+  p_subscription text,
+  p_status text,
+  p_period_end timestamptz,
+  p_trial_end timestamptz,
+  p_past_due_since timestamptz,
+  p_had_subscription boolean,
+  p_event_at timestamptz,
+  p_cancel_at_period_end boolean
+) returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.company_billing (
+    org_id, stripe_customer_id, stripe_subscription_id, status,
+    current_period_end, trial_end, past_due_since, had_subscription,
+    status_event_at, cancel_at_period_end
+  ) values (
+    p_org, p_customer, p_subscription, p_status,
+    p_period_end, p_trial_end, p_past_due_since, p_had_subscription,
+    p_event_at, coalesce(p_cancel_at_period_end, false)
+  )
+  on conflict (org_id) do update set
+    stripe_customer_id = excluded.stripe_customer_id,
+    stripe_subscription_id = excluded.stripe_subscription_id,
+    status = excluded.status,
+    current_period_end = excluded.current_period_end,
+    trial_end = excluded.trial_end,
+    past_due_since = excluded.past_due_since,
+    had_subscription = public.company_billing.had_subscription or excluded.had_subscription,
+    status_event_at = excluded.status_event_at,
+    cancel_at_period_end = excluded.cancel_at_period_end;
+  return 'updated';
+end
+$$;
+
+revoke all on function public.apply_company_billing(uuid, text, text, text, timestamptz, timestamptz, timestamptz, boolean, timestamptz, boolean) from public, anon, authenticated;
+grant execute on function public.apply_company_billing(uuid, text, text, text, timestamptz, timestamptz, timestamptz, boolean, timestamptz, boolean) to service_role, postgres;

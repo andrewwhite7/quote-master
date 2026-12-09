@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { closeStore } from '~/composables/useStore'
-import { companyHasAccess, shouldGrantTrial } from '~/utils/billingAccess'
+import { companyHasAccess, paywallAction, paywallTerms, type CompanyBilling } from '~/utils/billingAccess'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -12,38 +12,48 @@ const router = useRouter()
 
 const busy = ref(false)
 const error = ref('')
-const confirming = ref(route.query.subscribed === '1')
+const confirming = ref(false)
+const awaitingConfirm = ref(route.query.subscribed === '1')
+const summary = ref<'loading' | 'ready' | 'error'>('loading')
 const priceLabel = ref<string | null>(null)
 const trialDays = ref<number | null>(null)
-const hadSubscription = ref(false)
+const row = ref<CompanyBilling | null>(null)
 
 const manager = computed(() => session.member?.role === 'owner' || session.member?.role === 'admin')
-const trialOffer = computed(() => (trialDays.value == null ? null : shouldGrantTrial({ hadSubscription: hadSubscription.value }, trialDays.value)))
+const action = computed(() => paywallAction(row.value))
+const terms = computed(() => paywallTerms(priceLabel.value, trialDays.value, row.value))
+const subscribeDisabled = computed(() => busy.value || confirming.value || awaitingConfirm.value || summary.value !== 'ready')
 
 async function allowed(): Promise<boolean> {
   const member = session.member
   if (!member) return false
   const read = await billing.read(member.orgId, true)
-  if (read.ok) hadSubscription.value = read.row?.hadSubscription === true
+  if (read.ok) row.value = read.row
   return companyHasAccess(read.ok ? read.row : billing.cached(member.orgId))
 }
 
-onMounted(async () => {
-  if (await allowed()) {
-    await router.replace('/')
+async function loadSummary() {
+  const member = session.member
+  if (!manager.value || !member) {
+    summary.value = 'ready'
     return
   }
-  const member = session.member
-  if (manager.value && member) {
-    try {
-      const summary = await api<{ priceLabel: string | null, trialDays: number }>(`/api/billing/summary?orgId=${member.orgId}`, 'GET')
-      priceLabel.value = summary.priceLabel
-      trialDays.value = summary.trialDays
-    } catch {
-      // Subscribe still works. The price shows once the plan can be read.
-    }
+  summary.value = 'loading'
+  error.value = ''
+  try {
+    const result = await api<{ priceLabel: string | null, trialDays: number }>(`/api/billing/summary?orgId=${member.orgId}`, 'GET')
+    priceLabel.value = result.priceLabel
+    trialDays.value = result.trialDays
+    summary.value = 'ready'
+  } catch (e) {
+    summary.value = 'error'
+    error.value = (e as Error).message || 'Couldn’t load the plan.'
   }
-  if (!confirming.value) return
+}
+
+async function confirmSubscription() {
+  confirming.value = true
+  error.value = ''
   for (let i = 0; i < 8; i++) {
     await new Promise((r) => setTimeout(r, 2000))
     if (await allowed()) {
@@ -52,12 +62,26 @@ onMounted(async () => {
     }
   }
   confirming.value = false
-  error.value = 'Still confirming the subscription. This page will open the app as soon as it goes through.'
+}
+
+onMounted(async () => {
+  if (await allowed()) {
+    await router.replace('/')
+    return
+  }
+  await loadSummary()
+  if (awaitingConfirm.value) await confirmSubscription()
 })
+
+function onPageShow(e: PageTransitionEvent) {
+  if (e.persisted) busy.value = false
+}
+onMounted(() => addEventListener('pageshow', onPageShow))
+onUnmounted(() => removeEventListener('pageshow', onPageShow))
 
 async function subscribe() {
   const member = session.member
-  if (!member || busy.value) return
+  if (!member || subscribeDisabled.value || action.value !== 'subscribe') return
   busy.value = true
   error.value = ''
   try {
@@ -69,7 +93,28 @@ async function subscribe() {
   }
 }
 
+async function openPortal() {
+  const member = session.member
+  if (!member || busy.value || confirming.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const { url } = await api<{ url: string }>('/api/billing/create-portal-session', 'POST', { orgId: member.orgId, returnTo: 'billing' })
+    location.href = url
+  } catch (e) {
+    busy.value = false
+    error.value = (e as Error).message
+  }
+}
+
+function retry() {
+  if (summary.value === 'error') return loadSummary()
+  if (action.value === 'portal') return openPortal()
+  return subscribe()
+}
+
 async function doSignOut() {
+  if (busy.value) return
   closeStore(true)
   await signOut()
   await router.replace('/login')
@@ -78,26 +123,47 @@ async function doSignOut() {
 
 <template>
   <div class="gate" data-testid="paywall">
-    <div class="box">
+    <div class="box" :aria-busy="busy || confirming || summary === 'loading'">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
       <h1>Subscription needed</h1>
-      <p v-if="manager" class="lead">Your company’s quotes, jobs, and customers are still saved. Subscribe to keep using the app.</p>
-      <template v-else>
-        <p class="lead">Ask your owner to renew.</p>
-        <p class="muted">Your company’s work is still saved. An owner or admin can renew it.</p>
-      </template>
+      <p v-if="manager && action === 'portal'" class="lead">Your company’s quotes, jobs, and customers are still saved. Update the payment method to keep using the app.</p>
+      <p v-else-if="manager" class="lead">Your company’s quotes, jobs, and customers are still saved.</p>
+      <p v-else class="lead">Ask your owner to renew. Your company’s work is still saved.</p>
 
-      <p v-if="manager && priceLabel" class="price">{{ priceLabel }}</p>
-      <p v-if="manager && trialOffer" class="muted">
-        {{ trialOffer }}-day free trial. A card is required. You won’t be charged until the trial ends, and canceling during the trial costs nothing.
-      </p>
-      <p v-if="confirming" class="muted" role="status">Confirming your subscription…</p>
+      <div v-if="manager" class="offer">
+        <template v-if="summary === 'loading'">
+          <span class="skel price-skel" />
+          <span class="skel line-skel" />
+        </template>
+        <template v-else-if="summary === 'ready'">
+          <p v-if="priceLabel" class="price">{{ priceLabel }}</p>
+          <p v-if="terms" class="muted">{{ terms }}</p>
+        </template>
+      </div>
+
+      <p v-if="confirming" class="note" role="status">Confirming your subscription…</p>
+      <p v-else-if="awaitingConfirm" class="note" role="status">We haven’t confirmed the subscription yet.</p>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
 
-      <button v-if="manager" class="btn primary block big" type="button" :disabled="busy" @click="subscribe">
-        {{ busy ? 'Starting…' : 'Subscribe' }}
-      </button>
-      <button class="btn block big" type="button" @click="doSignOut">Sign out</button>
+      <div class="actions">
+        <button
+          v-if="manager && action === 'portal'"
+          class="btn primary block big"
+          type="button"
+          :disabled="busy || confirming"
+          @click="openPortal"
+        >{{ busy ? 'Opening…' : 'Update payment / Manage billing' }}</button>
+        <button
+          v-else-if="manager && !awaitingConfirm"
+          class="btn primary block big"
+          type="button"
+          :disabled="subscribeDisabled"
+          @click="subscribe"
+        >{{ busy ? 'Starting…' : 'Subscribe' }}</button>
+        <button v-if="manager && awaitingConfirm && !confirming" class="btn primary block big" type="button" @click="confirmSubscription">Check again</button>
+        <button v-if="error || summary === 'error'" class="btn block big" type="button" @click="retry">Retry</button>
+        <button class="btn block big" type="button" :disabled="busy" @click="doSignOut">Sign out</button>
+      </div>
     </div>
   </div>
 </template>
@@ -114,8 +180,14 @@ async function doSignOut() {
 .logo { display: block; margin: 0 auto; border-radius: var(--qm-radius-lg); }
 h1 { text-align: center; font-size: var(--qm-text-3xl); font-weight: 800; margin: 0; }
 .lead { text-align: center; margin: 0; line-height: 1.45; }
-.price { text-align: center; margin: 0; font-size: var(--qm-text-xl); font-weight: 800; }
+.offer { min-height: 76px; display: grid; gap: 8px; align-content: center; }
+.price { text-align: center; margin: 0; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .muted { text-align: center; margin: 0; color: var(--ink-2); line-height: 1.45; }
+.note { margin: 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--ui-bg-muted); color: var(--ink-2); font-weight: 600; line-height: 1.4; text-align: center; }
 .err { margin: 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; line-height: 1.4; }
+.actions { display: grid; gap: 12px; margin-top: 8px; }
 .big { min-height: 52px; font-size: var(--qm-text-lg); border-radius: var(--qm-radius-lg); }
+.skel { display: block; border-radius: 8px; background: var(--ui-bg-muted); }
+.price-skel { height: 28px; width: 58%; margin: 0 auto; }
+.line-skel { height: 16px; width: 86%; margin: 0 auto; }
 </style>

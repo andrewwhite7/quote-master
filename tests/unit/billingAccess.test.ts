@@ -5,6 +5,10 @@ import {
   billingAccessDecision,
   billingFromCache,
   billingStatusLabel,
+  cancelsOnLabel,
+  checkoutBlockedStatus,
+  checkoutIdempotencyKey,
+  checkoutNextStep,
   companyHasAccess,
   emptyBilling,
   formatBillingDate,
@@ -13,6 +17,8 @@ import {
   isUngatedPath,
   needsNewSubscription,
   nextBillLabel,
+  paywallAction,
+  paywallTerms,
   serializeBilling,
   shouldGrantTrial,
   trialDaysFromEnv,
@@ -20,10 +26,10 @@ import {
   type CompanyBilling,
 } from '../../app/utils/billingAccess'
 import {
+  billingFromLiveSubscription,
   eventStamp,
   invoiceSubscriptionId,
   isCompanySubscriptionCheckout,
-  isStaleBillingEvent,
   nextBilling,
   patchFromPaymentFailed,
   patchFromSubscription,
@@ -115,7 +121,36 @@ describe('trial offer', () => {
     expect(needsNewSubscription(row({ status: 'active', stripeSubscriptionId: 'sub_1' }))).toBe(false)
     expect(needsNewSubscription(row({ status: 'past_due', stripeSubscriptionId: 'sub_1' }))).toBe(false)
     expect(needsNewSubscription(row({ status: 'canceled', stripeSubscriptionId: 'sub_1' }))).toBe(true)
-    expect(needsNewSubscription(row({ status: 'incomplete', stripeSubscriptionId: 'sub_1' }))).toBe(true)
+    expect(needsNewSubscription(row({ status: 'incomplete', stripeSubscriptionId: 'sub_1' }))).toBe(false)
+  })
+
+  it('gives every locked state a portal path, and a new checkout only when the subscription is gone', () => {
+    const now = Date.parse('2026-08-01T00:00:00.000Z')
+    const pastGrace = '2026-06-01T00:00:00.000Z'
+    for (const status of ['unpaid', 'paused', 'incomplete'] as const) {
+      const billing = row({ status, stripeSubscriptionId: 'sub_1', stripeCustomerId: 'cus_1' })
+      expect(companyHasAccess(billing, now)).toBe(false)
+      expect(paywallAction(billing, now)).toBe('portal')
+      expect(checkoutNextStep(billing, now)).toBe('portal')
+    }
+    const overdue = row({ status: 'past_due', pastDueSince: pastGrace, stripeSubscriptionId: 'sub_1', stripeCustomerId: 'cus_1' })
+    expect(companyHasAccess(overdue, now)).toBe(false)
+    expect(paywallAction(overdue, now)).toBe('portal')
+    const canceled = row({ status: 'canceled', stripeSubscriptionId: 'sub_1', hadSubscription: true })
+    expect(paywallAction(canceled, now)).toBe('subscribe')
+    expect(shouldGrantTrial(canceled, 14)).toBeNull()
+    expect(checkoutNextStep(row(), now)).toBe('checkout')
+    expect(shouldGrantTrial(row(), 14)).toBe(14)
+  })
+
+  it('refuses a second checkout while one is active, trialing, or incomplete', () => {
+    expect(checkoutBlockedStatus(row({ status: 'active', stripeSubscriptionId: 'sub_1' }))).toBe('active')
+    expect(checkoutBlockedStatus(row({ status: 'trialing', stripeSubscriptionId: 'sub_1' }))).toBe('trialing')
+    expect(checkoutBlockedStatus(row({ status: 'incomplete', stripeSubscriptionId: 'sub_1' }))).toBe('incomplete')
+    expect(checkoutBlockedStatus(row({ status: 'canceled', stripeSubscriptionId: 'sub_1' }))).toBeNull()
+    expect(checkoutBlockedStatus(row())).toBeNull()
+    expect(checkoutIdempotencyKey('org-1', null)).toBe('company-sub:org-1:first')
+    expect(checkoutIdempotencyKey('org-1', 'cs_prev')).toBe('company-sub:org-1:cs_prev')
   })
 })
 
@@ -133,6 +168,11 @@ describe('billing copy', () => {
 
     const active = row({ status: 'active', currentPeriodEnd: '2026-07-01T00:00:00.000Z' })
     expect(nextBillLabel(active, 'UTC')).toBe('Next bill date Jul 1, 2026')
+    const ending = row({ status: 'active', currentPeriodEnd: '2026-07-01T00:00:00.000Z', cancelAtPeriodEnd: true })
+    expect(cancelsOnLabel(ending, 'UTC')).toBe('Cancels on Jul 1, 2026')
+    expect(nextBillLabel(ending, 'UTC')).toBeNull()
+    expect(paywallTerms('$50.00 per month', 14, row())).toBe('14 days free, then $50.00 per month. Cancel any time before then and you pay nothing.')
+    expect(paywallTerms('$50.00 per month', 14, row({ hadSubscription: true }))).toBe('$50.00 per month')
     expect(billingStatusLabel(row({ status: 'trialing' }))).toBe('Free trial')
     expect(billingStatusLabel(row({ comped: true, status: 'canceled' }))).toBe('Active')
     expect(graceEndsLabel(row({ status: 'past_due', pastDueSince: '2026-06-01T00:00:00.000Z' }), 'UTC')).toBe('Access continues until Jun 8, 2026')
@@ -214,11 +254,19 @@ describe('webhook status mapping', () => {
     expect(companyHasAccess(next)).toBe(true)
   })
 
-  it('ignores an older event and still applies one from the same second', () => {
-    expect(isStaleBillingEvent(null, eventAt)).toBe(false)
-    expect(isStaleBillingEvent(eventAt, '2026-05-01T00:00:00Z')).toBe(true)
-    expect(isStaleBillingEvent(eventAt, eventAt)).toBe(false)
-    expect(isStaleBillingEvent(eventAt, '2026-06-02T00:00:00Z')).toBe(false)
+  it('keeps the live subscription when two events share a second or arrive out of order', () => {
+    const liveCanceled = { id: 'sub_1', customer: 'cus_1', status: 'canceled' as const, cancel_at_period_end: false }
+    const pastDue = billingFromLiveSubscription(null, { id: 'sub_1', customer: 'cus_1', status: 'past_due' }, eventAt)
+    const sameSecond = billingFromLiveSubscription(pastDue.billing, liveCanceled, eventAt)
+    expect(sameSecond.billing.status).toBe('canceled')
+    expect(companyHasAccess(sameSecond.billing)).toBe(false)
+
+    const later = '2026-06-02T00:00:00Z'
+    const older = '2026-05-01T00:00:00Z'
+    const first = billingFromLiveSubscription(null, liveCanceled, later)
+    const outOfOrder = billingFromLiveSubscription(first.billing, liveCanceled, older)
+    expect(outOfOrder.billing.status).toBe('canceled')
+    expect(outOfOrder.billing.cancelAtPeriodEnd).toBe(false)
     expect(eventStamp(1780272000)).toBe('2026-06-01T00:00:00Z')
   })
 

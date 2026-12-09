@@ -59,6 +59,29 @@ test.describe('a company without a subscription', () => {
       await expect(page.getByTestId('paywall')).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Subscription needed' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Subscribe' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Update payment / Manage billing' })).toHaveCount(0)
+
+      await admin.from('company_billing').update({
+        status: 'unpaid',
+        had_subscription: true,
+        stripe_customer_id: 'cus_e2e_unpaid',
+        stripe_subscription_id: 'sub_e2e_unpaid',
+      }).eq('org_id', org.id)
+      await page.route('**/api/billing/create-portal-session', (route) => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ url: `${new URL(page.url()).origin}/billing?portal=1` }),
+      }))
+      await page.reload()
+      await expect(page.getByRole('button', { name: 'Update payment / Manage billing' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Subscribe', exact: true })).toHaveCount(0)
+      const [portalRequest] = await Promise.all([
+        page.waitForRequest('**/api/billing/create-portal-session'),
+        page.getByRole('button', { name: 'Update payment / Manage billing' }).click(),
+      ])
+      expect(portalRequest.postDataJSON()).toMatchObject({ orgId: org.id, returnTo: 'billing' })
+      await page.unroute('**/api/billing/create-portal-session')
+      await page.goto('/billing')
       await expect(page.getByText('Ask your owner to renew.')).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
 

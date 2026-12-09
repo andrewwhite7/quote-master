@@ -20,6 +20,7 @@ function mapRow(data: {
   trial_end: string | null
   past_due_since: string | null
   had_subscription: boolean
+  cancel_at_period_end: boolean
   stripe_customer_id: string | null
   stripe_subscription_id: string | null
 }): CompanyBilling {
@@ -30,6 +31,7 @@ function mapRow(data: {
     trialEnd: data.trial_end ?? null,
     pastDueSince: data.past_due_since ?? null,
     hadSubscription: data.had_subscription === true,
+    cancelAtPeriodEnd: data.cancel_at_period_end === true,
     stripeCustomerId: data.stripe_customer_id ?? null,
     stripeSubscriptionId: data.stripe_subscription_id ?? null,
   }
@@ -64,7 +66,7 @@ export function useCompanyBilling() {
     try {
       const { data, error } = await supabase
         .from('company_billing')
-        .select('comped, status, current_period_end, trial_end, past_due_since, had_subscription, stripe_customer_id, stripe_subscription_id')
+        .select('comped, status, current_period_end, trial_end, past_due_since, had_subscription, cancel_at_period_end, stripe_customer_id, stripe_subscription_id')
         .eq('org_id', orgId)
         .abortSignal(AbortSignal.timeout(5000))
         .maybeSingle()
