@@ -213,7 +213,8 @@ test('resend keeps the stored signed PDF, and a missing file is rebuilt from the
     data: { orgId: team.orgId, quoteId: id, resend: true },
   })
   expect(rebuiltCall.status()).toBe(200)
-  const rebuilt = pdfText(await pdfBytes(team.orgId, id))
+  const rebuiltBytes = await pdfBytes(team.orgId, id)
+  const rebuilt = pdfText(rebuiltBytes)
   expect(rebuilt).toContain(signedOption!.name)
   expect(rebuilt).not.toContain('EDITEDAFTERSIGNING')
   expect(rebuilt).not.toContain('EDITEDLINEAFTERSIGNING')
@@ -223,5 +224,5 @@ test('resend keeps the stored signed PDF, and a missing file is rebuilt from the
     data: { orgId: team.orgId, quoteId: id, resend: true },
   })
   expect(again.status()).toBe(200)
-  expect((await pdfBytes(team.orgId, id)).equals(rebuilt)).toBe(true)
+  expect((await pdfBytes(team.orgId, id)).equals(rebuiltBytes)).toBe(true)
 })
