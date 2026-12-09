@@ -2,6 +2,7 @@
 // e-signature record (consent, time, IP, device, fingerprint of the version).
 // Stored privately (bucket "agreements") and emailed to the customer and you.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import { showsAddonPrice } from '../../app/utils/estimatePresent'
 import { visibleFeatures } from '../../app/utils/features'
 
 interface Item { name: string, qty: number, price: number }
@@ -10,11 +11,16 @@ interface AddOn { id: string, name: string, price: number }
 interface Approval {
   optionId: string, addOnIds?: string[], total: number, signedName: string, signature?: string, at: string,
   via?: 'device' | 'link' | 'owner', markedBy?: string, consent?: string, hash?: string, ip?: string, userAgent?: string
+  /** Breakdown flag at the moment of approval. Missing on older approvals. */
+  showItems?: boolean
 }
 export interface QuoteData {
   number?: number, title?: string, note?: string, createdAt?: string
   customer?: { name?: string, phone?: string, email?: string, address?: string }
   options?: Option[], addOns?: AddOn[], approval?: Approval
+  /** #25: line prices were on the estimate only when this was on. `si` is the shared-link name. */
+  showItems?: boolean
+  si?: boolean
 }
 
 const NAVY = rgb(0.106, 0.227, 0.361)
@@ -96,6 +102,12 @@ export async function buildAgreementPdf(o: {
   for (const l of [c.address, c.phone, c.email]) if (l) text(l, { color: GREY })
 
   heading('Work approved')
+  // Prefer the flag recorded at approval. Older approvals have none, so they
+  // follow the quote's current flag.
+  const recorded = o.quote.approval?.showItems
+  const showLinePrices = typeof recorded === 'boolean'
+    ? recorded
+    : (o.quote.showItems === true || o.quote.si === true)
   if (opt) {
     text(`${opt.tier ? opt.tier + ' - ' : ''}${opt.name}`, { size: 13, f: bold, gap: 6 })
     if (opt.warranty) text(`Warranty: ${opt.warranty}`)
@@ -105,7 +117,7 @@ export async function buildAgreementPdf(o: {
       need(16)
       const label = `${it.name}${it.qty !== 1 ? `  x ${it.qty}` : ''}`
       page.drawText(safe(label).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
-      right(money(it.qty * it.price), 10.5, font, y - 10.5)
+      if (showLinePrices) right(money(it.qty * it.price), 10.5, font, y - 10.5)
       y -= 16
     }
   } else {
@@ -114,7 +126,7 @@ export async function buildAgreementPdf(o: {
   for (const x of extras) {
     need(16)
     page.drawText(safe(`Extra: ${x.name}`).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
-    right(money(x.price), 10.5, font, y - 10.5)
+    if (showsAddonPrice(x.price)) right(money(x.price), 10.5, font, y - 10.5)
     y -= 16
   }
   rule()

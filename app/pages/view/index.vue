@@ -7,7 +7,7 @@ import { applyBrand } from '~/utils/brand'
 import { money } from '~/utils/helpers'
 import { textUrl } from '~/utils/phone'
 
-definePageMeta({ layout: false, colorMode: 'light' })
+definePageMeta({ layout: false, colorMode: 'system' })
 
 const quote = ref<SharedQuote | null>(null)
 const error = ref(false)

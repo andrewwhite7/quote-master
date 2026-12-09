@@ -20,6 +20,12 @@ describe('quoteContentProblem', () => {
     expect(quoteContentProblem({ options: [option({ items: [{ id: 'i1', name: '', qty: 1, price: 0 }] })] })).toMatch(/name every line item/i)
   })
 
+  it('treats missing options as a problem instead of throwing', () => {
+    expect(quoteContentProblem(undefined)).toMatch(/option/i)
+    expect(quoteContentProblem({ options: undefined })).toMatch(/option/i)
+    expect(quoteContentProblem({ options: [option({ features: undefined as unknown as string[] })] })).toBeNull()
+  })
+
   it('blocks invalid quantities and negative prices', () => {
     expect(quoteContentProblem({ options: [option({ items: [{ id: 'i1', name: 'Work', qty: 0, price: 10 }] })] })).toMatch(/quantity/i)
     expect(quoteContentProblem({ options: [option({ items: [{ id: 'i1', name: 'Work', qty: 1, price: -100 }] })] })).toMatch(/negative/i)

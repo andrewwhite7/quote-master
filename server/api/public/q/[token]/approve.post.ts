@@ -50,6 +50,7 @@ export default defineEventHandler(async (event) => {
   const approval = {
     optionId: option.id, addOnIds, total, signedName, signature, at,
     via: 'link', consent: CONSENT_TEXT, hash: link.snapshot_hash, ip, userAgent,
+    showItems: (snap as { si?: boolean }).si === true,
   }
 
   const detail = { optionId: option.id, optionName: option.name, addOnIds, total, signedName, signature, consent: CONSENT_TEXT, hash: link.snapshot_hash, at }

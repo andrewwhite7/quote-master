@@ -709,7 +709,8 @@ export function useStore() {
       addOns: tpl
         ? tpl.addOnIds.map((id) => s.catalog.find((c) => c.id === id)).filter(Boolean).map((c) => addOnFromCatalog(c!))
         : [],
-      showItems: true,
+      // #25: new quotes hide per-line prices. A saved quote keeps its own value.
+      showItems: false,
     }
     s.quotes.unshift(q)
     return q
@@ -910,6 +911,7 @@ export function useStore() {
       signedName: q.customer.name.trim(),
       at: now,
       via: 'owner',
+      showItems: q.showItems === true,
       markedBy: by.name,
       markedById: by.userId,
     }

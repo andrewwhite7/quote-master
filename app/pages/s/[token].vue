@@ -5,8 +5,9 @@
 import type { SharedQuote } from '~/utils/types'
 import { applyBrand } from '~/utils/brand'
 import type { ApprovePayload } from '~/components/QuoteDocument.vue'
+import type { DepositFact } from '~/utils/estimatePresent'
 
-definePageMeta({ layout: false, colorMode: 'light' })
+definePageMeta({ layout: false, colorMode: 'system' })
 
 interface Approved { optionId: string, signedName: string, at: string, total: number }
 
@@ -15,6 +16,7 @@ const token = String(route.params.token)
 const quote = ref<SharedQuote | null>(null)
 const hash = ref('')
 const approved = ref<Approved | null>(null)
+const deposit = ref<DepositFact | null>(null)
 const failed = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -27,8 +29,9 @@ onMounted(async () => {
     // Opening your own link while signed in (to check it) doesn't count as a view.
     const { data: { session } } = await useSupabaseClient().auth.getSession()
     const headers = session ? { Authorization: `Bearer ${session.access_token}` } : undefined
-    const r = await $fetch<{ quote: SharedQuote, hash: string, approved: Approved | null, declined: boolean, superseded: boolean, expiresAt: string, expired: boolean }>(`/api/public/q/${encodeURIComponent(token)}`, { headers })
+    const r = await $fetch<{ quote: SharedQuote, hash: string, approved: Approved | null, deposit: DepositFact | null, declined: boolean, superseded: boolean, expiresAt: string, expired: boolean }>(`/api/public/q/${encodeURIComponent(token)}`, { headers })
     quote.value = r.quote
+    deposit.value = r.deposit ?? null
     applyBrand(r.quote.b.brand)
     hash.value = r.hash
     approved.value = r.approved
@@ -76,7 +79,7 @@ async function declineQuote() {
 </script>
 
 <template>
-  <QuoteDocument v-if="quote" :quote="quote" mode="link" :approved="approved" :declined="declined" :superseded="superseded" :expired="expired" :busy="busy" :error="error" @approve="approve" @decline="declineQuote" />
+  <QuoteDocument v-if="quote" :quote="quote" mode="link" :approved="approved" :declined="declined" :superseded="superseded" :expired="expired" :busy="busy" :error="error" :deposit="deposit" @approve="approve" @decline="declineQuote" />
   <div v-else-if="failed" class="page empty" style="padding-top:80px">
     <h2>{{ failed }}</h2>
   </div>
