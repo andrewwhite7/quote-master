@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12 splash icon. Canvas is 288dp; the system shows the center 192dp
+  circle. The mark from public/icon.svg sits inside that circle (180 of 288).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group
+        android:translateX="54"
+        android:translateY="54"
+        android:scaleX="2.8125"
+        android:scaleY="2.8125">
+        <path
+            android:pathData="M11,29 L32,14 L53,29"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="4.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M16,30 h32 v20 H16 z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="4"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M16,37 h32 M16,43.5 h32"
+            android:strokeColor="#4A90D9"
+            android:strokeWidth="3"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+    </group>
+</vector>

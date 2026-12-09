@@ -1,11 +1,12 @@
 import { purchaseUiAllowed } from '~/utils/nativeApp'
 
 /**
- * Apple 3.1.3(b): native shells are sign-in only.
+ * Apple 3.1.3(c): native shells are sign-in only. Enterprise / B2B services
+ * are purchased by the organization outside the app. No purchase links in-app.
  *
- * - `/billing` stays on `/billing`; `app/pages/billing.vue` renders the
- *   neutral “Manage your subscription on the web” message (no link/button).
- *   Staying on `/billing` avoids a redirect loop with PR #239’s billing gate.
+ * - `/billing` stays on `/billing`. The page shows a status-only message when
+ *   the plan is inactive (no link, no URL, no price) and sends an active plan
+ *   home. Staying on `/billing` avoids a redirect loop with PR #239’s billing gate.
  * - Any other purchase-shaped path is sent to `/billing` on native.
  * - Web browsers: no-op (purchaseUiAllowed() is true).
  *

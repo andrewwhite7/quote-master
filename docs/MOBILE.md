@@ -1,6 +1,6 @@
 # SquatchFlow mobile (Capacitor)
 
-Step-by-step for Muse on a Mac. Wraps the existing Nuxt web app for TestFlight and Play internal testing. **Sign-in only** in the native apps — no Subscribe buttons, no billing checkout, no links out to buy (Apple 3.1.3(b) / Play equivalent). Subscriptions stay on the web (Stripe).
+Step-by-step for Muse on a Mac. Wraps the existing Nuxt web app for TestFlight and Play internal testing. **Sign-in only** in the native apps — no Subscribe buttons, no billing checkout, no links out to buy (Apple 3.1.3(c) enterprise / B2B services, purchased by the organization outside the app, and the Play equivalent). Subscriptions stay on the web (Stripe).
 
 Push notifications (APNs / FCM) are **out of scope** for the Capacitor wrap PR. Treat them as a follow-up issue after TestFlight smoke passes.
 
@@ -184,7 +184,7 @@ Central helpers (web behavior unchanged):
 - `isNativeApp()` / `purchaseUiAllowed()` in `app/utils/nativeApp.ts` (`Capacitor.isNativePlatform()`)
 - `usePurchaseUi()` composable for templates
 - Middleware `native-purchase.global.ts` keeps purchase-shaped routes on `/billing` when native
-- `app/pages/billing.vue` on native shows only “Manage your subscription on the web” (**no** link or button)
+- `app/pages/billing.vue` on native, and only when the company’s plan is inactive, shows a status message: the SquatchFlow plan is inactive and an account owner can manage it from the SquatchFlow website. No link, no URL, no price. **Check again** re-reads billing status. The Capacitor App `resume` event does the same check. **Sign out** uses the same unsynced-changes confirm as Settings. An active plan, or a status read that fails before any lock is known, returns home. On the web this stub still redirects home; #239 replaces the web half with Subscribe / portal UI and **must keep** the native branch free of purchase links.
 
 When wiring Subscribe / Manage billing in #239: wrap buttons with `v-if="purchaseUiAllowed"` and keep the native `/billing` message branch.
 
@@ -193,8 +193,17 @@ When wiring Subscribe / Manage billing in #239: wrap buttons with `v-if="purchas
 - Test only in the **QA Sandbox** company. Shell → `https://dev.squatchflow.com` via `cap:sync:dev`. Never use production data; never point a TestFlight QA build at production unless Andrew says so.
 - Sign in with the **email code** for the QA Sandbox account (or Google via the system browser after the Supabase redirect URL is added). `/qa-login` is a server route on the hosted site — it works when `server.url` points at a host that has QA login enabled (dev), same as the browser.
 - Smoke: Today, Quotes, open a quote, add a job photo offline, confirm it survives restart; **kill the app, relaunch offline, confirm still signed in** (cookie/session persistence in the WebView).
-- Native `/billing` must show only “Manage your subscription on the web” with no purchase CTA.
+- Native `/billing` for an inactive plan shows that status only: no purchase link, no URL, no price. Check again and Sign out are the actions. Settings on native does not show “You have the latest version” or an empty server build.
 - Confirm customer links (`/pay/…`) open in the browser, not the staff app.
+
+## Status bar and safe area
+
+The web app already pads with `env(safe-area-inset-top)` (`viewport-fit=cover` in `nuxt.config.ts`). The native shell uses that as the only top inset:
+
+- `ios.contentInset` is `never`. `automatic` would inset the web view again and double the navy header padding.
+- `@capacitor/status-bar` overlays the web view (`overlaysWebView: true`) with light icons (`DARK` style) on the navy header `#1B3A5C`. Android `MainActivity` already enables edge-to-edge, so overlay-on matches that instead of adding a second inset.
+
+Do not set `contentInset` back to `automatic` while the CSS safe-area padding stays.
 
 ## Follow-ups (not this PR)
 
