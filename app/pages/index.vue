@@ -2,7 +2,8 @@
 // Today: the daily home (docs/DESIGN-SYSTEM.md §5). What's on today, what
 // needs attention, and (owners/admins) the money.
 import { money } from '~/utils/helpers'
-import { byWindow, dayKey, jobTotal, showJobStatus } from '~/utils/jobs'
+import { dayKey, jobTotal, showJobStatus } from '~/utils/jobs'
+import { callUrl, navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
 
@@ -18,7 +19,14 @@ const stats = computed(() => ({
   unpaid: unpaidTotals(state.invoices),
 }))
 const today = dayKey()
-const todaysJobs = computed(() => state.jobs.filter((j) => j.scheduledDate === today && j.status !== 'cancelled').sort(byWindow))
+// My Day (#148): techs only ever see their own jobs; owners/admins see everyone
+// by default and can switch to "Mine". Matched by user id, never by name.
+const isTech = computed(() => session.member?.role === 'tech')
+const showMine = ref(false)
+const mineOnly = computed(() => isTech.value || showMine.value)
+const todaysJobs = computed(() => todaysJobsFor(state.jobs, today, { mineOnly: mineOnly.value, userId: session.member?.userId }))
+const nextUp = computed(() => (mineOnly.value ? nextUpJob(todaysJobs.value) : undefined))
+const restJobs = computed(() => todaysJobs.value.filter((j) => j.id !== nextUp.value?.id))
 const unscheduledJobs = computed(() => state.jobs.filter((j) => !j.scheduledDate && !['paid', 'cancelled'].includes(j.status)))
 
 const now = new Date()
@@ -60,8 +68,24 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
         <h2 id="sched-h">Schedule <span class="count">{{ todaysJobs.length }}</span></h2>
         <NuxtLink to="/jobs" class="sec-link">All jobs ›</NuxtLink>
       </div>
+      <div v-if="!isTech" class="seg" role="group" aria-label="Which jobs">
+        <button type="button" :aria-pressed="!showMine" :class="{ on: !showMine }" @click="showMine = false">Everyone</button>
+        <button type="button" :aria-pressed="showMine" :class="{ on: showMine }" @click="showMine = true">Mine</button>
+      </div>
+      <div v-if="nextUp" class="next" data-testid="next-up">
+        <NuxtLink :to="`/jobs/${nextUp.id}`" class="next-main">
+          <span class="next-k">Next up<template v-if="nextUp.status === 'in_progress'"> · In progress</template></span>
+          <strong class="next-name">{{ nextUp.customer.name || 'No name' }}</strong>
+          <span class="next-when">{{ nextUp.arrivalWindow || 'Any time' }}</span>
+          <span v-if="nextUp.serviceAddress" class="next-addr">{{ nextUp.serviceAddress }}</span>
+        </NuxtLink>
+        <div v-if="navigateUrl(nextUp.serviceAddress) || callUrl(nextUp.customer.phone)" class="next-acts">
+          <a v-if="navigateUrl(nextUp.serviceAddress)" :href="navigateUrl(nextUp.serviceAddress)" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
+          <a v-if="callUrl(nextUp.customer.phone)" :href="callUrl(nextUp.customer.phone)" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+        </div>
+      </div>
       <div class="list" data-testid="todays-jobs">
-        <NuxtLink v-for="j in todaysJobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
+        <NuxtLink v-for="j in (nextUp ? restJobs : todaysJobs)" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
           <JobTime :window="j.arrivalWindow" />
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
@@ -72,10 +96,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
             <StatusBadge v-if="showJobStatus(j)" :status="jobStatus(j)" />
           </span>
         </NuxtLink>
-        <div v-if="!todaysJobs.length" class="list-row none">
+        <div v-if="!todaysJobs.length" class="list-row none" data-testid="no-jobs">
           <UIcon name="i-lucide-sun" class="size-5" />
-          <span class="grow">No jobs scheduled today.</span>
-          <NuxtLink v-if="unscheduledJobs.length" to="/jobs#unscheduled" class="none-link">See unscheduled ›</NuxtLink>
+          <span class="grow">{{ mineOnly ? 'No jobs assigned to you today' : 'No jobs scheduled today.' }}</span>
+          <NuxtLink v-if="unscheduledJobs.length && !isTech" to="/jobs#unscheduled" class="none-link">See unscheduled ›</NuxtLink>
         </div>
       </div>
     </section>
@@ -131,6 +155,19 @@ section { margin-bottom: 22px; }
 .count { background: var(--navy-soft); color: var(--ui-primary); border-radius: var(--radius-full); padding: 1px 9px; font-size: var(--qm-text-sm); font-weight: 700; }
 .sec-link { color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 44px; display: inline-flex; align-items: center; }
 .sec-link.solo { margin: 0 4px; }
+
+.seg { display: flex; gap: 4px; padding: 3px; margin-bottom: 10px; border-radius: var(--qm-radius-lg); background: var(--navy-soft); }
+.seg button { flex: 1; min-height: 44px; border-radius: var(--qm-radius-lg); font-weight: 600; color: var(--ink-2); }
+.seg button.on { background: var(--color-surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.next { margin-bottom: 12px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 2px solid var(--ui-primary); overflow: hidden; }
+.next-main { display: grid; gap: 2px; padding: 14px 16px 10px; }
+.next-k { font-size: var(--qm-text-sm); font-weight: 700; color: var(--ui-primary); text-transform: uppercase; letter-spacing: .04em; }
+.next-name { font-size: var(--qm-text-xl); font-weight: 800; }
+.next-when { font-weight: 600; color: var(--ink-2); }
+.next-addr { color: var(--ink-3); }
+.next-acts { display: flex; gap: 10px; padding: 0 16px 14px; }
+.next-btn { flex: 1; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--qm-radius-lg); font-weight: 700; background: var(--ui-primary); color: var(--ui-bg); }
+.next-btn.alt { background: var(--navy-soft); color: var(--ui-primary); }
 
 .trail { display: grid; justify-items: end; gap: 4px; flex: 0 0 auto; }
 .amt { font-weight: 700; font-size: 15px; }
