@@ -93,7 +93,7 @@ interface Meta {
    * New warranty ids the server refused (42501). Survives reload. Cleared
    * when that job is edited, or when a pull brings the row back.
    */
-  refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean }>
+  refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean, gone?: boolean }>
 }
 
 const PAGE = 1000
@@ -944,7 +944,10 @@ export class Sync {
       const i = list.findIndex((x) => x.id === row.id)
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
-      if (table === 'warranties') delete this.meta.refusedWarranties?.[row.id]
+      // A "gone" mark only clears when the office brings back a live row.
+      if (table === 'warranties' && !(row.deleted && this.meta.refusedWarranties?.[row.id]?.gone)) {
+        delete this.meta.refusedWarranties?.[row.id]
+      }
       if (row.deleted) {
         if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
@@ -1337,7 +1340,9 @@ export class Sync {
   private warrantyStillRefused(id: string): boolean {
     const mark = this.meta.refusedWarranties?.[id]
     if (!mark) return false
-    const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+    // The office removed it: a job edit does not make a rebuild valid.
+    if (mark.gone) return true
+    const job =this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
     if (job && job.updatedAt !== mark.jobUpdatedAt) {
       delete this.meta.refusedWarranties![id]
       return false
@@ -1354,13 +1359,13 @@ export class Sync {
       : 'A warranty change was not saved.')
   }
 
-  private rememberRefused(id: string, jobId: string, quiet = false) {
+  private rememberRefused(id: string, jobId: string, quiet = false, gone = false) {
     const job = this.s.jobs.find((j) => j.id === jobId) ?? this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
     const jobUpdatedAt = job?.updatedAt ?? ''
     const book = (this.meta.refusedWarranties ??= {})
     const prev = book[id]
-    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt) return
-    book[id] = { jobUpdatedAt, noticed: true }
+    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt && !!prev.gone === gone) return
+    book[id] = gone ? { jobUpdatedAt, noticed: true, gone: true } : { jobUpdatedAt, noticed: true }
     if (quiet) return
     this.notice('A warranty change was not saved. It will be tried again if that job is updated.')
   }
@@ -1422,9 +1427,9 @@ export class Sync {
         delete this.meta.synced.warranties[id]
         this.forgetRev('warranties', id)
         this.bases.delete(`warranties:${id}`)
-        this.rememberRefused(id, jobId, true)
+        this.rememberRefused(id, jobId, true, true)
         this.notice('A warranty change was not saved because the warranty was removed in the office.'
-          + (notes.length ? ` Your claim note was not kept: ${notes.join('; ')}` : ''))
+          + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''))
         return
       }
       // No fallback to a saved base: it can be days old.

@@ -144,7 +144,7 @@ describe('refused warranty the office removed', () => {
     expect((state as unknown as { warranties: unknown[] }).warranties).toHaveLength(0)
     expect(inner.meta.synced.warranties.w1).toBeUndefined()
     expect(inner.bases.has('warranties:w1')).toBe(false)
-    expect(notices).toEqual(['A warranty change was not saved because the warranty was removed in the office. Your claim note was not kept: late'])
+    expect(notices).toEqual(['A warranty change was not saved because the warranty was removed in the office. Your claim note was saved on this device only: late'])
     expect((inner.meta as unknown as { rev: { warranties: Record<string, number> } }).rev.warranties.w1).toBeUndefined()
     const parked = JSON.parse(store.get(KEY + '.parked') ?? '[]') as Array<{ id: string }>
     expect(parked.map((p) => p.id)).toEqual(['w1'])
@@ -170,6 +170,48 @@ describe('refused warranty the office removed', () => {
     const plan = planWarrantyBackfill(state.jobs as never, state.warranties as never, () => undefined, [], '2026-12-09T00:00:00Z', skip)
     expect(plan.created).toHaveLength(0)
     expect(plan.records).toHaveLength(0)
+  })
+
+  it('stays gone after the job changes: the next backfill and sync neither rebuild nor upload it', async () => {
+    const job = { id: 'j1', status: 'completed', completedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', items: [] }
+    const wid = warrantyIdForJob('j1')
+    const state = emptyState([])
+    ;(state as unknown as { warranties: unknown[] }).warranties = [{ id: wid, jobId: 'j1', claims: [] }]
+    ;(state as unknown as { jobs: unknown[] }).jobs = [job]
+    store.set(KEY, JSON.stringify({
+      first: false, lastPull: { warranties: 'x' }, rev: { warranties: { [wid]: 2 } }, role: 'tech', settings: '',
+      synced: { ...emptySynced, warranties: { [wid]: 'old' } },
+    }))
+    const rpcs: string[] = []
+    const q = (result: () => { data: unknown, error: null }) => {
+      const b: Record<string, unknown> = {}
+      for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'in', 'abortSignal']) b[m] = () => b
+      b.single = () => Promise.resolve(result())
+      b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej)
+      return b
+    }
+    const db = {
+      from(table: string) {
+        if (table === 'organizations') return { select: () => q(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => q(() => ({ data: null, error: null })) }
+        return { select: () => q(() => ({ data: [], error: null })), upsert: () => q(() => ({ data: [], error: null })), update: () => q(() => ({ data: null, error: null })) }
+      },
+      rpc: (name: string) => { rpcs.push(name); return q(() => ({ data: [], error: null })) },
+    } as unknown as SupabaseClient
+    const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true, () => {})
+    const inner = sync as unknown as { holdRefusedWarranty: (id: string) => Promise<void>, pullOneWarranty: (id: string) => Promise<unknown> }
+    vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue('gone')
+    await inner.holdRefusedWarranty(wid)
+    // Someone edits the completed job: a plain refusal mark would expire here.
+    ;(state.jobs[0] as unknown as { updatedAt: string }).updatedAt = '2026-12-05T00:00:00Z'
+    const skip = sync.refusedWarrantyIds()
+    expect(skip.has(wid)).toBe(true)
+    const plan = planWarrantyBackfill(state.jobs as never, state.warranties as never, () => undefined, [], '2026-12-09T00:00:00Z', skip)
+    expect(plan.created).toHaveLength(0)
+    expect(plan.records).toHaveLength(0)
+    await sync.run()
+    expect(state.warranties).toHaveLength(0)
+    expect(rpcs.filter((n) => n === 'tech_upsert_warranty')).toHaveLength(0)
+    expect(sync.refusedWarrantyIds().has(wid)).toBe(true)
   })
 })
 
