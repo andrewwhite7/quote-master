@@ -368,4 +368,24 @@ describe('storage full', () => {
     }
     expect(notes).toEqual([['Phone storage is full. Keep the app open until this change uploads, or it could be lost.', true]])
   })
+
+  it('a normal successful save never shows the toast', () => {
+    const notes: Array<[string, boolean | undefined]> = []
+    store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'manager', settings: '', synced: emptySynced }))
+    const sync = new Sync({} as SupabaseClient, 'org', true, emptyState([quote(500)]), KEY, () => {}, () => {}, () => true, () => {}, (m, sticky) => notes.push([m, sticky]))
+    try {
+      sync.changed()
+      sync.changed()
+    } finally { sync.stop() }
+    expect(notes).toEqual([])
+  })
+
+  it('an error that is not a quota error does not say storage is full', () => {
+    const notes: Array<[string, boolean | undefined]> = []
+    store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'manager', settings: '', synced: emptySynced }))
+    const sync = new Sync({} as SupabaseClient, 'org', true, emptyState([quote(500)]), KEY, () => {}, () => { throw new TypeError('boom') }, () => true, () => {}, (m, sticky) => notes.push([m, sticky]))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try { sync.changed() } finally { sync.stop(); warn.mockRestore() }
+    expect(notes).toEqual([])
+  })
 })

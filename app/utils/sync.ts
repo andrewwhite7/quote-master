@@ -288,6 +288,12 @@ const RETRY_BASE_MS = 3_000
 /** Longest wait while the browser reports offline. A reconnect does not sit this out. */
 const RETRY_MAX_MS = 60_000
 
+/** True for the errors browsers throw when localStorage is out of room. */
+export function isQuotaError(e: unknown): boolean {
+  const x = e as { name?: string, code?: number } | null
+  return !!x && (x.name === 'QuotaExceededError' || x.name === 'NS_ERROR_DOM_QUOTA_REACHED' || x.code === 22 || x.code === 1014)
+}
+
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false })
   private meta: Meta
@@ -1658,7 +1664,9 @@ export class Sync {
       // throw into the caller: the edit stays in memory, still counts as
       // pending, and uploads on the next run. The old log stays as it was, so
       // a reload sees the edited lists as unsynced edits, never as deletions.
-      if (!this.saveFailed) {
+      // Only a real quota error says storage is full. Any other failure is
+      // logged below but must not tell the person their phone is full.
+      if (isQuotaError(e) && !this.saveFailed) {
         this.saveFailed = true
         // Sticky: the person must keep the app open, so the message stays until dismissed.
         this.notify('Phone storage is full. Keep the app open until this change uploads, or it could be lost.', true)
