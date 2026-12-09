@@ -18,8 +18,7 @@ const items = computed(() => navItems(can, homeLabel.value))
 
 // Collapsed state is per device. The head script in nuxt.config sets
 // data-sidebar and --sidebar-w before first paint; this reads the same key
-// so the first Vue render matches. 248px is the open width (MoneyBar uses
-// the same variable).
+// so the first Vue render matches. The open width is --sidebar-open-w.
 const SIDEBAR_KEY = 'sf-sidebar'
 const collapsed = ref(false)
 
@@ -32,7 +31,7 @@ function applySidebar(next: boolean, persist: boolean) {
   if (!import.meta.client) return
   const root = document.documentElement
   root.dataset.sidebar = next ? 'collapsed' : 'open'
-  root.style.setProperty('--sidebar-w', next ? '0px' : '248px')
+  root.style.setProperty('--sidebar-w', next ? '0px' : 'var(--sidebar-open-w)')
   if (!persist) return
   try { localStorage.setItem(SIDEBAR_KEY, next ? 'collapsed' : 'open') } catch { /* private mode */ }
 }
@@ -125,18 +124,18 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
     position: fixed; z-index: 26;
     top: calc(var(--safe-top) + var(--update-h, 0px) + 8px); left: 12px;
     width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
-    border: 0; border-radius: var(--qm-radius-md);
-    background: var(--color-surface); color: var(--ink-2); border: 1px solid var(--line);
+    border: 1px solid var(--line); border-radius: var(--qm-radius-md);
+    background: var(--color-surface); color: var(--ink-2);
   }
   .sb-toggle:hover { background: var(--bg); }
   .sb-toggle:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
   .sidebar {
     display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25;
-    width: var(--sidebar-w, 248px); overflow: hidden;
+    width: var(--sidebar-w, var(--sidebar-open-w)); overflow: hidden;
     padding: calc(var(--safe-top) + var(--update-h, 0px) + 60px) 12px calc(var(--safe-bottom) + 16px);
     background: var(--color-surface); border-right: 1px solid var(--line);
   }
-  .main { margin-left: var(--sidebar-w, 248px); min-width: 0; }
+  .main { margin-left: var(--sidebar-w, var(--sidebar-open-w)); min-width: 0; }
 }
 @media print {
   .main { margin-left: 0 !important; padding-top: 0 !important; }

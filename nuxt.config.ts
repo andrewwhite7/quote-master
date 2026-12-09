@@ -31,7 +31,7 @@ export default defineNuxtConfig({
       script: [{
         key: 'sf-sidebar',
         tagPriority: 'critical',
-        innerHTML: `(function(){try{var c=localStorage.getItem('sf-sidebar')==='collapsed';var d=document.documentElement;d.dataset.sidebar=c?'collapsed':'open';d.style.setProperty('--sidebar-w',c?'0px':'248px')}catch(e){}})();`,
+        innerHTML: `(function(){try{var c=localStorage.getItem('sf-sidebar')==='collapsed';var d=document.documentElement;d.dataset.sidebar=c?'collapsed':'open';d.style.setProperty('--sidebar-w',c?'0px':'var(--sidebar-open-w)')}catch(e){}})();`,
       }],
     },
   },

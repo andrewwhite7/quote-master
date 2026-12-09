@@ -39,6 +39,6 @@ useBarHeight(bar, '--actionbar-h')
 @media (max-width: 380px) { .money-cta { padding: 0 14px; } }
 @media (min-width: 1024px) {
   /* Same width the sidebar publishes (--sidebar-w is 0 when it is collapsed). */
-  .money-bar { left: var(--sidebar-w, 248px); bottom: 0; }
+  .money-bar { left: var(--sidebar-w, var(--sidebar-open-w)); bottom: 0; }
 }
 </style>

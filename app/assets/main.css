@@ -12,6 +12,10 @@
   --tabbar: 64px;
   /* Sync chip height while it is showing. 0 when hidden (useBarHeight). */
   --syncchip-h: 0px;
+  /* Desktop sidebar. --sidebar-w is the open width, or 0px when it is collapsed.
+     The head script and the layout set --sidebar-w; everything else reads it. */
+  --sidebar-open-w: 248px;
+  --sidebar-w: var(--sidebar-open-w);
   /* Sticky top bars pad for the notch. While the update banner is up it
      takes that inset itself, and html.update-shown clears this so the bar
      underneath doesn't leave a second gap. */
@@ -76,7 +80,7 @@ body {
   html[data-sidebar="collapsed"] .sidebar {
     visibility: hidden; border-width: 0; padding: 0; pointer-events: none;
   }
-  html[data-sidebar="collapsed"] .main { padding-top: calc(var(--safe-top) + 56px); }
+  html[data-sidebar="collapsed"] .main { padding-top: calc(var(--safe-top) + var(--update-h, 0px) + 56px); }
   html.sidebar-ready .main,
   html.sidebar-ready .sidebar { transition: margin-left .18s ease, width .18s ease; }
   html.sidebar-ready .money-bar { transition: left .18s ease; }

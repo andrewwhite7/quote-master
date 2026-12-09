@@ -11,7 +11,8 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   await expect(hide).toHaveAttribute('aria-expanded', 'true')
   await expect(side).toBeVisible()
   const margin = () => page.evaluate(() => getComputedStyle(document.querySelector('.main')!).marginLeft)
-  await expect.poll(margin).toBe('248px')
+  const openWidth = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--sidebar-open-w').trim())
+  await expect.poll(margin).toBe(await openWidth())
   const openTitle = (await page.locator('h1').first().boundingBox())!
 
   await hide.click()
@@ -19,6 +20,17 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   await expect(show).toBeFocused()
   await expect(side).toBeHidden()
   await expect.poll(margin).toBe('0px')
+  // The update banner publishes --update-h. The collapsed page and the fixed
+  // menu button both include it, so the page starts below the button.
+  await page.evaluate(() => document.documentElement.style.setProperty('--update-h', '48px'))
+  const clearance = await page.evaluate(() => {
+    const pageTop = document.querySelector('.main .page')!.getBoundingClientRect().top
+    const toggle = document.querySelector('.sb-toggle')!.getBoundingClientRect()
+    return { pageTop, toggleTop: toggle.top, toggleBottom: toggle.bottom }
+  })
+  expect(clearance.toggleTop).toBeGreaterThanOrEqual(48)
+  expect(clearance.pageTop).toBeGreaterThanOrEqual(clearance.toggleBottom - 1)
+  await page.evaluate(() => document.documentElement.style.removeProperty('--update-h'))
   const closedTitle = (await page.locator('h1').first().boundingBox())!
   expect(closedTitle.x).toBeLessThan(openTitle.x - 80)
   expect(await page.evaluate(() => localStorage.getItem('sf-sidebar'))).toBe('collapsed')
@@ -32,7 +44,7 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   await expect(hide).toHaveAttribute('aria-expanded', 'true')
   await expect(side).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('sf-sidebar'))).toBe('open')
-  await expect.poll(margin).toBe('248px')
+  await expect.poll(margin).toBe(await openWidth())
   // The toggle sits before the menu, so Tab walks into the sidebar when it is open
   // and skips those links when it is collapsed.
   await page.keyboard.press('Tab')
@@ -60,7 +72,7 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   const bar = page.getByRole('region', { name: 'Payment' })
   await expect(bar).toBeVisible()
   const openBar = (await bar.boundingBox())!
-  expect(openBar.x).toBeGreaterThanOrEqual(240)
+  expect(openBar.x).toBeGreaterThanOrEqual(parseFloat(await openWidth()) - 2)
 
   await page.getByRole('button', { name: 'Hide sidebar' }).click()
   await expect.poll(async () => Math.round((await bar.boundingBox())!.x)).toBe(0)
