@@ -121,6 +121,30 @@ const stops: Array<() => void> = []
 
 const keyFor = (org: string, k: string) => `qm.${org}.${k}`
 
+/**
+ * Local data is stored per company, so a different person signing in on the
+ * same browser (without a sign-out in between, e.g. a QA or session swap)
+ * would load and upload the previous person's records under their own
+ * session (#204). Remember who the data belongs to; when someone else signs
+ * in, clear this company's data first. Tab-lock keys are left alone. A device
+ * from before this check falls back to the person in `syncedFor`.
+ */
+export function claimLocalData(orgId: string, userId: string): boolean {
+  const owner = localStorage.getItem(keyFor(orgId, 'user')) ?? localStorage.getItem(keyFor(orgId, 'syncedFor'))?.split(':')[0] ?? ''
+  let wiped = false
+  if (owner && owner !== userId) {
+    const prefix = `qm.${orgId}.`
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) { const key = localStorage.key(i); if (key) keys.push(key) }
+    for (const key of keys) {
+      if (key.startsWith(prefix) && key !== keyFor(orgId, 'leader') && key !== keyFor(orgId, 'handoff')) localStorage.removeItem(key)
+    }
+    wiped = true
+  }
+  if (localStorage.getItem(keyFor(orgId, 'user')) !== userId) localStorage.setItem(keyFor(orgId, 'user'), userId)
+  return wiped
+}
+
 function read<T>(key: string): T | null {
   try {
     const raw = localStorage.getItem(key)
@@ -239,6 +263,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   clearPhotoHoldError()
   const k = (c: string) => keyFor(m.orgId, c)
   const who = `${m.userId}:${m.role}`
+  if (writable()) claimLocalData(m.orgId, m.userId)
   confirmed.value = localStorage.getItem(k('syncedFor')) === who
 
   // Data made on this device before sign-in moves into the first company.

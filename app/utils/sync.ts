@@ -95,6 +95,12 @@ interface Meta {
    */
   refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean, gone?: boolean }>
   /**
+   * Job ids the server refused for permission (42501). The job is removed from
+   * this device, so nothing else remembers it. Counts toward status.refused
+   * (the chip, #204) until a pull brings the job back.
+   */
+  refusedJobs?: Record<string, { at: string }>
+  /**
    * Existing warranty ids the server refused (42501) that stayed local and
    * dirty. Counted as refused while still dirty. Cleared when an upload of
    * the id succeeds or a pull brings the row back (#196).
@@ -1545,6 +1551,9 @@ export class Sync {
     // The job is gone from this device, so a refusal mark on its warranty
     // would hold the chip up with nothing the tech can do.
     delete this.meta.refusedWarranties?.[warrantyIdForJob(id)]
+    // Remembered so the chip says "needs attention" after the job is gone (#204).
+    ;(this.meta.refusedJobs ??= {})[id] = { at: new Date().toISOString() }
+    this.refreshPending()
     if (!this.toldJobRefusal.has(id)) {
       this.toldJobRefusal.add(id)
       this.notice("Job reassigned. Your offline changes weren't saved.")
@@ -1566,7 +1575,8 @@ export class Sync {
    * in pruneRefused.
    */
   private countRefused() {
-    let n = 0
+    // pruneRefused has already dropped job marks whose job is back.
+    let n = Object.keys(this.meta.refusedJobs ?? {}).length
     for (const [id, mark] of Object.entries(this.meta.refusedWarranties ?? {})) {
       const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
       // A "gone" mark is permanent and needs nothing from the tech: the office
@@ -1585,9 +1595,13 @@ export class Sync {
   /** Drop marks for changed jobs, and held ids that are no longer dirty. */
   private pruneRefused() {
     this.refusedWarrantyIds()
-    const held = this.meta.heldWarranties
-    if (!held) return
     let changed = false
+    for (const id of Object.keys(this.meta.refusedJobs ?? {})) {
+      // The office gave the job back: a pull put it on this device again.
+      if (this.s.jobs.some((j) => j.id === id)) { delete this.meta.refusedJobs![id]; changed = true }
+    }
+    const held = this.meta.heldWarranties
+    if (!held) { if (changed) this.saveMeta(); return }
     for (const id of Object.keys(held)) {
       const w = this.s.warranties.find((x) => x.id === id)
       if (!(w && this.isDirty('warranties', w))) { delete held[id]; changed = true }
