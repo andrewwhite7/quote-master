@@ -23,7 +23,7 @@ const quote = {
   customer: { name: 'Casey Buyer', phone: '', email: '', address: '1 Oak Street' },
   title: 'Spring replacement',
   note: 'LiftMaster is not for the customer to read.',
-  showItems: true,
+  showItems: false,
   addOns: [],
   options: [
     {
@@ -111,7 +111,7 @@ test('the estimate sells one price per option, then confirms approval', async ({
   await expect(page.getByRole('heading', { name: 'High-Cycle' })).toBeVisible()
   await expect(page.locator('article').first()).toContainText('Most popular')
   await expect(page.getByText('price breakdown')).toHaveCount(0)
-  await expect(page.getByText('LiftMaster')).toHaveCount(0)
+  await expect(page.getByText('LiftMaster quiet drive')).toBeVisible()
   await expect(page.getByText('DuraMaster drums')).toBeVisible()
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 })
@@ -123,7 +123,7 @@ test('the estimate sells one price per option, then confirms approval', async ({
   await page.setViewportSize({ width: 375, height: 900 })
   await page.reload()
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await expect(page.getByText('LiftMaster')).toHaveCount(0)
+  await expect(page.getByText('LiftMaster quiet drive')).toBeVisible()
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 900 })
     await expectFits(page, `dark ${width}px`)
@@ -156,7 +156,8 @@ test('the estimate sells one price per option, then confirms approval', async ({
   await expect(moment.getByRole('heading', { name: "You're approved" })).toBeVisible()
   await expect(moment).toContainText('High-Cycle')
   await expect(moment).toContainText('Approved by Casey Buyer')
-  await expect(moment).toContainText('No deposit requested')
+  await expect(moment).not.toContainText('No deposit requested')
+  await expect(moment).not.toContainText('Deposit')
   await expect(moment).toContainText("We'll be in touch to schedule")
   await moment.getByRole('button', { name: 'See your quote' }).click()
   await expect(moment).toBeHidden()

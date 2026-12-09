@@ -11,22 +11,9 @@ import { itemsTotal, money } from './helpers'
 import { depositDue } from './payments'
 import type { Deposit, Invoice } from './types'
 
-/**
- * Supplier brands named in the seeded pricebook. DuraMaster is the one
- * customers may see. Anything else in this list is removed from customer copy.
- */
-const HIDDEN_SUPPLIERS = ['LiftMaster', 'Chamberlain'] as const
-
-export function customerFacingText(value: unknown): string {
-  if (typeof value !== 'string') return ''
-  const startedUpper = /^[A-Z]/.test(value.trim())
-  let text = value
-  for (const name of HIDDEN_SUPPLIERS) {
-    text = text.replace(new RegExp(`\\b${name}(?:'s)?\\b`, 'gi'), '')
-  }
-  text = text.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').replace(/^[,.;:\s]+/, '').trim()
-  if (startedUpper && /^[a-z]/.test(text)) text = text[0]!.toUpperCase() + text.slice(1)
-  return text
+/** Stored text, unchanged. Missing values are blank. Names are not rewritten. */
+function storedText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
 }
 
 interface LooseOption {
@@ -47,7 +34,7 @@ function asOptions(options: unknown): LooseOption[] {
 
 function itemName(item: unknown): string {
   if (!item || typeof item !== 'object') return ''
-  return customerFacingText((item as { name?: unknown }).name)
+  return storedText((item as { name?: unknown }).name)
 }
 
 /** Sum of qty × price already stored on the option. Missing lines add nothing. */
@@ -64,7 +51,7 @@ export function recordedOptionTotal(option: { items?: unknown } | null | undefin
 export function benefitLines(option: { warranty?: unknown, features?: unknown, items?: unknown } | null | undefined): string[] {
   const features = Array.isArray(option?.features) ? option.features.filter((f): f is string => typeof f === 'string') : []
   const warranty = typeof option?.warranty === 'string' ? option.warranty : undefined
-  const fromFeatures = visibleFeatures({ warranty, features }).map(customerFacingText).filter(Boolean)
+  const fromFeatures = visibleFeatures({ warranty, features }).map(storedText).filter(Boolean)
   if (fromFeatures.length) return fromFeatures
   const items = Array.isArray(option?.items) ? option.items : []
   return items.map(itemName).filter(Boolean)
@@ -102,15 +89,15 @@ export function presentOptions(options: unknown, order: unknown): PresentedOptio
   const out: PresentedOption[] = []
   for (const { o } of indexed) {
     if (typeof o.id !== 'string' || !o.id) continue
-    const badge = customerFacingText(o.badge)
+    const badge = storedText(o.badge)
     out.push({
       id: o.id,
-      tier: customerFacingText(o.tier),
-      name: customerFacingText(o.name) || 'Option',
-      tagline: customerFacingText(o.tagline),
+      tier: storedText(o.tier),
+      name: storedText(o.name) || 'Option',
+      tagline: storedText(o.tagline),
       badge,
       recommended: o.id === recommendedId,
-      warranty: customerFacingText(o.warranty),
+      warranty: storedText(o.warranty),
       benefits: benefitLines(o),
       total: recordedOptionTotal(o),
     })
@@ -144,9 +131,47 @@ export function depositFactFromInvoice(data: unknown): DepositFact | null {
   return { amount, due: depositDue({ total, deposit, payment: row.payment, payments: row.payments }) }
 }
 
-/** One line for the approval moment. Wording only; amounts only from `fact`. */
-export function depositStatus(fact: DepositFact | null | undefined): string {
-  if (!fact || !Number.isFinite(fact.amount) || fact.amount <= 0) return 'No deposit requested'
+export interface WorkLine {
+  name: string
+  /**
+   * qty × unit price from the line. Null when either number is missing,
+   * so a blank price is not shown as $0.
+   */
+  price: number | null
+}
+
+/** Named work lines, with a price only when both qty and unit price are stored. */
+export function workLines(option: { items?: unknown } | null | undefined): WorkLine[] {
+  const items = Array.isArray(option?.items) ? option.items : []
+  const lines: WorkLine[] = []
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue
+    const name = storedText((item as { name?: unknown }).name)
+    if (!name) continue
+    const qty = (item as { qty?: unknown }).qty
+    const unit = (item as { price?: unknown }).price
+    const qtyN = typeof qty === 'number' && Number.isFinite(qty) ? qty : null
+    const unitN = typeof unit === 'number' && Number.isFinite(unit) ? unit : null
+    lines.push({
+      name: qtyN != null && qtyN !== 1 ? `${name} × ${qtyN}` : name,
+      price: qtyN != null && unitN != null ? qtyN * unitN : null,
+    })
+  }
+  return lines
+}
+
+/**
+ * Per-line prices for the customer. Only when this quote's breakdown flag
+ * is on (#25). Off, missing, or anything else: no line prices.
+ */
+export function customerLinePrices(option: { items?: unknown } | null | undefined, showItems: unknown): WorkLine[] {
+  if (showItems !== true) return []
+  return workLines(option)
+}
+
+/** Deposit wording for the approval moment. Null when no deposit is on record. */
+export function depositStatus(fact: DepositFact | null | undefined): string | null {
+  if (!fact || !Number.isFinite(fact.amount) || fact.amount <= 0) return null
   const amount = fact.amount
   const due = Number.isFinite(fact.due) ? fact.due : amount
   if (due <= 0) return `Deposit ${money(amount)} received`
@@ -158,7 +183,7 @@ export interface ApprovalMoment {
   title: string
   option: string
   signed: string
-  deposit: string
+  deposit: string | null
   next: string
 }
 
@@ -167,7 +192,7 @@ export function approvalMoment(input: {
   signedName?: unknown
   deposit?: DepositFact | null
 }): ApprovalMoment {
-  const option = customerFacingText(input.optionName)
+  const option = storedText(input.optionName)
   const signedName = typeof input.signedName === 'string' ? input.signedName.trim() : ''
   return {
     title: "You're approved",

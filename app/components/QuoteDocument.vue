@@ -15,7 +15,7 @@ import type { SharedQuote } from '~/utils/types'
 import { money } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
-import { approvalMoment, customerFacingText, presentOptions, type DepositFact } from '~/utils/estimatePresent'
+import { approvalMoment, customerLinePrices, presentOptions, type DepositFact } from '~/utils/estimatePresent'
 
 export interface ApprovePayload {
   optionId: string
@@ -61,6 +61,8 @@ const q = computed(() => {
     note: raw?.note ?? '',
     n: raw?.n ?? 0,
     d: raw?.d ?? '',
+    /** #25: per-line prices only when this quote's breakdown flag is on. */
+    si: raw?.si === true,
     b: {
       businessName: b?.businessName ?? '',
       phone: b?.phone ?? '',
@@ -94,7 +96,29 @@ function addonPrice(id: string): number | null {
 const selected = computed(() => presented.value.find((o) => o.id === selectedId.value))
 const addOnTotal = computed(() => addOns.value.reduce((s, a) => s + (addOnSel[a.id] ? (addonPrice(a.id) ?? 0) : 0), 0))
 const total = computed(() => (selected.value ? selected.value.total : 0) + addOnTotal.value)
-const momentOpen = ref(!!props.approved)
+const openItems = reactive<Record<string, boolean>>({})
+function linePrices(id: string) {
+  return customerLinePrices(q.value.o.find((o) => o.id === id), q.value.si)
+}
+// The full-screen moment is for the approval that just happened, not a later visit.
+const momentOpen = ref(false)
+const momentTitle = ref<HTMLElement | null>(null)
+const approvedBanner = ref<HTMLElement | null>(null)
+let restoreFocus: HTMLElement | null = null
+watch(momentOpen, (open) => {
+  if (open) {
+    const current = document.activeElement
+    restoreFocus = current instanceof HTMLElement ? current : null
+    nextTick(() => momentTitle.value?.focus())
+  } else {
+    const back = restoreFocus
+    restoreFocus = null
+    nextTick(() => {
+      if (back?.isConnected) back.focus()
+      else approvedBanner.value?.focus()
+    })
+  }
+})
 const moment = computed(() => props.approved
   ? approvalMoment({
       optionName: presented.value.find((o) => o.id === props.approved!.optionId)?.name,
@@ -168,7 +192,10 @@ const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty:
 const consented = ref(false)
 const canConfirm = computed(() => signedName.value.trim().length > 1 && consented.value && !!pad.value && !pad.value.empty && !props.busy)
 // Link mode: the sheet stays open until the server confirms (or shows why not).
-watch(() => props.approved, (a) => { if (a) { showSign.value = false; momentOpen.value = true } })
+watch(() => props.approved, (next, prev) => {
+  if (next) showSign.value = false
+  if (next && !prev) momentOpen.value = true
+})
 watch(() => props.declined, (value) => { if (value) confirmingDecline.value = false })
 
 function confirm() {
@@ -211,7 +238,7 @@ function confirm() {
 
       <div v-if="view === 'all'" class="wrap headline">
         <div class="eyebrow">{{ q.c.name ? `Prepared for ${q.c.name}` : 'Your quote' }}</div>
-        <h1>{{ customerFacingText(q.t) }}</h1>
+        <h1>{{ q.t }}</h1>
         <div v-if="q.c.address" class="addr">{{ q.c.address }}</div>
         <div class="trust">
           <span v-if="q.b.rating" class="pill"><span class="stars">★★★★★</span> {{ q.b.rating }}<template v-if="q.b.reviewCount"> · {{ q.b.reviewCount }} Google reviews</template></span>
@@ -224,7 +251,7 @@ function confirm() {
     <section v-if="view === 'walk'" class="walk">
       <div class="wrap walk-head">
         <div>
-          <div class="eyebrow dark">{{ customerFacingText(q.t) }}<template v-if="q.c.name"> · {{ q.c.name }}</template></div>
+          <div class="eyebrow dark">{{ q.t }}<template v-if="q.c.name"> · {{ q.c.name }}</template></div>
           <div class="walk-count">Option {{ slide + 1 }} of {{ presented.length }}</div>
         </div>
         <button class="btn ghost see-all" @click="showAll"><span class="long">See all side by side</span><span class="short">See all</span></button>
@@ -248,6 +275,17 @@ function confirm() {
                 <span>{{ f }}</span>
               </li>
             </ul>
+            <div v-if="linePrices(o.id).length > 1" class="items">
+              <button type="button" class="items-toggle" @click="openItems[o.id] = !openItems[o.id]">
+                {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
+              </button>
+              <table v-if="openItems[o.id]">
+                <tr v-for="(it, k) in linePrices(o.id)" :key="k">
+                  <td>{{ it.name }}</td>
+                  <td v-if="it.price != null" class="tabular">{{ money(it.price) }}</td>
+                </tr>
+              </table>
+            </div>
             </div>
             <button class="btn take" @click="chooseFromWalk(o.id)">Choose this option</button>
           </article>
@@ -266,7 +304,7 @@ function confirm() {
 
     <!-- ================= OVERVIEW: all options side by side ================= -->
     <main v-else class="wrap body">
-      <div v-if="approved && !momentOpen" class="approved-banner">
+      <div v-if="approved && !momentOpen" ref="approvedBanner" class="approved-banner" tabindex="-1">
         <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
         <div>
           <strong>Approved by {{ approved.signedName }}</strong>
@@ -293,9 +331,9 @@ function confirm() {
         <a class="btn primary" :href="updateHref">Request an updated quote</a>
       </div>
 
-      <div v-if="customerFacingText(q.note)" class="note">
+      <div v-if="q.note" class="note">
         <div class="note-from">A note from {{ q.b.preparedBy || q.b.businessName }}</div>
-        {{ customerFacingText(q.note) }}
+        {{ q.note }}
       </div>
 
       <p v-if="!presented.length" class="note" role="status">This quote doesn't include any options yet. Call us and we'll send an updated one.</p>
@@ -325,6 +363,17 @@ function confirm() {
               <span>{{ f }}</span>
             </li>
           </ul>
+          <div v-if="linePrices(o.id).length" class="items">
+            <button type="button" class="items-toggle" @click.stop="openItems[o.id] = !openItems[o.id]">
+              {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
+            </button>
+            <table v-if="openItems[o.id]">
+              <tr v-for="(it, i) in linePrices(o.id)" :key="i">
+                <td>{{ it.name }}</td>
+                <td v-if="it.price != null" class="tabular">{{ money(it.price) }}</td>
+              </tr>
+            </table>
+          </div>
           <div v-if="!approved && !expired && !declined && !superseded" class="pick">
             <span class="radio" />{{ o.id === selectedId ? 'Your choice' : 'Choose this' }}
           </div>
@@ -338,8 +387,8 @@ function confirm() {
           <input v-model="addOnSel[a.id]" type="checkbox" :disabled="!!approved">
           <span class="box"><UIcon name="i-lucide-check" class="size-4" /></span>
           <span class="addon-text">
-            <strong>{{ customerFacingText(a.name) }}</strong>
-            <span v-if="customerFacingText(a.description)">{{ customerFacingText(a.description) }}</span>
+            <strong>{{ a.name }}</strong>
+            <span v-if="a.description">{{ a.description }}</span>
           </span>
           <span v-if="addonPrice(a.id) != null" class="addon-price tabular">+{{ money(addonPrice(a.id)!) }}</span>
         </label>
@@ -386,7 +435,7 @@ function confirm() {
         <div class="sheet-head"><h2>Your agreement</h2><button class="btn ghost sm" @click="showSign = false">Cancel</button></div>
         <div class="summary-box">
           <div class="row"><span>{{ selected?.tier }} · {{ selected?.name }}</span><span class="spacer" /><span class="tabular">{{ money(selected ? selected.total : 0) }}</span></div>
-          <div v-for="a in addOns.filter(x => addOnSel[x.id])" :key="a.id" class="row"><span>{{ customerFacingText(a.name) }}</span><span class="spacer" /><span v-if="addonPrice(a.id) != null" class="tabular">{{ money(addonPrice(a.id)!) }}</span></div>
+          <div v-for="a in addOns.filter(x => addOnSel[x.id])" :key="a.id" class="row"><span>{{ a.name }}</span><span class="spacer" /><span v-if="addonPrice(a.id) != null" class="tabular">{{ money(addonPrice(a.id)!) }}</span></div>
           <div class="row tot"><span>Total</span><span class="spacer" /><span class="tabular">{{ money(total) }}</span></div>
         </div>
         <label class="field" style="margin:16px 0 12px">
@@ -415,10 +464,10 @@ function confirm() {
         <circle class="moment-ring" cx="36" cy="36" r="33" />
         <path class="moment-mark" d="M22 37.5 31.5 47 50.5 26" />
       </svg>
-      <h2>{{ moment.title }}</h2>
+      <h2 ref="momentTitle" tabindex="-1">{{ moment.title }}</h2>
       <p class="moment-option">{{ moment.option }}</p>
       <p class="moment-signed">{{ moment.signed }}</p>
-      <p class="moment-deposit">{{ moment.deposit }}</p>
+      <p v-if="moment.deposit" class="moment-deposit">{{ moment.deposit }}</p>
       <p class="moment-next">{{ moment.next }}</p>
       <button type="button" class="btn moment-done" @click="momentOpen = false">See your quote</button>
     </div>
@@ -629,7 +678,7 @@ function confirm() {
 .sel .features svg { color: var(--color-success-on-dark); }
 
 .items { margin-bottom: 12px; }
-.items-toggle { background: none; border: 0; padding: 8px 0; min-height: 44px; color: var(--blue); font-weight: 600; font-size: var(--text-md); }
+.items-toggle { background: none; border: 0; padding: 8px 0; min-height: 48px; color: var(--blue); font-weight: 600; font-size: var(--text-md); }
 .sel .items-toggle { color: var(--color-inverse-primary); }
 .items-toggle span { display: inline-block; transition: transform .2s; }
 .items-toggle .flip { transform: rotate(180deg); }

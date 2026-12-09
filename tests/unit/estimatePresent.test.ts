@@ -2,28 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   approvalMoment,
   benefitLines,
-  customerFacingText,
+  customerLinePrices,
   depositFactFromInvoice,
   depositStatus,
   presentOptions,
   recordedOptionTotal,
+  workLines,
 } from '../../app/utils/estimatePresent'
-
-describe('customerFacingText', () => {
-  it('drops supplier names and keeps DuraMaster', () => {
-    expect(customerFacingText('LiftMaster 2420L opener')).toBe('2420L opener')
-    expect(customerFacingText('LiftMaster quiet drive')).toBe('Quiet drive')
-    expect(customerFacingText("Chamberlain's B2310 opener")).toBe('B2310 opener')
-    expect(customerFacingText('Lifetime DuraMaster springs')).toBe('Lifetime DuraMaster springs')
-    expect(customerFacingText('DuraMaster LiftMaster springs')).toBe('DuraMaster springs')
-  })
-
-  it('returns empty for missing text', () => {
-    expect(customerFacingText(undefined)).toBe('')
-    expect(customerFacingText(null)).toBe('')
-    expect(customerFacingText(12)).toBe('')
-  })
-})
 
 describe('recordedOptionTotal', () => {
   it('sums only stored line prices', () => {
@@ -44,13 +29,13 @@ describe('benefitLines', () => {
       warranty: '5-year spring warranty',
       features: ['Quiet drive', '5-year spring warranty', 'LiftMaster rail'],
       items: [{ name: 'Should not show', qty: 1, price: 10 }],
-    })).toEqual(['Quiet drive', 'Rail'])
+    })).toEqual(['Quiet drive', 'LiftMaster rail'])
   })
 
   it('falls back to stored line names when there are no features', () => {
     expect(benefitLines({
       items: [{ name: 'Lifetime DuraMaster Springs' }, { name: 'Chamberlain B2310 opener' }],
-    })).toEqual(['Lifetime DuraMaster Springs', 'B2310 opener'])
+    })).toEqual(['Lifetime DuraMaster Springs', 'Chamberlain B2310 opener'])
   })
 
   it('is empty when the option has neither features nor items', () => {
@@ -70,7 +55,7 @@ describe('presentOptions', () => {
     const shown = presentOptions(options, 'high-low')
     expect(shown.map((o) => o.id)).toEqual(['better', 'best', 'good'])
     expect(shown[0]).toMatchObject({ recommended: true, badge: 'Most popular', total: 1149 })
-    expect(shown[1]).toMatchObject({ name: '98022', recommended: false, total: 1949 })
+    expect(shown[1]).toMatchObject({ name: 'LiftMaster 98022', recommended: false, total: 1949 })
   })
 
   it('survives a quote with no options, a null option, and an option with no id', () => {
@@ -84,12 +69,39 @@ describe('presentOptions', () => {
   })
 })
 
+describe('customer line prices', () => {
+  const option = {
+    items: [
+      { name: 'LiftMaster 2420L', qty: 1, price: 999 },
+      { name: 'Install labor', qty: 2, price: 125 },
+      { name: 'Unpriced' },
+    ],
+  }
+
+  it('hides every line price unless the quote breakdown flag is on', () => {
+    expect(customerLinePrices(option, false)).toEqual([])
+    expect(customerLinePrices(option, undefined)).toEqual([])
+    expect(customerLinePrices(option, null)).toEqual([])
+    expect(customerLinePrices(option, 'true')).toEqual([])
+  })
+
+  it('shows stored line prices when the flag is on, and skips a missing price', () => {
+    expect(customerLinePrices(option, true)).toEqual([
+      { name: 'LiftMaster 2420L', price: 999 },
+      { name: 'Install labor × 2', price: 250 },
+      { name: 'Unpriced', price: null },
+    ])
+    expect(workLines(option)).toEqual(customerLinePrices(option, true))
+  })
+})
+
 describe('deposit status', () => {
-  it('says nothing was requested when the invoice has no deposit', () => {
+  it('says nothing when there is no deposit on record', () => {
     expect(depositFactFromInvoice(null)).toBeNull()
     expect(depositFactFromInvoice({})).toBeNull()
     expect(depositFactFromInvoice({ deposit: { amount: 0 } })).toBeNull()
-    expect(depositStatus(null)).toBe('No deposit requested')
+    expect(depositStatus(null)).toBeNull()
+    expect(depositStatus(undefined)).toBeNull()
   })
 
   it('uses the stored deposit and payments, not a guessed amount', () => {
@@ -115,16 +127,27 @@ describe('approvalMoment', () => {
       title: "You're approved",
       option: 'High-Cycle',
       signed: 'Approved by Casey Buyer',
-      deposit: 'No deposit requested',
+      deposit: null,
       next: "We'll be in touch to schedule",
     })
   })
 
-  it('does not invent an option name or a deposit', () => {
-    const moment = approvalMoment({ optionName: 'LiftMaster', signedName: '  ', deposit: undefined })
-    expect(moment.option).toBe('the option you chose')
+  it('keeps a stored option name and omits the deposit when none was recorded', () => {
+    const moment = approvalMoment({
+      optionName: 'LiftMaster 2420L',
+      signedName: '  ',
+      deposit: undefined,
+    })
+    expect(moment.option).toBe('LiftMaster 2420L')
     expect(moment.signed).toBe('Approved')
-    expect(moment.deposit).toBe('No deposit requested')
-    expect(moment.option).not.toMatch(/LiftMaster/)
+    expect(moment.deposit).toBeNull()
+  })
+
+  it('shows a deposit only from a real deposit fact', () => {
+    expect(approvalMoment({
+      optionName: 'High-Cycle',
+      signedName: 'Casey Buyer',
+      deposit: { amount: 200, due: 200 },
+    }).deposit).toBe('Deposit due $200')
   })
 })
