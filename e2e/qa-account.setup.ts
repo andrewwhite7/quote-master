@@ -29,6 +29,15 @@ export default async function globalSetup() {
   return async () => {
     await admin.from('organizations').delete().eq('id', org.id) // cascades to members
     await admin.auth.admin.deleteUser(u.user.id)
+    // The technician that /qa-login?role=technician creates (owner email + "+tech").
+    const [local, domain] = email.split('@')
+    const techEmail = `${local}+tech@${domain}`
+    for (let page = 1; page < 20; page++) {
+      const { data } = await admin.auth.admin.listUsers({ page, perPage: 200 })
+      const tech = data?.users.find((x) => x.email === techEmail)
+      if (tech) { await admin.auth.admin.deleteUser(tech.id); break }
+      if (!data || data.users.length < 200) break
+    }
   }
 }
 

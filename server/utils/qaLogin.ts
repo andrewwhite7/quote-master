@@ -26,7 +26,29 @@ export interface QaMembership {
   email?: string | null
 }
 
+export type QaRole = 'owner' | 'tech'
+
+/** `?role=technician` (or `tech`) picks the tech sign-in. Anything else is the owner. */
+export function parseQaRole(raw: unknown): QaRole {
+  const v = String(Array.isArray(raw) ? raw[0] : raw ?? '').trim().toLowerCase()
+  return v === 'technician' || v === 'tech' ? 'tech' : 'owner'
+}
+
+/**
+ * The tech member's email. QA_LOGIN_TECH_EMAIL wins when set. Otherwise it is
+ * the owner's address with +tech added to the local part, so nothing is stored
+ * in the repo.
+ */
+export function qaTechEmail(ownerEmail: string, override?: string): string {
+  const own = (override ?? '').trim().toLowerCase()
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(own)) return own
+  const [local = '', domain = ''] = ownerEmail.trim().toLowerCase().split('@')
+  return `${local.split('+')[0]}+tech@${domain}`
+}
+
 export interface ProductionQaDeps {
+  /** Tech sign-in only: create the tech user and member inside orgId if missing. Runs after the org check. */
+  ensureTech?: (orgId: string, email: string) => Promise<{ error?: string }>
   org: (orgId: string) => Promise<{ qaSandbox: boolean, error?: string }>
   authUser: (email: string) => Promise<{ user: { id: string, email: string } | null, error?: string }>
   memberships: (userId: string) => Promise<{ rows: QaMembership[], error?: string }>
@@ -45,6 +67,8 @@ export type QaFailureReason =
   | 'email_mismatch'
   | 'wrong_org'
   | 'not_active_owner'
+  | 'not_active_tech'
+  | 'tech_setup_failed'
   | 'mint_failed'
 
 export type QaSignInResult =
@@ -103,8 +127,10 @@ export async function findAuthUserByEmail(
 export async function productionQaSignIn(input: {
   email: string
   orgId: string | undefined
+  role?: QaRole
   deps: ProductionQaDeps
 }): Promise<QaSignInResult> {
+  const role: QaRole = input.role ?? 'owner'
   const orgId = (input.orgId ?? '').trim()
   if (!orgId) return failure('missing_org_id')
   if (!UUID.test(orgId)) return failure('invalid_org_id')
@@ -118,6 +144,16 @@ export async function productionQaSignIn(input: {
     return failure('org_lookup_failed', thrown(err, 'org lookup failed'))
   }
   if (!sandbox) return failure('org_not_qa_sandbox')
+
+  if (role === 'tech') {
+    if (!input.deps.ensureTech) return failure('tech_setup_failed', 'no tech setup available')
+    try {
+      const made = await input.deps.ensureTech(orgId, input.email)
+      if (made.error) return failure('tech_setup_failed', made.error)
+    } catch (err) {
+      return failure('tech_setup_failed', thrown(err, 'tech setup failed'))
+    }
+  }
 
   let user: { id: string, email: string }
   try {
@@ -150,7 +186,7 @@ export async function productionQaSignIn(input: {
     return failure('email_mismatch')
   }
   if ((row.org_id ?? '').trim().toLowerCase() !== orgId.toLowerCase()) return failure('wrong_org')
-  if (row.active !== true || row.role !== 'owner') return failure('not_active_owner')
+  if (row.active !== true || row.role !== role) return failure(role === 'tech' ? 'not_active_tech' : 'not_active_owner')
 
   try {
     const minted = await input.deps.mint(user.email)

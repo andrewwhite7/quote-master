@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   findAuthUserByEmail,
+  parseQaRole,
+  qaTechEmail,
   productionQaSignIn,
   qaFailureStatus,
   type ProductionQaDeps,
@@ -154,5 +156,69 @@ describe('auth user lookup', () => {
     }))
     expect(unfinished.user).toBeNull()
     expect(unfinished.error).toBeTruthy()
+  })
+})
+
+describe('technician QA sign-in', () => {
+  const TECH = 'qa+tech@example.com'
+  const techRow = (over: Partial<QaMembership> = {}) => ownerRow({ role: 'tech', email: TECH, ...over })
+  const techSetup = (over: Partial<ProductionQaDeps> = {}) => {
+    const ensureTech = vi.fn(async () => ({}))
+    const s = setup({
+      email: TECH,
+      authUser: vi.fn(async () => ({ user: { id: USER, email: TECH } })),
+      memberships: vi.fn(async () => ({ rows: [techRow()] })),
+      ...over,
+    })
+    const deps = { ensureTech, ...over }
+    return { ...s, ensureTech: deps.ensureTech as ReturnType<typeof vi.fn>, run: () => productionQaSignIn({ email: TECH, orgId: ORG, role: 'tech', deps: { org: s.org, authUser: s.authUser, memberships: s.memberships, mint: s.mint, ensureTech: deps.ensureTech } }) }
+  }
+
+  it('signs in a tech member of the QA company, creating it in that company only', async () => {
+    const { run, mint, ensureTech } = techSetup()
+    expect(await run()).toEqual({ ok: true, tokenHash: 'token-hash' })
+    expect(ensureTech).toHaveBeenCalledWith(ORG, TECH)
+    expect(mint).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses a tech whose membership is in a different company (org mismatch)', async () => {
+    const { run, mint } = techSetup({ memberships: vi.fn(async () => ({ rows: [techRow({ org_id: OTHER })] })) })
+    expect(await run()).toMatchObject({ ok: false, reason: 'wrong_org' })
+    expect(mint).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the company is not a QA sandbox, before creating anything', async () => {
+    const { run, mint, ensureTech } = techSetup({ org: vi.fn(async () => ({ qaSandbox: false })) })
+    expect(await run()).toMatchObject({ ok: false, reason: 'org_not_qa_sandbox' })
+    expect(ensureTech).not.toHaveBeenCalled()
+    expect(mint).not.toHaveBeenCalled()
+  })
+
+  it('refuses an owner row on the tech path, and a tech row on the owner path', async () => {
+    const a = techSetup({ memberships: vi.fn(async () => ({ rows: [techRow({ role: 'owner' })] })) })
+    expect(await a.run()).toMatchObject({ ok: false, reason: 'not_active_tech' })
+    const b = setup({ memberships: vi.fn(async () => ({ rows: [ownerRow({ role: 'tech' })] })) })
+    expect(await b.run()).toMatchObject({ ok: false, reason: 'not_active_owner' })
+    expect(a.mint).not.toHaveBeenCalled()
+    expect(b.mint).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the tech setup fails or is missing', async () => {
+    const failed = techSetup({ ensureTech: vi.fn(async () => ({ error: 'on another company' })) })
+    expect(await failed.run()).toMatchObject({ ok: false, reason: 'tech_setup_failed' })
+    expect(failed.mint).not.toHaveBeenCalled()
+    const s = setup()
+    expect(await productionQaSignIn({ email: EMAIL, orgId: ORG, role: 'tech', deps: { org: s.org, authUser: s.authUser, memberships: s.memberships, mint: s.mint } }))
+      .toMatchObject({ ok: false, reason: 'tech_setup_failed' })
+  })
+
+  it('reads the role and derives the tech email', () => {
+    expect(parseQaRole('technician')).toBe('tech')
+    expect(parseQaRole(['tech'])).toBe('tech')
+    expect(parseQaRole(undefined)).toBe('owner')
+    expect(parseQaRole('owner')).toBe('owner')
+    expect(qaTechEmail('qa@example.com')).toBe('qa+tech@example.com')
+    expect(qaTechEmail('qa+x@example.com')).toBe('qa+tech@example.com')
+    expect(qaTechEmail('qa@example.com', 'T@Example.org')).toBe('t@example.org')
   })
 })

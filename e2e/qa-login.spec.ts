@@ -39,6 +39,46 @@ test('QA passphrase signs in to the QA company in under 10 seconds, no email', a
   expect(page.url()).not.toContain('token_hash')
 })
 
+test('?role=technician signs in as a non-owner in the same QA company, and repeats cleanly', async ({ page }) => {
+  const { data: ownerRows } = await admin.from('members').select('org_id').eq('email', QA_EMAIL)
+  const qaOrg = ownerRows![0]!.org_id
+  for (let i = 0; i < 2; i++) { // second pass proves the tech setup is idempotent
+    await page.context().clearCookies()
+    await page.goto('/qa-login?role=technician')
+    await page.getByLabel('QA passphrase').fill(QA_SECRET)
+    await page.getByRole('button', { name: 'Sign in as QA' }).click()
+    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+    const m = await page.evaluate(() => JSON.parse(localStorage.getItem('qm.membership') || 'null'))
+    expect(m.role).not.toBe('owner')
+    expect(m).toMatchObject({ role: 'tech', orgId: qaOrg })
+    await page.evaluate(() => localStorage.clear())
+  }
+  const [local, domain] = QA_EMAIL.split('@')
+  const { data: rows } = await admin.from('members').select('org_id, role').eq('email', `${local}+tech@${domain}`)
+  expect(rows).toEqual([{ org_id: qaOrg, role: 'tech' }]) // one membership, QA company only
+})
+
+test('technician sign-in is refused when the tech is on another company', async ({ page, team }) => {
+  const [local, domain] = QA_EMAIL.split('@')
+  const techEmail = `${local}+tech@${domain}`
+  const { data: u, error } = await admin.auth.admin.createUser({ email: techEmail, email_confirm: true })
+  if (error) { // already there from the test above
+    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 })
+    var userId = list.users.find((x) => x.email === techEmail)!.id
+  } else var userId = u.user.id
+  await admin.from('members').upsert({ org_id: team.orgId, user_id: userId, role: 'tech', email: techEmail, active: true }, { onConflict: 'org_id,user_id' })
+  try {
+    await page.goto('/qa-login?role=technician')
+    await page.getByLabel('QA passphrase').fill(QA_SECRET)
+    await page.getByRole('button', { name: 'Sign in as QA' }).click()
+    await expect(page.getByRole('alert')).toContainText('isn’t set up')
+    await page.goto('/')
+    await expect(page).toHaveURL(/\/login/) // not signed in
+  } finally {
+    await admin.from('members').delete().eq('org_id', team.orgId).eq('user_id', userId)
+  }
+})
+
 test('wrong passphrase is refused', async ({ page }) => {
   await page.goto('/qa-login')
   await page.getByLabel('QA passphrase').fill('definitely-not-the-passphrase')
