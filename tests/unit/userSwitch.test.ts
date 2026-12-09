@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { claimLocalData, closeStore, currentSync, initStore, useStore } from '../../app/composables/useStore'
-import { adoptCompanyPhotos, deletePhoto, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
+import { adoptCompanyPhotos, deletePhoto, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, withPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import { syncChipFor } from '../../app/utils/syncChip'
 import type { Job } from '../../app/utils/types'
@@ -223,6 +223,20 @@ describe('the photo queue is per person (#204)', () => {
     const mine = await listPhotos('org')
     expect(mine.map((r) => r.id)).toEqual(['a1'])
     expect(mine[0]).toMatchObject({ owner: 'A', status: 'uploaded', rowPending: true })
+  })
+
+  it('a new photo is stamped with its owner when it is created, so a mid-upload switch cannot move it to B', async () => {
+    setPhotoOwner('A')
+    // Built the way commitFiles builds it: no hand-set owner.
+    const fresh = withPhotoOwner(photo('a1'))
+    expect(fresh.owner).toBe('A')
+    await putPhoto(fresh)
+    setPhotoOwner('B')
+    // The pump writes the same in-memory object back after the upload.
+    await putPhoto({ ...fresh, status: 'uploaded', path: 'org/j1/a1.jpg', rowPending: true })
+    expect(await listPhotos('org')).toEqual([])
+    setPhotoOwner('A')
+    expect((await listPhotos('org')).map((r) => r.id)).toEqual(['a1'])
   })
 
   it('removing A\'s finished upload uses A\'s owner, so B\'s own photos are untouched', async () => {

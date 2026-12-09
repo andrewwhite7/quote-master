@@ -89,6 +89,15 @@ export function resetPhotoStoreForTests() {
 /** Whose queue this tab works on. Set at sign-in, before the queue is read. */
 export function setPhotoOwner(userId: string) { owner = userId }
 
+/**
+ * Stamp a brand-new record with whoever is signed in now, so a later write of
+ * the same record (the pump, after an upload) can never land in another
+ * person's queue if they sign in mid-upload (#204).
+ */
+export function withPhotoOwner<T extends { owner?: string }>(record: T): T {
+  return owner ? { ...record, owner } : record
+}
+
 const DB_NAME = 'qm-photos'
 const STORE_NAME = 'photos'
 

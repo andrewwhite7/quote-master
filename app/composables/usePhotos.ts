@@ -8,7 +8,7 @@ import { computed, shallowRef } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
-import { deletePhoto, listPhotos, markRowReady, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '~/utils/photoStore'
+import { deletePhoto, listPhotos, markRowReady, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue, withPhotoOwner } from '~/utils/photoStore'
 import { PHOTO_NOT_SAVED, enqueuePhotoWork } from '~/utils/photoDefer'
 import { bindWrites, deferInput, photoTick, writable } from '~/utils/writeGate'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
@@ -465,7 +465,7 @@ export function usePhotos() {
       const file = list[i]!
       if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list.slice(i), job))
       const id = uid()
-      const record: PhotoRecord = {
+      const record: PhotoRecord = withPhotoOwner({
         key: `${orgId}/${id}`,
         orgId,
         id,
@@ -478,7 +478,7 @@ export function usePhotos() {
         createdAt: now,
         status: 'queued',
         blob: file,
-      }
+      })
       // Store the original File/Blob untouched, then show it immediately.
       await putPhoto(record)
       records.value = [record, ...records.value]
