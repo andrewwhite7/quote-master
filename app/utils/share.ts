@@ -1,3 +1,4 @@
+import { publicCustomerQuote } from './estimatePresent'
 import type { Quote, Settings, SharedQuote } from './types'
 
 // A shared quote travels entirely inside the link, after the '#'. The part
@@ -25,19 +26,22 @@ async function pipe(bytes: Uint8Array, stream: CompressionStream | Decompression
 }
 
 export function toShared(q: Quote, b: Settings): SharedQuote {
+  const options = Array.isArray(q.options) ? q.options : []
+  const addOns = Array.isArray(q.addOns) ? q.addOns : []
   return {
     v: 1,
     n: q.number,
     d: q.createdAt,
-    c: { name: q.customer.name, address: q.customer.address },
-    t: q.title,
-    note: q.note,
+    c: { name: q.customer?.name ?? '', address: q.customer?.address ?? '' },
+    t: q.title ?? '',
+    note: q.note ?? '',
     si: q.showItems,
-    o: q.options.map(({ items, addedBy: _by, ...o }) => ({
+    o: options.filter((o) => o && typeof o === 'object').map(({ items, addedBy: _by, ...o }) => ({
       ...o,
-      items: items.map(({ name, description, qty, price }) => ({ name, description, qty, price })),
+      features: Array.isArray(o.features) ? o.features : [],
+      items: (Array.isArray(items) ? items : []).filter((i) => i && typeof i === 'object').map(({ name, description, qty, price }) => ({ name, description, qty, price })),
     })),
-    a: q.addOns.map(({ cost: _c, addedBy: _by, catalogId: _cat, variantId: _v, ...a }) => a),
+    a: addOns.filter((a) => a && typeof a === 'object').map(({ cost: _c, addedBy: _by, catalogId: _cat, variantId: _v, ...a }) => a),
     b: {
       businessName: b.businessName, phone: b.phone, email: b.email, website: b.website,
       license: b.license, validDays: b.validDays, terms: b.terms,
@@ -48,11 +52,14 @@ export function toShared(q: Quote, b: Settings): SharedQuote {
 }
 
 export async function encodeQuote(q: Quote, b: Settings) {
-  const json = new TextEncoder().encode(JSON.stringify(toShared(q, b)))
+  // /view carries the quote in the hash. With the breakdown off, that hash
+  // must not include per-line prices. The option total stays.
+  const json = new TextEncoder().encode(JSON.stringify(publicCustomerQuote(toShared(q, b))))
   return toB64Url(await pipe(json, new CompressionStream('deflate-raw')))
 }
 
 export async function decodeQuote(hash: string): Promise<SharedQuote> {
   const bytes = await pipe(fromB64Url(hash), new DecompressionStream('deflate-raw'))
-  return JSON.parse(new TextDecoder().decode(bytes))
+  // Older hashes were encoded with line prices still in them.
+  return publicCustomerQuote(JSON.parse(new TextDecoder().decode(bytes)) as SharedQuote)
 }

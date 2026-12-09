@@ -148,6 +148,12 @@ export interface Approval {
   /** 'owner' approvals: who marked it approved. */
   markedBy?: string
   markedById?: string
+  /**
+   * Whether the customer saw per-line prices when they approved.
+   * Missing on approvals from before this was recorded: the PDF then uses
+   * the quote's current flag.
+   */
+  showItems?: boolean
   /** E-signature record: consent wording agreed to, and SHA-256 of the version signed. */
   consent?: string
   hash?: string

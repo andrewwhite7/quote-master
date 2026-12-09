@@ -13,6 +13,9 @@ function size() {
   c.height = r.height * dpr
   ctx = c.getContext('2d')!
   ctx.scale(dpr, dpr)
+  // Fixed paper in both themes. #0f1b2a on #ffffff is about 16:1.
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, r.width, r.height)
   ctx.lineWidth = 2.4
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -64,6 +67,6 @@ defineExpose({
 <style scoped>
 .sig {
   width: 100%; height: 170px; display: block; touch-action: none;
-  border: 1px dashed var(--ink-3); border-radius: var(--qm-radius-md); background: var(--color-surface-variant);
+  border: 1px dashed #334155; border-radius: var(--qm-radius-md); background: #ffffff;
 }
 </style>

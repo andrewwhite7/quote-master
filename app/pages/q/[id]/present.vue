@@ -4,9 +4,10 @@ import { toShared } from '~/utils/share'
 import { hashOf } from '~/utils/esign'
 import { isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
+import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import type { ApprovePayload } from '~/components/QuoteDocument.vue'
 
-definePageMeta({ layout: false, colorMode: 'light' })
+definePageMeta({ layout: false })
 
 const route = useRoute()
 const { state, ensureJobForApproval } = useStore()
@@ -15,13 +16,24 @@ const expired = computed(() => !!q.value && isExpired(q.value.createdAt, state.s
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 const problem = computed(() => q.value ? quoteContentProblem(q.value) : null)
 const shared = computed(() => q.value && toShared(q.value, state.settings))
+const deposit = computed(() => {
+  const id = q.value?.id
+  const invoices = state.invoices
+  if (!id || !Array.isArray(invoices)) return null
+  for (const inv of invoices) {
+    if (inv?.quoteId !== id) continue
+    const fact = depositFactFromInvoice(inv)
+    if (fact) return fact
+  }
+  return null
+})
 
 // Works offline: the signed record is kept on the quote and uploads with it.
 async function approve(p: ApprovePayload) {
   const quote = q.value!
   const hash = await hashOf(shared.value)
   quote.addOns.forEach((a) => (a.selected = p.addOnIds.includes(a.id)))
-  quote.approval = { ...p, at: new Date().toISOString(), via: 'device', hash, userAgent: navigator.userAgent.slice(0, 400) }
+  quote.approval = { ...p, showItems: quote.showItems === true, at: new Date().toISOString(), via: 'device', hash, userAgent: navigator.userAgent.slice(0, 400) }
   quote.status = 'approved'
   ensureJobForApproval(quote)
   // Background: upload, then email the signed copy. Offline is fine; the editor retries.
@@ -31,7 +43,7 @@ async function approve(p: ApprovePayload) {
 
 <template>
   <div v-if="q && shared && !problem">
-    <QuoteDocument :quote="shared" mode="device" :approved="q.approval" :expired="expired" @approve="approve">
+    <QuoteDocument :quote="shared" mode="device" :approved="q.approval" :expired="expired" :deposit="deposit" @approve="approve">
       <template #corner>
         <NuxtLink :to="`/q/${q.id}`" class="exit no-print" aria-label="Back to editor"><UIcon name="i-lucide-x" class="size-5" /></NuxtLink>
       </template>
@@ -46,7 +58,7 @@ async function approve(p: ApprovePayload) {
 
 <style scoped>
 .exit {
-  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 44px;
+  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 48px;
   background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .85);
 }
 </style>
