@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The job screen. Made for a driveway: the next step is one big button.
-import { callUrl, navigateUrl, textUrl } from '~/utils/myDay'
+import { navigateUrl } from '~/utils/myDay'
+import { callUrl, textUrl } from '~/utils/phone'
 import type { JobStatus } from '~/utils/types'
 import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobTotal, weekdayName } from '~/utils/jobs'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
@@ -150,7 +151,7 @@ async function confirmAgain() {
         <div class="actions">
           <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
           <a v-if="tel" :href="textUrl(job.customer.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
-          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Directions</a>
+          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
           <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
       </div>

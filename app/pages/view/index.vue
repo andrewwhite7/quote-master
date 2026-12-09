@@ -5,6 +5,7 @@ import type { SharedQuote } from '~/utils/types'
 import { decodeQuote } from '~/utils/share'
 import { applyBrand } from '~/utils/brand'
 import { money } from '~/utils/helpers'
+import { textUrl } from '~/utils/phone'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -36,7 +37,8 @@ function approve(p: { optionId: string, addOnIds: string[], total: number, signe
   ].join(' ')
   approved.value = { optionId: p.optionId, signedName: p.signedName, total: p.total, at: new Date().toISOString() }
   localStorage.setItem(key.value!, JSON.stringify(approved.value))
-  location.href = `sms:${q.b.phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(body)}`
+  const sms = textUrl(q.b.phone)
+  if (sms) location.href = `${sms}?&body=${encodeURIComponent(body)}`
 }
 </script>
 

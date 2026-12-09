@@ -3,7 +3,8 @@
 // claims against it. Also the manual-create form (id "new") used for
 // backfilling past work — e.g. Housecall-era jobs — with any start date
 // and custom per-component terms.
-import { callUrl, navigateUrl, textUrl } from '~/utils/myDay'
+import { navigateUrl } from '~/utils/myDay'
+import { callUrl, textUrl } from '~/utils/phone'
 import type { SavedCustomer, WarrantyClaim, WarrantyComponent, WarrantyRecord } from '~/utils/types'
 import { WARRANTY_STATUS } from '~/utils/status'
 import {
@@ -279,7 +280,7 @@ if (isNew) {
         <div class="actions">
           <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
           <a v-if="tel" :href="textUrl(record.customer.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
-          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Directions</a>
+          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
           <NuxtLink v-if="record.customerId" :to="`/customers/${record.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
         <p v-if="record.notes" style="white-space:pre-line;margin:12px 0 0;color:var(--ink-2)">{{ record.notes }}</p>

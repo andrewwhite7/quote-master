@@ -33,23 +33,3 @@ export const navigateUrl = (address: string, ios: boolean = isIOS()) => {
   const q = encodeURIComponent(a)
   return ios ? `https://maps.apple.com/?daddr=${q}&dirflg=d` : `https://www.google.com/maps/dir/?api=1&destination=${q}`
 }
-
-/**
- * Dialer link; '' when there is no usable phone number. Keeps every digit (and a
- * leading +). An extension ("x123", "ext. 123", "#123", or ";ext=123") becomes a
- * comma pause then the extension, which iOS and Android dialers both honor.
- */
-export const callUrl = (phone: string) => {
-  const raw = (phone || '').trim()
-  const m = raw.match(/(?:;\s*ext\s*=|\bext(?:ension)?\.?|\bx|#|,)\s*(\d+)\s*$/i)
-  const main = m ? raw.slice(0, m.index) : raw
-  const num = main.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '')
-  if (!/\d/.test(num)) return ''
-  return `tel:${num}${m ? `,${m[1]}` : ''}`
-}
-
-/** Text-message link for the same number (no extension); '' when there is no usable number. */
-export const textUrl = (phone: string) => {
-  const c = callUrl(phone)
-  return c ? `sms:${c.slice(4).split(',')[0]}` : ''
-}
