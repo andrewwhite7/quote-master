@@ -380,12 +380,31 @@ describe('storage full', () => {
     expect(notes).toEqual([])
   })
 
+  it('a quota error logs its name, message and the localStorage size', () => {
+    const state = emptyState([quote(500)])
+    store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'manager', settings: '', synced: emptySynced }))
+    const sync = new Sync({} as SupabaseClient, 'org', true, state, KEY, () => {}, () => {}, () => true, () => {}, () => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failing = { ...memory, setItem: () => { throw new DOMException('full', 'QuotaExceededError') } }
+    Object.defineProperty(globalThis, 'localStorage', { value: failing, configurable: true })
+    try { sync.changed() } finally {
+      Object.defineProperty(globalThis, 'localStorage', { value: memory, configurable: true })
+      sync.stop()
+    }
+    const call = warn.mock.calls.find((c) => c[0] === 'sync log not saved')
+    warn.mockRestore()
+    expect(call?.[1]).toMatchObject({ name: 'QuotaExceededError', message: 'full', localStorageBytes: expect.any(Number) })
+  })
+
   it('an error that is not a quota error does not say storage is full', () => {
     const notes: Array<[string, boolean | undefined]> = []
     store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'manager', settings: '', synced: emptySynced }))
     const sync = new Sync({} as SupabaseClient, 'org', true, emptyState([quote(500)]), KEY, () => {}, () => { throw new TypeError('boom') }, () => true, () => {}, (m, sticky) => notes.push([m, sticky]))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try { sync.changed() } finally { sync.stop(); warn.mockRestore() }
-    expect(notes).toEqual([])
+    try { sync.changed(); sync.changed() } finally { sync.stop() }
+    const call = warn.mock.calls.find((c) => c[0] === 'sync log not saved')
+    warn.mockRestore()
+    expect(notes).toEqual([["Couldn't save this change on the phone. Keep the app open until it uploads, or it could be lost.", true]])
+    expect(call?.[1]).toMatchObject({ name: 'TypeError', message: 'boom', localStorageBytes: expect.any(Number) })
   })
 })
