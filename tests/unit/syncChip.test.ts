@@ -228,3 +228,39 @@ describe('sync chip layout (#174)', () => {
     expect(read('../../app/app.vue')).toContain('var(--syncchip-h,0px)')
   })
 })
+
+describe('refused changes keep the chip up (#196)', () => {
+  it('shows an attention chip when idle, nothing scheduled, and a change is refused', () => {
+    expect(syncChipFor(st({ state: 'idle', pending: 1, refused: 1 }))).toEqual({
+      kind: 'refused', label: '1 change needs attention', icon: 'i-lucide-triangle-alert',
+    })
+  })
+
+  it('pluralizes and never says uploading', () => {
+    const chip = syncChipFor(st({ state: 'idle', pending: 3, refused: 2 }))
+    expect(chip?.label).toBe('2 changes need attention')
+    expect(chip?.label).not.toMatch(/upload/i)
+  })
+
+  it('shows at once, without the online wait, through the clock', () => {
+    const clock = createSyncChipClock()
+    expect(clock.show(st({ state: 'idle', pending: 1, refused: 1 }), 0)?.kind).toBe('refused')
+    clock.stop()
+  })
+
+  it('drops the chip once the refused change is gone', () => {
+    const clock = createSyncChipClock()
+    clock.show(st({ state: 'idle', pending: 1, refused: 1 }), 0)
+    expect(clock.show(st({ state: 'idle', pending: 0, refused: 0 }), 10)).toBeNull()
+    clock.stop()
+  })
+
+  it('still hides ordinary leftovers that are not refused', () => {
+    expect(syncChipFor(st({ state: 'idle', pending: 2, refused: 0 }), ready)).toBeNull()
+  })
+
+  it('offline and error keep their own chips', () => {
+    expect(syncChipFor(st({ state: 'error', pending: 1, refused: 1 }))?.kind).toBe('error')
+    expect(syncChipFor(st({ state: 'offline', pending: 1, refused: 1 }))?.kind).toBe('offline')
+  })
+})

@@ -94,6 +94,12 @@ interface Meta {
    * when that job is edited, or when a pull brings the row back.
    */
   refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean }>
+  /**
+   * Existing warranty ids the server refused (42501) that stayed local and
+   * dirty. Counted as refused while still dirty. Cleared when an upload of
+   * the id succeeds or a pull brings the row back (#196).
+   */
+  heldWarranties?: Record<string, true>
 }
 
 const PAGE = 1000
@@ -113,6 +119,12 @@ export interface SyncStatus {
    * sit on "N to upload" (#174).
    */
   retrying?: boolean
+  /**
+   * Pending changes the server refused (42501) that are held back and will
+   * not upload on their own. Part of `pending`. The chip and Settings say
+   * these need attention instead of "uploading" (#196).
+   */
+  refused?: number
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -353,7 +365,7 @@ export class Sync {
     // Count before the first probe. Otherwise a reload with unsynced edits
     // reports nothing to upload until that probe finishes, and the chip stays
     // hidden for the whole failing request (#170).
-    this.status.pending = this.countDirty()
+    this.refreshPending()
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('online', this.onOnline)
       this.onlineListening = true
@@ -474,7 +486,7 @@ export class Sync {
     }
     if (!this.canWrite()) return
     this.saveMeta()
-    this.status.pending = this.countDirty()
+    this.refreshPending()
     if (this.pausing || !this.status.pending) return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.run(), 1200)
@@ -528,7 +540,7 @@ export class Sync {
     this.status.error = ''
     this.fetchFailedAt = Date.now()
     if (!this.running) {
-      this.status.pending = this.countDirty()
+      this.refreshPending()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
       saveMark('noteOffline:idle')
       return Promise.resolve()
@@ -705,7 +717,7 @@ export class Sync {
           this.again = false
           this.inPush = false
           if (!this.gate()) return this.stopIfUnconfirmed()
-          this.status.pending = this.countDirty()
+          this.refreshPending()
           if (typeof navigator !== 'undefined' && navigator.onLine === false && !this.probeDespiteOffline) {
             this.status.state = 'offline'
             saveMark('loop:offline')
@@ -754,7 +766,7 @@ export class Sync {
         this.status.state = 'error'
         this.status.error = msg
       } finally {
-        this.status.pending = this.countDirty()
+        this.refreshPending()
         this.running = null
         this.offlineAbort = false
         this.hiddenOk = null
@@ -944,7 +956,10 @@ export class Sync {
       const i = list.findIndex((x) => x.id === row.id)
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
-      if (table === 'warranties') delete this.meta.refusedWarranties?.[row.id]
+      if (table === 'warranties') {
+        delete this.meta.refusedWarranties?.[row.id]
+        delete this.meta.heldWarranties?.[row.id]
+      }
       if (row.deleted) {
         if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
@@ -1118,6 +1133,7 @@ export class Sync {
               break
             }
             delete this.meta.refusedWarranties?.[row.id]
+            delete this.meta.heldWarranties?.[row.id]
             this.toldExistingRefusal.delete(row.id)
             data.push(...((result.data ?? []) as typeof data))
           }
@@ -1392,6 +1408,7 @@ export class Sync {
     const local = list.find((w) => w.id === id)
     const known = this.bases.has(`warranties:${id}`) || this.meta.synced.warranties[id] !== undefined
     if (known && local) {
+      ;(this.meta.heldWarranties ??= {})[id] = true
       const pulled = await this.pullOneWarranty(id)
       if (!this.gate()) return
       // No fallback to a saved base: it can be days old.
@@ -1468,10 +1485,53 @@ export class Sync {
     this.bases.delete(`jobs:${id}`)
     this.remember('jobs')
     this.rollbackJobWarranty(id)
+    // The job is gone from this device, so a refusal mark on its warranty
+    // would hold the chip up with nothing the tech can do.
+    delete this.meta.refusedWarranties?.[warrantyIdForJob(id)]
     if (!this.toldJobRefusal.has(id)) {
       this.toldJobRefusal.add(id)
       this.notice("Job reassigned. Your offline changes weren't saved.")
     }
+  }
+
+  /** Set pending, and how many of those the server refused (#196). */
+  private refreshPending() {
+    this.status.pending = this.countDirty()
+    this.pruneRefused()
+    this.status.refused = this.countRefused()
+  }
+
+  /**
+   * Refused changes the device is holding back. A refused new record was
+   * dropped from the list (not in `pending`), but the tech still needs to
+   * know, while its job is still on this device. A refused existing record
+   * counts while it is still dirty. No side effects: stale marks are pruned
+   * in pruneRefused.
+   */
+  private countRefused() {
+    let n = 0
+    for (const [id, mark] of Object.entries(this.meta.refusedWarranties ?? {})) {
+      const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+      if (job && job.updatedAt === mark.jobUpdatedAt) n++
+    }
+    for (const id of Object.keys(this.meta.heldWarranties ?? {})) {
+      const w = this.s.warranties.find((x) => x.id === id)
+      if (w && this.isDirty('warranties', w)) n++
+    }
+    return n
+  }
+
+  /** Drop marks for changed jobs, and held ids that are no longer dirty. */
+  private pruneRefused() {
+    this.refusedWarrantyIds()
+    const held = this.meta.heldWarranties
+    if (!held) return
+    let changed = false
+    for (const id of Object.keys(held)) {
+      const w = this.s.warranties.find((x) => x.id === id)
+      if (!(w && this.isDirty('warranties', w))) { delete held[id]; changed = true }
+    }
+    if (changed) this.saveMeta()
   }
 
   private countDirty() {
