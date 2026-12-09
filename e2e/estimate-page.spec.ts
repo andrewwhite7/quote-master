@@ -175,3 +175,76 @@ test('a stored quote with no options asks for one instead of crashing', async ({
   await expect(page.getByText(/at least one option/i)).toBeVisible()
   await expect(page.getByRole('button', { name: /Approve/ })).toHaveCount(0)
 })
+
+const LONG_BUSINESS = 'Northside Premium Garage Door & Gate Specialists LLC'
+
+test('customer quote header shows the full company name at 375px', async ({ page }) => {
+  await page.addInitScript((name) => {
+    const key = 'qm.ui-org.ui-user.settings'
+    const settings = JSON.parse(localStorage.getItem(key) || '{}') as Record<string, unknown>
+    settings.businessName = name
+    localStorage.setItem(key, JSON.stringify(settings))
+  }, LONG_BUSINESS)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(`/q/${quoteId}/present`)
+  const brand = page.locator('.brand-name')
+  await expect(brand).toHaveText(LONG_BUSINESS)
+  const box = await brand.boundingBox()
+  expect(box, 'brand name box').toBeTruthy()
+  // Full-width brand row on phone: enough room for real word wrap, not a 1-char column.
+  expect(box!.width, 'brand name width').toBeGreaterThan(200)
+  expect(box!.x + box!.width, 'brand name overflow').toBeLessThanOrEqual(375 + 1)
+  // Two-line clamp: taller than one line, not an endless stack.
+  expect(box!.height).toBeGreaterThan(22)
+  expect(box!.height).toBeLessThan(56)
+  const fit = await overflow(page)
+  expect(fit.sideways).toBeLessThanOrEqual(1)
+  expect(fit.off).toEqual([])
+})
+
+test('walkthrough Choose this option clears the fixed bottom bar at 375px', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(`/q/${quoteId}/present`)
+  const choose = page.locator('.slide').first().getByRole('button', { name: 'Choose this option' })
+  const nav = page.locator('.walk-nav')
+  await expect(choose).toBeVisible()
+  await expect(nav).toBeVisible()
+  await choose.scrollIntoViewIfNeeded()
+  const button = await choose.boundingBox()
+  const bar = await nav.boundingBox()
+  expect(button, 'choose button').toBeTruthy()
+  expect(bar, 'walk nav').toBeTruthy()
+  // Fully above the fixed bar (and still on screen).
+  expect(button!.y + button!.height).toBeLessThanOrEqual(bar!.y + 1)
+  expect(button!.y).toBeGreaterThanOrEqual(0)
+  await expect(choose).toBeEnabled()
+})
+
+test('keyboard users can approve with a typed-name signature', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.goto(`/q/${quoteId}/present`)
+  await page.getByRole('button', { name: /See all/ }).click()
+  await page.locator('article.opt').first().click()
+  await page.locator('.bar-cta').evaluate((el: HTMLButtonElement) => el.click())
+
+  const pad = page.locator('canvas.sig')
+  await expect(pad).toHaveAttribute('tabindex', '0')
+  await expect(pad).toHaveAttribute('aria-label', /signature/i)
+
+  const approve = page.getByRole('button', { name: 'Approve & sign' })
+  await expect(approve).toBeDisabled()
+
+  const name = page.getByPlaceholder('Full name')
+  await name.fill('Casey Buyer')
+  // Focus the pad and press Enter — accessible typed-name path.
+  await pad.focus()
+  await expect(pad).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.locator('.consent input').check({ force: true })
+  await expect(approve).toBeEnabled()
+  await approve.click()
+  const moment = page.getByTestId('approval-moment')
+  await expect(moment).toBeVisible()
+  await expect(moment).toContainText('Approved by Casey Buyer')
+})

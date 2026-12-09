@@ -238,9 +238,24 @@ watch(showSign, (open) => {
 })
 const confirmingDecline = ref(false)
 const signedName = ref(q.value.c.name)
-const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty: boolean }>()
+const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty: boolean, applyTypedName: (name: string) => boolean }>()
+const padEmpty = ref(true)
 const consented = ref(false)
-const canConfirm = computed(() => signedName.value.trim().length > 1 && consented.value && !!pad.value && !pad.value.empty && !props.busy)
+const canConfirm = computed(() => signedName.value.trim().length > 1 && consented.value && !padEmpty.value && !props.busy)
+function onPadChange(empty: boolean) {
+  padEmpty.value = empty
+}
+function useTypedSignature() {
+  const name = signedName.value.trim()
+  if (name.length < 2) return
+  pad.value?.applyTypedName(name)
+}
+function onPadActivate() {
+  useTypedSignature()
+}
+function clearPad() {
+  pad.value?.clear()
+}
 // Link mode: the sheet stays open until the server confirms (or shows why not).
 watch(() => props.approved, (next, prev) => {
   if (next) showSign.value = false
@@ -506,11 +521,14 @@ function confirm() {
           <input v-model="signedName" class="input" autocomplete="name" placeholder="Full name">
         </label>
         <div class="row" style="margin-bottom:6px">
-          <span style="font-size:13px;font-weight:600;color:var(--ink-2)">Sign here</span>
+          <span id="sign-pad-label" style="font-size:13px;font-weight:600;color:var(--ink-2)">Sign here</span>
           <span class="spacer" />
-          <button class="btn ghost sm" @click="pad?.clear()">Clear</button>
+          <button type="button" class="btn ghost sm" @click="clearPad">Clear</button>
         </div>
-        <SignaturePad ref="pad" />
+        <SignaturePad ref="pad" @change="onPadChange" @activate="onPadActivate" />
+        <button type="button" class="btn ghost typed-sig" :disabled="signedName.trim().length < 2" @click="useTypedSignature">
+          Use typed name as signature
+        </button>
         <label class="consent">
           <input v-model="consented" type="checkbox">
           <span>{{ CONSENT_TEXT }} By approving, I authorize {{ q.b.businessName }} to complete the work above for {{ money(total) }}.</span>
@@ -566,11 +584,20 @@ function confirm() {
 .logo-tile { flex: 0 0 auto; height: 48px; min-width: 48px; max-width: 132px; padding: 5px; border-radius: var(--qm-radius-md); background: #fff; display: grid; place-items: center; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
 .logo-tile img { max-height: 38px; max-width: 122px; object-fit: contain; display: block; }
 .logo-tile.mono { width: 48px; color: var(--navy); font-weight: 800; font-size: 18px; letter-spacing: -.02em; }
-.brand-name { font-weight: 700; font-size: var(--text-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-name {
+  font-weight: 700; font-size: var(--text-body);
+  white-space: normal; overflow-wrap: anywhere;
+  /* Prefer two lines over ellipsis so long company names stay readable. */
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
 .brand-sub { font-size: var(--qm-text-sm); opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top > .row { flex: 0 0 auto; }
 @media (max-width: 420px) {
   .hero { padding-left: 16px; padding-right: 16px; }
+  /* Full-width brand row so the name is not squeezed beside quote meta + exit. */
+  .top { flex-wrap: wrap; align-items: flex-start; gap: 10px 12px; }
+  .brand { flex: 1 1 100%; }
+  .top > .row { margin-left: auto; }
   .brand-name { font-size: var(--text-body); }
   .meta > div:last-child { display: none; }
 }
@@ -587,7 +614,8 @@ function confirm() {
 .stars { color: var(--color-star); letter-spacing: 1px; }
 
 /* ---------- Walkthrough ---------- */
-.walk { padding-bottom: calc(var(--safe-bottom) + 110px); }
+/* Extra bottom space so card CTAs clear the fixed walk-nav (incl. safe-area). */
+.walk { padding-bottom: calc(var(--safe-bottom) + 160px); }
 .walk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 20px 20px 4px; }
 .see-all .short { display: none; }
 .walk-count { font-size: var(--qm-text-2xl); font-weight: 800; letter-spacing: -.02em; margin-top: 2px; }
@@ -695,7 +723,7 @@ function confirm() {
   .hero.compact { padding-top: calc(var(--safe-top) + 10px); padding-bottom: 10px; }
   .walk-head { padding: 12px 16px 0; }
   .walk-count { font-size: var(--qm-text-xl); }
-  .slide { padding: 20px 12px 6px; }
+  .slide { padding: 20px 12px calc(var(--safe-bottom) + 24px); }
   .big { padding: 24px 20px 18px; border-radius: var(--qm-radius-xl); }
   .big-name { font-size: var(--qm-text-3xl); }
   .big-tag { font-size: var(--text-body); margin-top: 6px; }
@@ -825,6 +853,7 @@ function confirm() {
   .bar-decline { padding: 0 10px; }
 }
 
+.typed-sig { width: 100%; margin-top: 10px; min-height: 44px; justify-content: center; }
 .consent { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; margin-top: 14px; font-size: var(--qm-text-sm); line-height: 1.45; color: var(--ink-2); cursor: pointer; }
 .consent input { flex: 0 0 24px; width: 24px; height: 24px; margin: 1px 0 0; accent-color: var(--green); }
 .sign-err { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--qm-radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; font-size: var(--text-md); }
