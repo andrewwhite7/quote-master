@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CatalogItem } from '~/utils/types'
-import { money, optionTotal, catalogPrice, uid } from '~/utils/helpers'
+import type { CatalogItem, QuoteOption } from '~/utils/types'
+import { money, optionTotal, catalogPrice, uid, listedOptions } from '~/utils/helpers'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -33,6 +33,16 @@ const groups = computed(() => {
 const gm = (c: CatalogItem) => (c.price > 0 && c.cost ? Math.round(((c.price - c.cost) / c.price) * 100) : null)
 
 // --- templates ---
+/** Template list. A missing options array or a null option must not blank the page. */
+function templateBits(options: unknown) {
+  const all = listedOptions<QuoteOption>(options)
+  const priced = all.filter((o) => Array.isArray(o.items))
+  return {
+    count: all.length,
+    names: all.map((o) => o.name || o.tier).filter(Boolean).join(' · '),
+    from: priced.length ? `from ${money(Math.min(...priced.map((o) => optionTotal(o))))}` : '',
+  }
+}
 function newTemplate() {
   const t = { id: uid(), name: 'New template', category: 'Custom', options: [], addOnIds: [] }
   state.templates.push(t)
@@ -99,13 +109,13 @@ function newTemplate() {
         </EmptyState>
         <div v-else class="list">
           <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row template-row">
-            <span class="tpl-ico">{{ t.options.length }}</span>
+            <span class="tpl-ico">{{ templateBits(t.options).count }}</span>
             <span class="grow">
               <strong>{{ t.name }}</strong>
-              <div class="sub">{{ t.options.map(o => o.name || o.tier).join(' · ') || 'No options yet' }}</div>
+              <div class="sub">{{ templateBits(t.options).names || 'No options yet' }}</div>
             </span>
             <span class="tabular muted" style="font-size:14px;white-space:nowrap">
-              {{ t.options.length ? `from ${money(Math.min(...t.options.map(optionTotal)))}` : '' }}
+              {{ templateBits(t.options).from }}
             </span>
             <UIcon name="i-lucide-chevron-right" class="chev size-5" />
           </NuxtLink>

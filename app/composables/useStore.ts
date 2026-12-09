@@ -1,7 +1,7 @@
 import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
-import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal } from '~/utils/helpers'
+import { uid, cloneOption, lineFromCatalog, linksTo, refreshLine, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
 import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
 import { applyBrand } from '~/utils/brand'
@@ -662,7 +662,7 @@ export function useStore() {
       title: cust?.name.trim() ? customerQuoteTitle(cust.name) : autoTitle,
       autoTitle,
       note: '',
-      options: tpl ? tpl.options.map(cloneOption) : [],
+      options: tpl ? listedOptions<QuoteOption>(tpl.options).map(cloneOption) : [],
       addOns: tpl
         ? tpl.addOnIds.map((id) => s.catalog.find((c) => c.id === id)).filter(Boolean).map((c) => addOnFromCatalog(c!))
         : [],
@@ -767,10 +767,11 @@ export function useStore() {
 
   /** Options in templates and draft quotes that use this pricebook item. */
   function usesOf(c: CatalogItem) {
-    const hit = (o: QuoteOption) => o.items.some((li) => linksTo(li, c))
+    const hit = (o: QuoteOption) => Array.isArray(o.items) && o.items.some((li) => linksTo(li, c))
+    const options = (list: unknown) => listedOptions<QuoteOption>(list)
     return {
-      templates: s.templates.filter((t) => t.options.some(hit)),
-      drafts: s.quotes.filter((q) => q.status === 'draft' && q.options.some(hit)),
+      templates: s.templates.filter((t) => options(t.options).some(hit)),
+      drafts: s.quotes.filter((q) => q.status === 'draft' && options(q.options).some(hit)),
     }
   }
 
@@ -782,7 +783,8 @@ export function useStore() {
   function syncCatalogItem(c: CatalogItem, dryRun = false) {
     const { templates, drafts } = usesOf(c)
     let changed = 0
-    for (const o of [...templates, ...drafts].flatMap((x) => x.options)) {
+    for (const o of [...templates, ...drafts].flatMap((x) => listedOptions<QuoteOption>(x.options))) {
+      if (!Array.isArray(o.items)) continue
       const before = JSON.stringify([o.items, o.warranty])
       const target = dryRun ? structuredClone(toRaw(o)) : o
       let used = false

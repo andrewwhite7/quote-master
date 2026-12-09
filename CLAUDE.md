@@ -25,3 +25,11 @@ If a push lands before the pull request exists, `.github/workflows/auto-pr.yml` 
 - No database migrations unless the pull request description shows them first. Never run a migration against production.
 - No pricing or plan changes. Never invent prices.
 - Customer-facing text never names suppliers.
+
+## Risk tiers
+
+Every pull request body states its tier.
+
+- **Low** (copy/UI-only): merge on green CI and Reviewer 0 BLOCKING.
+- **Medium** (new UI flows covered by e2e): the same gates, with QA after merge on dev.
+- **High** (sync, money, auth, schema, prod data): needs manual QA before release.
