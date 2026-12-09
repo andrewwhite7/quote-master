@@ -291,8 +291,18 @@ function splitKey(key: string): [Table, string] {
 
 /** First wait after a failed sync, and the wait again after a reconnect. */
 const RETRY_BASE_MS = 3_000
-/** Longest wait while the browser reports offline. A reconnect does not sit this out. */
-const RETRY_MAX_MS = 60_000
+/**
+ * Longest wait between retries while edits are pending (#184). A minute-long
+ * step plus the 20s request timeout left the chip stuck for 45-85s after the
+ * network came back without an "online" event. A reconnect does not sit this out.
+ */
+const RETRY_MAX_MS = 12_000
+
+/** True for the errors browsers throw when localStorage is out of room. */
+export function isQuotaError(e: unknown): boolean {
+  const x = e as { name?: string, code?: number } | null
+  return !!x && (x.name === 'QuotaExceededError' || x.name === 'NS_ERROR_DOM_QUOTA_REACHED' || x.code === 22 || x.code === 1014)
+}
 
 export class Sync {
   status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false })
@@ -809,7 +819,7 @@ export class Sync {
   private onlineListening = false
   /**
    * Changes still waiting after a failed or offline attempt: try again soon
-   * (3s, 6s, 12s … up to 1 min) instead of waiting for the next "online"
+   * (3s, 6s, then every 12s) instead of waiting for the next "online"
    * event, which phones don't always send when signal comes back.
    *
    * A network failure while the browser still says online stays on the 3s
@@ -844,7 +854,12 @@ export class Sync {
     const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false
     const shortProbe = browserOnline && this.status.state === 'offline'
     const delay = immediate ? 0 : (shortProbe ? RETRY_BASE_MS : this.retryDelay)
-    this.retryTimer = setTimeout(() => this.run(), delay)
+    // The timed retry probes even when navigator.onLine is false: some phones
+    // leave it false and never fire "online" once signal returns (#184).
+    this.retryTimer = setTimeout(() => {
+      if (this.status.pending && this.status.state !== 'error') this.probeDespiteOffline = true
+      void this.run()
+    }, delay)
     this.retryDelay = immediate || shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, RETRY_MAX_MS)
     if (immediate) {
       this.probeDespiteOffline = true
@@ -1690,12 +1705,31 @@ export class Sync {
       // throw into the caller: the edit stays in memory, still counts as
       // pending, and uploads on the next run. The old log stays as it was, so
       // a reload sees the edited lists as unsynced edits, never as deletions.
+      // Only a real quota error says storage is full. Any other failure gets
+      // its own accurate notice: it is never silent, because the edit lives
+      // only in memory until it uploads.
       if (!this.saveFailed) {
         this.saveFailed = true
         // Sticky: the person must keep the app open, so the message stays until dismissed.
-        this.notify('Phone storage is full. Keep the app open until this change uploads, or it could be lost.', true)
+        this.notify(
+          isQuotaError(e)
+            ? 'Phone storage is full. Keep the app open until this change uploads, or it could be lost.'
+            : "Couldn't save this change on the phone. Keep the app open until it uploads, or it could be lost.",
+          true,
+        )
       }
-      console.warn('sync log not saved', e)
+      // Breadcrumb so QA can confirm the cause: error name, message, and how
+      // much localStorage holds (keys + values, 2 bytes per UTF-16 unit).
+      const err = e as { name?: unknown, message?: unknown } | null
+      let bytes = -1
+      try {
+        bytes = 0
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i)
+          if (k != null) bytes += (k.length + (localStorage.getItem(k)?.length ?? 0)) * 2
+        }
+      } catch { /* size unknown */ }
+      console.warn('sync log not saved', { name: err?.name, message: err?.message, localStorageBytes: bytes }, e)
     }
   }
 
