@@ -33,10 +33,17 @@ export function searchCustomers(list: SavedCustomer[], q: string, limit = 6) {
     .slice(0, limit)
 }
 
-/** Worth saving: has a name, and it's not just one stray letter. */
-export const hasCustomerDetails = (c?: Customer | null) => !!c && norm(c.name).length >= 2
+const text = (s: unknown) => (typeof s === 'string' ? s : '').trim()
 
-export const pickDetails = (c: Customer): Customer => ({ name: c.name.trim(), phone: c.phone.trim(), email: c.email.trim(), address: c.address.trim() })
+/** Worth saving: has a name, and it's not just one stray letter. */
+export const hasCustomerDetails = (c?: Customer | null) => !!c && text(c.name).length >= 2
+
+export const pickDetails = (c?: Partial<Customer> | null): Customer => ({
+  name: text(c?.name),
+  phone: text(c?.phone),
+  email: text(c?.email),
+  address: text(c?.address),
+})
 
 export function quotesForCustomer(quotes: Quote[], id: string) {
   return quotes.filter((q) => q.customerId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
