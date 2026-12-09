@@ -15,16 +15,29 @@ describe('todaysJobsFor', () => {
     job({ id: 'cancelled', assigneeId: 'me', status: 'cancelled' }),
     job({ id: 'tomorrow', assigneeId: 'me', scheduledDate: '2026-12-10' }),
   ]
-  it('tech mode shows only own jobs by id, in window order', () => {
+  it('tech mode shows own jobs by id, in window order, and not unassigned unless asked', () => {
     expect(todaysJobsFor(jobs, TODAY, { mineOnly: true, userId: 'me' }).map((j) => j.id)).toEqual(['early', 'late'])
   })
-  it('shows nothing in mine mode without a user id', () => {
+  it('tech mode keeps own and unassigned jobs, never someone else’s, never by name', () => {
+    const extra = job({ id: 'named-other', assigneeId: 'you', assigneeName: 'Me' })
+    expect(todaysJobsFor([...jobs, extra], TODAY, { mineOnly: true, userId: 'me', includeUnassigned: true }).map((j) => j.id)).toEqual(['early', 'none', 'named', 'late'])
+  })
+  it('shows nothing in mine mode without a user id, even for the dispatch pool', () => {
     expect(todaysJobsFor(jobs, TODAY, { mineOnly: true })).toEqual([])
+    expect(todaysJobsFor(jobs, TODAY, { mineOnly: true, includeUnassigned: true })).toEqual([])
   })
   it('mine mode with an empty user id never matches unassigned jobs', () => {
     const unassigned = [job({ id: 'a', assigneeId: '' }), job({ id: 'b', assigneeId: undefined as unknown as string })]
     expect(todaysJobsFor(unassigned, TODAY, { mineOnly: true, userId: '' })).toEqual([])
     expect(todaysJobsFor(unassigned, TODAY, { mineOnly: true, userId: undefined })).toEqual([])
+    expect(todaysJobsFor(unassigned, TODAY, { mineOnly: true, userId: 'me', includeUnassigned: true }).map((j) => j.id)).toEqual(['a', 'b'])
+  })
+  it('does not throw on a missing list, a null job, or a job with no window', () => {
+    expect(todaysJobsFor(null, TODAY, { mineOnly: false })).toEqual([])
+    const broken = [null, job({ id: 'ok', arrivalWindow: undefined as unknown as string })] as unknown as Job[]
+    expect(todaysJobsFor(broken, TODAY, { mineOnly: false }).map((j) => j.id)).toEqual(['ok'])
+    expect(nextUpJob(null)).toBeUndefined()
+    expect(nextUpJob([null as unknown as Job, job({ id: 'n' })])?.id).toBe('n')
   })
   it('everyone mode keeps all of today except cancelled', () => {
     expect(todaysJobsFor(jobs, TODAY, { mineOnly: false }).map((j) => j.id)).toEqual(['early', 'other', 'none', 'named', 'late'])
@@ -45,6 +58,7 @@ describe('links', () => {
     expect(navigateUrl('1 Main St, Dallas', false)).toBe('https://www.google.com/maps/dir/?api=1&destination=1%20Main%20St%2C%20Dallas')
     expect(navigateUrl('  ', true)).toBe('')
     expect(navigateUrl('', false)).toBe('')
+    expect(navigateUrl(undefined, false)).toBe('')
   })
   it('detects iOS, including iPadOS posing as a Mac', () => {
     expect(isIOS({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' })).toBe(true)

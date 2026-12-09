@@ -612,9 +612,8 @@ function saveCustomerOf(s: State, q: Quote, update = true): SavedCustomer | unde
  */
 function linkUnsavedCustomers(s: State) {
   for (const q of s.quotes) {
-    // The quote being typed right now is handled when you leave it, so a
-    // half-typed name never becomes a customer of its own.
-    if (q.id === openQuoteId) continue
+    // A stored quote can be incomplete (no customer object). Skip it.
+    if (!q || q.id === openQuoteId) continue
     if (!q.customerId && hasCustomerDetails(q.customer)) saveCustomerOf(s, q, false)
   }
 }
