@@ -823,20 +823,22 @@ export function useStore() {
   /**
    * Push a pricebook item's current details into every template and open
    * draft that uses it. Sent, approved, and signed quotes are left alone.
-   * A line whose price is not the previous catalog price is left alone unless
-   * its key is in `overwrite`. With dryRun, nothing is written.
+   * A hand-set line keeps its price unless its key is in `overwrite`, and still
+   * takes the other catalog fields. `overwriteAll` copies the catalog price too.
+   * A line with no price is left as it is. With dryRun, nothing is written.
    */
-  function syncCatalogItem(c: CatalogItem, dryRun = false, opts?: { previous?: CatalogItem, overwrite?: ReadonlySet<string> }) {
-    const { changed, handSet } = applyCatalogPush({
+  function syncCatalogItem(c: CatalogItem, dryRun = false, opts?: { previous?: CatalogItem, overwrite?: ReadonlySet<string>, overwriteAll?: boolean }) {
+    const { changed, lines, handSet } = applyCatalogPush({
       next: c,
       previous: opts?.previous,
       quotes: s.quotes,
       templates: s.templates,
       overwrite: opts?.overwrite,
+      overwriteAll: opts?.overwriteAll,
       dryRun,
     })
     const { templates, drafts } = usesOf(c)
-    return { changed, templates: templates.length, drafts: drafts.length, handSet }
+    return { changed, lines, templates: templates.length, drafts: drafts.length, handSet }
   }
 
   // ---------------------------------------------------------- jobs

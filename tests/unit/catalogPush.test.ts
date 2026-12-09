@@ -165,10 +165,10 @@ describe('selective apply', () => {
     const custom = draft.options[0]!.items[0]!
     const catalog = draft.options[0]!.items[1]!
     expect(custom.price).toBe(750)
-    expect(custom.cost).toBe(4)
-    expect(custom.name).toBe('Deal pair')
-    expect(custom.description).toBe('typed')
-    expect(custom.warrantyMonths).toBe(12)
+    expect(custom.cost).toBe(11)
+    expect(custom.name).toBe(PAIR)
+    expect(custom.description).toBe('Updated description')
+    expect(custom.warrantyMonths).toBe(36)
     expect(custom.qty).toBe(3)
     expect(catalog.price).toBe(next.variants![0]!.price)
     expect(catalog.price).toBe(801)
@@ -182,11 +182,14 @@ describe('selective apply', () => {
     expect(addon.price).toBe(640)
     expect(draft.options[0]!.warranty).toBe('3-year parts warranty')
     expect(tpl.options[0]!.items[0]!.price).toBe(700)
-    expect(tpl.options[0]!.items[0]!.name).toBe(PAIR)
-    expect(tpl.options[0]!.warranty).toBe('template warranty')
+    expect(tpl.options[0]!.items[0]!.cost).toBe(11)
+    expect(tpl.options[0]!.items[0]!.description).toBe('Updated description')
+    expect(tpl.options[0]!.items[0]!.warrantyMonths).toBe(36)
+    expect(tpl.options[0]!.warranty).toBe('3-year parts warranty')
     expect(sent).toEqual(beforeSent)
     expect(signed).toEqual(beforeSigned)
-    expect(result.changed).toBe(1)
+    expect(result.changed).toBe(2)
+    expect(result.lines).toBe(3)
   })
 
   it('copies the catalog price onto only the hand-set lines the owner checked', () => {
@@ -202,9 +205,10 @@ describe('selective apply', () => {
     expect(draft.options[0]!.items[0]!.description).toBe('Updated description')
     expect(draft.options[0]!.items[0]!.warrantyMonths).toBe(36)
     expect(tpl.options[0]!.items[0]!.price).toBe(700)
-    expect(tpl.options[0]!.items[0]!.cost).toBe(3)
-    expect(tpl.options[0]!.items[0]!.description).toBe('template')
-    expect(tpl.options[0]!.warranty).toBe('template warranty')
+    expect(tpl.options[0]!.items[0]!.cost).toBe(11)
+    expect(tpl.options[0]!.items[0]!.description).toBe('Updated description')
+    expect(tpl.options[0]!.items[0]!.warrantyMonths).toBe(36)
+    expect(tpl.options[0]!.warranty).toBe('3-year parts warranty')
   })
 
   it('does not write during a dry run', () => {
@@ -213,7 +217,8 @@ describe('selective apply', () => {
     const result = applyCatalogPush({ next, previous, quotes: [draft], templates: [tpl], dryRun: true })
     expect(JSON.stringify({ draft, tpl })).toBe(before)
     expect(result.handSet).toHaveLength(2)
-    expect(result.changed).toBe(1)
+    expect(result.changed).toBe(2)
+    expect(result.lines).toBe(3)
   })
 
   it('with no old catalog price, copies the catalog price onto every linked draft and template line', () => {
@@ -237,7 +242,9 @@ describe('selective apply', () => {
     expect(found[0]!.nextPrice).toBe(10.25)
     applyCatalogPush({ next: nextItem, previous: previousItem, quotes: [draft], templates: [], overwrite: new Set() })
     expect(typed.price).toBe(90)
-    expect(typed.cost).toBe(1)
+    expect(typed.cost).toBe(3.5)
+    expect(typed.description).toBe('new')
+    expect(typed.warrantyMonths).toBe(0)
     expect(plain.price).toBe(10.25)
     expect(plain.cost).toBe(3.5)
     expect(plain.description).toBe('new')
@@ -253,5 +260,75 @@ describe('selective apply', () => {
     expect(orphan.price).toBe(500)
     expect(orphan.cost).toBe(9)
     expect(draft.options[0]!.warranty).toBe(next.warranty)
+  })
+
+  it('with nothing checked, only lines still at the old catalog price change price', () => {
+    const quiet = springs(801, 710)
+    const custom = line({ id: 'custom', name: PAIR, price: 750, catalogId: 'spr-1', variantId: 'pair', cost: 11, description: quiet.description, warrantyMonths: 24 })
+    const catalog = line({ id: 'catalog', name: PAIR, price: 799, catalogId: 'spr-1', variantId: 'pair', cost: 11, description: quiet.description, warrantyMonths: 24 })
+    const second = line({ id: 'other-opt', name: PAIR, price: 799, catalogId: 'spr-1', variantId: 'pair', cost: 11, description: quiet.description, warrantyMonths: 24 })
+    const draft = quote({
+      id: 'q', status: 'draft',
+      options: [
+        option({ id: 'o1', items: [custom] }),
+        option({ id: 'o2', tier: 'Better', name: 'Plus', items: [second, catalog] }),
+      ],
+    })
+    const result = applyCatalogPush({ next: quiet, previous, quotes: [draft], templates: [], overwrite: new Set() })
+    expect(result.handSet.map((row) => row.key)).toEqual(['q:o1:custom'])
+    expect(draft.options[0]!.items[0]!.price).toBe(750)
+    expect(draft.options[1]!.items[0]!.price).toBe(801)
+    expect(draft.options[1]!.items[1]!.price).toBe(801)
+    expect(result.lines).toBe(2)
+  })
+
+  it('does not list or change a line when only non-price catalog fields changed', () => {
+    const samePrice = springs(799, 699, { description: 'Notes only' })
+    const custom = line({ id: 'custom', name: PAIR, price: 750, catalogId: 'spr-1', variantId: 'pair', description: 'typed' })
+    const draft = quote({ id: 'q', status: 'draft', options: [option({ id: 'o', items: [custom] })] })
+    expect(findHandSetLines({ next: samePrice, previous, quotes: [draft], templates: [] })).toEqual([])
+    const before = JSON.stringify(draft)
+    const dry = applyCatalogPush({ next: samePrice, previous, quotes: [draft], templates: [], overwriteAll: true, dryRun: true })
+    expect(JSON.stringify(draft)).toBe(before)
+    expect(dry.changed).toBeGreaterThan(0)
+    applyCatalogPush({ next: samePrice, previous, quotes: [draft], templates: [], overwriteAll: true })
+    expect(custom.price).toBe(799)
+    expect(custom.description).toBe('Notes only')
+  })
+
+  it('leaves a null or missing price alone, and does not treat it as 0', () => {
+    const zeroCatalog = springs(0, 699)
+    const nextZero = springs(50, 699)
+    const missing = line({ id: 'missing', name: PAIR, price: undefined as unknown as number, catalogId: 'spr-1', variantId: 'pair', description: 'keep' })
+    const empty = line({ id: 'empty', name: PAIR, price: null as unknown as number, catalogId: 'spr-1', variantId: 'pair', description: 'keep' })
+    const zero = line({ id: 'zero', name: PAIR, price: 0, catalogId: 'spr-1', variantId: 'pair' })
+    const draft = quote({ id: 'q', status: 'draft', options: [option({ id: 'o', items: [missing, empty, zero] })] })
+    const found = findHandSetLines({ next: nextZero, previous: zeroCatalog, quotes: [draft], templates: [] })
+    expect(found.map((row) => row.key)).toEqual([])
+    applyCatalogPush({ next: nextZero, previous: zeroCatalog, quotes: [draft], templates: [], overwrite: new Set() })
+    expect(missing.price).toBeUndefined()
+    expect(missing.description).toBe('keep')
+    expect(empty.price).toBeNull()
+    expect(empty.description).toBe('keep')
+    expect(zero.price).toBe(50)
+    const checked = line({ id: 'checked', name: PAIR, price: undefined as unknown as number, catalogId: 'spr-1', variantId: 'pair' })
+    const again = quote({ id: 'q2', status: 'draft', options: [option({ id: 'o2', items: [checked] })] })
+    applyCatalogPush({
+      next, previous, quotes: [again], templates: [], overwrite: new Set(['q2:o2:checked']),
+    })
+    expect(checked.price).toBe(801)
+  })
+
+  it('matches a legacy line by name when it has no catalog id', () => {
+    const legacy = line({ id: 'legacy', name: PAIR, price: 750 })
+    const draft = quote({ id: 'q', status: 'draft', options: [option({ id: 'o', items: [legacy] })] })
+    const found = findHandSetLines({ next, previous, quotes: [draft], templates: [] })
+    expect(found).toHaveLength(1)
+    expect(found[0]!.currentPrice).toBe(750)
+    expect(found[0]!.nextPrice).toBe(801)
+    applyCatalogPush({ next, previous, quotes: [draft], templates: [], overwrite: new Set([found[0]!.key]) })
+    expect(legacy.price).toBe(801)
+    expect(legacy.catalogId).toBe('spr-1')
+    expect(legacy.variantId).toBe('pair')
   })
 })
