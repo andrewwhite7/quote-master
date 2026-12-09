@@ -465,7 +465,7 @@ export function usePhotos() {
       const file = list[i]!
       if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list.slice(i), job))
       const id = uid()
-      const record: PhotoRecord = withPhotoOwner({
+      const record: PhotoRecord = withPhotoOwner<PhotoRecord>({
         key: `${orgId}/${id}`,
         orgId,
         id,
