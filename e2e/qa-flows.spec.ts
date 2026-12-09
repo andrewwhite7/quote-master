@@ -410,18 +410,21 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
 
         const beforeFail = await storageSnapshot(page)
-        const failedNav = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame())
-        await page.evaluate(() => {
-          const member = JSON.parse(localStorage.getItem('qm.membership') || 'null') as { orgId: string, userId: string }
+        // The previous page writes its good sync log on the way out, so the
+        // broken log has to be planted after that, before the app reads it.
+        await page.addInitScript(() => {
+          if (sessionStorage.getItem('e2e-break-sync') !== '1') return
+          sessionStorage.removeItem('e2e-break-sync')
+          const member = JSON.parse(localStorage.getItem('qm.membership') || 'null')
+          if (!member) return
           const key = `qm.${member.orgId}.${member.userId}.sync`
           const meta = JSON.parse(localStorage.getItem(key) || 'null')
+          if (!meta || !meta.synced) return
           meta.synced.quotes = null
           localStorage.setItem(key, JSON.stringify(meta))
-          location.reload()
-        }).catch((err) => {
-          if (!/context was destroyed|navigation/i.test(String(err))) throw err
         })
-        await failedNav
+        await page.evaluate(() => sessionStorage.setItem('e2e-break-sync', '1'))
+        await page.reload()
         await expect(page.getByRole('heading', { name: /couldn't be opened/ })).toBeVisible()
         await expect(page.getByText('Nothing was deleted')).toBeVisible()
         const again = page.getByRole('button', { name: 'Try again' })
