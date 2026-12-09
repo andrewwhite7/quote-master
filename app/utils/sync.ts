@@ -131,6 +131,11 @@ export interface SyncStatus {
    * these need attention instead of "uploading" (#196).
    */
   refused?: number
+  /**
+   * Photos whose upload failed and are waiting to retry. Not part of `pending`
+   * (photos are not sync records). Filled in by the chip, not by Sync.
+   */
+  photosFailed?: number
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -296,7 +301,26 @@ const RETRY_BASE_MS = 3_000
  * step plus the 20s request timeout left the chip stuck for 45-85s after the
  * network came back without an "online" event. A reconnect does not sit this out.
  */
-const RETRY_MAX_MS = 12_000
+export const RETRY_MAX_MS = 12_000
+/**
+ * Cap for server errors (HTTP 5xx, RLS) and stale-revision retries. A degraded
+ * server must not get every phone retrying every 12s (#190).
+ */
+export const RETRY_SERVER_MAX_MS = 60_000
+/** Cap for a device that has been truly offline (navigator.onLine false) a while, to save battery and data. */
+export const RETRY_LONG_OFFLINE_MAX_MS = 30_000
+/** How long truly offline before the probe backs off past RETRY_MAX_MS. */
+export const LONG_OFFLINE_AFTER_MS = 3 * 60_000
+
+/**
+ * Longest wait for the next retry. Network failures (fetch TypeError, timeout,
+ * offline) stay on the short cap so a reconnect is noticed fast; server
+ * errors and stale-revision retries use the long one.
+ */
+export function retryCap(kind: 'network' | 'server', offlineForMs = 0, navigatorOffline = false): number {
+  if (kind === 'server') return RETRY_SERVER_MAX_MS
+  return navigatorOffline && offlineForMs >= LONG_OFFLINE_AFTER_MS ? RETRY_LONG_OFFLINE_MAX_MS : RETRY_MAX_MS
+}
 
 /** True for the errors browsers throw when localStorage is out of room. */
 export function isQuotaError(e: unknown): boolean {
@@ -322,6 +346,8 @@ export class Sync {
   private offlineAbort = false
   /** Set when a pull or push does not finish, so the next Save can toast without waiting. */
   private fetchFailedAt = 0
+  /** When the current run of offline failures began; 0 once a sync succeeds. */
+  private offlineSince = 0
   /** Merge bases live in `meta.base`, so they are saved with the log and survive a restart. */
   private bases = {
     get: (key: string) => {
@@ -367,6 +393,11 @@ export class Sync {
     private notice: (text: string) => void = () => {},
     /** Tell the person something happened that they would otherwise not see. */
     private notify: (message: string, sticky?: boolean) => void = () => {},
+    /**
+     * The person this copy belongs to. When the client's session is someone
+     * else's, nothing is pulled or pushed (#210). Empty skips the check.
+     */
+    private sessionUserId = '',
   ) {
     this.meta = this.readMeta()
     this.tagCapturedRole()
@@ -506,8 +537,28 @@ export class Sync {
     this.saveMeta()
     this.refreshPending()
     if (this.pausing || !this.status.pending) return
+    // A retry is already scheduled and the dirty set is the one that just
+    // failed: a screen re-writing the same state must not skip the backoff.
+    // A new or edited row changes the signature and still syncs promptly.
+    if (this.status.retrying && this.failSig !== '' && this.dirtySig() === this.failSig) return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.run(), 1200)
+  }
+
+  /** Which rows were dirty when the last run failed and a retry was scheduled. */
+  private failSig = ''
+
+  /** Dirty rows (id + content) and pending deletes, as one string. */
+  private dirtySig(): string {
+    const parts: string[] = []
+    for (const table of ALL) {
+      if (managerOnly(table) && !this.canManage) continue
+      const list = this.list(table) as Item[]
+      for (const x of list) if (this.isDirty(table, x)) parts.push(`${table}:${x.id}:${this.fpOf(x)}`)
+      const ids = new Set(list.map((x) => x.id))
+      for (const id of Object.keys(this.meta.synced[table])) if (!ids.has(id)) parts.push(`${table}:${id}:deleted`)
+    }
+    return parts.join('|')
   }
 
   /**
@@ -557,6 +608,7 @@ export class Sync {
     this.status.state = 'offline'
     this.status.error = ''
     this.fetchFailedAt = Date.now()
+    if (!this.offlineSince) this.offlineSince = this.fetchFailedAt
     if (!this.running) {
       this.refreshPending()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
@@ -687,6 +739,13 @@ export class Sync {
 
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
   run(hiddenOk?: () => boolean): Promise<void> {
+    // QA aid, off by default: localStorage.setItem('qm.debugSyncCaller', '1')
+    // logs who started each run, to find what bypasses the retry backoff.
+    try {
+      if (localStorage.getItem('qm.debugSyncCaller') === '1') {
+        console.debug('[sync.run]', new Date().toISOString(), new Error().stack?.split('\n').slice(2, 6).join(' <- '))
+      }
+    } catch { /* storage blocked: no log */ }
     if (hiddenOk) {
       this.hiddenOk = hiddenOk
       this.froze = false
@@ -737,6 +796,8 @@ export class Sync {
           this.again = false
           this.inPush = false
           if (!this.gate()) return this.stopIfUnconfirmed()
+          if (await this.sessionMismatch()) { this.abandon(); return this.stopIfUnconfirmed() }
+          if (!this.gate()) return this.stopIfUnconfirmed()
           this.refreshPending()
           if (typeof navigator !== 'undefined' && navigator.onLine === false && !this.probeDespiteOffline) {
             this.status.state = 'offline'
@@ -762,6 +823,7 @@ export class Sync {
           if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
           this.fetchFailedAt = 0
+          this.offlineSince = 0
           this.status.error = ''
           this.status.lastSynced = new Date().toISOString()
           if (!this.gate()) return
@@ -773,14 +835,22 @@ export class Sync {
         // Leave it offline: the pass did not upload, so Save must not say it did.
         const name = (e as Error)?.name ?? ''
         const msg = (e as Error)?.message ?? String(e)
+        // The server answered, so it is not a network failure, whatever the
+        // message says (a trigger's text can contain "fetch" or "network").
+        // PostgREST/Postgres errors carry a code; HTTP errors carry a status.
+        // supabase-js reports a dead fetch with an empty code and no status.
+        const err = e as { code?: unknown, status?: unknown }
+        const serverAnswered = (typeof err?.code === 'string' && err.code !== '')
+          || (typeof err?.status === 'number' && err.status >= 400)
         const network = name === 'TimeoutError' || name === 'AbortError'
           || (typeof navigator !== 'undefined' && navigator.onLine === false)
-          || /fetch|network|load failed|failed to fetch|networkerror|aborted|timed out/i.test(msg)
+          || (!serverAnswered && /fetch|network|load failed|failed to fetch|networkerror|aborted|timed out/i.test(msg))
         if (name === 'AbortError' && !network) return
         if (network) {
           this.status.state = 'offline'
           this.status.error = ''
           this.fetchFailedAt = Date.now()
+          if (!this.offlineSince) this.offlineSince = this.fetchFailedAt
           return
         }
         this.status.state = 'error'
@@ -795,6 +865,7 @@ export class Sync {
         this.runViaOnline = false
         this.inPush = false
         if (!this.stopped && !this.pausing) this.scheduleRetry()
+        this.failSig = this.status.retrying ? this.dirtySig() : ''
       }
     }
   }
@@ -819,7 +890,8 @@ export class Sync {
   private onlineListening = false
   /**
    * Changes still waiting after a failed or offline attempt: try again soon
-   * (3s, 6s, then every 12s) instead of waiting for the next "online"
+   * (3s, 6s, then every 12s for network failures; up to 60s for server errors
+   * and stale-revision retries; 30s once truly offline for 3+ minutes) instead of waiting for the next "online"
    * event, which phones don't always send when signal comes back.
    *
    * A network failure while the browser still says online stays on the 3s
@@ -843,7 +915,7 @@ export class Sync {
       this.staleLeftover = false
       const delay = immediate || this.retryDelay === RETRY_BASE_MS ? 0 : this.retryDelay
       this.retryTimer = setTimeout(() => this.run(), delay)
-      this.retryDelay = Math.min(Math.max(this.retryDelay, RETRY_BASE_MS) * 2, RETRY_MAX_MS)
+      this.retryDelay = Math.min(Math.max(this.retryDelay, RETRY_BASE_MS) * 2, RETRY_SERVER_MAX_MS)
       this.status.retrying = true
       return
     }
@@ -853,14 +925,19 @@ export class Sync {
     if (this.status.state === 'idle') { this.retryDelay = RETRY_BASE_MS; return }
     const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false
     const shortProbe = browserOnline && this.status.state === 'offline'
-    const delay = immediate ? 0 : (shortProbe ? RETRY_BASE_MS : this.retryDelay)
+    const cap = retryCap(
+      this.status.state === 'error' ? 'server' : 'network',
+      this.offlineSince ? Date.now() - this.offlineSince : 0,
+      !browserOnline,
+    )
+    const delay = immediate ? 0 : (shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay, cap))
     // The timed retry probes even when navigator.onLine is false: some phones
     // leave it false and never fire "online" once signal returns (#184).
     this.retryTimer = setTimeout(() => {
       if (this.status.pending && this.status.state !== 'error') this.probeDespiteOffline = true
       void this.run()
     }, delay)
-    this.retryDelay = immediate || shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, RETRY_MAX_MS)
+    this.retryDelay = immediate || shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, cap)
     if (immediate) {
       this.probeDespiteOffline = true
       this.runViaOnline = true
@@ -1076,10 +1153,40 @@ export class Sync {
     }
   }
 
+  /**
+   * True when the client is signed in as someone other than the person this
+   * copy belongs to (a session swap this tab did not stop in time). Then every
+   * request would go out under the wrong token, so the engine stops for good (abandon);
+   * the sign-in or membership refresh starts a fresh one for the new person.
+   * No session, or a failed lookup, is not a mismatch.
+   */
+  private async sessionMismatch(): Promise<boolean> {
+    if (!this.sessionUserId) return false
+    try {
+      const { data } = await this.db.auth.getSession()
+      const id = data.session?.user?.id
+      return !!id && id !== this.sessionUserId
+    } catch {
+      return false
+    }
+  }
+
+  /** Stop this engine only. Unlike stop(), leaves the app-wide write gate alone: a newer store may already own it. */
+  private abandon() {
+    this.stopped = true
+    this.pausing = true
+    clearTimeout(this.timer)
+    clearTimeout(this.retryTimer)
+    this.status.retrying = false
+    this.ac.abort()
+  }
+
   private async push() {
     // Set before any upload request. noteOnline aborts a probe or a pull,
     // and leaves this alone so a row already accepted is not sent twice.
     this.inPush = true
+    if (!this.gate()) return
+    if (await this.sessionMismatch()) { this.abandon(); return }
     if (!this.gate()) return
     for (const table of ORDER) {
       this.refusedThisPush = new Set()

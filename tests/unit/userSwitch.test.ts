@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { claimLocalData, closeStore, currentSync, initStore, useStore } from '../../app/composables/useStore'
+import { claimLocalData, closeStore, currentSync, endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn, useStore } from '../../app/composables/useStore'
+import { isSignInLanding } from '../../app/utils/signInLanding'
 import { adoptCompanyPhotos, deletePhoto, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, withPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
 import { Sync, type SyncState } from '../../app/utils/sync'
 import { syncChipFor } from '../../app/utils/syncChip'
@@ -11,19 +12,23 @@ import type { Membership } from '../../app/composables/useSession'
 // upload the previous person's records, and must never cost them their
 // unsynced edits. Local data is keyed per person: qm.<org>.<user>.*
 
+// A test can hold the tab claim open to stand in for the real, async one.
+const claimGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
+
 // The tab lock needs real browser locks. Here this tab is always granted it.
 vi.mock('../../app/utils/tabLock', async () => {
   const { ref } = await import('vue')
   return {
     otherTab: ref(false),
-    claimTab: async (_org: string, hooks: { onGranted: () => void }) => { hooks.onGranted(); return true },
+    claimTab: async (_org: string, hooks: { onGranted: () => void }) => { if (claimGate.wait) await claimGate.wait; hooks.onGranted(); return true },
     releaseTabLock: () => {},
     handoffTab: async () => {},
     confirmStillHolder: async () => true,
     tabClaimPending: () => false,
   }
 })
-vi.mock('../../app/composables/usePhotos', () => ({ startPhotoSync: async () => {}, stopPhotoSync: () => {}, photoPumpSettled: async () => {} }))
+const stopPhotos = vi.fn()
+vi.mock('../../app/composables/usePhotos', () => ({ startPhotoSync: async () => {}, stopPhotoSync: () => stopPhotos(), photoPumpSettled: async () => {}, retryFailedPhotos: async () => {} }))
 
 const mem = new Map<string, string>()
 function stubStorage() {
@@ -39,7 +44,7 @@ function stubStorage() {
   vi.stubGlobal('localStorage', storage)
   vi.stubGlobal('navigator', { onLine: true })
 }
-afterEach(() => { closeStore(); mem.clear(); resetPhotoStoreForTests(); vi.unstubAllGlobals() })
+afterEach(() => { claimGate.wait = null; closeStore(); mem.clear(); resetPhotoStoreForTests(); vi.unstubAllGlobals() })
 
 describe('claiming local data (#204)', () => {
   it('moves per-company data under the person on record for it, and only them', () => {
@@ -107,7 +112,8 @@ function recordingDb(session: { user: string, offline: boolean }, uploads: Array
     }
     return b
   }
-  return { from: builder, rpc: () => { const p = Promise.resolve({ data: [], error: null }); return Object.assign(p, { abortSignal: () => p }) } } as unknown as SupabaseClient
+  const auth = { getSession: async () => ({ data: { session: { user: { id: session.user } } } }) }
+  return { auth, from: builder, rpc: () => { const p = Promise.resolve({ data: [], error: null }); return Object.assign(p, { abortSignal: () => p }) } } as unknown as SupabaseClient
 }
 
 function stubApp(session: { user: string, offline: boolean }, uploads: Array<{ user: string, table: string, ids: string[] }>) {
@@ -189,6 +195,128 @@ describe('switching people in the same tab (#204)', () => {
     closeStore(true)
     expect(mem.has('qm.org.A.quotes')).toBe(false)
     expect(mem.get('qm.org.B.quotes')).toBe('[{"id":"b1"}]')
+  })
+})
+
+describe('the gap between verifyOtp and initStore (#210)', () => {
+  it('stops A\'s sync before the session swaps, so nothing of A\'s goes out as B', async () => {
+    const session = { user: 'A', offline: false }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+    await initStore(member('A'))
+    const a = currentSync()!
+    stopPhotos.mockClear()
+
+    suspendForSignIn()
+    // verifyOtp lands: the client now speaks as B. A's sync was already stopped.
+    session.user = 'B'
+    await a.run()
+    await settle()
+    expect(stopPhotos).toHaveBeenCalled()
+    expect(currentSync()).toBeNull()
+    expect(uploads).toEqual([])
+    // A's edit stays parked under A.
+    expect(mem.get('qm.org.A.quotes')).toContain('offline edit')
+  })
+
+  it('does not restart A\'s sync from a membership refresh while the sign-in is open', async () => {
+    const session = { user: 'A', offline: true }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+    await initStore(member('A'))
+    suspendForSignIn()
+    session.user = 'B'
+    session.offline = false
+    // The 10 s refresh, focus and online events all end up here.
+    await initStore(member('A'))
+    await settle()
+    expect(currentSync()).toBeNull()
+    expect(uploads).toEqual([])
+
+    // The page ends the sign-in and starts B's store: only then does one run.
+    endSignIn()
+    await initStore(member('B'))
+    expect(currentSync()).not.toBeNull()
+    expect(useStore().state.quotes).toEqual([])
+  })
+
+  it('cancels an init still waiting on the tab claim, so A never starts', async () => {
+    const session = { user: 'A', offline: false }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+    let release: () => void = () => {}
+    claimGate.wait = new Promise<void>((r) => { release = r })
+
+    const starting = initStore(member('A'))
+    await settle()
+    suspendForSignIn()
+    session.user = 'B'
+    release()
+    await starting
+    await settle()
+    expect(currentSync()).toBeNull()
+    expect(uploads).toEqual([])
+  })
+
+  it('suspends even when no store is open yet (the Google ?code landing)', async () => {
+    const session = { user: 'A', offline: false }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+    // A fresh page load: nothing started. confirm.vue suspends before exchanging the code.
+    suspendForSignIn()
+    await initStore(member('A'))
+    await settle()
+    expect(currentSync()).toBeNull()
+    expect(uploads).toEqual([])
+    endSignIn()
+    await initStore(member('A'))
+    expect(currentSync()).not.toBeNull()
+  })
+
+  it('knows the sign-in landing from its address', () => {
+    expect(isSignInLanding('/confirm', '?code=abc&next=/')).toBe(true)
+    expect(isSignInLanding('/confirm', '?token_hash=h&type=magiclink')).toBe(true)
+    expect(isSignInLanding('/confirm', '')).toBe(false)
+    expect(isSignInLanding('/confirm', '?error=denied')).toBe(false)
+    expect(isSignInLanding('/', '?code=abc')).toBe(false)
+  })
+
+  it('refuses to push when the session is not this copy\'s person', async () => {
+    const session = { user: 'A', offline: true }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+    await initStore(member('A'))
+    const a = currentSync()!
+    // The session swaps with no suspend (another tab signed B in), then A's sync runs.
+    session.user = 'B'
+    session.offline = false
+    await a.run()
+    await settle()
+    expect(uploads).toEqual([])
+    // A's engine is stopped for good: another run still sends nothing.
+    session.user = 'A'
+    await a.run()
+    await settle()
+    expect(uploads).toEqual([])
+    expect(mem.get('qm.org.A.quotes')).toContain('offline edit')
+  })
+
+  it('starts the same person again when the sign-in fails', async () => {
+    const session = { user: 'A', offline: true }
+    stubApp(session, [])
+    seedOwnerEdit('A')
+    await initStore(member('A'))
+    suspendForSignIn()
+    expect(currentSync()).toBeNull()
+    resumeAfterFailedSignIn()
+    await settle()
+    expect(currentSync()).not.toBeNull()
+    expect(useStore().state.quotes.map((q) => q.id)).toEqual(['q1'])
   })
 })
 

@@ -10,6 +10,7 @@ import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
+import { textUrl } from '~/utils/phone'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -166,7 +167,8 @@ function textCustomer() {
   const body = `${greeting()}, here's your quote from ${state.settings.businessName}: ${linkUrl.value}`
   markSent()
   sending.value = false
-  location.href = `sms:${q.value!.customer.phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(body)}`
+  const sms = textUrl(q.value!.customer.phone)
+  if (sms) location.href = `${sms}?&body=${encodeURIComponent(body)}`
 }
 // Sent by the server from quotes@truesafegaragedoors.com (replies come to the
 // business email). No signal: falls back to the phone's mail app.

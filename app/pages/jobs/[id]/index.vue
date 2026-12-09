@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // The job screen. Made for a driveway: the next step is one big button.
+import { navigateUrl } from '~/utils/myDay'
+import { callUrl, textUrl } from '~/utils/phone'
 import type { JobStatus } from '~/utils/types'
 import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobTotal, weekdayName } from '~/utils/jobs'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
 import { balanceOf, depositDue } from '~/utils/payments'
 import { money } from '~/utils/helpers'
-import { digits } from '~/utils/customers'
 import { currentCoverageForEquipment, warrantyIdForJob } from '~/utils/warranty'
 
 definePageMeta({ layout: 'default', compactTabs: false })
@@ -21,7 +22,7 @@ const invoice = computed(() => job.value?.invoiceId ? state.invoices.find((i) =>
 const equipment = computed(() => job.value?.equipmentId ? state.equipment.find((e) => e.id === job.value!.equipmentId) : undefined)
 const quote = computed(() => job.value?.quoteId ? state.quotes.find((q) => q.id === job.value!.quoteId) : undefined)
 const total = computed(() => job.value ? jobTotal(job.value) : 0)
-const tel = computed(() => job.value && digits(job.value.customer.phone))
+const tel = computed(() => job.value ? callUrl(job.value.customer.phone) : '')
 /** This job's own warranty record, once the work is completed. */
 const warrantyRecord = computed(() => job.value ? state.warranties.find((r) => r.id === warrantyIdForJob(job.value!.id)) : undefined)
 /** Coverage from earlier jobs on this same door — what a tech in the driveway needs before charging for a part. */
@@ -30,7 +31,7 @@ const existingCoverage = computed(() => {
   if (!j?.equipmentId || (j.status !== 'scheduled' && j.status !== 'in_progress')) return []
   return currentCoverageForEquipment(state.warranties.filter((r) => r.jobId !== j.id), j.equipmentId)
 })
-const mapUrl = computed(() => job.value?.serviceAddress ? `https://maps.apple.com/?q=${encodeURIComponent(job.value.serviceAddress)}` : '')
+const mapUrl = computed(() => navigateUrl(job.value?.serviceAddress || ''))
 /** Closed-day warning, in the company's own name (settings), never a hard-coded one. */
 const onClosedDay = computed(() => !!job.value && isClosedDay(job.value.scheduledDate, closedDaysOf(state.settings)))
 const closedNote = computed(() => {
@@ -148,9 +149,9 @@ async function confirmAgain() {
         </NuxtLink>
         <div class="assignee">Assigned to <strong>{{ job.assigneeName || 'Unassigned' }}</strong></div>
         <div class="actions">
-          <a v-if="tel" :href="`tel:${tel}`" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
-          <a v-if="tel" :href="`sms:${tel}`" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
-          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Directions</a>
+          <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+          <a v-if="tel" :href="textUrl(job.customer.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
+          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
           <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
       </div>

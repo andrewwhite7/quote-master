@@ -9,6 +9,7 @@
 // says the person is signed out or no longer on the team, they go to sign-in.
 import { initStore, closeStore } from '~/composables/useStore'
 import { cachedMembership } from '~/composables/useSession'
+import { isSignInLanding } from '~/utils/signInLanding'
 
 export default defineNuxtPlugin({
   name: 'session',
@@ -18,9 +19,11 @@ export default defineNuxtPlugin({
     const supabase = useSupabaseClient()
     const publicPage = () => location.pathname.startsWith('/view') || location.pathname.startsWith('/s/') || location.pathname.startsWith('/pay/') || location.pathname.startsWith('/sms-privacy')
 
+    const landing = () => isSignInLanding(location.pathname, location.search)
+
     let refreshing = false
     async function refreshMembership() {
-      if (refreshing || !navigator.onLine || publicPage()) return
+      if (refreshing || !navigator.onLine || publicPage() || landing()) return
       refreshing = true
       try {
         const m = await load()
@@ -34,7 +37,9 @@ export default defineNuxtPlugin({
       }
     }
 
-    if (!publicPage()) {
+    // /confirm with a sign-in token starts the store itself once the session is
+    // the new person's. Starting the cached one here would sync under their token.
+    if (!publicPage() && !landing()) {
       const cached = cachedMembership()
       if (cached) {
         session.member = cached

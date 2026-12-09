@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { navigateUrl } from '~/utils/myDay'
+import { callUrl, textUrl } from '~/utils/phone'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
 import { balanceOf, paymentsOf } from '~/utils/payments'
-import { quotesForCustomer, digits } from '~/utils/customers'
+import { quotesForCustomer } from '~/utils/customers'
 import { hasOpenClaim } from '~/utils/warranty'
 import type { Quote } from '~/utils/types'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
@@ -40,8 +42,8 @@ onBeforeRouteLeave(() => {
   if (x && ![x.name, x.phone, x.email, x.address, x.notes].some((v) => v.trim()) && !quotes.value.length && !jobs.value.length) deleteCustomer(x.id)
 })
 
-const tel = computed(() => c.value && digits(c.value.phone))
-const mapUrl = computed(() => c.value?.address ? `https://maps.apple.com/?q=${encodeURIComponent(c.value.address)}` : '')
+const tel = computed(() => c.value ? callUrl(c.value.phone) : '')
+const mapUrl = computed(() => navigateUrl(c.value?.address || ''))
 
 const picked = ref<string | null | undefined>(undefined)
 function startQuote() {
@@ -102,10 +104,10 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 
     <div class="page">
       <div v-if="c.phone || c.email || c.address" class="actions">
-        <a v-if="tel" :href="`tel:${tel}`" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
-        <a v-if="tel" :href="`sms:${tel}`" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
+        <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+        <a v-if="tel" :href="textUrl(c.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
         <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><UIcon name="i-lucide-mail" class="size-5" />Email</a>
-        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Map</a>
+        <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
       </div>
 
       <div class="section-title">Details</div>

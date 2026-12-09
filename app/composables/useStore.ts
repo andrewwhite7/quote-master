@@ -11,7 +11,7 @@ import { dayKey } from '~/utils/jobs'
 import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
 import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
 import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
-import { photoPumpSettled, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
+import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -115,6 +115,13 @@ export function attachWriter(next: Sync | null, on: boolean) {
 }
 
 let generation = 0
+/**
+ * True from suspendForSignIn until the sign-in ends (endSignIn, a failed
+ * sign-in, or sign-out). While it is set no store starts, so the 10 s
+ * membership refresh and focus events cannot bring the previous person's sync
+ * back under the new session (#210).
+ */
+let signingIn = false
 let lastMembership: Membership | null = null
 let inflight: Promise<void> | null = null
 let inflightKey = ''
@@ -180,6 +187,12 @@ export const syncNoticeSticky = ref(false)
 /** Bumped each time a new store state is built; app.vue keys the page on it. */
 export const storeGen = ref(0)
 /**
+ * Set when begin() throws. The app shows a recoverable screen instead of a page
+ * that would call useStore() with no sync. Nothing stored on this device is
+ * touched when it happens.
+ */
+export const storeFailed = ref('')
+/**
  * The live sync engine, or null before sign-in / after sign-out. For app
  * chrome that renders outside pages (SyncChip in app.vue), where useStore()
  * would throw because no page has set the store up yet.
@@ -210,12 +223,15 @@ function ensureLife() {
  */
 export function initStore(m: Membership): Promise<void> {
   ensureLife()
-  const key = `${m.orgId}:${m.userId}:${m.role}`
+  if (signingIn) return Promise.resolve()
+  const key =`${m.orgId}:${m.userId}:${m.role}`
   // The person counts too: another user signing in with the same role must go
   // through a full switch, not keep the previous person's lists in memory (#204).
   if (state && holding && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role) return Promise.resolve()
   if (!state && otherTab.value && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role && tabClaimPending()) return Promise.resolve()
   if (inflight && inflightKey === key) return inflight
+  // begin() already failed for this person. Retrying every 10 s (refreshMembership) would only repeat it.
+  if (storeFailed.value && !state && currentOrg === m.orgId && currentUser === m.userId) return Promise.resolve()
   inflightKey = key
   const run = doInit(m).finally(() => { if (inflightKey === key) inflight = null })
   inflight = run
@@ -278,9 +294,27 @@ async function doInit(m: Membership) {
   })
 }
 
-/** Load from storage and start sync. Only called while this tab holds the lock. */
+/**
+ * Start the store for this person. A throw here must not leave a half-built
+ * store: state set with no sync makes every page's useStore() throw, and the
+ * tab lock only logs an onGranted failure. Stop everything and release the
+ * lock, write nothing, and leave every stored key as it was.
+ */
 function begin(m: Membership, db: SupabaseClient, gen: number) {
-  if (gen !== generation || (state && holding)) return
+  try {
+    beginStore(m, db, gen)
+  } catch (err) {
+    console.error('Could not open the saved data on this device', err)
+    if (gen !== generation) return
+    detach(false)
+    releaseTabLock()
+    storeFailed.value = err instanceof Error && err.message ? err.message : 'Unknown error'
+  }
+}
+
+/** Load from storage and start sync. Only called while this tab holds the lock. */
+function beginStore(m: Membership, db: SupabaseClient, gen: number) {
+  if (gen !== generation || signingIn || (state && holding)) return
   hold(true)
   setWriteStopped(false)
   clearSuspect()
@@ -315,6 +349,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
   })
   state = s
+  storeFailed.value = ''
   // A screen that is already open holds the previous state object (it grabbed
   // it from useStore() when it mounted). Bumping this re-mounts the page so it
   // reads the new one instead of editing a detached copy that never syncs.
@@ -339,7 +374,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() })
+  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId)
   bindWrites({
     syncRun: () => sync?.run(),
     persist: () => sync?.persist(),
@@ -347,6 +382,8 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   const syncer = sync
   stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
     if (!at || at === before || !writable()) return
+    // A sync got through, so the network is back: retry photos that failed.
+    void retryFailedPhotos()
     confirmed.value = true
     localStorage.setItem(k('syncedFor'), who)
   }))
@@ -456,6 +493,39 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   navigator.storage?.persist?.()
 }
 
+/**
+ * Call right before a sign-in that can swap the session (verifyOtp). From the
+ * moment the new session lands, anything A's sync or photo upload sends goes
+ * out under B's token. Save A's copy under A's key, then stop both. If the
+ * sign-in fails, call resumeAfterFailedSignIn.
+ */
+export function suspendForSignIn() {
+  // Set even with no store open: a store can still be starting (claiming the
+  // tab) or start from a refresh before the new session lands.
+  signingIn = true
+  // Cancel an init that is still running: its claim must not start a store.
+  generation++
+  inflight = null
+  inflightKey = ''
+  if (state && holding) sync?.persist()
+  detach(false)
+  releaseTabLock()
+}
+
+/** The new session is in place; the page is about to call initStore for them. Lets stores start again. */
+export function endSignIn() {
+  signingIn = false
+}
+
+/** The sign-in did not happen: the person is still who they were. Start their store again. */
+export function resumeAfterFailedSignIn() {
+  signingIn = false
+  const m = lastMembership
+  if (!m || state) return
+  releaseTabLock()
+  void initStore(m)
+}
+
 function detach(wipe: boolean) {
   hold(false)
   setWriteStopped(true)
@@ -484,12 +554,14 @@ function detach(wipe: boolean) {
 
 /** Stop syncing (sign-out). With wipe, removes this company's data from the device. A paused tab never wipes: the holder owns what's stored. */
 export function closeStore(wipe = false) {
+  signingIn = false
   generation++
   inflight = null
   inflightKey = ''
   detach(wipe && holding)
   releaseTabLock()
   otherTab.value = false
+  storeFailed.value = ''
   currentOrg = ''
   currentUser = ''
   currentRole = ''
@@ -587,9 +659,11 @@ function reconcileWarranties(s: State) {
 
 /** One-time cleanup for data made before options had a warranty field. */
 function migrateWarranties(s: State) {
-  const editable = [...s.templates.flatMap((t) => t.options), ...s.quotes.filter((q) => q.status === 'draft').flatMap((q) => q.options)]
+  // Stored data can be older or hand-made: a template or draft quote with no
+  // options, or an option with no features, must be skipped, not crash start-up.
+  const editable = [...s.templates.flatMap((t) => (Array.isArray(t?.options) ? t.options : [])), ...s.quotes.filter((q) => q?.status === 'draft').flatMap((q) => (Array.isArray(q.options) ? q.options : []))]
   for (const o of editable) {
-    if (o.warranty !== undefined) continue
+    if (!o || o.warranty !== undefined || !Array.isArray(o.features)) continue
     // Only touch options that really have a warranty line to move. Setting
     // warranty = '' on the rest marked them as edited here, so an out-of-date
     // device re-uploaded its old copy over newer templates from the server.
