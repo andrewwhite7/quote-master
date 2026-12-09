@@ -36,7 +36,7 @@ function readStatus(): SyncStatus | null {
   const s = currentSync()
   if (!s) return null
   const st = s.status
-  return { state: st.state, lastSynced: st.lastSynced, pending: st.pending, error: st.error, retrying: st.retrying }
+  return { state: st.state, lastSynced: st.lastSynced, pending: st.pending, error: st.error, retrying: st.retrying, refused: st.refused }
 }
 
 const clock = createSyncChipClock({
@@ -50,7 +50,8 @@ function tap() {
   const s = currentSync()
   if (!s) return
   // A sync problem can be retried right here; offline and a slow upload go
-  // to the Settings sync row, which spells out what will upload.
+  // to the Settings sync row, which spells out what will upload. A refused
+  // chip also goes to Settings, not run(): retrying would be refused again.
   if (s.status.state === 'error') void s.run()
   else void router.push('/settings')
 }
@@ -101,7 +102,8 @@ function tap() {
   color: var(--color-warning);
   border: 1px solid var(--color-warning-outline);
 }
-.sync-chip.error {
+.sync-chip.error,
+.sync-chip.refused {
   background: var(--red-soft);
   color: var(--red);
   border: 1px solid var(--color-error);

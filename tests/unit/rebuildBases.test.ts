@@ -202,6 +202,8 @@ describe('refused warranty the office removed', () => {
     vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue('gone')
     await inner.holdRefusedWarranty(wid)
     // Someone edits the completed job: a plain refusal mark would expire here.
+    // (`items: []` builds no record, so the real no-rebuild check with a control
+    // is in the "real reconcile" block below. This one checks the mark itself.)
     ;(state.jobs[0] as unknown as { updatedAt: string }).updatedAt = '2026-12-05T00:00:00Z'
     const skip = sync.refusedWarrantyIds()
     expect(skip.has(wid)).toBe(true)
@@ -242,7 +244,10 @@ describe('refused warranty the office removed', () => {
     } as unknown as SupabaseClient
     const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true, () => {})
     await sync.run()
-    // The store's reconcileWarranties does exactly this with the skip set.
+    // This job has `items: []`, so no warranty record can be built for it and a
+    // "not rebuilt" check alone cannot fail. This test covers the gone mark
+    // (set by the pull, kept across a job edit). The "gone warranty through the
+    // real reconcile" block below uses real line items and has a control.
     ;(state.jobs[0] as unknown as { updatedAt: string }).updatedAt = '2026-12-05T00:00:00Z'
     const skip = sync.refusedWarrantyIds()
     expect(skip.has(wid)).toBe(true)
@@ -295,6 +300,15 @@ describe('gone warranty through the real reconcile and the next sync', () => {
     const sync = open(state, mkDb([]), {})
     reconcile(state, sync)
     expect(state.warranties.map((w) => w.id)).toEqual([wid])
+  })
+
+  it('a gone mark with the job unchanged does not count as refused (no chip); a plain mark does', () => {
+    const mark = { jobUpdatedAt: '2026-12-01T00:00:00Z', noticed: true }
+    const plain = open(mkState(), mkDb([]), { refusedWarranties: { [wid]: mark } })
+    expect(plain.status.refused).toBe(1)
+    const gone = open(mkState(), mkDb([]), { refusedWarranties: { [wid]: { ...mark, gone: true } } })
+    expect(gone.status.refused).toBe(0)
+    expect(gone.refusedWarrantyIds().has(wid)).toBe(true)
   })
 
   it('a gone mark survives a job edit: reconcile and the next run neither rebuild nor upload', async () => {
