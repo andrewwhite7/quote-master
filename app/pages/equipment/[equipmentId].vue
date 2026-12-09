@@ -76,7 +76,7 @@ function confirmRemove() {
       <h1>{{ isNew ? 'Add equipment' : (e.kind === 'door' ? 'Door' : 'Opener') }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px + var(--syncchip-h, 0px))">
       <div class="section-title">What’s installed</div>
       <div class="card pad grid2">
         <div class="field"><span>Type</span>

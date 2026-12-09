@@ -79,7 +79,7 @@ async function save(j: Job, opts: { sendConfirmation: boolean }) {
       <h1>{{ quote ? `Job from quote #${quote.number}` : 'New job' }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px + var(--syncchip-h, 0px))">
       <!-- Which quote (if any) this job is for -->
       <div class="section-title">From a quote</div>
       <div class="list">

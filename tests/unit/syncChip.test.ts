@@ -212,6 +212,18 @@ describe('sync chip layout (#174)', () => {
     ]) {
       expect(read(rel)).toContain('var(--syncchip-h, 0px)')
     }
+    // Form pages with no bottom bar (#178).
+    for (const rel of [
+      '../../app/pages/jobs/new.vue',
+      '../../app/pages/jobs/[id]/edit.vue',
+      '../../app/pages/equipment/[equipmentId].vue',
+      '../../app/pages/templates/[id].vue',
+    ]) {
+      expect(read(rel)).toContain('var(--syncchip-h, 0px)')
+    }
+    // .page and the toaster use the chip's safe-area max().
+    expect(css).toMatch(/\.page \{[^}]*max\(var\(--tabbar-h, 0px\), var\(--safe-bottom\)/)
+    expect(read('../../app/app.vue')).toContain('max(var(--tabbar-h,0px)_+_var(--actionbar-h,0px),var(--safe-bottom,0px))')
     // The toaster lifts by the same height, and sits on its old spot when the chip is hidden.
     expect(read('../../app/app.vue')).toContain('var(--syncchip-h,0px)')
   })

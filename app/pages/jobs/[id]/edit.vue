@@ -24,7 +24,7 @@ function save(j: Job) {
       <h1>Edit job</h1>
       <div class="side end" />
     </header>
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px + var(--syncchip-h, 0px))">
       <p v-if="job.invoiceId" class="warn-box" style="margin:6px 0 0">This job is invoiced. Changes here don’t change its invoice.</p>
       <JobForm :job="job" mode="edit" @save="save" @cancel="router.back()" />
     </div>

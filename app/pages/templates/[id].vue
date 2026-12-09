@@ -51,7 +51,7 @@ function remove() {
       <h1>{{ t.name || 'Template' }}</h1>
       <div class="side end"><UButton v-if="can.manage" color="error" variant="ghost" icon="i-lucide-trash-2" class="header-action" @click="remove">Delete</UButton></div>
     </header>
-    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px)">
+    <div class="page" style="padding-bottom:calc(var(--safe-bottom) + 40px + var(--syncchip-h, 0px))">
       <p v-if="!can.manage" class="muted" style="margin:4px 4px 10px;font-size:14px">Only owners and admins can change templates. Use this one from New quote.</p>
       <fieldset :disabled="!can.manage" style="border:0;margin:0;padding:0;min-width:0">
       <div class="card pad template-details">
