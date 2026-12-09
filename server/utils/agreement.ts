@@ -117,7 +117,7 @@ export async function buildAgreementPdf(o: {
       need(16)
       const label = `${it.name}${it.qty !== 1 ? `  x ${it.qty}` : ''}`
       page.drawText(safe(label).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
-      if (showLinePrices) right(money(it.qty * it.price), 10.5, font, y - 10.5)
+      if (showLinePrices && Number.isFinite(it.qty) && Number.isFinite(it.price)) right(money(it.qty * it.price), 10.5, font, y - 10.5)
       y -= 16
     }
   } else {
@@ -182,26 +182,280 @@ export async function buildAgreementPdf(o: {
   return await pdf.save()
 }
 
+/** Shared-link row. The snapshot is the version frozen when the quote was sent. */
+export interface AgreementLink {
+  snapshot?: unknown
+  snapshot_hash?: string | null
+}
+
+function isAgreementSnapshot(value: unknown): value is {
+  n?: unknown, d?: unknown, t?: unknown, note?: unknown, si?: unknown, c?: unknown, o: unknown, a?: unknown
+} {
+  return !!value && typeof value === 'object' && Array.isArray((value as { o?: unknown }).o)
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function snapshotOptions(value: unknown): Option[] {
+  if (!Array.isArray(value)) return []
+  const out: Option[] = []
+  for (const row of value) {
+    if (!row || typeof row !== 'object') continue
+    const o = row as Record<string, unknown>
+    if (typeof o.id !== 'string') continue
+    const items: Item[] = []
+    for (const item of Array.isArray(o.items) ? o.items : []) {
+      if (!item || typeof item !== 'object') continue
+      const i = item as Record<string, unknown>
+      const price = finiteNumber(i.price)
+      items.push({
+        name: typeof i.name === 'string' ? i.name : '',
+        // A missing quantity is not shown as zero. 1 leaves the "x N" label off.
+        qty: finiteNumber(i.qty) ?? 1,
+        // A missing price stays non-numeric so the PDF does not show it as $0.
+        price: price ?? Number.NaN,
+      })
+    }
+    out.push({
+      id: o.id,
+      tier: typeof o.tier === 'string' ? o.tier : undefined,
+      name: typeof o.name === 'string' ? o.name : '',
+      warranty: typeof o.warranty === 'string' ? o.warranty : undefined,
+      features: Array.isArray(o.features) ? o.features.filter((f): f is string => typeof f === 'string') : undefined,
+      items,
+    })
+  }
+  return out
+}
+
+function snapshotAddOns(value: unknown): AddOn[] {
+  if (!Array.isArray(value)) return []
+  const out: AddOn[] = []
+  for (const row of value) {
+    if (!row || typeof row !== 'object') continue
+    const a = row as Record<string, unknown>
+    if (typeof a.id !== 'string') continue
+    const price = finiteNumber(a.price)
+    out.push({
+      id: a.id,
+      name: typeof a.name === 'string' ? a.name : '',
+      price: price ?? Number.NaN,
+    })
+  }
+  return out
+}
+
+function snapshotCustomer(snap: { c?: unknown }, live: QuoteData): QuoteData['customer'] {
+  const c = snap.c && typeof snap.c === 'object' ? snap.c as { name?: unknown, address?: unknown } : {}
+  return {
+    name: typeof c.name === 'string' ? c.name : live.customer?.name,
+    address: typeof c.address === 'string' ? c.address : live.customer?.address,
+    // The link snapshot never stored phone or email. They are contact details,
+    // not the priced work, and the PDF has always shown them from the quote.
+    phone: live.customer?.phone,
+    email: live.customer?.email,
+  }
+}
+
 /**
- * Build the PDF, store it, and (once) email it to the customer and the
- * business. Safe to call repeatedly: re-emails only with resend=true.
+ * The quote a missing PDF is built from.
+ * A link snapshot is the approval snapshot when its hash is the one the
+ * customer signed, and also when an older approval stored no fingerprint.
+ * Option names, warranty, features, lines, extras, title, and the breakdown
+ * flag come from that snapshot. The signature record stays the approval
+ * already saved on the quote. #227's recorded showItems on that approval
+ * still wins inside the PDF.
+ * A snapshot for a different version is not used. With no snapshot at all
+ * (an in-person approval that was never sent), the quote row is the only copy.
  */
-export async function deliverAgreement(orgId: string, quoteId: string, opts: { resend?: boolean } = {}) {
+export function quoteFrozenForAgreement(live: QuoteData, link?: AgreementLink | null): QuoteData {
+  const snap = link?.snapshot
+  if (!isAgreementSnapshot(snap)) return live
+  const hash = live.approval?.hash
+  const recorded = typeof hash === 'string' && hash.length > 0
+  if (recorded && hash !== link?.snapshot_hash) return live
+  return {
+    number: finiteNumber(snap.n) ?? live.number,
+    title: typeof snap.t === 'string' ? snap.t : live.title,
+    note: typeof snap.note === 'string' ? snap.note : live.note,
+    createdAt: typeof snap.d === 'string' ? snap.d : live.createdAt,
+    customer: snapshotCustomer(snap, live),
+    options: snapshotOptions(snap.o),
+    addOns: snapshotAddOns(snap.a),
+    approval: live.approval,
+    showItems: snap.si === true,
+    si: snap.si === true,
+  }
+}
+
+/** Build the PDF for a quote that does not yet have a stored file. */
+export async function renderAgreementPdf(input: {
+  live: QuoteData
+  link?: AgreementLink | null
+  business: string
+  settings: OrgSettings
+  linkViews?: string[]
+  sentAt?: string
+}) {
+  return buildAgreementPdf({
+    business: input.business,
+    settings: input.settings,
+    quote: quoteFrozenForAgreement(input.live, input.link),
+    linkViews: input.linkViews,
+    sentAt: input.sentAt,
+  })
+}
+
+/**
+ * The bytes to keep. A file already in storage is the signed copy: the
+ * builder is not called and nothing is uploaded over it.
+ */
+export async function resolveSignedPdf(deps: {
+  read: () => Promise<Uint8Array | null>
+  build: () => Promise<Uint8Array>
+  save: (pdf: Uint8Array) => Promise<Uint8Array>
+}): Promise<Uint8Array> {
+  const stored = await deps.read()
+  if (stored) return stored
+  const built = await deps.build()
+  return deps.save(built)
+}
+
+/** What storage returns when a download or upload does not succeed. */
+export interface StoredObjectError {
+  message?: string
+  status?: number | string
+  statusCode?: number | string
+  /** Service code such as NoSuchKey, or the `error` field on older replies. */
+  code?: string
+  error?: string
+}
+
+export interface AgreementStorage {
+  download: (path: string) => PromiseLike<{
+    data: { arrayBuffer: () => Promise<ArrayBuffer> } | null
+    error: StoredObjectError | null
+  }>
+  upload: (
+    path: string,
+    body: Uint8Array,
+    options: { contentType: 'application/pdf', upsert: false },
+  ) => PromiseLike<{ error: StoredObjectError | null }>
+}
+
+/**
+ * True only when this object is absent. A 5xx, a refusal, or a network
+ * failure is not absence: treating those as "no file" would build a new PDF.
+ */
+export function isStoredAgreementMissing(error: StoredObjectError | null | undefined): boolean {
+  if (!error) return false
+  const status = Number(error.status)
+  const statusCode = String(error.statusCode ?? '').trim()
+  const code = String(error.code ?? error.error ?? '').trim().toLowerCase()
+  const message = String(error.message ?? '').trim().toLowerCase()
+  if (Number.isFinite(status) && (status >= 500 || status === 401 || status === 403 || status === 408 || status === 429)) return false
+  if (code === 'nosuchbucket' || code === 'accessdenied' || code === 'internalerror') return false
+  if (message === 'bucket not found' || message.startsWith('bucket not found')) return false
+  const reported404 = status === 404 || statusCode === '404'
+  const objectMissing = code === 'nosuchkey' || code === 'not_found' || code === 'notfound'
+    || message === 'object not found' || message.startsWith('object not found')
+  // Storage has answered a missing object with HTTP 400 and statusCode 404.
+  if (objectMissing && (reported404 || status === 400)) return true
+  return reported404 && !code
+}
+
+function agreementReadError(error: StoredObjectError | null | undefined, fallback: string): never {
+  const detail = error?.message?.trim() || fallback
+  throw createError({ statusCode: 502, statusMessage: `Couldn’t read the signed agreement: ${detail}` })
+}
+
+/** The stored file, or null when it is genuinely absent. Any other storage error is thrown. */
+export async function readStoredAgreementFrom(bucket: AgreementStorage, path: string): Promise<Uint8Array | null> {
+  const down = await bucket.download(path)
+  if (down.error) {
+    if (isStoredAgreementMissing(down.error)) return null
+    agreementReadError(down.error, 'The signed agreement could not be read')
+  }
+  if (!down.data) agreementReadError(null, 'The signed agreement could not be read')
+  return new Uint8Array(await down.data.arrayBuffer())
+}
+
+function isAlreadyStored(error: StoredObjectError): boolean {
+  const status = Number(error.status)
+  const statusCode = String(error.statusCode ?? '').trim()
+  const code = String(error.code ?? error.error ?? '').trim().toLowerCase()
+  const message = String(error.message ?? '').trim().toLowerCase()
+  if (code === 'resourcealreadyexists' || code === 'duplicate' || code === 'already_exists') return true
+  if (message.includes('already exists') || message === 'duplicate') return true
+  return status === 409 || statusCode === '409'
+}
+
+/**
+ * Write the PDF only if the object is not already there. upsert is false, so
+ * an existing object is never replaced. A race keeps the bytes that landed first.
+ */
+export async function storeAgreementOnceWith(bucket: AgreementStorage, path: string, pdf: Uint8Array): Promise<Uint8Array> {
+  const up = await bucket.upload(path, pdf, { contentType: 'application/pdf', upsert: false })
+  if (!up.error) return pdf
+  if (!isAlreadyStored(up.error)) {
+    const detail = up.error.message?.trim() || 'The signed agreement could not be saved'
+    throw createError({ statusCode: 502, statusMessage: `Couldn’t save the agreement: ${detail}` })
+  }
+  const existing = await readStoredAgreementFrom(bucket, path)
+  if (existing) return existing
+  const detail = up.error.message?.trim() || 'The signed agreement is already stored'
+  throw createError({ statusCode: 502, statusMessage: `Couldn’t save the agreement: ${detail}` })
+}
+
+/**
+ * Return the stored signed PDF. Build and upload only when the object is
+ * missing. A storage error does not build and does not upload.
+ */
+export async function keepSignedAgreement(bucket: AgreementStorage, path: string, build: () => Promise<Uint8Array>): Promise<Uint8Array> {
+  const stored = await readStoredAgreementFrom(bucket, path)
+  if (stored) return stored
+  return storeAgreementOnceWith(bucket, path, await build())
+}
+
+/**
+ * The stored signed PDF, creating it on the first request. Later calls
+ * return the same bytes. The quote row is the live quote, for the email
+ * address; the PDF is not rebuilt from it.
+ */
+export async function ensureAgreementPdf(orgId: string, quoteId: string) {
   const db = adminClient()
   const { data: q } = await db.from('quotes').select('number, data').eq('org_id', orgId).eq('id', quoteId).maybeSingle()
   if (!q) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
-  const quote = { ...(q.data as QuoteData), number: q.number as number }
+  const live = { ...(q.data as QuoteData), number: q.number as number }
+  assertSigned(live.approval)
+  const path = `${orgId}/${quoteId}.pdf`
+  const pdf = await keepSignedAgreement(db.storage.from('agreements'), path, async () => {
+    const [{ data: link }, org, { data: evs }] = await Promise.all([
+      db.from('quote_links').select('snapshot, snapshot_hash').eq('org_id', orgId).eq('quote_id', quoteId).maybeSingle(),
+      getOrg(orgId),
+      db.from('quote_events').select('type, at').eq('org_id', orgId).eq('quote_id', quoteId).order('at'),
+    ])
+    const sentAt = evs?.find((e) => e.type === 'sent' || e.type === 'emailed')?.at as string | undefined
+    const views = (evs ?? []).filter((e) => e.type === 'viewed').map((e) => e.at as string)
+    return renderAgreementPdf({ live, link, business: org.business, settings: org.settings, linkViews: views, sentAt })
+  })
+  return { path, pdf, quote: live }
+}
+
+/**
+ * Email the signed PDF to the customer and the business. The file is written
+ * once, at the first request after approval, and never replaced. A resend
+ * attaches that same file.
+ */
+export async function deliverAgreement(orgId: string, quoteId: string, opts: { resend?: boolean } = {}) {
+  const db = adminClient()
+  const { path, pdf, quote } = await ensureAgreementPdf(orgId, quoteId)
   assertSigned(quote.approval)
   const org = await getOrg(orgId)
 
-  const { data: evs } = await db.from('quote_events').select('type, at, detail').eq('org_id', orgId).eq('quote_id', quoteId).order('at')
-  const sentAt = evs?.find((e) => e.type === 'sent' || e.type === 'emailed')?.at
-  const views = (evs ?? []).filter((e) => e.type === 'viewed').map((e) => e.at as string)
-
-  const pdf = await buildAgreementPdf({ business: org.business, settings: org.settings, quote, linkViews: views, sentAt })
-  const path = `${orgId}/${quoteId}.pdf`
-  const up = await db.storage.from('agreements').upload(path, pdf, { contentType: 'application/pdf', upsert: true })
-  if (up.error) throw createError({ statusCode: 500, statusMessage: `Couldn’t save the agreement: ${up.error.message}` })
+  const { data: evs } = await db.from('quote_events').select('type, detail').eq('org_id', orgId).eq('quote_id', quoteId).order('at')
 
   const already = (evs ?? []).some((e) => {
     if (e.type !== 'agreement') return false

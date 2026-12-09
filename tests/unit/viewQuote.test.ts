@@ -33,7 +33,12 @@ async function legacyHash(showItems: boolean) {
 
 describe('/view quote hash', () => {
   it('does not carry line prices when the breakdown is off, and keeps the option total', async () => {
-    const decoded = await decodeQuote(await encodeQuote(quote(false), settings))
+    const encoded = await encodeQuote(quote(false), settings)
+    const raw = await rawShared(encoded)
+    expect(raw.si).toBe(false)
+    expect(JSON.stringify(raw.o)).not.toContain('"price"')
+    expect(raw.o[0]?.total).toBe(799)
+    const decoded = await decodeQuote(encoded)
     expect(decoded.o[0]?.items[0]).not.toHaveProperty('price')
     expect(decoded.o[0]?.total).toBe(799)
     expect(decoded.a[0]?.price).toBe(79)
@@ -50,4 +55,22 @@ describe('/view quote hash', () => {
     const decoded = await decodeQuote(await encodeQuote(quote(true), settings))
     expect(decoded.o[0]?.items[0]).toMatchObject({ price: 799 })
   })
+
+  it('leaves line prices out of the offline /view hash when the quote has no breakdown flag', async () => {
+    const bare = quote(false)
+    delete (bare as { showItems?: boolean }).showItems
+    const raw = await rawShared(await encodeQuote(bare, settings))
+    expect(raw.si).toBeUndefined()
+    expect(raw.o[0]?.total).toBe(799)
+    expect(JSON.stringify(raw.o)).not.toContain('"price"')
+    expect(raw.a[0]?.price).toBe(79)
+  })
 })
+
+/** Inflate a /view hash without the decode-time strip, so a leak in the hash itself shows up. */
+async function rawShared(hash: string) {
+  const b = atob(hash.replace(/-/g, '+').replace(/_/g, '/'))
+  const bytes = Uint8Array.from(b, (c) => c.charCodeAt(0))
+  const out = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())
+  return JSON.parse(new TextDecoder().decode(out)) as { si?: boolean, o: Array<{ total?: number, items: Array<Record<string, unknown>> }>, a: Array<{ price?: number }> }
+}
