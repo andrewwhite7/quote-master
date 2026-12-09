@@ -301,7 +301,26 @@ const RETRY_BASE_MS = 3_000
  * step plus the 20s request timeout left the chip stuck for 45-85s after the
  * network came back without an "online" event. A reconnect does not sit this out.
  */
-const RETRY_MAX_MS = 12_000
+export const RETRY_MAX_MS = 12_000
+/**
+ * Cap for server errors (HTTP 5xx, RLS) and stale-revision retries. A degraded
+ * server must not get every phone retrying every 12s (#190).
+ */
+export const RETRY_SERVER_MAX_MS = 60_000
+/** Cap for a device that has been truly offline (navigator.onLine false) a while, to save battery and data. */
+export const RETRY_LONG_OFFLINE_MAX_MS = 30_000
+/** How long truly offline before the probe backs off past RETRY_MAX_MS. */
+export const LONG_OFFLINE_AFTER_MS = 3 * 60_000
+
+/**
+ * Longest wait for the next retry. Network failures (fetch TypeError, timeout,
+ * offline) stay on the short cap so a reconnect is noticed fast; server
+ * errors and stale-revision retries use the long one.
+ */
+export function retryCap(kind: 'network' | 'server', offlineForMs = 0, navigatorOffline = false): number {
+  if (kind === 'server') return RETRY_SERVER_MAX_MS
+  return navigatorOffline && offlineForMs >= LONG_OFFLINE_AFTER_MS ? RETRY_LONG_OFFLINE_MAX_MS : RETRY_MAX_MS
+}
 
 /** True for the errors browsers throw when localStorage is out of room. */
 export function isQuotaError(e: unknown): boolean {
@@ -327,6 +346,8 @@ export class Sync {
   private offlineAbort = false
   /** Set when a pull or push does not finish, so the next Save can toast without waiting. */
   private fetchFailedAt = 0
+  /** When the current run of offline failures began; 0 once a sync succeeds. */
+  private offlineSince = 0
   /** Merge bases live in `meta.base`, so they are saved with the log and survive a restart. */
   private bases = {
     get: (key: string) => {
@@ -567,6 +588,7 @@ export class Sync {
     this.status.state = 'offline'
     this.status.error = ''
     this.fetchFailedAt = Date.now()
+    if (!this.offlineSince) this.offlineSince = this.fetchFailedAt
     if (!this.running) {
       this.refreshPending()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
@@ -774,6 +796,7 @@ export class Sync {
           if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
           this.fetchFailedAt = 0
+          this.offlineSince = 0
           this.status.error = ''
           this.status.lastSynced = new Date().toISOString()
           if (!this.gate()) return
@@ -793,6 +816,7 @@ export class Sync {
           this.status.state = 'offline'
           this.status.error = ''
           this.fetchFailedAt = Date.now()
+          if (!this.offlineSince) this.offlineSince = this.fetchFailedAt
           return
         }
         this.status.state = 'error'
@@ -831,7 +855,8 @@ export class Sync {
   private onlineListening = false
   /**
    * Changes still waiting after a failed or offline attempt: try again soon
-   * (3s, 6s, then every 12s) instead of waiting for the next "online"
+   * (3s, 6s, then every 12s for network failures; up to 60s for server errors
+   * and stale-revision retries; 30s once truly offline for 3+ minutes) instead of waiting for the next "online"
    * event, which phones don't always send when signal comes back.
    *
    * A network failure while the browser still says online stays on the 3s
@@ -855,7 +880,7 @@ export class Sync {
       this.staleLeftover = false
       const delay = immediate || this.retryDelay === RETRY_BASE_MS ? 0 : this.retryDelay
       this.retryTimer = setTimeout(() => this.run(), delay)
-      this.retryDelay = Math.min(Math.max(this.retryDelay, RETRY_BASE_MS) * 2, RETRY_MAX_MS)
+      this.retryDelay = Math.min(Math.max(this.retryDelay, RETRY_BASE_MS) * 2, RETRY_SERVER_MAX_MS)
       this.status.retrying = true
       return
     }
@@ -865,14 +890,19 @@ export class Sync {
     if (this.status.state === 'idle') { this.retryDelay = RETRY_BASE_MS; return }
     const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false
     const shortProbe = browserOnline && this.status.state === 'offline'
-    const delay = immediate ? 0 : (shortProbe ? RETRY_BASE_MS : this.retryDelay)
+    const cap = retryCap(
+      this.status.state === 'error' ? 'server' : 'network',
+      this.offlineSince ? Date.now() - this.offlineSince : 0,
+      !browserOnline,
+    )
+    const delay = immediate ? 0 : (shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay, cap))
     // The timed retry probes even when navigator.onLine is false: some phones
     // leave it false and never fire "online" once signal returns (#184).
     this.retryTimer = setTimeout(() => {
       if (this.status.pending && this.status.state !== 'error') this.probeDespiteOffline = true
       void this.run()
     }, delay)
-    this.retryDelay = immediate || shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, RETRY_MAX_MS)
+    this.retryDelay = immediate || shortProbe ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, cap)
     if (immediate) {
       this.probeDespiteOffline = true
       this.runViaOnline = true

@@ -1,6 +1,25 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Sync, type SyncState } from '../../app/utils/sync'
+import {
+  Sync, retryCap, type SyncState,
+  RETRY_MAX_MS, RETRY_SERVER_MAX_MS, RETRY_LONG_OFFLINE_MAX_MS, LONG_OFFLINE_AFTER_MS,
+} from '../../app/utils/sync'
+
+describe('retry caps (#190)', () => {
+  it('uses 12s for network failures', () => {
+    expect(RETRY_MAX_MS).toBe(12_000)
+    expect(retryCap('network')).toBe(12_000)
+    expect(retryCap('network', 10 * 60_000, false)).toBe(12_000)
+  })
+  it('keeps 60s for server errors and stale-revision retries', () => {
+    expect(retryCap('server')).toBe(60_000)
+    expect(retryCap('server', 10 * 60_000, true)).toBe(RETRY_SERVER_MAX_MS)
+  })
+  it('backs off to 30s after a few minutes truly offline', () => {
+    expect(retryCap('network', LONG_OFFLINE_AFTER_MS - 1, true)).toBe(12_000)
+    expect(retryCap('network', LONG_OFFLINE_AFTER_MS, true)).toBe(RETRY_LONG_OFFLINE_MAX_MS)
+  })
+})
 
 // scheduleRetry used to return immediately whenever a run ended idle, so a
 // quote the server kept skipping (stale revision) stayed dirty forever.
