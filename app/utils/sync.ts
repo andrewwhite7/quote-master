@@ -1349,7 +1349,7 @@ export class Sync {
     if (!mark) return false
     // The office removed it: a job edit does not make a rebuild valid.
     if (mark.gone) return true
-    const job =this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+    const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
     if (job && job.updatedAt !== mark.jobUpdatedAt) {
       delete this.meta.refusedWarranties![id]
       return false
@@ -1371,8 +1371,10 @@ export class Sync {
     const jobUpdatedAt = job?.updatedAt ?? ''
     const book = (this.meta.refusedWarranties ??= {})
     const prev = book[id]
-    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt && !!prev.gone === gone) return
-    book[id] = gone ? { jobUpdatedAt, noticed: true, gone: true } : { jobUpdatedAt, noticed: true }
+    // A gone mark is sticky: only a live office row (merge) clears it.
+    const keepGone = gone || !!prev?.gone
+    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt && !!prev.gone === keepGone) return
+    book[id] = keepGone ? { jobUpdatedAt, noticed: true, gone: true } : { jobUpdatedAt, noticed: true }
     if (quiet) return
     this.notice('A warranty change was not saved. It will be tried again if that job is updated.')
   }
@@ -1408,35 +1410,46 @@ export class Sync {
    * run tries again. A new record is dropped and not rebuilt until
    * the job changes. The rest of the warranties table is not re-downloaded.
    */
+  private dropGoneWarranty(id: string, local: WarrantyRecord) {
+    // The office removed this warranty. Drop the refused write and its base so
+    // it stops retrying. Remember the id (permanently) so the backfill does not
+    // rebuild it from the completed job and upload it again. Park the tech's
+    // claim notes and name them in the notice.
+    const list = this.s.warranties
+    const notes = (local.claims ?? []).map((c) => c.note).filter(Boolean)
+    try {
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
+      parked.push({ table: 'warranties', id, at: new Date().toISOString(), data: JSON.parse(JSON.stringify(local)) })
+      localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
+    } catch { /* storage full: the notice still names the notes */ }
+    const jobId = local.jobId ?? ''
+    const i = list.findIndex((w) => w.id === id)
+    if (i >= 0) list.splice(i, 1)
+    delete this.meta.synced.warranties[id]
+    this.forgetRev('warranties', id)
+    this.bases.delete(`warranties:${id}`)
+    this.rememberRefused(id, jobId, true, true)
+    this.notice('A warranty change was not saved because the warranty was removed in the office.'
+      + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''))
+  }
+
   private async holdRefusedWarranty(id: string) {
     if (!this.gate()) return
     const list = this.s.warranties
     const local = list.find((w) => w.id === id)
+    // A permanent gone mark means the office removed it: no one-row pull
+    // and no plain-mark path, whether or not we have a base for it.
+    if (local && this.meta.refusedWarranties?.[id]?.gone) {
+      this.dropGoneWarranty(id, local)
+      return
+    }
     const known = this.bases.has(`warranties:${id}`) || this.meta.synced.warranties[id] !== undefined
     if (known && local) {
       const pulled = await this.pullOneWarranty(id)
       if (!this.gate()) return
       if (pulled === 'gone') {
-        // The office removed this warranty. Drop the refused write and its
-        // base so it stops retrying. Remember the id so the backfill does not
-        // rebuild it from the completed job and upload it again. Park the
-        // tech's claim notes and name them in the notice.
-        const notes = (local.claims ?? []).map((c) => c.note).filter(Boolean)
-        try {
-          const key = this.metaKey + '.parked'
-          const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
-          parked.push({ table: 'warranties', id, at: new Date().toISOString(), data: JSON.parse(JSON.stringify(local)) })
-          localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
-        } catch { /* storage full: the notice still names the notes */ }
-        const jobId = local.jobId ?? ''
-        const i = list.findIndex((w) => w.id === id)
-        if (i >= 0) list.splice(i, 1)
-        delete this.meta.synced.warranties[id]
-        this.forgetRev('warranties', id)
-        this.bases.delete(`warranties:${id}`)
-        this.rememberRefused(id, jobId, true, true)
-        this.notice('A warranty change was not saved because the warranty was removed in the office.'
-          + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''))
+        this.dropGoneWarranty(id, local)
         return
       }
       // No fallback to a saved base: it can be days old.
