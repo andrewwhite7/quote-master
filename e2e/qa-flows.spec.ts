@@ -405,6 +405,8 @@ for (const vp of VIEWPORTS) {
           await expect(page.getByText('Nothing was deleted')).toBeVisible()
         }
         await restoreAndReload(page, snap)
+        // Reload stays on the open page (Pricebook). Today is a client route.
+        await page.getByRole('link', { name: 'Today', exact: true }).click()
         await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
 
         const beforeFail = await storageSnapshot(page)
