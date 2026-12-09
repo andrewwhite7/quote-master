@@ -113,6 +113,12 @@ export interface SyncStatus {
    * sit on "N to upload" (#174).
    */
   retrying?: boolean
+  /**
+   * Pending changes the server refused (42501) that are held back and will
+   * not upload on their own. Part of `pending`. The chip and Settings say
+   * these need attention instead of "uploading" (#196).
+   */
+  refused?: number
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -353,7 +359,7 @@ export class Sync {
     // Count before the first probe. Otherwise a reload with unsynced edits
     // reports nothing to upload until that probe finishes, and the chip stays
     // hidden for the whole failing request (#170).
-    this.status.pending = this.countDirty()
+    this.refreshPending()
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('online', this.onOnline)
       this.onlineListening = true
@@ -474,7 +480,7 @@ export class Sync {
     }
     if (!this.canWrite()) return
     this.saveMeta()
-    this.status.pending = this.countDirty()
+    this.refreshPending()
     if (this.pausing || !this.status.pending) return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.run(), 1200)
@@ -528,7 +534,7 @@ export class Sync {
     this.status.error = ''
     this.fetchFailedAt = Date.now()
     if (!this.running) {
-      this.status.pending = this.countDirty()
+      this.refreshPending()
       if (!this.stopped && !this.pausing) this.scheduleRetry()
       saveMark('noteOffline:idle')
       return Promise.resolve()
@@ -705,7 +711,7 @@ export class Sync {
           this.again = false
           this.inPush = false
           if (!this.gate()) return this.stopIfUnconfirmed()
-          this.status.pending = this.countDirty()
+          this.refreshPending()
           if (typeof navigator !== 'undefined' && navigator.onLine === false && !this.probeDespiteOffline) {
             this.status.state = 'offline'
             saveMark('loop:offline')
@@ -754,7 +760,7 @@ export class Sync {
         this.status.state = 'error'
         this.status.error = msg
       } finally {
-        this.status.pending = this.countDirty()
+        this.refreshPending()
         this.running = null
         this.offlineAbort = false
         this.hiddenOk = null
@@ -1472,6 +1478,18 @@ export class Sync {
       this.toldJobRefusal.add(id)
       this.notice("Job reassigned. Your offline changes weren't saved.")
     }
+  }
+
+  /** Set pending, and how many of those the server refused (#196). */
+  private refreshPending() {
+    this.status.pending = this.countDirty()
+    this.status.refused = this.status.pending ? this.countRefusedDirty() : 0
+  }
+
+  private countRefusedDirty() {
+    const refused = this.refusedWarrantyIds()
+    if (!refused.size) return 0
+    return this.s.warranties.filter((w) => refused.has(w.id) && this.isDirty('warranties', w)).length
   }
 
   private countDirty() {

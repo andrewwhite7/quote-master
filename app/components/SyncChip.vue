@@ -36,7 +36,7 @@ function readStatus(): SyncStatus | null {
   const s = currentSync()
   if (!s) return null
   const st = s.status
-  return { state: st.state, lastSynced: st.lastSynced, pending: st.pending, error: st.error, retrying: st.retrying }
+  return { state: st.state, lastSynced: st.lastSynced, pending: st.pending, error: st.error, retrying: st.retrying, refused: st.refused }
 }
 
 const clock = createSyncChipClock({
@@ -101,7 +101,8 @@ function tap() {
   color: var(--color-warning);
   border: 1px solid var(--color-warning-outline);
 }
-.sync-chip.error {
+.sync-chip.error,
+.sync-chip.refused {
   background: var(--red-soft);
   color: var(--red);
   border: 1px solid var(--color-error);

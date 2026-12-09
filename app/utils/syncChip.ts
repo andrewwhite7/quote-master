@@ -1,7 +1,7 @@
 import type { SyncStatus } from './sync'
 
 export interface SyncChipState {
-  kind: 'offline' | 'error' | 'pending'
+  kind: 'offline' | 'error' | 'pending' | 'refused'
   /** Chip text: the short form of the Settings sync row's wording (#134). */
   label: string
   icon: string
@@ -41,6 +41,12 @@ export function syncChipFor(
   if (st.state === 'offline') {
     if (st.pending <= 0) return null
     return { kind: 'offline', label: `Offline · ${st.pending} to upload`, icon: 'i-lucide-wifi-off' }
+  }
+  // Refused changes never retry on their own, so idle with nothing scheduled
+  // is exactly when the chip must stay up (#196). No wait: it needs attention.
+  if ((st.refused ?? 0) > 0) {
+    const n = st.refused!
+    return { kind: 'refused', label: `${n} change${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} attention`, icon: 'i-lucide-triangle-alert' }
   }
   if (st.pending <= 0 || (st.state !== 'syncing' && !st.retrying)) return null
   const since = clock?.pendingSince
@@ -136,6 +142,7 @@ export function createSyncChipClock(opts?: {
       if (since == null) since = now
       return reveal(syncChipFor(st)!, now)
     }
+    if ((st.refused ?? 0) > 0) return reveal(syncChipFor(st)!, now)
     if (st.pending <= 0) {
       const kept = hold(now)
       if (kept) { since = null; return kept }
