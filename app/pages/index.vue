@@ -2,7 +2,7 @@
 // Today: the daily home (docs/DESIGN-SYSTEM.md §5) and the command center (#136).
 // One headline number, round quick actions, then attention cards that only
 // appear when something needs a decision. My Day (#148) stays the tech mode:
-// own jobs plus the unassigned dispatch pool, Next up with Navigate and Call.
+// own assigned jobs only, matched by user id, Next up with Navigate and Call.
 import { money } from '~/utils/helpers'
 import { dayKey, jobTotal } from '~/utils/jobs'
 import { navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
