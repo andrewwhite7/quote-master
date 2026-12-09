@@ -2,7 +2,7 @@ import { inflateSync } from 'node:zlib'
 import { createError } from 'h3'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { QuoteData } from '../../server/utils/agreement'
-import { quoteFrozenForAgreement, renderAgreementPdf, resolveSignedPdf } from '../../server/utils/agreement'
+import { keepSignedAgreement, quoteFrozenForAgreement, renderAgreementPdf, resolveSignedPdf, type StoredObjectError } from '../../server/utils/agreement'
 
 // agreement.ts calls Nuxt's createError. Unit tests run outside that auto-import.
 ;(globalThis as { createError?: typeof createError }).createError = createError
@@ -232,6 +232,13 @@ describe('buildAgreementPdf', () => {
   })
 })
 
+function memoryBucket(handlers: {
+  download: () => Promise<{ data: Blob | null, error: StoredObjectError | null }>
+  upload: (path: string, body: Uint8Array, options: { contentType: 'application/pdf', upsert: false }) => Promise<{ error: StoredObjectError | null }>
+}) {
+  return handlers
+}
+
 function snapshotOf(q: QuoteData, si = q.showItems === true) {
   return {
     n: q.number,
@@ -389,6 +396,97 @@ describe('a signed PDF is stored once', () => {
     const live = quote(true)
     expect(quoteFrozenForAgreement(live, null)).toBe(live)
     expect(quoteFrozenForAgreement(live, { snapshot: { note: 'not a quote' } })).toBe(live)
+  })
+
+  it('a missing object is built once and uploaded without replacing an existing file', async () => {
+    const uploads: Array<{ upsert: boolean, bytes: Uint8Array }> = []
+    const pdf = await keepSignedAgreement(memoryBucket({
+      download: async () => ({ data: null, error: { message: 'Object not found', status: 400, statusCode: '404', error: 'not_found' } }),
+      upload: async (_path, body, options) => {
+        uploads.push({ upsert: options.upsert, bytes: body })
+        return { error: null }
+      },
+    }), 'org/quote.pdf', () => renderAgreementPdf({
+      live: quote(false),
+      business: 'UI Company',
+      settings: { terms: 'Pay when the work is done.' },
+    }))
+    expect(uploads).toHaveLength(1)
+    expect(uploads[0]!.upsert).toBe(false)
+    expect(Buffer.from(uploads[0]!.bytes).equals(Buffer.from(pdf))).toBe(true)
+    const text = pdfText(pdf)
+    expect(text).toContain('Total approved')
+    expect(text).toContain('$36.00')
+    expect(text).toContain('$5.00')
+    expect(text).not.toContain('$10.00')
+    expect(text).not.toContain('$21.00')
+  })
+
+  it('a standard 404 is missing, and a later duplicate upload keeps the first file', async () => {
+    const first = new Uint8Array([7, 7, 7])
+    let reads = 0
+    const uploads: Array<{ upsert: boolean }> = []
+    let built = 0
+    const pdf = await keepSignedAgreement(memoryBucket({
+      download: async () => {
+        reads += 1
+        if (reads === 1) return { data: null, error: { message: 'Object not found', status: 404, statusCode: '404', code: 'NoSuchKey' } }
+        return { data: new Blob([first]), error: null }
+      },
+      upload: async (_path, _body, options) => {
+        uploads.push({ upsert: options.upsert })
+        return { error: { message: 'The resource already exists', status: 409, statusCode: '409', code: 'ResourceAlreadyExists' } }
+      },
+    }), 'org/quote.pdf', async () => {
+      built += 1
+      return new Uint8Array([1, 2, 3])
+    })
+    expect(built).toBe(1)
+    expect(uploads).toEqual([{ upsert: false }])
+    expect(Buffer.from(pdf).equals(Buffer.from(first))).toBe(true)
+  })
+
+  it('a storage error other than not-found does not rebuild or upload', async () => {
+    const failures: StoredObjectError[] = [
+      { message: 'Internal server error', status: 500, statusCode: '500' },
+      { message: 'Access denied', status: 403, statusCode: '403', code: 'AccessDenied' },
+      { message: 'fetch failed' },
+      { message: 'Bucket not found', status: 404, statusCode: '404', code: 'NoSuchBucket' },
+    ]
+    for (const error of failures) {
+      let built = 0
+      let uploads = 0
+      await expect(keepSignedAgreement(memoryBucket({
+        download: async () => ({ data: null, error }),
+        upload: async () => {
+          uploads += 1
+          return { error: null }
+        },
+      }), 'org/quote.pdf', async () => {
+        built += 1
+        return renderAgreementPdf({ live: quote(false), business: 'UI Company', settings: {} })
+      })).rejects.toMatchObject({
+        statusCode: 502,
+        statusMessage: expect.stringContaining(error.message!),
+      })
+      expect(built).toBe(0)
+      expect(uploads).toBe(0)
+    }
+  })
+
+  it('an upload that is not a duplicate does not try again or replace the file', async () => {
+    const uploads: Array<{ upsert: boolean }> = []
+    await expect(keepSignedAgreement(memoryBucket({
+      download: async () => ({ data: null, error: { message: 'Object not found', status: 404, code: 'NoSuchKey' } }),
+      upload: async (_path, _body, options) => {
+        uploads.push({ upsert: options.upsert })
+        return { error: { message: 'upstream timeout', status: 503, statusCode: '503' } }
+      },
+    }), 'org/quote.pdf', async () => new Uint8Array([1]))).rejects.toMatchObject({
+      statusCode: 502,
+      statusMessage: expect.stringContaining('upstream timeout'),
+    })
+    expect(uploads).toEqual([{ upsert: false }])
   })
 
   it('keeps the file that won a race instead of the one just built', async () => {

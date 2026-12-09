@@ -323,19 +323,100 @@ export async function resolveSignedPdf(deps: {
   return deps.save(built)
 }
 
-async function readStoredAgreement(path: string): Promise<Uint8Array | null> {
-  const down = await adminClient().storage.from('agreements').download(path)
-  if (down.error || !down.data) return null
+/** What storage returns when a download or upload does not succeed. */
+export interface StoredObjectError {
+  message?: string
+  status?: number | string
+  statusCode?: number | string
+  /** Service code such as NoSuchKey, or the `error` field on older replies. */
+  code?: string
+  error?: string
+}
+
+export interface AgreementStorage {
+  download: (path: string) => PromiseLike<{
+    data: { arrayBuffer: () => Promise<ArrayBuffer> } | null
+    error: StoredObjectError | null
+  }>
+  upload: (
+    path: string,
+    body: Uint8Array,
+    options: { contentType: 'application/pdf', upsert: false },
+  ) => PromiseLike<{ error: StoredObjectError | null }>
+}
+
+/**
+ * True only when this object is absent. A 5xx, a refusal, or a network
+ * failure is not absence: treating those as "no file" would build a new PDF.
+ */
+export function isStoredAgreementMissing(error: StoredObjectError | null | undefined): boolean {
+  if (!error) return false
+  const status = Number(error.status)
+  const statusCode = String(error.statusCode ?? '').trim()
+  const code = String(error.code ?? error.error ?? '').trim().toLowerCase()
+  const message = String(error.message ?? '').trim().toLowerCase()
+  if (Number.isFinite(status) && (status >= 500 || status === 401 || status === 403 || status === 408 || status === 429)) return false
+  if (code === 'nosuchbucket' || code === 'accessdenied' || code === 'internalerror') return false
+  if (message === 'bucket not found' || message.startsWith('bucket not found')) return false
+  const reported404 = status === 404 || statusCode === '404'
+  const objectMissing = code === 'nosuchkey' || code === 'not_found' || code === 'notfound'
+    || message === 'object not found' || message.startsWith('object not found')
+  // Storage has answered a missing object with HTTP 400 and statusCode 404.
+  if (objectMissing && (reported404 || status === 400)) return true
+  return reported404 && !code
+}
+
+function agreementReadError(error: StoredObjectError | null | undefined, fallback: string): never {
+  const detail = error?.message?.trim() || fallback
+  throw createError({ statusCode: 502, statusMessage: `Couldn’t read the signed agreement: ${detail}` })
+}
+
+/** The stored file, or null when it is genuinely absent. Any other storage error is thrown. */
+export async function readStoredAgreementFrom(bucket: AgreementStorage, path: string): Promise<Uint8Array | null> {
+  const down = await bucket.download(path)
+  if (down.error) {
+    if (isStoredAgreementMissing(down.error)) return null
+    agreementReadError(down.error, 'The signed agreement could not be read')
+  }
+  if (!down.data) agreementReadError(null, 'The signed agreement could not be read')
   return new Uint8Array(await down.data.arrayBuffer())
 }
 
-/** Upload only when the file is absent. A race keeps the bytes that landed first. */
-async function storeAgreementOnce(path: string, pdf: Uint8Array): Promise<Uint8Array> {
-  const up = await adminClient().storage.from('agreements').upload(path, pdf, { contentType: 'application/pdf', upsert: false })
+function isAlreadyStored(error: StoredObjectError): boolean {
+  const status = Number(error.status)
+  const statusCode = String(error.statusCode ?? '').trim()
+  const code = String(error.code ?? error.error ?? '').trim().toLowerCase()
+  const message = String(error.message ?? '').trim().toLowerCase()
+  if (code === 'resourcealreadyexists' || code === 'duplicate' || code === 'already_exists') return true
+  if (message.includes('already exists') || message === 'duplicate') return true
+  return status === 409 || statusCode === '409'
+}
+
+/**
+ * Write the PDF only if the object is not already there. upsert is false, so
+ * an existing object is never replaced. A race keeps the bytes that landed first.
+ */
+export async function storeAgreementOnceWith(bucket: AgreementStorage, path: string, pdf: Uint8Array): Promise<Uint8Array> {
+  const up = await bucket.upload(path, pdf, { contentType: 'application/pdf', upsert: false })
   if (!up.error) return pdf
-  const existing = await readStoredAgreement(path)
+  if (!isAlreadyStored(up.error)) {
+    const detail = up.error.message?.trim() || 'The signed agreement could not be saved'
+    throw createError({ statusCode: 502, statusMessage: `Couldn’t save the agreement: ${detail}` })
+  }
+  const existing = await readStoredAgreementFrom(bucket, path)
   if (existing) return existing
-  throw createError({ statusCode: 500, statusMessage: `Couldn’t save the agreement: ${up.error.message}` })
+  const detail = up.error.message?.trim() || 'The signed agreement is already stored'
+  throw createError({ statusCode: 502, statusMessage: `Couldn’t save the agreement: ${detail}` })
+}
+
+/**
+ * Return the stored signed PDF. Build and upload only when the object is
+ * missing. A storage error does not build and does not upload.
+ */
+export async function keepSignedAgreement(bucket: AgreementStorage, path: string, build: () => Promise<Uint8Array>): Promise<Uint8Array> {
+  const stored = await readStoredAgreementFrom(bucket, path)
+  if (stored) return stored
+  return storeAgreementOnceWith(bucket, path, await build())
 }
 
 /**
@@ -350,19 +431,15 @@ export async function ensureAgreementPdf(orgId: string, quoteId: string) {
   const live = { ...(q.data as QuoteData), number: q.number as number }
   assertSigned(live.approval)
   const path = `${orgId}/${quoteId}.pdf`
-  const pdf = await resolveSignedPdf({
-    read: () => readStoredAgreement(path),
-    build: async () => {
-      const [{ data: link }, org, { data: evs }] = await Promise.all([
-        db.from('quote_links').select('snapshot, snapshot_hash').eq('org_id', orgId).eq('quote_id', quoteId).maybeSingle(),
-        getOrg(orgId),
-        db.from('quote_events').select('type, at').eq('org_id', orgId).eq('quote_id', quoteId).order('at'),
-      ])
-      const sentAt = evs?.find((e) => e.type === 'sent' || e.type === 'emailed')?.at as string | undefined
-      const views = (evs ?? []).filter((e) => e.type === 'viewed').map((e) => e.at as string)
-      return renderAgreementPdf({ live, link, business: org.business, settings: org.settings, linkViews: views, sentAt })
-    },
-    save: (built) => storeAgreementOnce(path, built),
+  const pdf = await keepSignedAgreement(db.storage.from('agreements'), path, async () => {
+    const [{ data: link }, org, { data: evs }] = await Promise.all([
+      db.from('quote_links').select('snapshot, snapshot_hash').eq('org_id', orgId).eq('quote_id', quoteId).maybeSingle(),
+      getOrg(orgId),
+      db.from('quote_events').select('type, at').eq('org_id', orgId).eq('quote_id', quoteId).order('at'),
+    ])
+    const sentAt = evs?.find((e) => e.type === 'sent' || e.type === 'emailed')?.at as string | undefined
+    const views = (evs ?? []).filter((e) => e.type === 'viewed').map((e) => e.at as string)
+    return renderAgreementPdf({ live, link, business: org.business, settings: org.settings, linkViews: views, sentAt })
   })
   return { path, pdf, quote: live }
 }
