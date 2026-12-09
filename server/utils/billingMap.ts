@@ -13,6 +13,8 @@ export interface BillingPatch {
   trialEnd?: string | null
   hadSubscription?: boolean
   cancelAtPeriodEnd?: boolean
+  /** When this Stripe subscription was created. Null when unknown. */
+  subscriptionCreated?: string | null
   /** When this write happened. Not used to drop an older event. */
   eventAt: string
 }
@@ -37,7 +39,9 @@ export function eventStamp(created: number): string {
  * The subscription Stripe just returned, written over whatever we had.
  * Event order and `event.created` do not matter: two events in the same
  * second, or an older one arriving last, both store this live object.
- * `live` null means Stripe no longer has the subscription.
+ * `live` null means Stripe no longer has that subscription. The id on the
+ * patch stays empty so the caller can set the id that disappeared; it must
+ * not be replaced with the company's current subscription.
  */
 export function billingFromLiveSubscription(
   current: CompanyBilling | null,
@@ -48,7 +52,7 @@ export function billingFromLiveSubscription(
     const patch: Omit<BillingPatch, 'eventAt'> = {
       status: 'canceled',
       hadSubscription: true,
-      stripeSubscriptionId: current?.stripeSubscriptionId ?? null,
+      stripeSubscriptionId: null,
       stripeCustomerId: current?.stripeCustomerId ?? null,
     }
     return { billing: nextBilling(current, { ...patch, eventAt }), patch }
@@ -95,6 +99,7 @@ export interface SubscriptionLike {
   id?: string | null
   customer?: string | { id?: string | null } | null
   status?: string | null
+  created?: number | null
   trial_end?: number | null
   cancel_at_period_end?: boolean | null
   current_period_end?: number | null
@@ -116,6 +121,7 @@ export function patchFromSubscription(sub: SubscriptionLike): Omit<BillingPatch,
     trialEnd: unixIso(sub.trial_end),
     hadSubscription: true,
     cancelAtPeriodEnd: sub.cancel_at_period_end === true,
+    subscriptionCreated: unixIso(sub.created),
   }
 }
 

@@ -17,6 +17,7 @@ import {
   billingFromLiveSubscription,
   eventStamp,
   idOf,
+  unixIso,
   invoiceSubscriptionId,
   isCompanySubscriptionCheckout,
   nextBilling,
@@ -266,7 +267,7 @@ async function applyPatch(orgId: string, eventAt: string, patch: Omit<BillingPat
   const next = nextBilling(billingFromDb(existing), { ...patch, eventAt })
   // apply_company_billing writes every time. It does not compare event time,
   // so a second event in the same second is stored.
-  const { error } = await adminClient().rpc('apply_company_billing', {
+  const { data, error } = await adminClient().rpc('apply_company_billing', {
     p_org: orgId,
     p_customer: next.stripeCustomerId,
     p_subscription: next.stripeSubscriptionId,
@@ -277,19 +278,29 @@ async function applyPatch(orgId: string, eventAt: string, patch: Omit<BillingPat
     p_had_subscription: next.hadSubscription,
     p_event_at: eventAt,
     p_cancel_at_period_end: next.cancelAtPeriodEnd,
+    p_subscription_created: patch.subscriptionCreated ?? null,
   })
   if (error) {
     console.error('[billing] update failed', orgId, error.message)
     throw createError({ statusCode: 500, statusMessage: 'Could not update billing' })
   }
+  if (data === 'skipped') {
+    console.info('[billing] skipped event for a different subscription', { orgId, incoming: patch.stripeSubscriptionId, stored: existing?.stripe_subscription_id ?? null })
+    return 'skipped'
+  }
   return 'updated'
 }
 
-async function applyLiveSubscription(orgId: string, eventAt: string, subId: string): Promise<string> {
+async function applyLiveSubscription(orgId: string, eventAt: string, subId: string, createdAt: string | null = null): Promise<string> {
   const live = await readLiveSubscription(subId)
   const existing = billingFromDb(await loadBilling(orgId))
   const { patch } = billingFromLiveSubscription(existing, live === 'gone' ? null : live, eventAt)
-  if (live === 'gone' && !patch.stripeSubscriptionId) patch.stripeSubscriptionId = subId
+  if (live === 'gone') {
+    // The subscription that disappeared, not whichever one the company has now.
+    patch.stripeSubscriptionId = subId
+    patch.subscriptionCreated = createdAt
+    patch.status = 'canceled'
+  }
   return applyPatch(orgId, eventAt, patch)
 }
 
@@ -324,9 +335,10 @@ export async function dispatchCompanyBillingEvent(evt: Stripe.Event): Promise<{ 
     const orgId = await resolveOrgId(sub.metadata?.orgId, sub.id ?? null, idOf(sub.customer))
     if (!orgId || !sub.id) return { received: true, outcome: 'ignored' }
     const subId = sub.id
+    const createdAt = unixIso(sub.created)
     // The event body is not the source of truth. Re-read the subscription so
     // two events in one second, or an older one arriving last, store the same live state.
-    return settle(evt, orgId, () => applyLiveSubscription(orgId, eventStamp(evt.created), subId))
+    return settle(evt, orgId, () => applyLiveSubscription(orgId, eventStamp(evt.created), subId, createdAt))
   }
 
   if (evt.type === 'invoice.payment_failed') {

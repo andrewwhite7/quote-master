@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { closeStore } from '~/composables/useStore'
+import { closeStore, useStore } from '~/composables/useStore'
 import { companyHasAccess, paywallAction, paywallTerms, type CompanyBilling } from '~/utils/billingAccess'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const { session, signOut } = useSession()
+const { sync } = useStore()
 const billing = useCompanyBilling()
 const api = useApi()
 const route = useRoute()
@@ -42,6 +43,11 @@ async function loadSummary() {
   error.value = ''
   try {
     const result = await api<{ priceLabel: string | null, trialDays: number }>(`/api/billing/summary?orgId=${member.orgId}`, 'GET')
+    if (!result.priceLabel) {
+      summary.value = 'error'
+      error.value = 'Couldn’t load the plan price.'
+      return
+    }
     priceLabel.value = result.priceLabel
     trialDays.value = result.trialDays
     summary.value = 'ready'
@@ -115,6 +121,8 @@ function retry() {
 
 async function doSignOut() {
   if (busy.value) return
+  await sync.run()
+  if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
   closeStore(true)
   await signOut()
   await router.replace('/login')

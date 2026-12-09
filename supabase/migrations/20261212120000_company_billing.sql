@@ -14,6 +14,9 @@ create table public.company_billing (
   org_id                  uuid primary key references public.organizations(id) on delete cascade,
   stripe_customer_id      text,
   stripe_subscription_id  text,
+  -- When that subscription was created in Stripe. Used to ignore a late
+  -- event for an older subscription after the company has a newer one.
+  subscription_created    timestamptz,
   -- Stripe subscription status: incomplete, incomplete_expired, trialing,
   -- active, past_due, canceled, unpaid, paused. Null until the first checkout.
   status                  text,
@@ -110,35 +113,65 @@ create function public.apply_company_billing(
   p_past_due_since timestamptz,
   p_had_subscription boolean,
   p_event_at timestamptz,
-  p_cancel_at_period_end boolean
+  p_cancel_at_period_end boolean,
+  p_subscription_created timestamptz default null
 ) returns text
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  existing public.company_billing%rowtype;
 begin
-  insert into public.company_billing (
-    org_id, stripe_customer_id, stripe_subscription_id, status,
-    current_period_end, trial_end, past_due_since, had_subscription,
-    status_event_at, cancel_at_period_end
-  ) values (
-    p_org, p_customer, p_subscription, p_status,
-    p_period_end, p_trial_end, p_past_due_since, p_had_subscription,
-    p_event_at, coalesce(p_cancel_at_period_end, false)
-  )
-  on conflict (org_id) do update set
-    stripe_customer_id = excluded.stripe_customer_id,
-    stripe_subscription_id = excluded.stripe_subscription_id,
-    status = excluded.status,
-    current_period_end = excluded.current_period_end,
-    trial_end = excluded.trial_end,
-    past_due_since = excluded.past_due_since,
-    had_subscription = public.company_billing.had_subscription or excluded.had_subscription,
-    status_event_at = excluded.status_event_at,
-    cancel_at_period_end = excluded.cancel_at_period_end;
+  select * into existing from public.company_billing where org_id = p_org for update;
+  if not found then
+    insert into public.company_billing (
+      org_id, stripe_customer_id, stripe_subscription_id, subscription_created, status,
+      current_period_end, trial_end, past_due_since, had_subscription,
+      status_event_at, cancel_at_period_end
+    ) values (
+      p_org, p_customer, p_subscription, p_subscription_created, p_status,
+      p_period_end, p_trial_end, p_past_due_since, p_had_subscription,
+      p_event_at, coalesce(p_cancel_at_period_end, false)
+    );
+    return 'updated';
+  end if;
+
+  -- A late or retried event for an older subscription must not cancel a
+  -- company that has already started a newer one.
+  if existing.stripe_subscription_id is not null
+     and p_subscription is not null
+     and existing.stripe_subscription_id is distinct from p_subscription
+     and existing.status is distinct from 'canceled'
+     and existing.status is distinct from 'incomplete_expired'
+     and not (
+       p_subscription_created is not null
+       and existing.subscription_created is not null
+       and p_subscription_created > existing.subscription_created
+     )
+  then
+    raise log 'apply_company_billing skipped org % stored % incoming %', p_org, existing.stripe_subscription_id, p_subscription;
+    return 'skipped';
+  end if;
+
+  update public.company_billing set
+    stripe_customer_id = coalesce(p_customer, stripe_customer_id),
+    stripe_subscription_id = p_subscription,
+    subscription_created = case
+      when p_subscription is distinct from existing.stripe_subscription_id then p_subscription_created
+      else coalesce(p_subscription_created, subscription_created)
+    end,
+    status = p_status,
+    current_period_end = p_period_end,
+    trial_end = p_trial_end,
+    past_due_since = p_past_due_since,
+    had_subscription = had_subscription or p_had_subscription,
+    status_event_at = p_event_at,
+    cancel_at_period_end = coalesce(p_cancel_at_period_end, false)
+  where org_id = p_org;
   return 'updated';
 end
 $$;
 
-revoke all on function public.apply_company_billing(uuid, text, text, text, timestamptz, timestamptz, timestamptz, boolean, timestamptz, boolean) from public, anon, authenticated;
-grant execute on function public.apply_company_billing(uuid, text, text, text, timestamptz, timestamptz, timestamptz, boolean, timestamptz, boolean) to service_role, postgres;
+revoke all on function public.apply_company_billing(uuid, text, text, text, timestamptz, timestamptz, timestamptz, boolean, timestamptz, boolean, timestamptz) from public, anon, authenticated;
+grant execute on function public.apply_company_billing(uuid, text, text, text, timestamptz, timestamptz, timestamptz, boolean, timestamptz, boolean, timestamptz) to service_role, postgres;

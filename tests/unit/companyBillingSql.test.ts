@@ -150,6 +150,53 @@ describe.skipIf(!url)('company billing row on signup', () => {
     expect(def.rows[0].src).not.toMatch(/status_event_at\s*</)
   })
 
+  it('ignores a canceled event for an older subscription after a new one is active', async () => {
+    const orgId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+    await client.query(`insert into public.organizations (id, name) values ($1, 'Resubscribed')`, [orgId])
+    const write = (sub: string, status: string, created: string) => client.query(
+      `select public.apply_company_billing($1, 'cus_resub', $2, $3, null, null, null, true, $4, false, $4) as result`,
+      [orgId, sub, status, created],
+    )
+    expect((await write('sub_new', 'active', '2026-07-01T00:00:00Z')).rows[0].result).toBe('updated')
+    expect((await write('sub_old', 'canceled', '2026-06-01T00:00:00Z')).rows[0].result).toBe('skipped')
+    const { rows } = await client.query(`select status, stripe_subscription_id from public.company_billing where org_id = $1`, [orgId])
+    expect(rows[0]).toEqual({ status: 'active', stripe_subscription_id: 'sub_new' })
+  })
+
+  it('applies a new subscription when the stored one has ended', async () => {
+    const orgId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+    await client.query(`insert into public.organizations (id, name) values ($1, 'Canceled then new')`, [orgId])
+    const write = (sub: string, status: string, created: string) => client.query(
+      `select public.apply_company_billing($1, 'cus_replace', $2, $3, null, null, null, true, $4, false, $4) as result`,
+      [orgId, sub, status, created],
+    )
+    expect((await write('sub_ended', 'canceled', '2026-06-01T00:00:00Z')).rows[0].result).toBe('updated')
+    expect((await write('sub_next', 'active', '2026-07-01T00:00:00Z')).rows[0].result).toBe('updated')
+    const { rows } = await client.query(`select status, stripe_subscription_id from public.company_billing where org_id = $1`, [orgId])
+    expect(rows[0]).toEqual({ status: 'active', stripe_subscription_id: 'sub_next' })
+  })
+
+  it('does not let anon or authenticated call the billing write', async () => {
+    const { rows } = await client.query(`
+      select
+        has_function_privilege('anon', p.oid, 'execute') as anon_apply,
+        has_function_privilege('authenticated', p.oid, 'execute') as auth_apply,
+        has_function_privilege('service_role', p.oid, 'execute') as svc_apply,
+        has_function_privilege('anon', e.oid, 'execute') as anon_ensure,
+        has_function_privilege('authenticated', e.oid, 'execute') as auth_ensure
+      from pg_proc p, pg_proc e
+      where p.proname = 'apply_company_billing' and p.pronamespace = 'public'::regnamespace
+        and e.proname = 'ensure_company_billing' and e.pronamespace = 'public'::regnamespace
+    `)
+    expect(rows[0]).toEqual({
+      anon_apply: false,
+      auth_apply: false,
+      svc_apply: true,
+      anon_ensure: false,
+      auth_ensure: true,
+    })
+  })
+
   it('lets members read billing and nothing else', async () => {
     const { rows } = await client.query(`
       select
