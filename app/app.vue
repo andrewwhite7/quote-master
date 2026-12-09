@@ -1,5 +1,10 @@
 <template>
   <OtherTab v-if="otherTab" />
+  <main v-else-if="storeFailed" class="store-failed" role="alert">
+    <h1>This device's saved data couldn't be opened</h1>
+    <p>Nothing was deleted. Your edits are still on this device. Try again, and if it keeps happening, tell your admin.</p>
+    <button type="button" @click="reload">Try again</button>
+  </main>
   <UApp v-else :toaster="toaster">
     <UpdateBanner />
     <SyncChip />
@@ -12,7 +17,8 @@
 <script setup lang="ts">
 import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
-import { syncNotice, syncNoticeSticky, storeGen } from '~/composables/useStore'
+import { syncNotice, syncNoticeSticky, storeFailed, storeGen } from '~/composables/useStore'
+const reload = () => location.reload()
 const appToast = useAppToast()
 watch(syncNotice, (message) => {
   if (!message) return
@@ -29,3 +35,8 @@ const toaster = {
   ui: { viewport: 'bottom-[calc(max(var(--tabbar-h,0px)_+_var(--actionbar-h,0px),var(--safe-bottom,0px))_+_var(--syncchip-h,0px)_+_16px)]' },
 }
 </script>
+
+<style scoped>
+.store-failed { display: grid; gap: 12px; padding: 32px 20px; max-width: 480px; margin: 0 auto; }
+.store-failed button { min-height: 48px; border-radius: var(--qm-radius-lg); font-weight: 700; background: var(--ui-primary); color: var(--ui-bg); }
+</style>

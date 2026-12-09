@@ -537,8 +537,28 @@ export class Sync {
     this.saveMeta()
     this.refreshPending()
     if (this.pausing || !this.status.pending) return
+    // A retry is already scheduled and the dirty set is the one that just
+    // failed: a screen re-writing the same state must not skip the backoff.
+    // A new or edited row changes the signature and still syncs promptly.
+    if (this.status.retrying && this.failSig !== '' && this.dirtySig() === this.failSig) return
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.run(), 1200)
+  }
+
+  /** Which rows were dirty when the last run failed and a retry was scheduled. */
+  private failSig = ''
+
+  /** Dirty rows (id + content) and pending deletes, as one string. */
+  private dirtySig(): string {
+    const parts: string[] = []
+    for (const table of ALL) {
+      if (managerOnly(table) && !this.canManage) continue
+      const list = this.list(table) as Item[]
+      for (const x of list) if (this.isDirty(table, x)) parts.push(`${table}:${x.id}:${this.fpOf(x)}`)
+      const ids = new Set(list.map((x) => x.id))
+      for (const id of Object.keys(this.meta.synced[table])) if (!ids.has(id)) parts.push(`${table}:${id}:deleted`)
+    }
+    return parts.join('|')
   }
 
   /**
@@ -719,6 +739,13 @@ export class Sync {
 
   /** Pull + push now. Safe to call repeatedly; runs one at a time. */
   run(hiddenOk?: () => boolean): Promise<void> {
+    // QA aid, off by default: localStorage.setItem('qm.debugSyncCaller', '1')
+    // logs who started each run, to find what bypasses the retry backoff.
+    try {
+      if (localStorage.getItem('qm.debugSyncCaller') === '1') {
+        console.debug('[sync.run]', new Date().toISOString(), new Error().stack?.split('\n').slice(2, 6).join(' <- '))
+      }
+    } catch { /* storage blocked: no log */ }
     if (hiddenOk) {
       this.hiddenOk = hiddenOk
       this.froze = false
@@ -808,9 +835,16 @@ export class Sync {
         // Leave it offline: the pass did not upload, so Save must not say it did.
         const name = (e as Error)?.name ?? ''
         const msg = (e as Error)?.message ?? String(e)
+        // The server answered, so it is not a network failure, whatever the
+        // message says (a trigger's text can contain "fetch" or "network").
+        // PostgREST/Postgres errors carry a code; HTTP errors carry a status.
+        // supabase-js reports a dead fetch with an empty code and no status.
+        const err = e as { code?: unknown, status?: unknown }
+        const serverAnswered = (typeof err?.code === 'string' && err.code !== '')
+          || (typeof err?.status === 'number' && err.status >= 400)
         const network = name === 'TimeoutError' || name === 'AbortError'
           || (typeof navigator !== 'undefined' && navigator.onLine === false)
-          || /fetch|network|load failed|failed to fetch|networkerror|aborted|timed out/i.test(msg)
+          || (!serverAnswered && /fetch|network|load failed|failed to fetch|networkerror|aborted|timed out/i.test(msg))
         if (name === 'AbortError' && !network) return
         if (network) {
           this.status.state = 'offline'
@@ -831,6 +865,7 @@ export class Sync {
         this.runViaOnline = false
         this.inPush = false
         if (!this.stopped && !this.pausing) this.scheduleRetry()
+        this.failSig = this.status.retrying ? this.dirtySig() : ''
       }
     }
   }

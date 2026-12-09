@@ -187,6 +187,12 @@ export const syncNoticeSticky = ref(false)
 /** Bumped each time a new store state is built; app.vue keys the page on it. */
 export const storeGen = ref(0)
 /**
+ * Set when begin() throws. The app shows a recoverable screen instead of a page
+ * that would call useStore() with no sync. Nothing stored on this device is
+ * touched when it happens.
+ */
+export const storeFailed = ref('')
+/**
  * The live sync engine, or null before sign-in / after sign-out. For app
  * chrome that renders outside pages (SyncChip in app.vue), where useStore()
  * would throw because no page has set the store up yet.
@@ -224,6 +230,8 @@ export function initStore(m: Membership): Promise<void> {
   if (state && holding && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role) return Promise.resolve()
   if (!state && otherTab.value && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role && tabClaimPending()) return Promise.resolve()
   if (inflight && inflightKey === key) return inflight
+  // begin() already failed for this person. Retrying every 10 s (refreshMembership) would only repeat it.
+  if (storeFailed.value && !state && currentOrg === m.orgId && currentUser === m.userId) return Promise.resolve()
   inflightKey = key
   const run = doInit(m).finally(() => { if (inflightKey === key) inflight = null })
   inflight = run
@@ -286,8 +294,26 @@ async function doInit(m: Membership) {
   })
 }
 
-/** Load from storage and start sync. Only called while this tab holds the lock. */
+/**
+ * Start the store for this person. A throw here must not leave a half-built
+ * store: state set with no sync makes every page's useStore() throw, and the
+ * tab lock only logs an onGranted failure. Stop everything and release the
+ * lock, write nothing, and leave every stored key as it was.
+ */
 function begin(m: Membership, db: SupabaseClient, gen: number) {
+  try {
+    beginStore(m, db, gen)
+  } catch (err) {
+    console.error('Could not open the saved data on this device', err)
+    if (gen !== generation) return
+    detach(false)
+    releaseTabLock()
+    storeFailed.value = err instanceof Error && err.message ? err.message : 'Unknown error'
+  }
+}
+
+/** Load from storage and start sync. Only called while this tab holds the lock. */
+function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   if (gen !== generation || signingIn || (state && holding)) return
   hold(true)
   setWriteStopped(false)
@@ -323,6 +349,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
     settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
   })
   state = s
+  storeFailed.value = ''
   // A screen that is already open holds the previous state object (it grabbed
   // it from useStore() when it mounted). Bumping this re-mounts the page so it
   // reads the new one instead of editing a detached copy that never syncs.
@@ -534,6 +561,7 @@ export function closeStore(wipe = false) {
   detach(wipe && holding)
   releaseTabLock()
   otherTab.value = false
+  storeFailed.value = ''
   currentOrg = ''
   currentUser = ''
   currentRole = ''
@@ -631,9 +659,11 @@ function reconcileWarranties(s: State) {
 
 /** One-time cleanup for data made before options had a warranty field. */
 function migrateWarranties(s: State) {
-  const editable = [...s.templates.flatMap((t) => t.options), ...s.quotes.filter((q) => q.status === 'draft').flatMap((q) => q.options)]
+  // Stored data can be older or hand-made: a template or draft quote with no
+  // options, or an option with no features, must be skipped, not crash start-up.
+  const editable = [...s.templates.flatMap((t) => (Array.isArray(t?.options) ? t.options : [])), ...s.quotes.filter((q) => q?.status === 'draft').flatMap((q) => (Array.isArray(q.options) ? q.options : []))]
   for (const o of editable) {
-    if (o.warranty !== undefined) continue
+    if (!o || o.warranty !== undefined || !Array.isArray(o.features)) continue
     // Only touch options that really have a warranty line to move. Setting
     // warranty = '' on the rest marked them as edited here, so an out-of-date
     // device re-uploaded its old copy over newer templates from the server.

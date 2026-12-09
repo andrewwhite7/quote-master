@@ -3,6 +3,7 @@
 // claims against it. Also the manual-create form (id "new") used for
 // backfilling past work — e.g. Housecall-era jobs — with any start date
 // and custom per-component terms.
+import { callUrl, navigateUrl, textUrl } from '~/utils/myDay'
 import type { SavedCustomer, WarrantyClaim, WarrantyComponent, WarrantyRecord } from '~/utils/types'
 import { WARRANTY_STATUS } from '~/utils/status'
 import {
@@ -10,7 +11,7 @@ import {
   WARRANTY_CATEGORY_LABEL, type WarrantyComponentDraft,
 } from '~/utils/warranty'
 import { dayKey, dayLabel } from '~/utils/jobs'
-import { digits, pickDetails } from '~/utils/customers'
+import { pickDetails } from '~/utils/customers'
 import { uid } from '~/utils/helpers'
 
 definePageMeta({ layout: false })
@@ -29,8 +30,8 @@ const job = computed(() => record.value?.jobId ? state.jobs.find((j) => j.id ===
 const quote = computed(() => record.value?.quoteId ? state.quotes.find((q) => q.id === record.value!.quoteId) : undefined)
 const invoice = computed(() => record.value?.invoiceId ? state.invoices.find((i) => i.id === record.value!.invoiceId) : undefined)
 const jobGone = computed(() => !!record.value?.jobId && !job.value)
-const tel = computed(() => record.value && digits(record.value.customer.phone))
-const mapUrl = computed(() => record.value?.serviceAddress ? `https://maps.apple.com/?q=${encodeURIComponent(record.value.serviceAddress)}` : '')
+const tel = computed(() => record.value ? callUrl(record.value.customer.phone) : '')
+const mapUrl = computed(() => navigateUrl(record.value?.serviceAddress || ''))
 const sourceLabel = (r: WarrantyRecord) => r.source === 'job' ? 'From a completed job' : r.source === 'housecall' ? 'Backfilled · Housecall era' : 'Added by hand'
 const compTerm = (c: WarrantyComponent) =>
   c.coverage === 'none' ? 'No warranty'
@@ -276,8 +277,8 @@ if (isNew) {
         <div class="muted" style="font-size:14px">{{ sourceLabel(record) }}</div>
         <div v-if="record.serviceAddress" class="addr">{{ record.serviceAddress }}</div>
         <div class="actions">
-          <a v-if="tel" :href="`tel:${tel}`" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
-          <a v-if="tel" :href="`sms:${tel}`" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
+          <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+          <a v-if="tel" :href="textUrl(record.customer.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
           <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Directions</a>
           <NuxtLink v-if="record.customerId" :to="`/customers/${record.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
