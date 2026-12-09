@@ -53,6 +53,15 @@ let timer: ReturnType<typeof setInterval> | undefined
 let active = false
 /** Photos the user removed. A cache reload must not be treated as one of these. */
 const deletedIds = new Set<string>()
+/** When a failed photo may be tried again, and how long the wait after that one was. */
+const retryAt = new Map<string, { at: number, wait: number }>()
+const RETRY_FIRST_MS = 15_000
+const RETRY_MAX_MS = 10 * 60_000
+
+function noteFailure(id: string) {
+  const wait = Math.min((retryAt.get(id)?.wait ?? RETRY_FIRST_MS / 2) * 2, RETRY_MAX_MS)
+  retryAt.set(id, { at: Date.now() + wait, wait })
+}
 
 const errorMessage = (e: unknown) => e instanceof Error ? e.message : typeof e === 'string' ? e : 'Upload failed'
 
@@ -139,7 +148,7 @@ async function adoptPendingRows() {
 
 function onOnline() {
   if (!active || !writable()) return
-  void retryFailedOnline()
+  void retryFailedOnline(true)
 }
 
 function installAutoPump() {
@@ -159,6 +168,7 @@ export async function startPhotoSync(client: SupabaseClient, orgId: string) {
     try { await pumping } catch { /* the upload records its own failure */ }
   }
   active = true
+  retryAt.clear()
   bindWrites({ photoPump: () => { if (active && writable()) void retryFailedOnline() } })
   loadGen++
   loaded = false
@@ -207,16 +217,27 @@ export async function photoPumpSettled(maxMs = 3000) {
  * Failed uploads get another chance when signal comes back, when a sync gets
  * through, and on the 15 s timer. Phones often never fire "online".
  */
-export async function retryFailedPhotos() { await retryFailedOnline() }
+export async function retryFailedPhotos() {
+  if (!records.value.some((r) => r.status === 'failed')) return
+  await retryFailedOnline()
+}
 
-async function retryFailedOnline() {
+/**
+ * Failed photos wait 15 s, then 30 s, 1 min, and so on up to 10 min between
+ * tries, so one that always fails (too big, refused) is not re-sent in full
+ * every tick. Coming back online (`force`) skips the wait. Offline does
+ * nothing: a photo that cannot upload stays "failed" and counted.
+ */
+async function retryFailedOnline(force = false) {
   if (!active || !writable()) return
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
   const orgId = orgRef
   if (!orgId) return
   await ensureLoaded(orgId)
   for (const r of records.value) {
     if (!writable()) return
     if (r.orgId !== orgId || r.status !== 'failed') continue
+    if (!force && Date.now() < (retryAt.get(r.id)?.at ?? 0)) continue
     r.status = 'queued'
     r.error = undefined
     try {
@@ -366,6 +387,7 @@ async function pump(): Promise<void> {
               upsert: true,
             })
             if (error) throw error
+            retryAt.delete(record.id)
 
             // Mark the row write before status flips to uploaded. A hide in
             // this gap used to leave an uploaded file with no photos row and
@@ -391,6 +413,7 @@ async function pump(): Promise<void> {
           } else {
             record.status = 'failed'
             record.error = errorMessage(e)
+            noteFailure(record.id)
             try {
               if (writable()) await putPhoto({ ...record })
             } catch {

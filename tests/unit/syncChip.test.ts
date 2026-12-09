@@ -273,4 +273,18 @@ describe('refused changes keep the chip up (#196)', () => {
     expect(syncChipFor(st({ state: 'offline', pending: 2, photosFailed: 1 }))?.kind).toBe('offline')
     expect(syncChipFor(st({ state: 'idle', photosFailed: 0 }))).toBeNull()
   })
+
+  it('shows a failed photo through the real clock, in every state the chip can be in (#210)', () => {
+    const clock = createSyncChipClock({ schedule: () => 0 as unknown as ReturnType<typeof setTimeout>, cancel: () => {} })
+    const photo = { kind: 'refused', label: '2 photos not uploaded', icon: 'i-lucide-image-off' }
+    expect(clock.show(st({ state: 'idle', pending: 0, photosFailed: 2 }), 0)).toEqual(photo)
+    expect(clock.show(st({ state: 'offline', pending: 0, photosFailed: 2 }), 10)).toEqual(photo)
+    expect(clock.show(st({ state: 'idle', pending: 1, photosFailed: 2 }), 20)).toEqual(photo)
+    expect(clock.show(st({ state: 'syncing', pending: 1, photosFailed: 2 }), 30)).toEqual(photo)
+    // Offline with changes waiting keeps its own chip.
+    expect(clock.show(st({ state: 'offline', pending: 2, photosFailed: 2 }), 40)?.kind).toBe('offline')
+    // Once they upload, the chip goes.
+    expect(clock.show(st({ state: 'idle', pending: 0, photosFailed: 0 }), 50)).toBeNull()
+    clock.stop()
+  })
 })

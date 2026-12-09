@@ -137,7 +137,13 @@ export function createSyncChipClock(opts?: {
   function show(st: SyncStatus | null, now = Date.now()): SyncChipState | null {
     if (!st) { stop(); return null }
     // Nothing waiting, and the device is offline: never keep a leftover chip.
-    if (st.state === 'offline' && st.pending <= 0) { stop(); return null }
+    const photosFailed = (st.photosFailed ?? 0) > 0
+    if (st.state === 'offline' && st.pending <= 0) {
+      // A failed photo still needs attention offline (#210).
+      if (photosFailed) return reveal(syncChipFor(st)!, now)
+      stop()
+      return null
+    }
     if (st.state === 'error') {
       if (st.pending <= 0) since = null
       else if (since == null) since = now
@@ -147,7 +153,8 @@ export function createSyncChipClock(opts?: {
       if (since == null) since = now
       return reveal(syncChipFor(st)!, now)
     }
-    if ((st.refused ?? 0) > 0) return reveal(syncChipFor(st)!, now)
+    // Refused changes and failed photos never clear on their own wait: show now.
+    if ((st.refused ?? 0) > 0 || photosFailed) return reveal(syncChipFor(st)!, now)
     if (st.pending <= 0) {
       const kept = hold(now)
       if (kept) { since = null; return kept }

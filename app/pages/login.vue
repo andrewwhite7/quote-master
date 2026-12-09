@@ -2,7 +2,7 @@
 // Sign in with an email code (works inside the iPhone home-screen app)
 // or Google. Accounts are invite-only: shouldCreateUser is false, and public
 // sign-ups are off in Supabase.
-import { initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 
 
 definePageMeta({ layout: false, colorMode: 'light' })
@@ -52,11 +52,18 @@ async function verify() {
   error.value = ''
   // Stop the signed-in person's sync before the session can change under it.
   suspendForSignIn()
-  const { error: e } = await supabase.auth.verifyOtp({ email: email.value.trim().toLowerCase(), token, type: 'email' })
-  if (e) {
+  let failure: string | null = null
+  try {
+    const { error: e } = await supabase.auth.verifyOtp({ email: email.value.trim().toLowerCase(), token, type: 'email' })
+    if (e) failure = /expired|invalid/i.test(e.message) ? 'That code is wrong or expired. Check the newest email, or send a new code.' : (e.message || 'Could not sign in.')
+  } catch (e) {
+    // A thrown error is a network problem, not a wrong code.
+    failure = e instanceof Error && e.message ? e.message : 'Could not sign in. Check your connection and try again.'
+  }
+  if (failure !== null) {
     resumeAfterFailedSignIn()
     busy.value = false
-    error.value = /expired|invalid/i.test(e.message) ? 'That code is wrong or expired. Check the newest email, or send a new code.' : e.message
+    error.value = failure
     return
   }
   await finish()
@@ -64,6 +71,8 @@ async function verify() {
 
 async function finish() {
   const m = await load()
+  // The new session is in place. From here a store may start, for them.
+  endSignIn()
   busy.value = false
   if (!m) {
     error.value = session.error || 'This account is not on a team.'

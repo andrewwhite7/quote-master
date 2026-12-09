@@ -115,6 +115,13 @@ export function attachWriter(next: Sync | null, on: boolean) {
 }
 
 let generation = 0
+/**
+ * True from suspendForSignIn until the sign-in ends (endSignIn, a failed
+ * sign-in, or sign-out). While it is set no store starts, so the 10 s
+ * membership refresh and focus events cannot bring the previous person's sync
+ * back under the new session (#210).
+ */
+let signingIn = false
 let lastMembership: Membership | null = null
 let inflight: Promise<void> | null = null
 let inflightKey = ''
@@ -210,7 +217,8 @@ function ensureLife() {
  */
 export function initStore(m: Membership): Promise<void> {
   ensureLife()
-  const key = `${m.orgId}:${m.userId}:${m.role}`
+  if (signingIn) return Promise.resolve()
+  const key =`${m.orgId}:${m.userId}:${m.role}`
   // The person counts too: another user signing in with the same role must go
   // through a full switch, not keep the previous person's lists in memory (#204).
   if (state && holding && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role) return Promise.resolve()
@@ -280,7 +288,7 @@ async function doInit(m: Membership) {
 
 /** Load from storage and start sync. Only called while this tab holds the lock. */
 function begin(m: Membership, db: SupabaseClient, gen: number) {
-  if (gen !== generation || (state && holding)) return
+  if (gen !== generation || signingIn || (state && holding)) return
   hold(true)
   setWriteStopped(false)
   clearSuspect()
@@ -339,7 +347,7 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
     s.catalog = seedCatalog()
     s.templates = seedTemplates(s.catalog)
-  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() })
+  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId)
   bindWrites({
     syncRun: () => sync?.run(),
     persist: () => sync?.persist(),
@@ -465,13 +473,26 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
  * sign-in fails, call resumeAfterFailedSignIn.
  */
 export function suspendForSignIn() {
-  if (!state) return
-  if (holding) sync?.persist()
+  // Set even with no store open: a store can still be starting (claiming the
+  // tab) or start from a refresh before the new session lands.
+  signingIn = true
+  // Cancel an init that is still running: its claim must not start a store.
+  generation++
+  inflight = null
+  inflightKey = ''
+  if (state && holding) sync?.persist()
   detach(false)
+  releaseTabLock()
+}
+
+/** The new session is in place; the page is about to call initStore for them. Lets stores start again. */
+export function endSignIn() {
+  signingIn = false
 }
 
 /** The sign-in did not happen: the person is still who they were. Start their store again. */
 export function resumeAfterFailedSignIn() {
+  signingIn = false
   const m = lastMembership
   if (!m || state) return
   releaseTabLock()
@@ -506,6 +527,7 @@ function detach(wipe: boolean) {
 
 /** Stop syncing (sign-out). With wipe, removes this company's data from the device. A paused tab never wipes: the holder owns what's stored. */
 export function closeStore(wipe = false) {
+  signingIn = false
   generation++
   inflight = null
   inflightKey = ''

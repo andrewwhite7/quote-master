@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Google sign-in lands here. The Supabase client finishes the sign-in from the
 // URL on load; we wait for the session, check team membership, and continue.
-import { initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -21,19 +21,36 @@ onMounted(async () => {
   if (tokenHash && route.query.type === 'magiclink') {
     history.replaceState(null, '', '/confirm')
     suspendForSignIn()
-    const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' })
-    if (error) { resumeAfterFailedSignIn(); return fail(error.message) }
+    // A thrown error (network) is handled like a refused token: say so and
+    // put the previous person's store back.
+    let verifyError: string | null = null
+    try {
+      const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' })
+      verifyError = error ? (error.message || 'Could not sign in.') : null
+    } catch (e) {
+      verifyError = e instanceof Error && e.message ? e.message : 'Could not sign in. Check your connection and try again.'
+    }
+    if (verifyError !== null) { resumeAfterFailedSignIn(); return fail(verifyError) }
   }
   const code = String(route.query.code ?? '')
   if (code) {
-    const { data: existing } = await supabase.auth.getSession()
-    if (!existing.session) {
-      const { error } = await supabase.auth.exchangeCodeForSession(code)
-      if (error && !/already|used/i.test(error.message)) return fail(error.message)
+    // The code swaps the session too. Stop any store the page load started.
+    suspendForSignIn()
+    try {
+      const { data: existing } = await supabase.auth.getSession()
+      if (!existing.session) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code)
+        if (error && !/already|used/i.test(error.message)) { resumeAfterFailedSignIn(); return fail(error.message) }
+      }
+    } catch (e) {
+      resumeAfterFailedSignIn()
+      return fail(e instanceof Error && e.message ? e.message : 'Could not sign in. Check your connection and try again.')
     }
   }
 
   const m = await load()
+  // The new session is in place. From here a store may start, for them.
+  endSignIn()
   if (!m) {
     await signOut()
     return fail(session.error || 'This Google account is not on a team. Ask your admin to add your email, or sign in with an email code.')
