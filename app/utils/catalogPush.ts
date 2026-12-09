@@ -2,8 +2,8 @@
 // A line is hand-set when its price differs from the old catalog price.
 // The chooser lists a hand-set line only when the catalog price for that
 // line actually changed. An unchecked line keeps its price and still takes
-// the other catalog fields. overwriteAll copies every field, including price,
-// which is the push the old confirm does when no price changed.
+// the other catalog fields. A hand-set price is copied only when that line
+// is checked. The confirm that runs when the sheet does not open does the same.
 // Sent, approved, and signed quotes are never in this list.
 import { toRaw } from 'vue'
 import type { CatalogItem, LineItem, Quote, QuoteOption, Template } from './types'
@@ -125,9 +125,8 @@ export function findHandSetLines(input: {
 
 /**
  * Copy the catalog item onto linked draft and template lines.
- * With overwriteAll, every linked line takes the catalog price (the old confirm).
- * Otherwise a hand-set line keeps its price unless its key is in `overwrite`,
- * and still takes the catalog name, description, cost, and warranty term.
+ * A hand-set line keeps its price unless its key is in `overwrite`, and still
+ * takes the catalog name, description, cost, and warranty term.
  * With dryRun, nothing is written. `changed` is how many options would change.
  * `lines` is how many linked lines would change.
  */
@@ -137,8 +136,6 @@ export function applyCatalogPush(input: {
   quotes: Quote[]
   templates: Template[]
   overwrite?: ReadonlySet<string>
-  /** Copy the catalog price onto hand-set lines too. */
-  overwriteAll?: boolean
   dryRun?: boolean
 }): { changed: number, lines: number, handSet: HandSetChoice[] } {
   const handSet = findHandSetLines(input)
@@ -168,7 +165,7 @@ export function applyCatalogPush(input: {
         const handSetPrice = oldPrice !== undefined && !sameCatalogPrice(linePrice, oldPrice)
         const beforeLine = lineSnap(li)
         refreshLine(li, input.next)
-        if (!input.overwriteAll && handSetPrice && !overwrite.has(key)) li.price = linePrice
+        if (handSetPrice && !overwrite.has(key)) li.price = linePrice
         if (lineSnap(li) !== beforeLine) lines++
         used = true
       }

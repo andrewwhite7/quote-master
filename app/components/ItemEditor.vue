@@ -48,7 +48,7 @@ const updateCount = computed(() => {
   if (!pending) return 0
   return syncCatalogItem(pending.clean, true, { previous: pending.previous, overwrite: new Set(picked.value) }).lines
 })
-const updateLabel = computed(() => `Save pricebook and update drafts (${updateCount.value})`)
+const updateLabel = computed(() => `Save pricebook and update ${updateCount.value === 1 ? '1 line' : `${updateCount.value} lines`}`)
 
 function usedWhere(templates: number, drafts: number) {
   return [templates && `${templates} template${templates > 1 ? 's' : ''}`, drafts && `${drafts} draft quote${drafts > 1 ? 's' : ''}`].filter(Boolean).join(' and ')
@@ -154,27 +154,27 @@ function confirmPush(clean: CatalogItem, templates: number, drafts: number) {
 }
 function save() {
   const { clean, previous } = preparedItem()
-  const full = syncCatalogItem(clean, true, { previous, overwriteAll: true })
-  const choice = syncCatalogItem(clean, true, { previous })
-  if (!full.changed && !choice.handSet.length) {
+  const plan = syncCatalogItem(clean, true, { previous })
+  if (!plan.changed && !plan.handSet.length) {
     writeCatalog(clean)
     emit('close')
     return
   }
-  // The old confirm is the first step: save the pricebook only, or go on to push.
-  if (!confirmPush(clean, full.templates, full.drafts)) {
-    writeCatalog(clean)
-    emit('close')
-    return
-  }
-  if (choice.handSet.length) {
-    chooser.value = { clean, previous, handSet: choice.handSet, templates: choice.templates, drafts: choice.drafts }
+  // The sheet already offers save-only and back to editing, so the browser
+  // confirm is only for a push that has no hand-set prices to choose.
+  if (plan.handSet.length) {
+    chooser.value = { clean, previous, handSet: plan.handSet, templates: plan.templates, drafts: plan.drafts }
     picked.value = []
     void focusChooser()
     return
   }
+  if (!confirmPush(clean, plan.templates, plan.drafts)) {
+    writeCatalog(clean)
+    emit('close')
+    return
+  }
   writeCatalog(clean)
-  syncCatalogItem(clean, false, { previous, overwriteAll: true })
+  syncCatalogItem(clean, false, { previous })
   emit('close')
 }
 function remove() {
@@ -296,7 +296,7 @@ function remove() {
           </UCheckbox>
         </div>
         <div class="push-actions">
-          <UButton block size="xl" class="push-btn" @click="applyChooser">{{ updateLabel }}</UButton>
+          <UButton block size="xl" class="push-btn" :disabled="updateCount === 0" @click="applyChooser">{{ updateLabel }}</UButton>
           <UButton block size="xl" color="neutral" variant="outline" class="push-btn" @click="savePricebookOnly">Save pricebook only</UButton>
           <UButton block size="xl" color="neutral" variant="ghost" class="push-btn" @click="backToEditing">Back to editing</UButton>
         </div>

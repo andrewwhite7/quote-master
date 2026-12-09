@@ -84,8 +84,6 @@ test('the price push lists hand-set draft and template lines and overwrites only
 
   await openSprings()
   await page.getByRole('textbox', { name: 'Price' }).first().fill('801')
-  dialogMode = 'accept'
-  expectName = 'Standard Springs'
   await page.getByRole('button', { name: 'Save', exact: true }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Custom prices' })
@@ -105,15 +103,15 @@ test('the price push lists hand-set draft and template lines and overwrites only
   const handBox = dialog.getByRole('checkbox', { name: /Hand Set Customer/ })
   const templateBox = dialog.getByRole('checkbox', { name: /Spring Replacement/ })
   const selectAll = dialog.getByRole('checkbox', { name: 'Overwrite all custom prices' })
-  const updateOne = dialog.getByRole('button', { name: 'Save pricebook and update drafts (1)', exact: true })
+  const updateOne = dialog.getByRole('button', { name: 'Save pricebook and update 1 line', exact: true })
   await expect(handBox).not.toBeChecked()
   await expect(templateBox).not.toBeChecked()
-  await expect(updateOne).toBeVisible()
+  await expect(updateOne).toBeEnabled()
   await selectAll.click()
   await expect(handBox).toBeChecked()
   await expect(templateBox).toBeChecked()
   await expect(selectAll).toBeChecked()
-  await expect(dialog.getByRole('button', { name: 'Save pricebook and update drafts (3)', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Save pricebook and update 3 lines', exact: true })).toBeVisible()
   await selectAll.click()
   await expect(handBox).not.toBeChecked()
   await expect(templateBox).not.toBeChecked()
@@ -123,7 +121,7 @@ test('the price push lists hand-set draft and template lines and overwrites only
   expect(await sheet.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(26, 37, 64)')
   expect(await dialog.getByRole('heading', { name: 'Custom prices' }).evaluate((el) => getComputedStyle(el).color)).toBe('rgb(241, 245, 249)')
   expect(await dialog.locator('.push-lead').evaluate((el) => getComputedStyle(el).fontSize)).toBe('16px')
-  for (const name of ['Save pricebook and update drafts (1)', 'Save pricebook only', 'Back to editing']) {
+  for (const name of ['Save pricebook and update 1 line', 'Save pricebook only', 'Back to editing']) {
     expect((await dialog.getByRole('button', { name, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
   }
   const selectHit = await selectAll.evaluate((el) => el.closest('[data-slot="root"]')!.getBoundingClientRect().height)
@@ -149,13 +147,12 @@ test('the price push lists hand-set draft and template lines and overwrites only
   expect(await pairPrice()).toBe(799)
   expect(stray).toEqual([])
 
-  dialogMode = 'accept'
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toBeVisible()
   await handBox.check()
   await expect(templateBox).not.toBeChecked()
   await expect(selectAll).toBeChecked({ indeterminate: true })
-  await dialog.getByRole('button', { name: 'Save pricebook and update drafts (2)', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save pricebook and update 2 lines', exact: true }).click()
   await expect(dialog).toHaveCount(0)
 
   await expect.poll(async () => {
@@ -172,7 +169,6 @@ test('the price push lists hand-set draft and template lines and overwrites only
   // Save the new pricebook price and leave every draft and template line alone.
   await openSprings()
   await page.getByRole('textbox', { name: 'Price' }).first().fill('810')
-  dialogMode = 'accept'
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Save pricebook only', exact: true }).click()
@@ -187,6 +183,7 @@ test('the price push lists hand-set draft and template lines and overwrites only
   await openSprings()
   await page.locator('.sheet textarea').fill('Noted in the shop')
   dialogMode = 'dismiss'
+  expectName = 'Standard Springs'
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Custom prices' })).toHaveCount(0)
   await expect.poll(async () => (await dbRow('catalog_items', team.orgId, 'spr-1'))?.description, { timeout: 20_000 }).toBe('Noted in the shop')
