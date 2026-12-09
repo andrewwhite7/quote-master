@@ -30,6 +30,7 @@ export default async function globalSetup() {
     await admin.from('organizations').delete().eq('id', org.id) // cascades to members
     await admin.auth.admin.deleteUser(u.user.id)
     // The technician that /qa-login?role=technician creates (owner email + "+tech").
+    // Assumes QA_LOGIN_TECH_EMAIL is unset for e2e runs; an override would not be cleaned up here.
     const [local, domain] = email.split('@')
     const techEmail = `${local}+tech@${domain}`
     for (let page = 1; page < 20; page++) {

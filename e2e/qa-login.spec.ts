@@ -70,10 +70,16 @@ test('technician sign-in is refused when the tech is on another company', async 
   const [local, domain] = QA_EMAIL.split('@')
   const techEmail = `${local}+tech@${domain}`
   const { data: u, error } = await admin.auth.admin.createUser({ email: techEmail, email_confirm: true })
+  let userId: string
   if (error) { // already there from the test above
-    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 })
-    var userId = list.users.find((x) => x.email === techEmail)!.id
-  } else var userId = u.user.id
+    userId = ''
+    for (let p = 1; p < 20 && !userId; p++) {
+      const { data: list } = await admin.auth.admin.listUsers({ page: p, perPage: 200 })
+      userId = list?.users.find((x) => x.email === techEmail)?.id ?? ''
+      if (!list || list.users.length < 200) break
+    }
+    expect(userId).not.toBe('')
+  } else userId = u.user.id
   await admin.from('members').upsert({ org_id: team.orgId, user_id: userId, role: 'tech', email: techEmail, active: true }, { onConflict: 'org_id,user_id' })
   try {
     await page.goto('/qa-login?role=technician')
