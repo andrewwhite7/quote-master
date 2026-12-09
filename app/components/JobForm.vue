@@ -65,6 +65,19 @@ const closedHeading = computed(() => {
   const name = state.settings.businessName
   return name ? `${name} is closed ${dayName.value}s` : `We are closed ${dayName.value}s`
 })
+// Stay mounted (v-show). An interpolation compiles to a TEXT patch, which sets
+// textContent and adds/removes a text node; that childList change closes the
+// iPhone picker. Write the sentence onto the node this span already has.
+const closedText = ref<HTMLElement>()
+function paintClosedNote() {
+  if (!closedDay.value) return
+  const node = closedText.value?.firstChild
+  if (!node) return
+  const msg = `${dayLabel(j.scheduledDate)} is a ${dayName.value}. ${closedNote.value}`
+  if (node.nodeValue !== msg) node.nodeValue = msg
+}
+watch(() => (closedDay.value ? `${j.scheduledDate}|${closedNote.value}` : ''), paintClosedNote, { flush: 'post' })
+onMounted(paintClosedNote)
 const dateChanged = computed(() => j.scheduledDate !== props.job.scheduledDate || j.arrivalWindow !== props.job.arrivalWindow)
 
 // ---- confirmation email (new jobs with a date)
@@ -129,9 +142,10 @@ function pickAnotherDay() {
           </select>
         </label>
       </div>
-      <p v-if="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">
+      <!-- v-show: a v-if here mounts a node on input and iPhone Safari closes the date picker. -->
+      <p v-show="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">
         <span aria-hidden="true">⚠️</span>
-        <span>{{ dayLabel(j.scheduledDate) }} is a {{ dayName }}. {{ closedNote }}</span>
+        <span ref="closedText">Closed</span>
       </p>
       <div class="field" style="margin-top:14px">
         <span>Arrival window</span>
@@ -148,7 +162,9 @@ function pickAnotherDay() {
     </div>
     <div style="margin-top:10px"><LineItemsEditor v-model="j.items" /></div>
 
-    <label v-if="offerConfirmation" class="confirm-row card pad" :class="{ off: !hasEmail }">
+    <!-- Create-only, and mounted for the life of the form. v-if on the date used to
+         remove one node and add one inside job-form on input; that is what closes the picker. -->
+    <label v-if="mode === 'create'" v-show="offerConfirmation" class="confirm-row card pad" :class="{ off: !hasEmail }">
       <input type="checkbox" :checked="hasEmail && sendConfirmation" :disabled="!hasEmail" @change="sendConfirmation = ($event.target as HTMLInputElement).checked">
       <span>
         <strong>Send confirmation email</strong>

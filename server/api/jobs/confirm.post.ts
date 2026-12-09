@@ -1,3 +1,5 @@
+import { callUrl } from '../../../app/utils/phone'
+
 // Booking confirmation email: date, arrival window and service address.
 // Reads the job from the database (the app uploads it first), so what the
 // customer gets is what's saved.
@@ -47,6 +49,7 @@ export default defineEventHandler(async (event) => {
   ]
   const table = rows.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;color:#667085;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:8px 0;font-weight:700">${esc(v)}</td></tr>`).join('')
   const phone = org.settings.phone ?? ''
+  const tel = callUrl(phone)
   const mailed = await sendEmail({
     orgId, qaSandbox: org.qaSandbox, to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
     subject: `You're booked with ${org.business} - ${date}`,
@@ -55,7 +58,7 @@ export default defineEventHandler(async (event) => {
       <p style="margin:0 0 12px">Hi ${esc(name || 'there')},</p>
       <p style="margin:0 0 12px">You're booked with <strong>${esc(org.business)}</strong>.</p>
       <table role="presentation" cellspacing="0" cellpadding="0" style="font-size:16px;margin:6px 0 16px">${table}</table>
-      <p style="margin:0 0 12px;color:#475467">We'll call if anything changes.${phone ? ` Questions? Call <a href="tel:${esc(phone.replace(/[^\d+]/g, ''))}">${esc(phone)}</a>.` : ''}</p>
+      <p style="margin:0 0 12px;color:#475467">We'll call if anything changes.${phone ? ` Questions? Call ${tel ? `<a href="${esc(tel)}">${esc(phone)}</a>` : esc(phone)}.` : ''}</p>
       <p style="margin:0;color:#475467">Thanks,<br>${esc(org.business)}</p>` }),
   })
   console.info(`[jobs] confirmation ${mailed.delivery}`, { orgId, jobId, by: user.id })

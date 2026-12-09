@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { callUrl, isIOS, navigateUrl, textUrl, nextUpJob, todaysJobsFor } from '../../app/utils/myDay'
+import { isIOS, navigateUrl, nextUpJob, todaysJobsFor } from '../../app/utils/myDay'
 import type { Job } from '../../app/utils/types'
 
 const TODAY = '2026-12-09'
@@ -52,22 +52,5 @@ describe('links', () => {
     expect(isIOS({ userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 0 })).toBe(false)
     expect(isIOS({ userAgent: 'Mozilla/5.0 (Linux; Android 14)' })).toBe(false)
     expect(isIOS(undefined)).toBe(false)
-  })
-  it('call keeps every digit and the country code', () => {
-    expect(callUrl('(469) 238-1831')).toBe('tel:4692381831')
-    expect(callUrl('+1 (469) 238-1831')).toBe('tel:+14692381831')
-    expect(callUrl('')).toBe('')
-    expect(callUrl('call me')).toBe('')
-  })
-  it('call keeps extensions as a pause', () => {
-    expect(callUrl('469-238-1831 x123')).toBe('tel:4692381831,123')
-    expect(callUrl('469-238-1831 ext. 45')).toBe('tel:4692381831,45')
-    expect(callUrl('469-238-1831;ext=7')).toBe('tel:4692381831,7')
-    expect(callUrl('469-238-1831,9')).toBe('tel:4692381831,9')
-    expect(callUrl('469-238-1831 #22')).toBe('tel:4692381831,22')
-  })
-  it('text link drops the extension', () => {
-    expect(textUrl('+1 469 238 1831 x12')).toBe('sms:+14692381831')
-    expect(textUrl('')).toBe('')
   })
 })

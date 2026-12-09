@@ -3,12 +3,15 @@
 // needs attention, and (owners/admins) the money.
 import { money } from '~/utils/helpers'
 import { dayKey, jobTotal, showJobStatus } from '~/utils/jobs'
-import { callUrl, navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
+import { navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
+import { callUrl } from '~/utils/phone'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
 
 const { state, confirmed } = useStore()
 const { can, session } = useSession()
+const route = useRoute()
+const router = useRouter()
 
 // Money comes from paid invoices only (not approved quotes): every payment
 // recorded this month (local time), summed. Recomputed from the data each
@@ -22,7 +25,9 @@ const today = dayKey()
 // My Day (#148): techs only ever see their own jobs; owners/admins see everyone
 // by default and can switch to "Mine". Matched by user id, never by name.
 const isTech = computed(() => session.member?.role === 'tech')
-const showMine = ref(false)
+// The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
+const showMine = ref(route.query.mine === '1')
+watch(showMine, (on) => router.replace({ query: { ...route.query, mine: on ? '1' : undefined } }))
 const mineOnly = computed(() => isTech.value || showMine.value)
 const todaysJobs = computed(() => todaysJobsFor(state.jobs, today, { mineOnly: mineOnly.value, userId: session.member?.userId }))
 const nextUp = computed(() => (mineOnly.value ? nextUpJob(todaysJobs.value) : undefined))
@@ -82,7 +87,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
           <span v-if="nextUp.serviceAddress" class="next-addr">{{ nextUp.serviceAddress }}</span>
         </NuxtLink>
         <div v-if="navigateUrl(nextUp.serviceAddress) || callUrl(nextUp.customer.phone)" class="next-acts">
-          <a v-if="navigateUrl(nextUp.serviceAddress)" :href="navigateUrl(nextUp.serviceAddress)" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
+          <a v-if="navigateUrl(nextUp.serviceAddress)" :href="navigateUrl(nextUp.serviceAddress)" target="_blank" rel="noopener" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
           <a v-if="callUrl(nextUp.customer.phone)" :href="callUrl(nextUp.customer.phone)" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
         </div>
       </div>
@@ -173,8 +178,7 @@ section { margin-bottom: 22px; }
 .next-when { font-weight: 600; color: var(--ink-2); }
 .next-addr { color: var(--ink-3); }
 .next-acts { display: flex; gap: 10px; padding: 0 16px 14px; }
-.next-btn { flex: 1; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--qm-radius-lg); font-weight: 700; background: var(--ui-primary); color: var(--ui-bg); }
-.next-btn { min-width: 0; text-align: center; transition: filter .12s, transform .12s; -webkit-tap-highlight-color: transparent; }
+.next-btn { flex: 1; min-width: 0; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--qm-radius-lg); font-weight: 700; text-align: center; background: var(--ui-primary); color: var(--ui-bg); transition: filter .12s, transform .12s; -webkit-tap-highlight-color: transparent; }
 .next-btn:active { filter: brightness(.82); transform: scale(.97); }
 .next-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 .next-btn.alt { background: var(--navy-soft); color: var(--ui-primary); }

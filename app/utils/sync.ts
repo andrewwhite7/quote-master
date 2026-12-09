@@ -131,6 +131,11 @@ export interface SyncStatus {
    * these need attention instead of "uploading" (#196).
    */
   refused?: number
+  /**
+   * Photos whose upload failed and are waiting to retry. Not part of `pending`
+   * (photos are not sync records). Filled in by the chip, not by Sync.
+   */
+  photosFailed?: number
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -388,6 +393,11 @@ export class Sync {
     private notice: (text: string) => void = () => {},
     /** Tell the person something happened that they would otherwise not see. */
     private notify: (message: string, sticky?: boolean) => void = () => {},
+    /**
+     * The person this copy belongs to. When the client's session is someone
+     * else's, nothing is pulled or pushed (#210). Empty skips the check.
+     */
+    private sessionUserId = '',
   ) {
     this.meta = this.readMeta()
     this.tagCapturedRole()
@@ -786,6 +796,8 @@ export class Sync {
           this.again = false
           this.inPush = false
           if (!this.gate()) return this.stopIfUnconfirmed()
+          if (await this.sessionMismatch()) { this.abandon(); return this.stopIfUnconfirmed() }
+          if (!this.gate()) return this.stopIfUnconfirmed()
           this.refreshPending()
           if (typeof navigator !== 'undefined' && navigator.onLine === false && !this.probeDespiteOffline) {
             this.status.state = 'offline'
@@ -1141,10 +1153,40 @@ export class Sync {
     }
   }
 
+  /**
+   * True when the client is signed in as someone other than the person this
+   * copy belongs to (a session swap this tab did not stop in time). Then every
+   * request would go out under the wrong token, so the engine stops for good (abandon);
+   * the sign-in or membership refresh starts a fresh one for the new person.
+   * No session, or a failed lookup, is not a mismatch.
+   */
+  private async sessionMismatch(): Promise<boolean> {
+    if (!this.sessionUserId) return false
+    try {
+      const { data } = await this.db.auth.getSession()
+      const id = data.session?.user?.id
+      return !!id && id !== this.sessionUserId
+    } catch {
+      return false
+    }
+  }
+
+  /** Stop this engine only. Unlike stop(), leaves the app-wide write gate alone: a newer store may already own it. */
+  private abandon() {
+    this.stopped = true
+    this.pausing = true
+    clearTimeout(this.timer)
+    clearTimeout(this.retryTimer)
+    this.status.retrying = false
+    this.ac.abort()
+  }
+
   private async push() {
     // Set before any upload request. noteOnline aborts a probe or a pull,
     // and leaves this alone so a row already accepted is not sent twice.
     this.inPush = true
+    if (!this.gate()) return
+    if (await this.sessionMismatch()) { this.abandon(); return }
     if (!this.gate()) return
     for (const table of ORDER) {
       this.refusedThisPush = new Set()
