@@ -114,7 +114,8 @@ describe('trial offer', () => {
   })
 
   it('starts a new checkout only when there is no live subscription', () => {
-    expect(needsNewSubscription(null)).toBe(false)
+    expect(needsNewSubscription(null)).toBe(true)
+    expect(paywallAction(null)).toBe('subscribe')
     expect(needsNewSubscription(row({ comped: true }))).toBe(false)
     expect(needsNewSubscription(row())).toBe(true)
     expect(needsNewSubscription(row({ status: 'trialing', stripeSubscriptionId: 'sub_1' }))).toBe(false)
@@ -172,7 +173,9 @@ describe('billing copy', () => {
     expect(cancelsOnLabel(ending, 'UTC')).toBe('Cancels on Jul 1, 2026')
     expect(nextBillLabel(ending, 'UTC')).toBeNull()
     expect(paywallTerms('$50.00 per month', 14, row())).toBe('14 days free, then $50.00 per month. Cancel any time before then and you pay nothing.')
-    expect(paywallTerms('$50.00 per month', 14, row({ hadSubscription: true }))).toBe('$50.00 per month')
+    expect(paywallTerms('$50.00 per month', 14, row({ hadSubscription: true }))).toBe('')
+    expect(paywallTerms(null, 14, row())).toBe('14 days free. Price is shown at checkout.')
+    expect(paywallTerms(null, null, row({ status: 'canceled', hadSubscription: true }))).toBe('Price is shown at checkout.')
     expect(billingStatusLabel(row({ status: 'trialing' }))).toBe('Free trial')
     expect(billingStatusLabel(row({ comped: true, status: 'canceled' }))).toBe('Active')
     expect(graceEndsLabel(row({ status: 'past_due', pastDueSince: '2026-06-01T00:00:00.000Z' }), 'UTC')).toBe('Access continues until Jun 8, 2026')

@@ -103,7 +103,7 @@ export async function startCompanyCheckout(event: H3Event, orgId: string): Promi
   // incomplete still has a subscription. Send them to the portal, not a second Checkout.
   if (step === 'portal' || blocked === 'incomplete') return startBillingPortal(event, orgId, '/billing')
   if (step === 'current' || blocked === 'active' || blocked === 'trialing') {
-    throw createError({ statusCode: 409, statusMessage: 'This company already has a subscription. Use Update payment / Manage billing to change it.' })
+    throw createError({ statusCode: 409, statusMessage: 'This company already has a subscription. Use Manage billing to change it.' })
   }
 
   const s = stripe()

@@ -59,7 +59,7 @@ test.describe('a company without a subscription', () => {
       await expect(page.getByTestId('paywall')).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Subscription needed' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Subscribe' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Update payment / Manage billing' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Manage billing' })).toHaveCount(0)
 
       await admin.from('company_billing').update({
         status: 'unpaid',
@@ -73,11 +73,11 @@ test.describe('a company without a subscription', () => {
         body: JSON.stringify({ url: `${new URL(page.url()).origin}/billing?portal=1` }),
       }))
       await page.reload()
-      await expect(page.getByRole('button', { name: 'Update payment / Manage billing' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Manage billing' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Subscribe', exact: true })).toHaveCount(0)
       const [portalRequest] = await Promise.all([
         page.waitForRequest('**/api/billing/create-portal-session'),
-        page.getByRole('button', { name: 'Update payment / Manage billing' }).click(),
+        page.getByRole('button', { name: 'Manage billing' }).click(),
       ])
       expect(portalRequest.postDataJSON()).toMatchObject({ orgId: org.id, returnTo: 'billing' })
       await page.unroute('**/api/billing/create-portal-session')

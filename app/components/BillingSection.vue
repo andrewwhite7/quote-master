@@ -34,7 +34,7 @@ const badgeColor = computed(() => {
 const graceLine = computed(() => (row.value && companyHasAccess(row.value) ? graceEndsLabel(row.value) : null))
 const showSubscribe = computed(() => needsNewSubscription(row.value))
 const showPortal = computed(() => !!row.value?.stripeCustomerId)
-const portalLabel = computed(() => (row.value?.status === 'past_due' || row.value?.status === 'unpaid' ? 'Update payment' : 'Manage or cancel'))
+const portalLabel = computed(() => 'Manage billing')
 const trialOffer = computed(() => {
   if (trialDays.value == null || !showSubscribe.value) return null
   return shouldGrantTrial(row.value, trialDays.value)
@@ -55,8 +55,8 @@ async function load() {
     const summary = await api<{ priceLabel: string | null, trialDays: number }>(`/api/billing/summary?orgId=${me.orgId}`, 'GET')
     priceLabel.value = summary.priceLabel
     trialDays.value = summary.trialDays
-  } catch (e) {
-    error.value = (e as Error).message || 'Couldn’t load the plan.'
+  } catch {
+    priceLabel.value = null
   }
 }
 
@@ -123,7 +123,6 @@ async function portal() {
         <UButton v-if="showPortal" size="xl" color="neutral" variant="outline" :loading="busy === 'portal'" @click="portal">{{ portalLabel }}</UButton>
       </div>
       <p v-if="error" class="text-sm font-semibold text-error" role="alert">{{ error }}</p>
-      <UButton v-if="error" size="xl" color="neutral" variant="outline" @click="load">Retry</UButton>
     </div>
   </UCard>
 </template>

@@ -23,7 +23,7 @@ const row = ref<CompanyBilling | null>(null)
 const manager = computed(() => session.member?.role === 'owner' || session.member?.role === 'admin')
 const action = computed(() => paywallAction(row.value))
 const terms = computed(() => paywallTerms(priceLabel.value, trialDays.value, row.value))
-const subscribeDisabled = computed(() => busy.value || confirming.value || awaitingConfirm.value || summary.value !== 'ready')
+const subscribeDisabled = computed(() => busy.value || confirming.value || awaitingConfirm.value || summary.value === 'loading')
 
 async function allowed(): Promise<boolean> {
   const member = session.member
@@ -43,17 +43,13 @@ async function loadSummary() {
   error.value = ''
   try {
     const result = await api<{ priceLabel: string | null, trialDays: number }>(`/api/billing/summary?orgId=${member.orgId}`, 'GET')
-    if (!result.priceLabel) {
-      summary.value = 'error'
-      error.value = 'Couldn’t load the plan price.'
-      return
-    }
     priceLabel.value = result.priceLabel
     trialDays.value = result.trialDays
     summary.value = 'ready'
-  } catch (e) {
-    summary.value = 'error'
-    error.value = (e as Error).message || 'Couldn’t load the plan.'
+  } catch {
+    priceLabel.value = null
+    trialDays.value = null
+    summary.value = 'ready'
   }
 }
 
@@ -113,12 +109,6 @@ async function openPortal() {
   }
 }
 
-function retry() {
-  if (summary.value === 'error') return loadSummary()
-  if (action.value === 'portal') return openPortal()
-  return subscribe()
-}
-
 async function doSignOut() {
   if (busy.value) return
   await sync.run()
@@ -143,9 +133,10 @@ async function doSignOut() {
           <span class="skel price-skel" />
           <span class="skel line-skel" />
         </template>
-        <template v-else-if="summary === 'ready'">
+        <template v-else>
           <p v-if="priceLabel" class="price">{{ priceLabel }}</p>
-          <p v-if="terms" class="muted">{{ terms }}</p>
+          <p v-if="action === 'subscribe' && terms" class="muted">{{ terms }}</p>
+          <button v-if="action === 'subscribe' && !priceLabel" type="button" class="retry" @click="loadSummary">Retry</button>
         </template>
       </div>
 
@@ -160,16 +151,18 @@ async function doSignOut() {
           type="button"
           :disabled="busy || confirming"
           @click="openPortal"
-        >{{ busy ? 'Opening…' : 'Update payment / Manage billing' }}</button>
+        >{{ busy ? 'Opening…' : 'Manage billing' }}</button>
         <button
           v-else-if="manager && !awaitingConfirm"
           class="btn primary block big"
           type="button"
           :disabled="subscribeDisabled"
           @click="subscribe"
-        >{{ busy ? 'Starting…' : 'Subscribe' }}</button>
+        >
+          <span v-if="busy" class="spinner" aria-hidden="true" />
+          {{ busy ? 'Starting…' : 'Subscribe' }}
+        </button>
         <button v-if="manager && awaitingConfirm && !confirming" class="btn primary block big" type="button" @click="confirmSubscription">Check again</button>
-        <button v-if="error || summary === 'error'" class="btn block big" type="button" @click="retry">Retry</button>
         <button class="btn block big" type="button" :disabled="busy" @click="doSignOut">Sign out</button>
       </div>
     </div>
@@ -188,7 +181,7 @@ async function doSignOut() {
 .logo { display: block; margin: 0 auto; border-radius: var(--qm-radius-lg); }
 h1 { text-align: center; font-size: var(--qm-text-3xl); font-weight: 800; margin: 0; }
 .lead { text-align: center; margin: 0; line-height: 1.45; }
-.offer { min-height: 76px; display: grid; gap: 8px; align-content: center; }
+.offer { min-height: 112px; display: grid; gap: 8px; align-content: center; }
 .price { text-align: center; margin: 0; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .muted { text-align: center; margin: 0; color: var(--ink-2); line-height: 1.45; }
 .note { margin: 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--ui-bg-muted); color: var(--ink-2); font-weight: 600; line-height: 1.4; text-align: center; }
@@ -198,4 +191,7 @@ h1 { text-align: center; font-size: var(--qm-text-3xl); font-weight: 800; margin
 .skel { display: block; border-radius: 8px; background: var(--ui-bg-muted); }
 .price-skel { height: 28px; width: 58%; margin: 0 auto; }
 .line-skel { height: 16px; width: 86%; margin: 0 auto; }
+.retry { justify-self: center; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--blue); font-weight: 600; }
+.spinner { width: 18px; height: 18px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 </style>

@@ -107,7 +107,8 @@ export function shouldGrantTrial(
  * portal. Canceled, expired, or missing subscriptions start Checkout.
  */
 export function needsNewSubscription(row: CompanyBilling | null): boolean {
-  if (!row || row.comped) return false
+  if (!row) return true
+  if (row.comped) return false
   if (!row.stripeSubscriptionId) return true
   return row.status == null || row.status === 'canceled' || row.status === 'incomplete_expired'
 }
@@ -189,14 +190,15 @@ export function nextBillLabel(row: CompanyBilling | null, timeZone?: string): st
   return date ? `Next bill date ${date}` : null
 }
 
-/** Price and trial terms shown before Subscribe is usable. The amount comes from Stripe. */
+/**
+ * The line under the price. A missing price does not block Subscribe.
+ * With no trial, the price is already the heading, so this stays empty.
+ */
 export function paywallTerms(priceLabel: string | null, trialDays: number | null, row: CompanyBilling | null): string {
   const trial = trialDays == null ? null : shouldGrantTrial(row, trialDays)
-  if (trial) {
-    const then = priceLabel ? `then ${priceLabel}` : 'then the monthly plan'
-    return `${trial} days free, ${then}. Cancel any time before then and you pay nothing.`
-  }
-  return priceLabel ?? ''
+  if (!priceLabel) return trial ? `${trial} days free. Price is shown at checkout.` : 'Price is shown at checkout.'
+  if (!trial) return ''
+  return `${trial} days free, then ${priceLabel}. Cancel any time before then and you pay nothing.`
 }
 
 /** Last moment of the past_due grace window, for the Settings note. */
