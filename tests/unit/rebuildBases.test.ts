@@ -106,7 +106,7 @@ describe('rebuildBases', () => {
 })
 
 describe('refused warranty with no office copy', () => {
-  it('is not marked synced and the warranties table is not downloaded again', async () => {
+  it('on a failed fetch is not marked synced and the warranties table is not downloaded again', async () => {
     const w = { id: 'w1', jobId: 'j1', claims: [{ id: 'c1', note: 'late' }] }
     const state = emptyState([])
     ;(state as unknown as { warranties: unknown[] }).warranties = [w]
@@ -117,11 +117,33 @@ describe('refused warranty with no office copy', () => {
     const notices: string[] = []
     const sync = new Sync({} as SupabaseClient, 'org', false, state, KEY, () => {}, () => {}, () => true, (t) => notices.push(t))
     const inner = sync as unknown as { holdRefusedWarranty: (id: string) => Promise<void>, pullOneWarranty: (id: string) => Promise<unknown>, meta: { synced: { warranties: Record<string, string> }, lastPull: Record<string, string> } }
-    vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue(undefined)
+    vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue('failed')
     await inner.holdRefusedWarranty('w1')
     expect(inner.meta.synced.warranties.w1).toBe('old')
     expect(inner.meta.lastPull.warranties).toBe('x')
     expect(notices).toHaveLength(1)
+  })
+})
+
+describe('refused warranty the office removed', () => {
+  it('drops the local write and base, and tells the user', async () => {
+    const w = { id: 'w1', jobId: 'j1', claims: [{ id: 'c1', note: 'late' }] }
+    const state = emptyState([])
+    ;(state as unknown as { warranties: unknown[] }).warranties = [w]
+    store.set(KEY, JSON.stringify({
+      first: false, lastPull: { warranties: 'x' }, rev: { warranties: { w1: 2 } }, role: 'tech', settings: '',
+      synced: { ...emptySynced, warranties: { w1: 'old' } },
+    }))
+    const notices: string[] = []
+    const sync = new Sync({} as SupabaseClient, 'org', false, state, KEY, () => {}, () => {}, () => true, (t) => notices.push(t))
+    const inner = sync as unknown as { holdRefusedWarranty: (id: string) => Promise<void>, pullOneWarranty: (id: string) => Promise<unknown>, bases: Map<string, string>, meta: { synced: { warranties: Record<string, string> } } }
+    inner.bases.set('warranties:w1', '{}')
+    vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue('gone')
+    await inner.holdRefusedWarranty('w1')
+    expect((state as unknown as { warranties: unknown[] }).warranties).toHaveLength(0)
+    expect(inner.meta.synced.warranties.w1).toBeUndefined()
+    expect(inner.bases.has('warranties:w1')).toBe(false)
+    expect(notices).toEqual(['A warranty change was not saved because the warranty was removed in the office.'])
   })
 })
 

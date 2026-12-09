@@ -1364,13 +1364,22 @@ export class Sync {
     this.notice('A warranty change was not saved. It will be tried again if that job is updated.')
   }
 
-  /** The office's row for one warranty, or nothing if the server has no row. */
-  private async pullOneWarranty(id: string): Promise<WarrantyRecord | undefined> {
-    const result = await this.db.from('warranties').select('*').eq('org_id', this.orgId).eq('id', id).abortSignal(this.limit())
-    if (!this.gate() || result.error) return undefined
+  /**
+   * The office's row for one warranty. 'gone' means the server answered and
+   * has no live row (missing or soft-deleted). 'failed' means we could not
+   * find out (offline, fetch error, or the run was stopped).
+   */
+  private async pullOneWarranty(id: string): Promise<WarrantyRecord | 'gone' | 'failed'> {
+    let result
+    try {
+      result = await this.db.from('warranties').select('*').eq('org_id', this.orgId).eq('id', id).abortSignal(this.limit())
+    } catch {
+      return 'failed'
+    }
+    if (!this.gate() || result.error) return 'failed'
     const row = ((result.data ?? []) as { id: string, deleted?: boolean, data?: WarrantyRecord, rev?: number }[])
       .find((r) => r.id === id && !r.deleted && r.data)
-    if (!row?.data) return undefined
+    if (!row?.data) return 'gone'
     if (row.rev != null) this.revs('warranties')[id] = row.rev
     const copy = { ...row.data, id } as WarrantyRecord
     this.bases.set(`warranties:${id}`, JSON.stringify(copy))
@@ -1394,8 +1403,19 @@ export class Sync {
     if (known && local) {
       const pulled = await this.pullOneWarranty(id)
       if (!this.gate()) return
+      if (pulled === 'gone') {
+        // The office removed this warranty. Drop the refused write and its
+        // base so it stops retrying, and tell the user.
+        const i = list.findIndex((w) => w.id === id)
+        if (i >= 0) list.splice(i, 1)
+        delete this.meta.synced.warranties[id]
+        this.forgetRev('warranties', id)
+        this.bases.delete(`warranties:${id}`)
+        this.notice('A warranty change was not saved because the warranty was removed in the office.')
+        return
+      }
       // No fallback to a saved base: it can be days old.
-      const office = pulled
+      const office = pulled === 'failed' ? undefined : pulled
       if (office) {
         const have = new Set((office.claims ?? []).map((c) => c.id))
         const extra = (local.claims ?? [])
