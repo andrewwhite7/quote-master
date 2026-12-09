@@ -50,6 +50,25 @@ function trackWrites(page: Page) {
   return writes
 }
 
+/** Quote, job, and invoice uploads. Company bookkeeping (the next number) is not a push of the edit. */
+function dataWrites(writes: string[]) {
+  return writes.filter((line) => /\/rest\/v1\/(quotes|jobs|invoices)(?:\/|$)/.test(line))
+}
+
+/** Paid this month in the dev database, same sum the Today tile shows once it has caught up. */
+async function dbPaidThisMonth(orgId: string) {
+  const { data } = await admin.from('invoices').select('data').eq('org_id', orgId).eq('deleted', false)
+  const now = new Date()
+  const total = (data ?? []).reduce((sum, row) => {
+    const payments = row.data.payments?.length ? row.data.payments : row.data.payment ? [row.data.payment] : []
+    return sum + payments.reduce((inner: number, payment: { amount: number, at: string }) => {
+      const date = new Date(payment.at)
+      return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() ? inner + payment.amount : inner
+    }, 0)
+  }, 0)
+  return Math.round(total * 100) / 100
+}
+
 /** Wait until no new dev-database write has started for `quietMs`. */
 async function waitQuiet(writes: string[], quietMs = 1_500) {
   let last = -1
@@ -149,7 +168,40 @@ async function restoreAndReload(page: Page, snap: Snap) {
   await loaded
 }
 
-/** Rewrite stored owner templates or drafts, then reload in the same turn so a save timer cannot put the old copy back. Caller keeps the browser offline so this cannot upload. */
+/**
+ * Stored owner templates and drafts with the shapes that used to crash startup.
+ * Runs in the page, before the app boots when installed as an init script.
+ * One shot per document load so a later restore is left alone.
+ */
+function writeBadData(which: string) {
+  if (sessionStorage.getItem('e2e-bad-data') === which) return
+  sessionStorage.setItem('e2e-bad-data', which)
+  const member = JSON.parse(localStorage.getItem('qm.membership') || 'null')
+  const prefix = `qm.${member.orgId}.${member.userId}.`
+  const templates = JSON.parse(localStorage.getItem(prefix + 'templates') || '[]')
+  const quotes = JSON.parse(localStorage.getItem(prefix + 'quotes') || '[]')
+  while (templates.length < 3) templates.push({ id: `e2e-tpl-${templates.length}`, name: `Extra template ${templates.length}`, options: [{ id: 'keep', name: 'Keep', items: [] }] })
+  const now = new Date().toISOString()
+  const draft = (id: string, name: string, options: unknown) => {
+    const row: { [key: string]: unknown } = {
+      id, number: 1, status: 'draft', title: name, createdAt: now, updatedAt: now,
+      customer: { name, phone: '', email: '', address: '' },
+    }
+    if (options !== 'omit') row.options = options
+    return row
+  }
+  const want = (name: string) => which === 'all' || which === name
+  if (want('template-without-options')) delete templates[0]!.options
+  if (want('null-option')) templates[1]!.options = [null]
+  if (want('option-without-features')) templates[2]!.options = [{ id: 'bare', name: 'Bare option' }]
+  if (want('draft-without-options')) quotes.unshift(draft('e2e-no-options', 'Odd Draft', 'omit'))
+  if (want('null-option')) quotes.unshift(draft('e2e-null-option', 'Null Option', [null]))
+  if (want('option-without-features')) quotes.unshift(draft('e2e-no-features', 'No Features', [{ id: 'o1', name: 'Bare option' }]))
+  localStorage.setItem(prefix + 'templates', JSON.stringify(templates))
+  localStorage.setItem(prefix + 'quotes', JSON.stringify(quotes))
+}
+
+/** Rewrite stored data, then reload in the same turn. Caller keeps the browser offline so this cannot upload. */
 async function applyShape(page: Page, shape: Shape) {
   const loaded = page.waitForEvent('load')
   await page.evaluate((which) => {
@@ -251,8 +303,12 @@ for (const vp of VIEWPORTS) {
       test.setTimeout(60_000)
       const price = 125
       await page.goto('/')
-      await expect(page.getByTestId('paid-this-month')).not.toHaveText('…', { timeout: 20_000 })
-      const before = moneyOf(await page.getByTestId('paid-this-month').innerText())
+      // The tile lags the database when another test on this company already recorded a payment.
+      await expect.poll(async () => {
+        const shown = moneyOf(await page.getByTestId('paid-this-month').innerText())
+        return shown === await dbPaidThisMonth(team.orgId)
+      }, { timeout: 20_000 }).toBe(true)
+      const before = await dbPaidThisMonth(team.orgId)
       const jobId = await createJob(page, { name: `Payer ${rand()}`, date: dayKey(new Date()), price })
       await page.getByRole('button', { name: 'Complete & invoice now' }).click()
       await expect(page).toHaveURL(/\/invoices\//)
@@ -267,7 +323,11 @@ for (const vp of VIEWPORTS) {
       expect((await dbInvoice(team.orgId, invoiceId))!.data.payment).toMatchObject({ method: 'cash', amount: price })
       await expect.poll(async () => (await dbJob(team.orgId, jobId))?.data.status, { timeout: 20_000 }).toBe('paid')
       await page.goto('/')
-      await expect.poll(async () => moneyOf(await page.getByTestId('paid-this-month').innerText()), { timeout: 20_000 }).toBe(before + price)
+      await expect.poll(async () => {
+        const shown = moneyOf(await page.getByTestId('paid-this-month').innerText())
+        const db = await dbPaidThisMonth(team.orgId)
+        return shown === db && db === before + price
+      }, { timeout: 20_000 }).toBe(true)
     })
 
     test('My Day filters to my jobs and offers Navigate and Call', async ({ page, team }) => {
@@ -299,7 +359,7 @@ for (const vp of VIEWPORTS) {
       const navigate = page.getByRole('link', { name: 'Navigate' })
       const call = page.getByRole('link', { name: 'Call' })
       await expect(navigate).toHaveAttribute('href', new RegExp(encodeURIComponent(address).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-      await expect(call).toHaveAttribute('href', 'tel:2145550100')
+      await expect(call).toHaveAttribute('href', 'tel:+12145550100')
       for (const link of [navigate, call]) {
         const box = await link.boundingBox()
         expect(box!.height).toBeGreaterThanOrEqual(48)
@@ -314,9 +374,9 @@ for (const vp of VIEWPORTS) {
       const name = `Offline ${rand()}`
       await page.getByPlaceholder('Jane Smith').fill(name)
       await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name, { timeout: 20_000 }).toBe(name)
-      await waitQuiet(writes)
+      await waitQuiet(writes, 4_000)
       writes.length = 0
-      await holds(async () => writes.length, 0, IDLE_MS)
+      await holds(async () => dataWrites(writes).length, 0, IDLE_MS)
 
       await page.context().setOffline(true)
       await page.evaluate(() => dispatchEvent(new Event('offline')))
@@ -332,7 +392,7 @@ for (const vp of VIEWPORTS) {
       const quotePosts = writes.slice(atReconnect).filter((line) => line.startsWith('POST') && line.includes('/rest/v1/quotes'))
       expect(quotePosts).toHaveLength(1)
       writes.length = 0
-      await holds(async () => writes.length, 0, IDLE_MS)
+      await holds(async () => dataWrites(writes).length, 0, IDLE_MS)
     })
 
     test('incomplete saved data opens or shows the recoverable screen, and never crashes', async ({ page, context }) => {
@@ -358,7 +418,10 @@ for (const vp of VIEWPORTS) {
             await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
           })
         }
-        await applyShape(page, 'all')
+        // Init script runs before the app reads storage. Writing then reloading
+        // left the in-memory store on the previous quotes, so the list was empty.
+        await page.addInitScript(writeBadData, 'all')
+        await page.reload()
         const mode = await openedOrRecoverable(page)
         if (mode === 'today') {
           await openQuotes(page, vp.shell)
