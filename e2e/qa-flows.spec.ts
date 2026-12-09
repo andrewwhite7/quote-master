@@ -20,7 +20,6 @@ const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 const moneyOf = (s: string) => Number(s.replace(/[^\d.-]/g, ''))
 
 type Shell = 'tabs' | 'sidebar'
-type Shape = 'draft-without-options' | 'template-without-options' | 'null-option' | 'option-without-features' | 'all'
 
 async function expectShell(page: Page, shell: Shell) {
   const tabs = page.getByRole('navigation', { name: 'Tabs' })
@@ -150,7 +149,9 @@ async function storageSnapshot(page: Page): Promise<Snap> {
 }
 
 async function restoreAndReload(page: Page, snap: Snap) {
-  const loaded = page.waitForEvent('load')
+  // Wait for the main frame to navigate. A plain 'load' listener can resolve
+  // on the page that is already open, and the assertion then runs before the reload.
+  const navigated = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame())
   await page.evaluate((saved) => {
     const keep = new Set(Object.keys(saved))
     for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -165,7 +166,7 @@ async function restoreAndReload(page: Page, snap: Snap) {
   }, snap).catch((err) => {
     if (!/context was destroyed|navigation/i.test(String(err))) throw err
   })
-  await loaded
+  await navigated
 }
 
 /**
@@ -199,40 +200,6 @@ function writeBadData(which: string) {
   if (want('option-without-features')) quotes.unshift(draft('e2e-no-features', 'No Features', [{ id: 'o1', name: 'Bare option' }]))
   localStorage.setItem(prefix + 'templates', JSON.stringify(templates))
   localStorage.setItem(prefix + 'quotes', JSON.stringify(quotes))
-}
-
-/** Rewrite stored data, then reload in the same turn. Caller keeps the browser offline so this cannot upload. */
-async function applyShape(page: Page, shape: Shape) {
-  const loaded = page.waitForEvent('load')
-  await page.evaluate((which) => {
-    const member = JSON.parse(localStorage.getItem('qm.membership') || 'null') as { orgId: string, userId: string }
-    const prefix = `qm.${member.orgId}.${member.userId}.`
-    const templates = JSON.parse(localStorage.getItem(prefix + 'templates') || '[]') as Array<Record<string, unknown>>
-    const quotes = JSON.parse(localStorage.getItem(prefix + 'quotes') || '[]') as Array<Record<string, unknown>>
-    while (templates.length < 3) templates.push({ id: `e2e-tpl-${templates.length}`, name: `Extra template ${templates.length}`, options: [{ id: 'keep', name: 'Keep', items: [] }] })
-    const draft = (id: string, name: string, options: unknown) => {
-      const row: Record<string, unknown> = {
-        id, number: 1, status: 'draft', title: name,
-        createdAt: '2020-01-01T00:00:00.000Z', updatedAt: '2020-01-01T00:00:00.000Z',
-        customer: { name, phone: '', email: '', address: '' },
-      }
-      if (options !== 'omit') row.options = options
-      return row
-    }
-    const want = (name: Shape) => which === 'all' || which === name
-    if (want('template-without-options')) delete templates[0]!.options
-    if (want('null-option')) templates[1]!.options = [null]
-    if (want('option-without-features')) templates[2]!.options = [{ id: 'bare', name: 'Bare option' }]
-    if (want('draft-without-options')) quotes.unshift(draft('e2e-no-options', 'Odd Draft', 'omit'))
-    if (want('null-option')) quotes.unshift(draft('e2e-null-option', 'Null Option', [null]))
-    if (want('option-without-features')) quotes.unshift(draft('e2e-no-features', 'No Features', [{ id: 'o1', name: 'Bare option' }]))
-    localStorage.setItem(prefix + 'templates', JSON.stringify(templates))
-    localStorage.setItem(prefix + 'quotes', JSON.stringify(quotes))
-    location.reload()
-  }, shape).catch((err) => {
-    if (!/context was destroyed|navigation/i.test(String(err))) throw err
-  })
-  await loaded
 }
 
 async function openedOrRecoverable(page: Page) {
@@ -396,9 +363,16 @@ for (const vp of VIEWPORTS) {
     })
 
     test('incomplete saved data opens or shows the recoverable screen, and never crashes', async ({ page, context }) => {
-      test.setTimeout(90_000)
+      test.setTimeout(60_000)
       const crashes: string[] = []
       page.on('pageerror', (err) => crashes.push(err.message))
+      // Load the route chunks while online. At 375, Pricebook is behind More and
+      // is not prefetched, so an offline visit then dies on the missing script.
+      await page.goto('/quotes')
+      await expect(page.getByRole('heading', { name: 'Quotes' })).toBeVisible()
+      await page.goto('/pricebook')
+      await expect(page.getByRole('heading', { name: 'Pricebook' })).toBeVisible()
+      await page.goto('/more')
       await page.goto('/')
       await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
       await page.waitForFunction(async () => !!(await navigator.serviceWorker?.ready)?.active, null, { timeout: 15_000 })
@@ -408,18 +382,9 @@ for (const vp of VIEWPORTS) {
       const snap = await storageSnapshot(page)
       await context.setOffline(true)
       try {
-        for (const shape of ['draft-without-options', 'template-without-options', 'null-option', 'option-without-features'] as const) {
-          await test.step(shape, async () => {
-            await applyShape(page, shape)
-            const mode = await openedOrRecoverable(page)
-            if (mode === 'failed') await expect(page.getByText('Nothing was deleted')).toBeVisible()
-            await noOverflow(page)
-            await restoreAndReload(page, snap)
-            await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
-          })
-        }
-        // Init script runs before the app reads storage. Writing then reloading
-        // left the in-memory store on the previous quotes, so the list was empty.
+        // One boot with every bad shape at once: a draft with no options, a
+        // template with no options, a null option, and an option with no features.
+        // The init script runs before the app reads storage.
         await page.addInitScript(writeBadData, 'all')
         await page.reload()
         const mode = await openedOrRecoverable(page)
@@ -443,7 +408,7 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
 
         const beforeFail = await storageSnapshot(page)
-        const failedLoad = page.waitForEvent('load')
+        const failedNav = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame())
         await page.evaluate(() => {
           const member = JSON.parse(localStorage.getItem('qm.membership') || 'null') as { orgId: string, userId: string }
           const key = `qm.${member.orgId}.${member.userId}.sync`
@@ -454,7 +419,7 @@ for (const vp of VIEWPORTS) {
         }).catch((err) => {
           if (!/context was destroyed|navigation/i.test(String(err))) throw err
         })
-        await failedLoad
+        await failedNav
         await expect(page.getByRole('heading', { name: /couldn't be opened/ })).toBeVisible()
         await expect(page.getByText('Nothing was deleted')).toBeVisible()
         const again = page.getByRole('button', { name: 'Try again' })
