@@ -15,6 +15,8 @@ export interface TodayHero {
   value: number
   label: string
   detail: string
+  /** False on an empty day: show the words, not a giant zero. */
+  showCount: boolean
 }
 
 export interface QuickAction {
@@ -53,13 +55,16 @@ export function todayHero(opts: {
   const waiting = count(opts.waiting)
   const jobs = count(opts.jobsToday)
   const onSchedule = jobs === 1 ? '1 job on today’s schedule' : `${jobs} jobs on today’s schedule`
-  if (opts.revenue && waiting > 0) return { value: waiting, label: 'Waiting on customer', detail: onSchedule }
-  if (opts.revenue) return { value: jobs, label: 'Jobs today', detail: 'Nothing waiting on a customer' }
+  if (opts.revenue && waiting > 0) return { value: waiting, label: 'Waiting on customer', detail: onSchedule, showCount: true }
+  if (opts.revenue && jobs === 0) return { value: 0, label: 'All clear', detail: 'Nothing is waiting, and the day is open.', showCount: false }
+  if (opts.revenue) return { value: jobs, label: 'Jobs today', detail: 'Nothing waiting on a customer.', showCount: true }
   const window = typeof opts.nextWindow === 'string' ? opts.nextWindow.trim() : ''
+  if (jobs === 0) return { value: 0, label: 'All clear', detail: 'You’re clear for today.', showCount: false }
   return {
     value: jobs,
     label: 'Jobs today',
-    detail: jobs === 0 ? 'Nothing on your list today' : window ? `Next is ${window}` : 'Your list for today',
+    detail: window ? `Next is ${window}` : 'Your list for today',
+    showCount: true,
   }
 }
 

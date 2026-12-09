@@ -29,9 +29,9 @@ const stats = computed(() => ({
   unpaid: unpaidTotals(moneyInvoices.value),
 }))
 const today = dayKey()
-// My Day (#148): techs see their own jobs and unassigned ones (the dispatch
-// pool the server already sends them), matched by user id, never by name.
-// Owners and admins see everyone by default and can switch to "Mine".
+// My Day (#148): techs see only jobs assigned to them, matched by user id,
+// never by name. Unassigned jobs stay off this screen. Owners and admins see
+// everyone by default and can switch to "Mine".
 const isTech = computed(() => session.member?.role === 'tech')
 // The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
 const showMine = ref(route.query.mine === '1')
@@ -40,7 +40,6 @@ const mineOnly = computed(() => isTech.value || showMine.value)
 const todaysJobs = computed(() => todaysJobsFor(jobs.value, today, {
   mineOnly: mineOnly.value,
   userId: session.member?.userId,
-  includeUnassigned: isTech.value,
 }))
 const officeToday = computed(() => todaysJobsFor(jobs.value, today, { mineOnly: false }))
 const nextUp = computed(() => (mineOnly.value ? nextUpJob(todaysJobs.value) : undefined))
@@ -96,10 +95,36 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
       </div>
     </header>
 
-    <section class="hero" data-testid="today-hero" aria-labelledby="hero-label">
-      <p id="hero-label" class="hero-k">{{ hero.label }}</p>
-      <p class="hero-n tabular" data-testid="today-hero-value">{{ hero.value }}</p>
-      <p class="hero-d">{{ hero.detail }}</p>
+    <!-- Techs: Next up is the first thing under the title, so it is on screen at 375 without scrolling. -->
+    <div v-if="isTech && nextUp" class="next" data-testid="next-up">
+      <NuxtLink :to="`/jobs/${nextUp.id}`" class="next-main">
+        <span class="next-k">Next up<template v-if="nextUp.status === 'in_progress'"> · In progress</template></span>
+        <strong class="next-name">{{ customerName(nextUp) }}</strong>
+        <span class="next-when">{{ nextUp.arrivalWindow || 'Any time' }}</span>
+        <span v-if="nextUp.serviceAddress" class="next-addr">{{ nextUp.serviceAddress }}</span>
+      </NuxtLink>
+      <div v-if="navigateUrl(nextUp.serviceAddress) || callUrl(nextUp.customer?.phone || '')" class="next-acts">
+        <a v-if="navigateUrl(nextUp.serviceAddress)" :href="navigateUrl(nextUp.serviceAddress)" target="_blank" rel="noopener" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
+        <a v-if="callUrl(nextUp.customer?.phone || '')" :href="callUrl(nextUp.customer?.phone || '')" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
+      </div>
+    </div>
+    <div v-if="isTech && allDone" class="done" data-testid="all-done" role="status">
+      <UIcon name="i-lucide-circle-check-big" class="size-6" />
+      <span class="grow"><strong>All done for today</strong><span class="done-sub">Nice work. Every job on your list is finished.</span></span>
+    </div>
+
+    <section class="hero" :class="{ compact: isTech }" data-testid="today-hero" aria-labelledby="hero-label" :aria-busy="!confirmed">
+      <template v-if="confirmed">
+        <p id="hero-label" class="hero-k">{{ hero.showCount ? hero.label : 'Today' }}</p>
+        <p v-if="hero.showCount" class="hero-n tabular" data-testid="today-hero-value">{{ hero.value }}</p>
+        <p v-else class="hero-n hero-word" data-testid="today-hero-value">{{ hero.label }}</p>
+        <p class="hero-d">{{ hero.detail }}</p>
+      </template>
+      <template v-else>
+        <p id="hero-label" class="hero-k">Today</p>
+        <span class="hero-skel" data-testid="today-hero-pending" aria-hidden="true"></span>
+        <p class="hero-d">Checking what’s saved on this device</p>
+      </template>
     </section>
 
     <nav class="quick" data-testid="quick-actions" aria-label="Quick actions">
@@ -110,12 +135,12 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
     </nav>
 
     <section v-if="cards.length" class="cards" data-testid="attention-cards" aria-label="Needs attention">
-      <article v-for="c in cards" :key="c.id" class="acard" :data-testid="`attention-${c.id}`">
+      <article v-for="(c, i) in cards" :key="c.id" class="acard" :data-testid="`attention-${c.id}`">
         <span class="acard-copy">
           <strong>{{ c.title }}</strong>
           <span class="acard-d">{{ c.detail }}</span>
         </span>
-        <NuxtLink :to="c.to" class="acard-btn">{{ c.action }}</NuxtLink>
+        <NuxtLink :to="c.to" class="acard-btn" :class="{ alt: i > 0 }">{{ c.action }}</NuxtLink>
       </article>
     </section>
 
@@ -128,7 +153,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
         <button type="button" :aria-pressed="!showMine" :class="{ on: !showMine }" @click="showMine = false">Everyone</button>
         <button type="button" :aria-pressed="showMine" :class="{ on: showMine }" @click="showMine = true">Mine</button>
       </div>
-      <div v-if="nextUp" class="next" data-testid="next-up">
+      <div v-if="!isTech && nextUp" class="next" data-testid="next-up">
         <NuxtLink :to="`/jobs/${nextUp.id}`" class="next-main">
           <span class="next-k">Next up<template v-if="nextUp.status === 'in_progress'"> · In progress</template></span>
           <strong class="next-name">{{ customerName(nextUp) }}</strong>
@@ -140,7 +165,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
           <a v-if="callUrl(nextUp.customer?.phone || '')" :href="callUrl(nextUp.customer?.phone || '')" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
         </div>
       </div>
-      <div v-if="allDone" class="done" data-testid="all-done" role="status">
+      <div v-if="!isTech && allDone" class="done" data-testid="all-done" role="status">
         <UIcon name="i-lucide-circle-check-big" class="size-6" />
         <span class="grow"><strong>All done for today</strong><span class="done-sub">Nice work. Every job on your list is finished.</span></span>
       </div>
@@ -170,11 +195,6 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
         <NuxtLink to="/quotes" class="sec-link">All quotes ›</NuxtLink>
       </div>
       <div class="tiles">
-        <NuxtLink to="/quotes?status=sent" class="tile">
-          <span class="t-ico info"><UIcon name="i-lucide-send" class="size-5" /></span>
-          <span class="t-n tabular">{{ confirmed ? stats.waiting : '…' }}</span>
-          <span class="t-l">Waiting on customer</span>
-        </NuxtLink>
         <NuxtLink to="/jobs" class="tile">
           <span class="t-ico good"><UIcon name="i-lucide-banknote" class="size-5" /></span>
           <span class="t-n tabular" data-testid="paid-this-month">{{ confirmed ? money(stats.paid.total) : '…' }}</span>
@@ -200,17 +220,29 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 
 .hero { margin: 4px 4px 16px; }
 .hero-k { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-3); }
+/* 56px / 700 is the hero step in DESIGN-SYSTEM 4.3. Three tabular digits fit in the 375px page. */
 .hero-n {
-  margin: 2px 0 0; font-size: clamp(48px, 12vw, 72px); line-height: 0.95; font-weight: 800;
-  letter-spacing: -.04em; color: var(--ink);
+  margin: 2px 0 0; font-size: 56px; line-height: 1; font-weight: 700;
+  letter-spacing: -.03em; color: var(--ink); max-width: 100%;
 }
+.hero-word { font-size: 40px; letter-spacing: -.03em; }
+.hero.compact .hero-n { font-size: 34px; }
 .hero-d { margin: 6px 0 0; color: var(--ink-2); font-weight: 500; }
+.hero-skel {
+  display: block; width: 88px; height: 56px; margin-top: 6px; border-radius: var(--qm-radius-md);
+  background: var(--navy-soft);
+}
+.hero.compact .hero-skel { width: 72px; height: 34px; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-skel { animation: hero-pulse 1.2s ease-in-out infinite; }
+}
+@keyframes hero-pulse { 50% { opacity: .45; } }
 
 .quick { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 18px; }
 .qact {
   flex: 1 1 72px; max-width: 96px; min-width: 72px; min-height: 48px;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
-  color: var(--ink-2); font-size: 12px; font-weight: 600; line-height: 1.2; text-align: center;
+  color: var(--ink-2); font-size: 14px; font-weight: 600; line-height: 1.2; text-align: center;
   -webkit-tap-highlight-color: transparent;
 }
 .qball {
@@ -237,12 +269,14 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 .acard-copy strong { font-size: var(--qm-text-lg); }
 .acard-d { color: var(--ink-2); font-size: var(--qm-text-sm); font-weight: 500; }
 .acard-btn {
-  min-height: 48px; min-width: 48px; padding: 0 18px; border-radius: var(--qm-radius-lg);
+  min-height: 48px; min-width: 48px; padding: 0 18px; border-radius: var(--qm-radius-md);
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--ui-primary); color: var(--ui-bg); font-weight: 700;
   transition: filter .12s, transform .12s; -webkit-tap-highlight-color: transparent;
 }
+.acard-btn.alt { background: var(--navy-soft); color: var(--ui-primary); }
 .acard-btn:active { filter: brightness(.82); transform: scale(.97); }
+.acard-btn.alt:active { filter: brightness(.9); }
 .acard-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 @media (min-width: 768px) {
   .acard { flex-direction: row; align-items: center; }
@@ -268,7 +302,7 @@ section { margin-bottom: 22px; }
 .next-when { font-weight: 600; color: var(--ink-2); }
 .next-addr { color: var(--ink-3); }
 .next-acts { display: flex; gap: 10px; padding: 0 16px 14px; }
-.next-btn { flex: 1; min-width: 0; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--qm-radius-lg); font-weight: 700; text-align: center; background: var(--ui-primary); color: var(--ui-bg); transition: filter .12s, transform .12s; -webkit-tap-highlight-color: transparent; }
+.next-btn { flex: 1; min-width: 0; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--qm-radius-md); font-weight: 700; text-align: center; background: var(--ui-primary); color: var(--ui-bg); transition: filter .12s, transform .12s; -webkit-tap-highlight-color: transparent; }
 .next-btn:active { filter: brightness(.82); transform: scale(.97); }
 .next-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 .next-btn.alt { background: var(--navy-soft); color: var(--ui-primary); }
@@ -285,7 +319,7 @@ section { margin-bottom: 22px; }
 .none .grow { flex: 1; min-width: 0; }
 .none-link { color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 48px; display: inline-flex; align-items: center; }
 
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 @media (max-width: 560px) { .tiles { grid-template-columns: 1fr; } }
 .tile {
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;

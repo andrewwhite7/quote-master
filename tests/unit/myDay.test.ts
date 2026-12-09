@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isIOS, navigateUrl, nextUpJob, todaysJobsFor } from '../../app/utils/myDay'
+import { todayHero } from '../../app/utils/todayHome'
 import type { Job } from '../../app/utils/types'
 
 const TODAY = '2026-12-09'
@@ -15,22 +16,24 @@ describe('todaysJobsFor', () => {
     job({ id: 'cancelled', assigneeId: 'me', status: 'cancelled' }),
     job({ id: 'tomorrow', assigneeId: 'me', scheduledDate: '2026-12-10' }),
   ]
-  it('tech mode shows own jobs by id, in window order, and not unassigned unless asked', () => {
+  it('tech mode shows only own jobs by id, in window order', () => {
     expect(todaysJobsFor(jobs, TODAY, { mineOnly: true, userId: 'me' }).map((j) => j.id)).toEqual(['early', 'late'])
   })
-  it('tech mode keeps own and unassigned jobs, never someone else’s, never by name', () => {
-    const extra = job({ id: 'named-other', assigneeId: 'you', assigneeName: 'Me' })
-    expect(todaysJobsFor([...jobs, extra], TODAY, { mineOnly: true, userId: 'me', includeUnassigned: true }).map((j) => j.id)).toEqual(['early', 'none', 'named', 'late'])
+  it('a tech’s Today, Next up, and day count leave out jobs with no assignee', () => {
+    const list = todaysJobsFor(jobs, TODAY, { mineOnly: true, userId: 'me' })
+    expect(list.every((j) => j.assigneeId === 'me')).toBe(true)
+    expect(list.some((j) => j.id === 'none' || j.id === 'named')).toBe(false)
+    expect(nextUpJob(list)?.id).toBe('early')
+    expect(todayHero({ revenue: false, waiting: 0, jobsToday: list.length, nextWindow: nextUpJob(list)?.arrivalWindow }).value).toBe(2)
   })
-  it('shows nothing in mine mode without a user id, even for the dispatch pool', () => {
+  it('shows nothing in mine mode without a user id', () => {
     expect(todaysJobsFor(jobs, TODAY, { mineOnly: true })).toEqual([])
-    expect(todaysJobsFor(jobs, TODAY, { mineOnly: true, includeUnassigned: true })).toEqual([])
   })
   it('mine mode with an empty user id never matches unassigned jobs', () => {
     const unassigned = [job({ id: 'a', assigneeId: '' }), job({ id: 'b', assigneeId: undefined as unknown as string })]
     expect(todaysJobsFor(unassigned, TODAY, { mineOnly: true, userId: '' })).toEqual([])
     expect(todaysJobsFor(unassigned, TODAY, { mineOnly: true, userId: undefined })).toEqual([])
-    expect(todaysJobsFor(unassigned, TODAY, { mineOnly: true, userId: 'me', includeUnassigned: true }).map((j) => j.id)).toEqual(['a', 'b'])
+    expect(todaysJobsFor(unassigned, TODAY, { mineOnly: true, userId: 'me' })).toEqual([])
   })
   it('does not throw on a missing list, a null job, or a job with no window', () => {
     expect(todaysJobsFor(null, TODAY, { mineOnly: false })).toEqual([])

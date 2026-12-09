@@ -610,7 +610,7 @@ function saveCustomerOf(s: State, q: Quote, update = true): SavedCustomer | unde
  * Quotes already pointing at a customer are left alone (that customer may
  * simply not have synced to this device yet).
  */
-function linkUnsavedCustomers(s: State) {
+export function linkUnsavedCustomers(s: State) {
   for (const q of s.quotes) {
     // A stored quote can be incomplete (no customer object). Skip it.
     if (!q || q.id === openQuoteId) continue

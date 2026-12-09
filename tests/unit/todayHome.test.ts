@@ -8,28 +8,42 @@ describe('todayHero', () => {
       value: 3,
       label: 'Waiting on customer',
       detail: '4 jobs on today’s schedule',
+      showCount: true,
     })
+    expect(todayHero({ revenue: true, waiting: 128, jobsToday: 1 }).value).toBe(128)
     expect(todayHero({ revenue: true, waiting: 1, jobsToday: 1 }).detail).toBe('1 job on today’s schedule')
   })
   it('falls back to today’s jobs when nothing is waiting', () => {
     expect(todayHero({ revenue: true, waiting: 0, jobsToday: 2 })).toEqual({
       value: 2,
       label: 'Jobs today',
-      detail: 'Nothing waiting on a customer',
+      detail: 'Nothing waiting on a customer.',
+      showCount: true,
     })
+  })
+  it('uses warmer words when the day is empty, not a giant zero', () => {
+    expect(todayHero({ revenue: true, waiting: 0, jobsToday: 0 })).toEqual({
+      value: 0,
+      label: 'All clear',
+      detail: 'Nothing is waiting, and the day is open.',
+      showCount: false,
+    })
+    expect(todayHero({ revenue: false, waiting: 0, jobsToday: 0 })).toMatchObject({ label: 'All clear', showCount: false })
   })
   it('techs see their day’s count and the next window, never a price', () => {
     expect(todayHero({ revenue: false, waiting: 9, jobsToday: 2, nextWindow: '8–10 AM' })).toEqual({
       value: 2,
       label: 'Jobs today',
       detail: 'Next is 8–10 AM',
+      showCount: true,
     })
-    expect(todayHero({ revenue: false, waiting: 0, jobsToday: 0 }).detail).toBe('Nothing on your list today')
     expect(todayHero({ revenue: false, waiting: 0, jobsToday: 1, nextWindow: '  ' }).detail).toBe('Your list for today')
     expect(todayHero({ revenue: false, waiting: 0, jobsToday: 1, nextWindow: 4 }).detail).toBe('Your list for today')
   })
-  it('treats a bad count as zero', () => {
-    expect(todayHero({ revenue: true, waiting: Number.NaN, jobsToday: -3 }).value).toBe(0)
+  it('treats a bad count as an empty day', () => {
+    const hero = todayHero({ revenue: true, waiting: Number.NaN, jobsToday: -3 })
+    expect(hero.value).toBe(0)
+    expect(hero.showCount).toBe(false)
   })
 })
 

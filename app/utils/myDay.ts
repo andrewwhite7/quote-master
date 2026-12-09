@@ -17,12 +17,11 @@ function windowText(w: unknown): string {
 
 /**
  * Today's jobs, in arrival-window order. With `mineOnly`, only jobs assigned to
- * `userId` (matched by id, never by name). `includeUnassigned` also keeps the
- * dispatch pool (blank assignee id) — the tech rule, matching tech_job_rows.
- * Cancelled jobs are always left out. A missing list, or a record with no
- * arrival window, does not throw.
+ * `userId` (matched by id, never by name). Unassigned jobs stay out (#148):
+ * a blank assignee id is not "mine". Cancelled jobs are always left out. A
+ * missing list, or a record with no arrival window, does not throw.
  */
-export function todaysJobsFor(jobs: Job[] | null | undefined, today: string, opts: { mineOnly: boolean, userId?: string, includeUnassigned?: boolean }): Job[] {
+export function todaysJobsFor(jobs: Job[] | null | undefined, today: string, opts: { mineOnly: boolean, userId?: string }): Job[] {
   const list = Array.isArray(jobs) ? jobs : []
   return list
     .filter((j) => !!j && j.scheduledDate === today && j.status !== 'cancelled')
@@ -31,8 +30,7 @@ export function todaysJobsFor(jobs: Job[] | null | undefined, today: string, opt
       // No signed-in id: show nothing. An empty id must not match unassigned jobs.
       if (!opts.userId) return false
       const id = assigneeKey(j)
-      if (id && id === opts.userId) return true
-      return !!opts.includeUnassigned && !id
+      return !!id && id === opts.userId
     })
     .sort((a, b) => windowStart(windowText(a.arrivalWindow)) - windowStart(windowText(b.arrivalWindow)))
 }

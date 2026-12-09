@@ -276,11 +276,13 @@ Rendered as `UBadge` (subtle variant, leading icon). This also fixes the
   tabular-nums`) so totals line up.
 - Scale (px): 12 caption · 14 secondary · 16 body (never smaller for inputs, or
   iOS zooms) · 18 emphasized · 22 section title · 28 page title · 34 large
-  title (Today, totals).
+  title (Today, totals) · **56 hero number** (the one count on Today).
+- The hero number is tabular, 56px, weight 700. A three-digit count fits in
+  the 375px page (16px padding on each side) without wrapping or clipping.
 - Section headers in **Title Case**, not ALL CAPS (the current
   `CUSTOMER` / `JOB` / `OPTIONS` labels change).
-- Weights: 400 body, 500 labels, 600 titles, 700 only for totals and the large
-  title.
+- Weights: 400 body, 500 labels, 600 titles, 700 for totals, the large title,
+  and the hero number.
 
 ### 4.4 Space, shape, elevation, motion
 

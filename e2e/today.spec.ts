@@ -42,6 +42,7 @@ test('owner Today is a command center: hero, round actions, attention cards', as
 
   await page.goto('/')
   await expect(page.getByTestId('today-hero')).toContainText('Waiting on customer')
+  await expect(page.getByTestId('today-hero-value')).toHaveText(/^\d+$/)
   const hero = Number(await page.getByTestId('today-hero-value').innerText())
   expect(hero).toBeGreaterThanOrEqual(1)
   await expect(page.getByTestId('attention-follow-up')).toContainText('Follow up')
@@ -73,7 +74,7 @@ test('owner Today is a command center: hero, round actions, attention cards', as
   await expect(page).toHaveURL(/\/jobs/)
 })
 
-test('tech My Day still shows only own and unassigned jobs, with Next up', async ({ page, browser, team }, info) => {
+test('tech My Day shows only that tech’s jobs, with Next up above the headline', async ({ page, browser, team }, info) => {
   const tech = await createUser(team, 'tech', `today-tech-${info.workerIndex}-${rand()}`)
   const other = await createUser(team, 'tech', `today-other-${info.workerIndex}-${rand()}`)
   const today = day(new Date())
@@ -110,20 +111,25 @@ test('tech My Day still shows only own and unassigned jobs, with Next up', async
   await signIn(tp, tech.email)
   await tp.goto('/')
   await expect(tp.locator('.today-page')).toContainText(own, { timeout: 20_000 })
-  await expect(tp.locator('.today-page')).toContainText(open)
+  await expect(tp.locator('.today-page')).not.toContainText(open)
   await expect(tp.locator('.today-page')).not.toContainText(theirs)
   const next = tp.getByTestId('next-up')
-  await expect(next).toContainText(open)
+  await expect(next).toContainText(own)
+  await expect(next).not.toContainText(open)
   await expect(next.getByRole('link', { name: 'Navigate' })).toHaveAttribute('href', /maps/)
   await expect(next.getByRole('link', { name: 'Call' })).toHaveAttribute('href', /^tel:/)
-  await expect(tp.getByTestId('today-hero')).toContainText('Jobs today')
+  await expect(tp.getByTestId('today-hero-value')).toHaveText('1')
   await expect(tp.getByTestId('quick-quote')).toBeVisible()
   await expect(tp.getByTestId('quick-job')).toBeVisible()
   await expect(tp.getByTestId('quick-payment')).toHaveCount(0)
   await expect(tp.getByTestId('quick-pricebook')).toHaveCount(0)
   await expect(tp.getByTestId('attention-cards')).toHaveCount(0)
   await expect(tp.getByRole('group', { name: 'Which jobs' })).toHaveCount(0)
-  await tp.setViewportSize({ width: 375, height: 900 })
+  await tp.setViewportSize({ width: 375, height: 667 })
+  const nextBox = (await next.boundingBox())!
+  const heroBox = (await tp.getByTestId('today-hero').boundingBox())!
+  expect(nextBox.y).toBeLessThan(heroBox.y)
+  expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(667)
   await fits(tp)
   await tapTargets(tp)
   await ctx.close()
