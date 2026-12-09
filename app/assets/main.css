@@ -74,13 +74,21 @@ body {
 /* Collapsed desktop sidebar: the menu button is fixed at the top left, so a
    sticky top bar must sit below it instead of sliding underneath. */
 @media (min-width: 1024px) {
-  html[data-sidebar="collapsed"] .topbar { top: calc(var(--safe-top) + var(--update-h, 0px) + 56px); }
-  /* The menu button stays at the top left, so the page starts below it and
-     the sidebar itself is taken out of view. Width comes from --sidebar-w. */
+  /* The update banner is in normal flow above the shell, so .main does not
+     add --update-h (that would leave a second gap). The collapsed menu button
+     is fixed and does not reserve a band. Nav links are hidden; the button stays. */
   html[data-sidebar="collapsed"] .sidebar {
-    visibility: hidden; border-width: 0; padding: 0; pointer-events: none;
+    width: 0; padding: 0; border-width: 0; overflow: visible; pointer-events: none;
   }
-  html[data-sidebar="collapsed"] .main { padding-top: calc(var(--safe-top) + var(--update-h, 0px) + 56px); }
+  html[data-sidebar="collapsed"] .sb-nav,
+  html[data-sidebar="collapsed"] .sb-foot,
+  html[data-sidebar="collapsed"] .sb-mark,
+  html[data-sidebar="collapsed"] .sb-name { visibility: hidden; }
+  html[data-sidebar="collapsed"] .sb-toggle {
+    position: fixed; z-index: 26; pointer-events: auto;
+    top: calc(var(--safe-top) + var(--update-h, 0px) + 8px); left: 12px;
+  }
+  html[data-sidebar="collapsed"] .topbar { padding-left: 60px; }
   html.sidebar-ready .main,
   html.sidebar-ready .sidebar { transition: margin-left .18s ease, width .18s ease; }
   html.sidebar-ready .money-bar { transition: left .18s ease; }

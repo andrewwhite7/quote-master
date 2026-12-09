@@ -9,6 +9,7 @@ import { navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
 import { callUrl } from '~/utils/phone'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
+import { homeLabel } from '~/utils/homeLabel'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 
 const { state, confirmed } = useStore()
@@ -32,10 +33,10 @@ const today = dayKey()
 // My Day (#148): techs see only jobs assigned to them, matched by user id,
 // never by name. Unassigned jobs stay off this screen. Owners and admins see
 // everyone by default and can switch to "Mine".
-const isTech = computed(() => session.member?.role === 'tech')
 // Techs work their own list, so the title is My Day. Owners and admins keep
-// Today even when they switch the schedule to Mine.
-const pageTitle = computed(() => isTech.value ? 'My Day' : 'Today')
+// Today even when they switch the schedule to Mine. Same helper as the nav.
+const pageTitle = computed(() => homeLabel(session.member?.role))
+const isTech = computed(() => pageTitle.value === 'My Day')
 // The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
 const showMine = ref(route.query.mine === '1')
 watch(showMine, (on) => router.replace({ query: { ...route.query, mine: on ? '1' : undefined } }))
@@ -116,15 +117,19 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
       <span class="grow"><strong>All done for today</strong><span class="done-sub">Nice work. Every job on your list is finished.</span></span>
     </div>
 
-    <section class="hero" :class="{ compact: isTech }" data-testid="today-hero" aria-labelledby="hero-label" :aria-busy="!confirmed">
+    <section
+      class="hero" :class="{ compact: isTech }" data-testid="today-hero" :aria-busy="!confirmed"
+      :aria-labelledby="confirmed && hero.showCount ? 'hero-label' : undefined"
+      :aria-label="confirmed && hero.showCount ? undefined : (confirmed ? hero.label : 'Checking what’s saved on this device')"
+    >
       <template v-if="confirmed">
-        <p id="hero-label" class="hero-k">{{ hero.showCount ? hero.label : pageTitle }}</p>
+        <!-- The h1 already names the screen. The empty day shows All clear, not the title again. -->
+        <p v-if="hero.showCount" id="hero-label" class="hero-k">{{ hero.label }}</p>
         <p v-if="hero.showCount" class="hero-n tabular" data-testid="today-hero-value">{{ hero.value }}</p>
         <p v-else class="hero-n hero-word" data-testid="today-hero-value">{{ hero.label }}</p>
         <p class="hero-d">{{ hero.detail }}</p>
       </template>
       <template v-else>
-        <p id="hero-label" class="hero-k">{{ pageTitle }}</p>
         <span class="hero-skel" data-testid="today-hero-pending" aria-hidden="true"></span>
         <p class="hero-d">Checking what’s saved on this device</p>
       </template>
@@ -147,7 +152,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
       </article>
     </section>
 
-    <section aria-labelledby="sched-h">
+    <section class="block-stack" aria-labelledby="sched-h">
       <div class="sec-head">
         <h2 id="sched-h">Schedule <span class="count">{{ todaysJobs.length }}</span></h2>
         <NuxtLink to="/jobs" class="sec-link">All jobs ›</NuxtLink>
@@ -192,7 +197,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
       </div>
     </section>
 
-    <section v-if="can.revenue" aria-labelledby="money-h">
+    <section v-if="can.revenue" class="block-stack" aria-labelledby="money-h">
       <div class="sec-head">
         <h2 id="money-h">This month</h2>
         <NuxtLink to="/quotes" class="sec-link">All quotes ›</NuxtLink>
@@ -269,12 +274,13 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
    spilled past the screen. */
 .cards { display: grid; gap: 10px; margin-bottom: 18px; min-width: 0; max-width: 100%; container-type: inline-size; }
 .acard {
-  display: flex; flex-flow: column wrap; align-items: stretch; gap: 12px;
+  display: flex; flex-flow: column nowrap; align-items: stretch; gap: 12px;
   min-width: 0; max-width: 100%;
   padding: 14px 16px; border-radius: var(--qm-radius-lg);
   background: var(--color-surface); border: 1px solid var(--line);
 }
-.acard-copy { display: grid; gap: 2px; min-width: 0; flex: 1 1 12rem; }
+/* Basis is auto while stacked. 12rem is a width, and on a column it becomes a min-height. */
+.acard-copy { display: grid; gap: 2px; min-width: 0; flex: 0 1 auto; }
 .acard-copy strong, .acard-d { min-width: 0; overflow-wrap: anywhere; }
 .acard-copy strong { font-size: var(--qm-text-lg); }
 .acard-d { color: var(--ink-2); font-size: var(--qm-text-sm); font-weight: 500; }
@@ -289,20 +295,26 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
 .acard-btn.alt:active { filter: brightness(.9); }
 .acard-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 @container (min-width: 40rem) {
-  .acard { flex-direction: row; align-items: center; }
+  .acard { flex-direction: row; flex-wrap: wrap; align-items: center; }
   .acard-copy { flex: 1 1 12rem; }
   .acard-btn { flex: 0 1 auto; min-width: 140px; max-width: 100%; }
 }
 
-section { margin-bottom: 22px; }
-.sec-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 4px 8px; }
-.sec-head h2 { font-size: var(--qm-text-xl); font-weight: 700; display: flex; align-items: center; gap: 8px; }
+section { display: flex; flex-direction: column; align-items: stretch; min-width: 0; margin-bottom: 22px; }
+.sec-head {
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; min-width: 0; min-height: 48px; margin: 0 0 8px;
+}
+.sec-head h2 { min-width: 0; margin: 0; font-size: var(--qm-text-xl); font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .count { background: var(--navy-soft); color: var(--ui-primary); border-radius: var(--radius-full); padding: 1px 9px; font-size: var(--qm-text-sm); font-weight: 700; }
-.sec-link { color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 48px; display: inline-flex; align-items: center; }
+.sec-link { flex: 0 0 auto; white-space: nowrap; color: var(--blue); font-weight: 600; font-size: var(--text-body); min-height: 48px; display: inline-flex; align-items: center; }
 .sec-link.solo { margin: 0 4px; }
 
-.seg { display: flex; gap: 4px; padding: 3px; margin-bottom: 10px; border-radius: var(--qm-radius-lg); background: var(--navy-soft); }
-.seg button { flex: 1; min-height: 48px; border-radius: var(--qm-radius-lg); font-weight: 600; color: var(--ink-2); }
+.seg {
+  display: flex; flex-flow: row nowrap; align-items: stretch; width: 100%; min-width: 0; box-sizing: border-box;
+  gap: 4px; padding: 3px; margin-bottom: 10px; border-radius: var(--qm-radius-lg); background: var(--navy-soft);
+}
+.seg button { flex: 1 1 0; min-width: 0; height: 48px; min-height: 48px; margin: 0; border-radius: var(--qm-radius-lg); font-weight: 600; color: var(--ink-2); }
 .seg button.on { background: var(--color-surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 .next { margin-bottom: 12px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 2px solid var(--ui-primary); overflow: hidden; }
 .next-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 14px 16px 10px; }
@@ -325,9 +337,9 @@ section { margin-bottom: 22px; }
 
 .trail { display: grid; justify-items: end; gap: 4px; flex: 0 0 auto; }
 .amt { font-weight: 700; font-size: 15px; }
-.none { gap: 10px; color: var(--ink-3); }
+.none { flex-wrap: nowrap; align-items: center; width: 100%; gap: 10px; color: var(--ink-3); }
 .none .grow { flex: 1; min-width: 0; }
-.none-link { color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 48px; display: inline-flex; align-items: center; }
+.none-link { flex: 0 0 auto; color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 48px; display: inline-flex; align-items: center; }
 
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
 .list { min-width: 0; max-width: 100%; }

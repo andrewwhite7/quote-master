@@ -20,17 +20,30 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   await expect(show).toBeFocused()
   await expect(side).toBeHidden()
   await expect.poll(margin).toBe('0px')
-  // The update banner publishes --update-h. The collapsed page and the fixed
-  // menu button both include it, so the page starts below the button.
-  await page.evaluate(() => document.documentElement.style.setProperty('--update-h', '48px'))
-  const clearance = await page.evaluate(() => {
+  // The banner is in normal flow, so collapsed padding must not grow with
+  // --update-h. A real banner and the fixed button move together.
+  const slack = () => page.evaluate(() => {
     const pageTop = document.querySelector('.main .page')!.getBoundingClientRect().top
-    const toggle = document.querySelector('.sb-toggle')!.getBoundingClientRect()
-    return { pageTop, toggleTop: toggle.top, toggleBottom: toggle.bottom }
+    const toggle = document.querySelector('.sb-toggle')!.getBoundingClientRect().bottom
+    const pad = parseFloat(getComputedStyle(document.querySelector('.main')!).paddingTop)
+    return { gap: Math.round(pageTop - toggle), pad }
   })
-  expect(clearance.toggleTop).toBeGreaterThanOrEqual(48)
-  expect(clearance.pageTop).toBeGreaterThanOrEqual(clearance.toggleBottom - 1)
-  await page.evaluate(() => document.documentElement.style.removeProperty('--update-h'))
+  const plain = await slack()
+  expect(plain.pad).toBe(0)
+  await page.evaluate(() => {
+    const b = document.createElement('div')
+    b.id = 'e2e-banner'
+    b.style.cssText = 'height:48px'
+    document.querySelector('.shell')!.before(b)
+    document.documentElement.style.setProperty('--update-h', '48px')
+  })
+  const withBanner = await slack()
+  expect(withBanner.pad).toBe(0)
+  expect(Math.abs(withBanner.gap - plain.gap)).toBeLessThanOrEqual(1)
+  await page.evaluate(() => {
+    document.getElementById('e2e-banner')?.remove()
+    document.documentElement.style.removeProperty('--update-h')
+  })
   const closedTitle = (await page.locator('h1').first().boundingBox())!
   expect(closedTitle.x).toBeLessThan(openTitle.x - 80)
   expect(await page.evaluate(() => localStorage.getItem('sf-sidebar'))).toBe('collapsed')

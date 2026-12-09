@@ -6,6 +6,7 @@
 // phone / iPad-portrait stack (own top bar, back button, no tab bar). Other
 // detail screens (a quote…) still use no layout.
 import { navItems } from '~/utils/nav'
+import { homeLabel } from '~/utils/homeLabel'
 import { companyLabel, QA_SANDBOX_LABEL } from '~/utils/companyLabel'
 
 const route = useRoute()
@@ -13,8 +14,8 @@ const { can, session } = useSession()
 const { state } = useStore()
 
 // Same screen for every role. Techs see it as My Day in the tab bar and the sidebar.
-const homeLabel = computed(() => session.member?.role === 'tech' ? 'My Day' as const : 'Today' as const)
-const items = computed(() => navItems(can, homeLabel.value))
+const title = computed(() => homeLabel(session.member?.role))
+const items = computed(() => navItems(can, title.value))
 
 // Collapsed state is per device. The head script in nuxt.config sets
 // data-sidebar and --sidebar-w before first paint; this reads the same key
@@ -54,22 +55,22 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 
 <template>
   <div class="shell">
-    <button
-      type="button"
-      class="sb-toggle no-print"
-      :aria-expanded="!collapsed"
-      aria-controls="app-sidebar"
-      :aria-label="collapsed ? 'Show sidebar' : 'Hide sidebar'"
-      @click="toggleSidebar"
-    >
-      <UIcon name="i-lucide-panel-left" class="size-5" />
-    </button>
-    <aside id="app-sidebar" class="sidebar no-print" aria-label="Main menu" :inert="collapsed">
+    <aside id="app-sidebar" class="sidebar no-print" aria-label="Main menu">
       <div class="sb-head">
+        <button
+          type="button"
+          class="sb-toggle no-print"
+          :aria-expanded="!collapsed"
+          aria-controls="app-sidebar"
+          :aria-label="collapsed ? 'Show sidebar' : 'Hide sidebar'"
+          @click="toggleSidebar"
+        >
+          <UIcon :name="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'" class="size-5" />
+        </button>
         <span class="sb-mark" aria-hidden="true">{{ company.slice(0, 1).toUpperCase() || 'S' }}</span>
         <strong class="sb-name" :class="{ full: company === QA_SANDBOX_LABEL }">{{ company }}</strong>
       </div>
-      <nav class="sb-nav">
+      <nav class="sb-nav" :inert="collapsed">
         <NuxtLink
           v-for="i in items.filter((x) => x.side)" :key="i.to" :to="i.to"
           class="sb-item" :class="{ on: isOn(i) }" :aria-current="isOn(i) ? 'page' : undefined"
@@ -78,7 +79,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
           <span>{{ i.label }}</span>
         </NuxtLink>
       </nav>
-      <div class="sb-foot"><UIcon name="i-lucide-footprints" class="size-4" /> SquatchFlow</div>
+      <div class="sb-foot" :inert="collapsed"><UIcon name="i-lucide-footprints" class="size-4" /> SquatchFlow</div>
     </aside>
 
     <div class="main">
@@ -120,9 +121,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   .tabbar { display: none; }
   .shell { --tabbar: 0px; }
   .sb-toggle {
-    display: inline-flex; align-items: center; justify-content: center;
-    position: fixed; z-index: 26;
-    top: calc(var(--safe-top) + var(--update-h, 0px) + 8px); left: 12px;
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 44px;
     width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
     border: 1px solid var(--line); border-radius: var(--qm-radius-md);
     background: var(--color-surface); color: var(--ink-2);
@@ -132,7 +131,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   .sidebar {
     display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25;
     width: var(--sidebar-w, var(--sidebar-open-w)); overflow: hidden;
-    padding: calc(var(--safe-top) + var(--update-h, 0px) + 60px) 12px calc(var(--safe-bottom) + 16px);
+    padding: calc(var(--safe-top) + 16px) 12px calc(var(--safe-bottom) + 16px);
     background: var(--color-surface); border-right: 1px solid var(--line);
   }
   .main { margin-left: var(--sidebar-w, var(--sidebar-open-w)); min-width: 0; }
