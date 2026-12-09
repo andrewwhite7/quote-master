@@ -3,6 +3,14 @@
 // Nothing here starts a real charge.
 import type { Page } from '@playwright/test'
 import { test, expect, admin, createUser, stubCodeEmail, submitCode, type Team } from './fixtures'
+import { billingTableRequired, isMissingBillingTable, missingBillingTableMessage } from './billingTable'
+
+function skipUnlessBillingTable(error: { code?: string } | null | undefined) {
+  if (!error) return
+  if (!isMissingBillingTable(error)) throw error
+  if (billingTableRequired()) throw new Error(missingBillingTableMessage())
+  test.skip(true, 'company_billing is not on this database yet')
+}
 
 async function signInTo(page: Page, email: string, url: RegExp) {
   await stubCodeEmail(page)
@@ -16,15 +24,16 @@ async function signInTo(page: Page, email: string, url: RegExp) {
 }
 
 test('a covered company is not sent to the paywall', async ({ page }) => {
+  const probe = await admin.from('company_billing').select('org_id').limit(1)
+  skipUnlessBillingTable(probe.error)
+  if (probe.error) throw probe.error
   await page.goto('/')
   await expect(page).not.toHaveURL(/\/billing/)
   await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
   await page.goto('/settings')
   await expect(page).not.toHaveURL(/\/billing/)
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-  const covered = page.getByText('No payment is due.')
-  const unavailable = page.getByText('Billing status isn’t available right now.')
-  await expect(covered.or(unavailable)).toBeVisible()
+  await expect(page.getByText('No payment is due.')).toBeVisible()
 })
 
 test.describe('a company without a subscription', () => {
@@ -51,10 +60,7 @@ test.describe('a company without a subscription', () => {
         trial_end: null,
         past_due_since: null,
       }, { onConflict: 'org_id' })
-      if (billingErr) {
-        test.skip(/company_billing|schema cache|does not exist|PGRST|42P01/i.test(billingErr.message), 'company_billing is not on this database yet')
-        throw billingErr
-      }
+      if (billingErr) skipUnlessBillingTable(billingErr)
       const owner = await createUser(team, 'owner', 'bill-owner')
       const tech = await createUser(team, 'tech', 'bill-tech')
 

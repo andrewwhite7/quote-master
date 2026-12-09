@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { clearBillingCache } from '~/composables/useCompanyBilling'
 
 // Who is signed in and which company they work for.
 //
@@ -84,6 +85,7 @@ export function useSession() {
       // The auth user may already be gone (account deletion). Still drop the
       // local session so the app doesn't keep treating them as signed in.
       localStorage.removeItem(CACHE)
+      clearBillingCache()
       session.member = null
     }
   }

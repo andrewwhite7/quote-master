@@ -178,12 +178,15 @@ describe('billing copy', () => {
     expect(paywallTerms(null, null, row({ status: 'canceled', hadSubscription: true }))).toBe('Price is shown at checkout.')
     expect(billingStatusLabel(row({ status: 'trialing' }))).toBe('Free trial')
     expect(billingStatusLabel(row({ comped: true, status: 'canceled' }))).toBe('Active')
-    expect(graceEndsLabel(row({ status: 'past_due', pastDueSince: '2026-06-01T00:00:00.000Z' }), 'UTC')).toBe('Access continues until Jun 8, 2026')
+    expect(graceEndsLabel(row({ status: 'past_due', pastDueSince: '2026-06-01T00:00:00.000Z' }), 'UTC')).toBe('Access continues until Jun 4, 2026')
   })
 
-  it('round-trips the saved billing snapshot', () => {
+  it('round-trips the saved billing snapshot and forgets one older than the grace window', () => {
     const billing = row({ status: 'trialing', hadSubscription: true, trialEnd: '2026-06-15T00:00:00.000Z', stripeCustomerId: 'cus_1' })
-    expect(billingFromCache(serializeBilling(billing))).toEqual(billing)
+    const now = Date.parse('2026-06-10T00:00:00.000Z')
+    expect(billingFromCache(serializeBilling(billing, '2026-06-10T00:00:00.000Z'), now)).toEqual(billing)
+    expect(billingFromCache(serializeBilling(billing, '2026-06-06T00:00:00.000Z'), now)).toBeNull()
+    expect(billingFromCache(JSON.stringify(billing), now)).toBeNull()
     expect(billingFromCache('nope')).toBeNull()
     expect(billingFromCache(null)).toBeNull()
   })

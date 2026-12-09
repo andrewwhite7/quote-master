@@ -14,6 +14,7 @@
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { mkdirSync } from 'node:fs'
+import { billingTableRequired, isMissingBillingTable, missingBillingTableMessage } from './billingTable'
 
 export const admin: SupabaseClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -28,7 +29,10 @@ export const admin: SupabaseClient = createClient(process.env.SUPABASE_URL!, pro
 export async function coverCompany(orgId: string) {
   const { error } = await admin.from('company_billing').upsert({ org_id: orgId, comped: true }, { onConflict: 'org_id' })
   if (!error) return
-  if (/company_billing|schema cache|does not exist|PGRST|42P01/i.test(error.message)) return
+  if (isMissingBillingTable(error)) {
+    if (billingTableRequired()) throw new Error(missingBillingTableMessage())
+    return
+  }
   throw error
 }
 

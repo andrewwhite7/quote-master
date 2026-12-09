@@ -3,6 +3,7 @@
 // (set from E2E_QA_EMAIL in playwright.config.ts), so the account is made here
 // once and deleted when the run ends. The real /qa-login path is used.
 import { createClient } from '@supabase/supabase-js'
+import { billingTableRequired, isMissingBillingTable, missingBillingTableMessage } from './billingTable'
 
 export default async function globalSetup() {
   const email = process.env.E2E_QA_EMAIL!
@@ -18,7 +19,8 @@ export default async function globalSetup() {
     .insert({ name: `E2E QA Sandbox ${runId}`, qa_sandbox: true }).select('id').single()
   if (e1) throw e1
   const { error: billingErr } = await admin.from('company_billing').upsert({ org_id: org.id, comped: true }, { onConflict: 'org_id' })
-  if (billingErr && !/company_billing|schema cache|does not exist|PGRST|42P01/i.test(billingErr.message)) throw billingErr
+  if (billingErr && isMissingBillingTable(billingErr) && billingTableRequired()) throw new Error(missingBillingTableMessage())
+  if (billingErr && !isMissingBillingTable(billingErr)) throw billingErr
   const { data: u, error: e2 } = await admin.auth.admin.createUser({ email, email_confirm: true })
   if (e2) { await admin.from('organizations').delete().eq('id', org.id); throw e2 }
   const { error: e3 } = await admin.from('members').insert({ org_id: org.id, user_id: u.user.id, role: 'owner', email, active: true })

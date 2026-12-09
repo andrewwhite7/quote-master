@@ -23,7 +23,7 @@ create table public.company_billing (
   current_period_end      timestamptz,
   -- When status is trialing, the moment the free trial ends.
   trial_end               timestamptz,
-  -- Set when status becomes past_due. The app allows access for 7 days after
+  -- Set when status becomes past_due. The app allows access for 3 days after
   -- this instant, then locks the company. Cleared when the subscription is
   -- active, trialing, or ended.
   past_due_since          timestamptz,

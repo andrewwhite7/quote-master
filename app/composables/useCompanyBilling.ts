@@ -1,6 +1,7 @@
 import {
   billingCacheKey,
   billingFromCache,
+  clearBillingCacheStorage,
   emptyBilling,
   serializeBilling,
   type CompanyBilling,
@@ -9,6 +10,16 @@ import {
 // A successful read is reused for a few seconds so every tap doesn't refetch.
 // A failed read is not cached: the next navigation tries again.
 let memory: { orgId: string, at: number, row: CompanyBilling | null } | null = null
+
+export function resetBillingMemory() {
+  memory = null
+}
+
+export function clearBillingCache() {
+  resetBillingMemory()
+  if (typeof localStorage === 'undefined') return
+  clearBillingCacheStorage(localStorage)
+}
 const FRESH_MS = 30_000
 
 type BillingRead = { ok: true, row: CompanyBilling | null } | { ok: false }

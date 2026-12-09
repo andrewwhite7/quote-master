@@ -2,8 +2,12 @@
 // Pure: no network, no secrets. The route middleware, Settings, and the
 // paywall all use this so they can't drift apart.
 
-/** Access continues this long after a subscription first becomes past_due. */
-export const BILLING_GRACE_MS = 7 * 24 * 60 * 60 * 1000
+/**
+ * How long a past_due company keeps access, and how long an offline billing
+ * snapshot is trusted. Change this one number if the grace period changes.
+ */
+export const BILLING_GRACE_DAYS = 3
+export const BILLING_GRACE_MS = BILLING_GRACE_DAYS * 24 * 60 * 60 * 1000
 
 /** First subscription trial when STRIPE_TRIAL_DAYS is unset. */
 export const DEFAULT_TRIAL_DAYS = 14
@@ -236,18 +240,22 @@ export function billingCacheKey(orgId: string): string {
   return CACHE_PREFIX + orgId
 }
 
-export function serializeBilling(row: CompanyBilling): string {
-  return JSON.stringify(row)
+export function serializeBilling(row: CompanyBilling, savedAt = new Date().toISOString()): string {
+  return JSON.stringify({ savedAt, row })
 }
 
-export function billingFromCache(raw: string | null): CompanyBilling | null {
+/** A snapshot with no time, or older than the grace window, is unknown. It does not count as access. */
+export function billingFromCache(raw: string | null, now = Date.now()): CompanyBilling | null {
   if (!raw) return null
   try {
-    const v = JSON.parse(raw) as Partial<CompanyBilling>
-    if (!v || typeof v.comped !== 'boolean') return null
+    const parsed = JSON.parse(raw) as { savedAt?: unknown, row?: Partial<CompanyBilling> }
+    if (typeof parsed?.savedAt !== 'string' || !parsed.row || typeof parsed.row.comped !== 'boolean') return null
+    const saved = Date.parse(parsed.savedAt)
+    if (Number.isNaN(saved) || now - saved > BILLING_GRACE_MS) return null
+    const v = parsed.row
+    if (typeof v.comped !== 'boolean') return null
     return {
       ...emptyBilling(),
-      ...v,
       comped: v.comped,
       hadSubscription: v.hadSubscription === true,
       stripeCustomerId: v.stripeCustomerId ?? null,
@@ -261,4 +269,13 @@ export function billingFromCache(raw: string | null): CompanyBilling | null {
   } catch {
     return null
   }
+}
+
+export function clearBillingCacheStorage(storage: { length: number, key(index: number): string | null, removeItem(key: string): void }) {
+  const drop: string[] = []
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i)
+    if (key?.startsWith(CACHE_PREFIX)) drop.push(key)
+  }
+  for (const key of drop) storage.removeItem(key)
 }
