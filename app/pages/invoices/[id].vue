@@ -38,6 +38,14 @@ const payments = computed(() => inv.value ? paymentsOf(inv.value) : [])
 const paid = computed(() => inv.value ? paidTotal(inv.value) : 0)
 const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
+// The money bar only exists on an unpaid invoice; reserve room for it only then.
+const hasBar = computed(() => !!inv.value && inv.value.status !== 'paid')
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))'
+// While a deposit is outstanding the bar asks for the deposit, not the whole balance.
+const barAmount = computed(() => {
+  const n = depDue.value > 0 ? depDue.value : balance.value
+  return n ? money(n) : undefined
+})
 const paidBy = computed(() => [...new Set(payments.value.map((p) => methodLabel(p.method)))].join(' + '))
 const afterDeposit = computed(() => inv.value?.deposit && depDue.value > 0 ? Math.max(0, balance.value - depDue.value) : balance.value)
 const recordedBy = computed(() => {
@@ -179,7 +187,7 @@ function pay() {
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" style="padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))">
+    <div class="page" :style="hasBar ? barPad : undefined">
       <div class="card head">
         <div class="row">
           <StatusBadge :status="INVOICE_STATUS[inv.status]" size="lg" data-testid="invoice-status" />
@@ -259,7 +267,7 @@ function pay() {
       <p v-if="can.manage" class="muted" style="font-size:13px;margin:6px 4px 0;text-align:center">For mistakes and tests. The job goes back to Completed.</p>
     </div>
 
-    <MoneyBar v-if="inv && inv.status !== 'paid'" label="Record payment" :amount="balance ? money(balance) : undefined" @click="paying = true" />
+    <MoneyBar v-if="hasBar" label="Record payment" :caption="depDue > 0 ? 'Deposit due' : undefined" :amount="barAmount" @click="paying = true" />
 
     <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
       <div class="sheet" role="alertdialog" aria-labelledby="del-h">
