@@ -72,7 +72,7 @@ body {
 .large-title { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.025em; margin: 8px 4px 14px; }
 /* Room under the content for the tab bar: its measured height (useBarHeight),
    or an estimate until it's measured. Nothing ends up hidden behind it. */
-.page { max-width: 1000px; margin: 0 auto; padding: var(--space-3) var(--space-4) calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--space-8) + var(--syncchip-h, 0px)); }
+.page { max-width: 1000px; margin: 0 auto; padding: var(--space-3) var(--space-4) calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px)); }
 
 /* Buttons: 44px minimum touch target (Apple HIG) */
 .btn {
