@@ -50,7 +50,8 @@ function tap() {
   const s = currentSync()
   if (!s) return
   // A sync problem can be retried right here; offline and a slow upload go
-  // to the Settings sync row, which spells out what will upload.
+  // to the Settings sync row, which spells out what will upload. A refused
+  // chip also goes to Settings, not run(): retrying would be refused again.
   if (s.status.state === 'error') void s.run()
   else void router.push('/settings')
 }

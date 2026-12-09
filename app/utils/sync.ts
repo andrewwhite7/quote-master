@@ -1485,6 +1485,9 @@ export class Sync {
     this.bases.delete(`jobs:${id}`)
     this.remember('jobs')
     this.rollbackJobWarranty(id)
+    // The job is gone from this device, so a refusal mark on its warranty
+    // would hold the chip up with nothing the tech can do.
+    delete this.meta.refusedWarranties?.[warrantyIdForJob(id)]
     if (!this.toldJobRefusal.has(id)) {
       this.toldJobRefusal.add(id)
       this.notice("Job reassigned. Your offline changes weren't saved.")
@@ -1494,25 +1497,41 @@ export class Sync {
   /** Set pending, and how many of those the server refused (#196). */
   private refreshPending() {
     this.status.pending = this.countDirty()
+    this.pruneRefused()
     this.status.refused = this.countRefused()
   }
 
   /**
    * Refused changes the device is holding back. A refused new record was
    * dropped from the list (not in `pending`), but the tech still needs to
-   * know. A refused existing record counts while it is still dirty.
+   * know, while its job is still on this device. A refused existing record
+   * counts while it is still dirty. No side effects: stale marks are pruned
+   * in pruneRefused.
    */
   private countRefused() {
-    let n = this.refusedWarrantyIds().size
-    const held = this.meta.heldWarranties
-    if (held) {
-      for (const id of Object.keys(held)) {
-        const w = this.s.warranties.find((x) => x.id === id)
-        if (w && this.isDirty('warranties', w)) n++
-        else delete held[id]
-      }
+    let n = 0
+    for (const [id, mark] of Object.entries(this.meta.refusedWarranties ?? {})) {
+      const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+      if (job && job.updatedAt === mark.jobUpdatedAt) n++
+    }
+    for (const id of Object.keys(this.meta.heldWarranties ?? {})) {
+      const w = this.s.warranties.find((x) => x.id === id)
+      if (w && this.isDirty('warranties', w)) n++
     }
     return n
+  }
+
+  /** Drop marks for changed jobs, and held ids that are no longer dirty. */
+  private pruneRefused() {
+    this.refusedWarrantyIds()
+    const held = this.meta.heldWarranties
+    if (!held) return
+    let changed = false
+    for (const id of Object.keys(held)) {
+      const w = this.s.warranties.find((x) => x.id === id)
+      if (!(w && this.isDirty('warranties', w))) { delete held[id]; changed = true }
+    }
+    if (changed) this.saveMeta()
   }
 
   private countDirty() {

@@ -584,9 +584,10 @@ describe('warranty revisions in sync', () => {
       await sync.run()
       expect(state.warranties).toEqual([]) // dropped locally
       expect(sync.status.state).toBe('idle')
+      expect(sync.status.retrying).toBe(false)
       expect(sync.status.refused).toBeGreaterThan(0)
       expect(syncChipFor(sync.status)?.kind).toBe('refused')
-      // Still there on the next run, and after a reload.
+      // Still there on the next run.
       await sync.run()
       expect(sync.status.refused).toBeGreaterThan(0)
       // A later edit of the job lets a valid record be tried again: no longer refused.
@@ -615,9 +616,56 @@ describe('warranty revisions in sync', () => {
       state.warranties[0]!.claims[0]!.resolution = 'Covered — repaired at no charge'
       await sync.run()
       expect(sync.status.state).toBe('idle')
+      expect(sync.status.retrying).toBe(false)
       expect(sync.status.pending).toBeGreaterThan(0)
       expect(sync.status.refused).toBeGreaterThan(0)
       expect(syncChipFor(sync.status)?.kind).toBe('refused')
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a refused new warranty stops counting once its job is refused and removed (#196)', async () => {
+    const server = new FakeServer()
+    server.refuseInserts = true
+    const state = emptyState()
+    const job: Job = {
+      id: 'job-1', createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T16:00:00.000Z',
+      status: 'completed',
+      customer: { name: 'Test Person', phone: '', email: '', address: '1 Main St' },
+      serviceAddress: '1 Main St', description: '',
+      items: [{ id: 'li-springs', name: 'Springs', qty: 1, price: 0, warrantyMonths: 24 }],
+      scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+      completedAt: '2026-12-04T16:00:00.000Z',
+    }
+    state.jobs = [job]
+    state.warranties = ensureWarrantyRecord([], job, undefined, [], '2026-12-04T17:00:00.000Z').records
+    const client = server.client()
+    const rawRpc = (client as unknown as { rpc: (n: string, a?: Record<string, unknown>) => unknown }).rpc
+    let refuseJob = false
+    ;(client as unknown as { rpc: unknown }).rpc = (name: string, args?: Record<string, unknown>) => {
+      if (name === 'tech_upsert_job') {
+        const result = Promise.resolve(refuseJob
+          ? { data: [], error: { code: '42501', message: 'not assigned to this job' } }
+          : { data: [{ id: String(args?.p_id), rev: 1 }], error: null })
+        return Object.assign(result, { abortSignal: () => result })
+      }
+      return rawRpc(name, args)
+    }
+    vi.useFakeTimers()
+    try {
+      const sync = new Sync(client, 'org-1', false, state, 'test-meta-refused-chip-job-gone', () => {}, () => {}, () => true, () => {})
+      await sync.run()
+      expect(sync.status.refused).toBeGreaterThan(0)
+      // The office reassigns the job; the tech's next edit is refused and the job is removed.
+      refuseJob = true
+      state.jobs[0]!.updatedAt = '2026-12-05T00:00:00.000Z'
+      await sync.run()
+      expect(state.jobs).toEqual([])
+      expect(sync.status.state).toBe('idle')
+      expect(sync.status.refused ?? 0).toBe(0)
+      expect(syncChipFor(sync.status)?.kind).not.toBe('refused')
     } finally {
       vi.clearAllTimers()
       vi.useRealTimers()
