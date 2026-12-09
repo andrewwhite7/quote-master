@@ -112,3 +112,91 @@ test('in-person approval: signed copy is made and emailed after it uploads, and 
   // Opening the editor again doesn't email it a second time.
   await holds(async () => mailTo(cust).filter((m) => m.subject.startsWith('Your signed agreement')).length, 1, 500)
 })
+
+async function pdfBytes(orgId: string, quoteId: string) {
+  const { data, error } = await admin.storage.from('agreements').download(`${orgId}/${quoteId}.pdf`)
+  if (error || !data) throw error ?? new Error('no pdf')
+  return Buffer.from(await data.arrayBuffer())
+}
+
+/** True when the PDF content stream contains this exact string. */
+function pdfHas(buf: Buffer, text: string) {
+  if (buf.includes(text)) return true
+  const hex = Buffer.from(text, 'utf8').toString('hex')
+  return buf.toString('latin1').toLowerCase().includes(hex)
+}
+
+async function ownerToken(email: string) {
+  const { data: authLink, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
+  if (error) throw error
+  const { createClient } = await import('@supabase/supabase-js')
+  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } })
+  const verified = await client.auth.verifyOtp({ token_hash: authLink.properties.hashed_token, type: 'magiclink' })
+  if (verified.error) throw verified.error
+  const token = (await client.auth.getSession()).data.session?.access_token
+  if (!token) throw new Error('no session')
+  return token
+}
+
+test('resend keeps the stored signed PDF, and a missing file is rebuilt from the approval snapshot', async ({ page, browser, request, team }, info) => {
+  test.setTimeout(60_000)
+  const cust = `cust-${rand()}@example.com`
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Freeze Signer')
+  await page.getByPlaceholder('jane@email.com').fill(cust)
+  const url = await sendLink(page)
+
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const customer = await customerPhone(browser, use)
+  await customer.goto(url)
+  await signAndApprove(customer)
+  await expect(customer.getByText('Approved by Freeze Signer')).toBeVisible()
+  await expect.poll(() => storedPdf(team.orgId, id), { timeout: 20_000 }).toBe('%PDF-')
+  // Stop this device from uploading the unedited quote back over the change.
+  await page.context().setOffline(true)
+  await customer.context().close()
+  const original = await pdfBytes(team.orgId, id)
+
+  const row = await dbQuote(team.orgId, id)
+  const optionId = row!.data.approval.optionId as string
+  const { data: link } = await admin.from('quote_links').select('snapshot').eq('org_id', team.orgId).eq('quote_id', id).single()
+  const signedOption = (link!.snapshot as { o: Array<{ id: string, name: string }> }).o.find((o) => o.id === optionId)
+  expect(signedOption?.name).toBeTruthy()
+  const token = await ownerToken(team.owner.email)
+  const data = structuredClone(row!.data)
+  for (const option of data.options ?? []) {
+    option.name = 'EDITEDAFTERSIGNING'
+    for (const item of option.items ?? []) item.name = 'EDITEDLINEAFTERSIGNING'
+  }
+  const { error: editError } = await admin.from('quotes').update({ data }).eq('org_id', team.orgId).eq('id', id)
+  if (editError) throw editError
+  expect((await dbQuote(team.orgId, id))!.data.options.find((o: { id: string }) => o.id === optionId).name).toBe('EDITEDAFTERSIGNING')
+
+  const resent = await request.post('/api/quotes/agreement', {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { orgId: team.orgId, quoteId: id, resend: true },
+  })
+  expect(resent.status()).toBe(200)
+  expect((await pdfBytes(team.orgId, id)).equals(original)).toBe(true)
+
+  const { error: removeError } = await admin.storage.from('agreements').remove([`${team.orgId}/${id}.pdf`])
+  if (removeError) throw removeError
+  const gone = await admin.storage.from('agreements').download(`${team.orgId}/${id}.pdf`)
+  expect(gone.data).toBeFalsy()
+  const rebuiltCall = await request.post('/api/quotes/agreement', {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { orgId: team.orgId, quoteId: id, resend: true },
+  })
+  expect(rebuiltCall.status()).toBe(200)
+  const rebuilt = await pdfBytes(team.orgId, id)
+  expect(pdfHas(rebuilt, signedOption!.name)).toBe(true)
+  expect(pdfHas(rebuilt, 'EDITEDAFTERSIGNING')).toBe(false)
+  expect(pdfHas(rebuilt, 'EDITEDLINEAFTERSIGNING')).toBe(false)
+
+  const again = await request.post('/api/quotes/agreement', {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { orgId: team.orgId, quoteId: id, resend: true },
+  })
+  expect(again.status()).toBe(200)
+  expect((await pdfBytes(team.orgId, id)).equals(rebuilt)).toBe(true)
+})
