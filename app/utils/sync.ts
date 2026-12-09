@@ -93,7 +93,7 @@ interface Meta {
    * New warranty ids the server refused (42501). Survives reload. Cleared
    * when that job is edited, or when a pull brings the row back.
    */
-  refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean }>
+  refusedWarranties?: Record<string, { jobUpdatedAt: string, noticed: boolean, gone?: boolean }>
   /**
    * Existing warranty ids the server refused (42501) that stayed local and
    * dirty. Counted as refused while still dirty. Cleared when an upload of
@@ -956,8 +956,16 @@ export class Sync {
       const i = list.findIndex((x) => x.id === row.id)
       const local = i >= 0 ? list[i] : undefined
       const dirty = !!local && !first && this.isDirty(table, local)
+      // A "gone" mark only clears when the office brings back a live row.
+      // A deleted row keeps or sets a permanent "gone" mark, so the backfill
+      // never rebuilds a warranty the office removed from its completed job.
       if (table === 'warranties') {
-        delete this.meta.refusedWarranties?.[row.id]
+        if (!row.deleted) delete this.meta.refusedWarranties?.[row.id]
+        else if (!this.meta.refusedWarranties?.[row.id]?.gone) {
+          const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === row.id)
+          if (job) (this.meta.refusedWarranties ??= {})[row.id] = { jobUpdatedAt: job.updatedAt ?? '', noticed: true, gone: true }
+          else delete this.meta.refusedWarranties?.[row.id]
+        }
         delete this.meta.heldWarranties?.[row.id]
       }
       if (row.deleted) {
@@ -1353,6 +1361,8 @@ export class Sync {
   private warrantyStillRefused(id: string): boolean {
     const mark = this.meta.refusedWarranties?.[id]
     if (!mark) return false
+    // The office removed it: a job edit does not make a rebuild valid.
+    if (mark.gone) return true
     const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
     if (job && job.updatedAt !== mark.jobUpdatedAt) {
       delete this.meta.refusedWarranties![id]
@@ -1370,27 +1380,64 @@ export class Sync {
       : 'A warranty change was not saved.')
   }
 
-  private rememberRefused(id: string, jobId: string) {
+  private rememberRefused(id: string, jobId: string, quiet = false, gone = false) {
     const job = this.s.jobs.find((j) => j.id === jobId) ?? this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
     const jobUpdatedAt = job?.updatedAt ?? ''
     const book = (this.meta.refusedWarranties ??= {})
     const prev = book[id]
-    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt) return
-    book[id] = { jobUpdatedAt, noticed: true }
+    // A gone mark is sticky: only a live office row (merge) clears it.
+    const keepGone = gone || !!prev?.gone
+    if (prev?.noticed && prev.jobUpdatedAt === jobUpdatedAt && !!prev.gone === keepGone) return
+    book[id] = keepGone ? { jobUpdatedAt, noticed: true, gone: true } : { jobUpdatedAt, noticed: true }
+    if (quiet) return
     this.notice('A warranty change was not saved. It will be tried again if that job is updated.')
   }
 
-  /** The office's row for one warranty, or nothing if the server has no row. */
-  private async pullOneWarranty(id: string): Promise<WarrantyRecord | undefined> {
-    const result = await this.db.from('warranties').select('*').eq('org_id', this.orgId).eq('id', id).abortSignal(this.limit())
-    if (!this.gate() || result.error) return undefined
+  /**
+   * The office's row for one warranty. 'gone' means the server answered and
+   * has no live row (missing or soft-deleted). 'failed' means we could not
+   * find out (offline, fetch error, or the run was stopped).
+   */
+  private async pullOneWarranty(id: string): Promise<WarrantyRecord | 'gone' | 'failed'> {
+    let result
+    try {
+      result = await this.db.from('warranties').select('*').eq('org_id', this.orgId).eq('id', id).abortSignal(this.limit())
+    } catch {
+      return 'failed'
+    }
+    if (!this.gate() || result.error) return 'failed'
     const row = ((result.data ?? []) as { id: string, deleted?: boolean, data?: WarrantyRecord, rev?: number }[])
       .find((r) => r.id === id && !r.deleted && r.data)
-    if (!row?.data) return undefined
+    if (!row?.data) return 'gone'
     if (row.rev != null) this.revs('warranties')[id] = row.rev
     const copy = { ...row.data, id } as WarrantyRecord
     this.bases.set(`warranties:${id}`, JSON.stringify(copy))
     return copy
+  }
+
+  /** The office removed this warranty: drop it here and never rebuild it. */
+  private dropGoneWarranty(id: string, local: WarrantyRecord) {
+    // The office removed this warranty. Drop the refused write and its base so
+    // it stops retrying. Remember the id (permanently) so the backfill does not
+    // rebuild it from the completed job and upload it again. Park the tech's
+    // claim notes and name them in the notice.
+    const list = this.s.warranties
+    const notes = (local.claims ?? []).map((c) => c.note).filter(Boolean)
+    try {
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
+      parked.push({ table: 'warranties', id, at: new Date().toISOString(), data: JSON.parse(JSON.stringify(local)) })
+      localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
+    } catch { /* storage full: the notice still names the notes */ }
+    const jobId = local.jobId ?? ''
+    const i = list.findIndex((w) => w.id === id)
+    if (i >= 0) list.splice(i, 1)
+    delete this.meta.synced.warranties[id]
+    this.forgetRev('warranties', id)
+    this.bases.delete(`warranties:${id}`)
+    this.rememberRefused(id, jobId, true, true)
+    this.notice('A warranty change was not saved because the warranty was removed in the office.'
+      + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''))
   }
 
   /**
@@ -1406,13 +1453,23 @@ export class Sync {
     if (!this.gate()) return
     const list = this.s.warranties
     const local = list.find((w) => w.id === id)
+    // A permanent gone mark means the office removed it: no one-row pull
+    // and no plain-mark path, whether or not we have a base for it.
+    if (local && this.meta.refusedWarranties?.[id]?.gone) {
+      this.dropGoneWarranty(id, local)
+      return
+    }
     const known = this.bases.has(`warranties:${id}`) || this.meta.synced.warranties[id] !== undefined
     if (known && local) {
       ;(this.meta.heldWarranties ??= {})[id] = true
       const pulled = await this.pullOneWarranty(id)
       if (!this.gate()) return
+      if (pulled === 'gone') {
+        this.dropGoneWarranty(id, local)
+        return
+      }
       // No fallback to a saved base: it can be days old.
-      const office = pulled
+      const office = pulled === 'failed' ? undefined : pulled
       if (office) {
         const have = new Set((office.claims ?? []).map((c) => c.id))
         const extra = (local.claims ?? [])
@@ -1512,9 +1569,13 @@ export class Sync {
     let n = 0
     for (const [id, mark] of Object.entries(this.meta.refusedWarranties ?? {})) {
       const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+      // A "gone" mark is permanent and needs nothing from the tech: the office
+      // removed that warranty, so it never holds the chip up.
+      if (mark.gone) continue
       if (job && job.updatedAt === mark.jobUpdatedAt) n++
     }
     for (const id of Object.keys(this.meta.heldWarranties ?? {})) {
+      if (this.meta.refusedWarranties?.[id]?.gone) continue
       const w = this.s.warranties.find((x) => x.id === id)
       if (w && this.isDirty('warranties', w)) n++
     }
