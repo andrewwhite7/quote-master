@@ -12,6 +12,7 @@ describe('callUrl', () => {
     expect(callUrl('555-0100')).toBe('tel:5550100')
     expect(callUrl('')).toBe('')
     expect(callUrl('call me')).toBe('')
+    expect(callUrl(undefined as unknown as string)).toBe('')
   })
 
   it('strips every extension form from the dialed digits', () => {

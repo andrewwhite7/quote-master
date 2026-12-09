@@ -119,3 +119,13 @@ describe('begin() failing for another reason (hardening)', () => {
     expect(store.storeFailed.value).toBe('')
   })
 })
+
+describe('linkUnsavedCustomers skips a missing quote', () => {
+  it('does not throw on a null entry and still links the quote after it', () => {
+    const quote = { id: 'q-real', status: 'sent', createdAt: '2020-01-01T00:00:00.000Z', customer: { name: 'Jordan Hale' } }
+    const s = { quotes: [null, quote], customers: [] } as unknown as Parameters<typeof store.linkUnsavedCustomers>[0]
+    expect(() => store.linkUnsavedCustomers(s)).not.toThrow()
+    expect(s.customers.some((c) => c.name === 'Jordan Hale')).toBe(true)
+    expect(quote.customerId).toBe('c_q-real')
+  })
+})
