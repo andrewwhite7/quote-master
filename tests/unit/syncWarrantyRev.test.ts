@@ -664,8 +664,10 @@ describe('warranty revisions in sync', () => {
       await sync.run()
       expect(state.jobs).toEqual([])
       expect(sync.status.state).toBe('idle')
-      expect(sync.status.refused ?? 0).toBe(0)
-      expect(syncChipFor(sync.status)?.kind).not.toBe('refused')
+      // The warranty's mark is dropped with its job. The refused job itself
+      // now counts (#204), once: the tech still needs to know it was refused.
+      expect(sync.status.refused).toBe(1)
+      expect(syncChipFor(sync.status)?.kind).toBe('refused')
     } finally {
       vi.clearAllTimers()
       vi.useRealTimers()
