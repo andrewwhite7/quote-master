@@ -198,3 +198,26 @@ test('people outside the company — never on it, or a removed tech — can’t 
   expect(after.data.note).toBe(before.data.note)
   expect(after.deleted).toBeFalsy()
 })
+
+// #204: the refusal the tech device saw on its first login. Runs against the
+// real database and its real policies (no mocked RLS): a tech cannot create or
+// update a job assigned to someone else, and the job is left unchanged.
+test('a tech cannot upsert a job assigned to someone else (42501) and the row is untouched', async ({ team }, info) => {
+  const tech = await createUser(team, 'tech', `tech-job-${info.workerIndex}-${rand()}`)
+  const other = await createUser(team, 'tech', `tech-other-${info.workerIndex}-${rand()}`)
+  const c = await techClientFor(tech.email)
+  const jobId = `refuse-${rand()}`
+  const data = { id: jobId, status: 'scheduled', assigneeId: other.id, items: [] }
+
+  // New job assigned to another tech.
+  const created = await c.rpc('tech_upsert_job', { p_org_id: team.orgId, p_id: jobId, p_data: data, p_rev: 0 })
+  expect(created.error?.code).toBe('42501')
+  expect((await admin.from('jobs').select('id').eq('org_id', team.orgId).eq('id', jobId)).data).toEqual([])
+
+  // Existing job the office gave to the other tech: tech may not rewrite it.
+  await admin.from('jobs').insert({ org_id: team.orgId, id: jobId, data, deleted: false })
+  const updated = await c.rpc('tech_upsert_job', { p_org_id: team.orgId, p_id: jobId, p_data: { ...data, status: 'completed' }, p_rev: 0 })
+  expect(updated.error?.code).toBe('42501')
+  const row = (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).single()).data!
+  expect(row.data.status).toBe('scheduled')
+})

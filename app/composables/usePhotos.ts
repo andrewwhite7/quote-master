@@ -8,7 +8,7 @@ import { computed, shallowRef } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
-import { deletePhoto, listPhotos, markRowReady, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue } from '~/utils/photoStore'
+import { deletePhoto, listPhotos, markRowReady, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue, withPhotoOwner } from '~/utils/photoStore'
 import { PHOTO_NOT_SAVED, enqueuePhotoWork } from '~/utils/photoDefer'
 import { bindWrites, deferInput, photoTick, writable } from '~/utils/writeGate'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
@@ -186,6 +186,18 @@ export function stopPhotoSync() {
   }
 }
 
+/**
+ * Resolves when the upload running now (if any) has finished, or after a short
+ * wait so a stalled network never blocks a sign-in. A user switch waits on this
+ * before moving the queue to the new owner (#204).
+ */
+export async function photoPumpSettled(maxMs = 3000) {
+  if (!pumping) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<void>((r) => { timer = setTimeout(r, maxMs) })
+  try { await Promise.race([pumping.catch(() => {}), timeout]) } finally { clearTimeout(timer) }
+}
+
 /** Failed uploads get another chance when signal comes back. */
 async function retryFailedOnline() {
   if (!active || !writable()) return
@@ -318,7 +330,7 @@ async function pump(): Promise<void> {
         const forget = async (storedPath?: string) => {
           if (!writable()) return
           try {
-            await deletePhoto(orgId, record.id)
+            await deletePhoto(orgId, record.id, record.owner)
           } catch {
             // Already gone.
           }
@@ -453,7 +465,7 @@ export function usePhotos() {
       const file = list[i]!
       if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list.slice(i), job))
       const id = uid()
-      const record: PhotoRecord = {
+      const record: PhotoRecord = withPhotoOwner<PhotoRecord>({
         key: `${orgId}/${id}`,
         orgId,
         id,
@@ -466,7 +478,7 @@ export function usePhotos() {
         createdAt: now,
         status: 'queued',
         blob: file,
-      }
+      })
       // Store the original File/Blob untouched, then show it immediately.
       await putPhoto(record)
       records.value = [record, ...records.value]

@@ -59,8 +59,8 @@ async function overflow(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(({ membership: m, quote: q }) => {
     localStorage.setItem('qm.membership', JSON.stringify(m))
-    localStorage.setItem(`qm.${m.orgId}.quotes`, JSON.stringify([q]))
-    localStorage.setItem(`qm.${m.orgId}.settings`, JSON.stringify({
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
       businessName: 'UI Company', validDays: 30, closedDays: [0], nextNumber: 1002, nextInvoiceNumber: 1001,
     }))
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
