@@ -38,13 +38,49 @@ function itemName(item: unknown): string {
 }
 
 /** Sum of qty × price already stored on the option. Missing lines add nothing. */
-export function recordedOptionTotal(option: { items?: unknown } | null | undefined): number {
+export function recordedOptionTotal(option: { items?: unknown, total?: unknown } | null | undefined): number {
   const items = Array.isArray(option?.items) ? option.items : []
   const lines = items.filter((i): i is { qty?: unknown, price?: unknown } => !!i && typeof i === 'object')
+  const hasPrice = lines.some((i) => typeof i.price === 'number' && Number.isFinite(i.price))
+  // Public quotes with the breakdown off keep the option total and drop line prices.
+  if (!hasPrice && typeof option?.total === 'number' && Number.isFinite(option.total)) return option.total
   return itemsTotal(lines.map((i) => ({
     qty: typeof i.qty === 'number' && Number.isFinite(i.qty) ? i.qty : 0,
     price: typeof i.price === 'number' && Number.isFinite(i.price) ? i.price : 0,
   })))
+}
+
+/** True when the customer page shows this extra's price. */
+export function showsAddonPrice(price: unknown): price is number {
+  return typeof price === 'number' && Number.isFinite(price)
+}
+
+/**
+ * Customer payload for a shared link. With the breakdown off, line prices
+ * are removed and each option keeps the total those prices added up to.
+ */
+export function publicCustomerQuote<T extends object>(quote: T): T {
+  const source = quote as T & { si?: unknown, o?: unknown }
+  if (source.si === true) return quote
+  const options = Array.isArray(source.o) ? source.o : []
+  return {
+    ...source,
+    o: options.map((opt) => {
+      if (!opt || typeof opt !== 'object') return opt
+      const option = opt as { items?: unknown, total?: unknown }
+      const total = recordedOptionTotal(option)
+      const items = Array.isArray(option.items) ? option.items : []
+      return {
+        ...option,
+        total,
+        items: items.map((item) => {
+          if (!item || typeof item !== 'object') return item
+          const { price: _price, ...rest } = item as { price?: unknown }
+          return rest
+        }),
+      }
+    }),
+  } as T
 }
 
 /** Benefit bullets. Feature lines win. With none, the stored line names (no prices). */
@@ -167,6 +203,11 @@ export function workLines(option: { items?: unknown } | null | undefined): WorkL
 export function customerLinePrices(option: { items?: unknown } | null | undefined, showItems: unknown): WorkLine[] {
   if (showItems !== true) return []
   return workLines(option)
+}
+
+/** One rule for the walkthrough and the overview: show the breakdown only when it has lines. */
+export function showsLineBreakdown(option: { items?: unknown } | null | undefined, showItems: unknown): boolean {
+  return customerLinePrices(option, showItems).length > 0
 }
 
 /** Deposit wording for the approval moment. Null when no deposit is on record. */

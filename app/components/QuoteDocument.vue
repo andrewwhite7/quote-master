@@ -15,7 +15,7 @@ import type { SharedQuote } from '~/utils/types'
 import { money } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
-import { approvalMoment, customerLinePrices, presentOptions, type DepositFact } from '~/utils/estimatePresent'
+import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, type DepositFact } from '~/utils/estimatePresent'
 
 export interface ApprovePayload {
   optionId: string
@@ -91,7 +91,7 @@ for (const a of addOns.value) addOnSel[a.id] = !!a.selected
 
 function addonPrice(id: string): number | null {
   const price = addOns.value.find((a) => a.id === id)?.price
-  return typeof price === 'number' && Number.isFinite(price) ? price : null
+  return showsAddonPrice(price) ? price : null
 }
 const selected = computed(() => presented.value.find((o) => o.id === selectedId.value))
 const addOnTotal = computed(() => addOns.value.reduce((s, a) => s + (addOnSel[a.id] ? (addonPrice(a.id) ?? 0) : 0), 0))
@@ -100,17 +100,32 @@ const openItems = reactive<Record<string, boolean>>({})
 function linePrices(id: string) {
   return customerLinePrices(q.value.o.find((o) => o.id === id), q.value.si)
 }
+/** Same breakdown rule on the walkthrough and the side-by-side view. */
+function showBreakdown(id: string) {
+  return showsLineBreakdown(q.value.o.find((o) => o.id === id), q.value.si)
+}
+const choosing = computed(() => !props.approved && !props.expired && !props.declined && !props.superseded)
 // The full-screen moment is for the approval that just happened, not a later visit.
 const momentOpen = ref(false)
 const momentTitle = ref<HTMLElement | null>(null)
 const approvedBanner = ref<HTMLElement | null>(null)
 let restoreFocus: HTMLElement | null = null
+function onMomentKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && momentOpen.value) {
+    e.preventDefault()
+    momentOpen.value = false
+  }
+}
 watch(momentOpen, (open) => {
   if (open) {
     const current = document.activeElement
     restoreFocus = current instanceof HTMLElement ? current : null
+    document.documentElement.style.overflow = 'hidden'
+    document.addEventListener('keydown', onMomentKey)
     nextTick(() => momentTitle.value?.focus())
   } else {
+    document.removeEventListener('keydown', onMomentKey)
+    document.documentElement.style.overflow = ''
     const back = restoreFocus
     restoreFocus = null
     nextTick(() => {
@@ -164,7 +179,11 @@ function onResize() {
   if (view.value === 'walk' && slides.value) slides.value.scrollLeft = slides.value.clientWidth * slide.value
 }
 onMounted(() => addEventListener('resize', onResize))
-onBeforeUnmount(() => removeEventListener('resize', onResize))
+onBeforeUnmount(() => {
+  removeEventListener('resize', onResize)
+  document.removeEventListener('keydown', onMomentKey)
+  document.documentElement.style.overflow = ''
+})
 function showAll() {
   view.value = 'all'
   window.scrollTo({ top: 0 })
@@ -214,6 +233,7 @@ function confirm() {
 
 <template>
   <div class="doc">
+  <div class="doc-main" :inert="momentOpen ? true : undefined">
     <header class="hero" :class="{ compact: view === 'walk' }">
       <div class="wrap top">
         <div class="brand">
@@ -275,7 +295,7 @@ function confirm() {
                 <span>{{ f }}</span>
               </li>
             </ul>
-            <div v-if="linePrices(o.id).length > 1" class="items">
+            <div v-if="showBreakdown(o.id)" class="items">
               <button type="button" class="items-toggle" @click="openItems[o.id] = !openItems[o.id]">
                 {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
               </button>
@@ -344,12 +364,22 @@ function confirm() {
         <button v-if="!approved && !expired && !declined && !superseded" class="btn ghost sm no-print" @click="walk">One at a time</button>
       </div>
 
-      <div class="options" data-testid="estimate-options" :class="[`n${Math.min(presented.length, 5)}`, { single: presented.length === 1 }]">
+      <div class="options" role="radiogroup" aria-label="Choose your option" data-testid="estimate-options" :class="[`n${Math.min(presented.length, 5)}`, { single: presented.length === 1 }]">
         <article
           v-for="o in presented" :key="o.id"
           class="opt" :class="{ sel: o.id === selectedId, rec: o.recommended, dim: approved && o.id !== approved.optionId }"
-          @click="choose(o.id)"
         >
+          <input
+            v-if="choosing"
+            class="opt-radio"
+            type="radio"
+            name="estimate-option"
+            :value="o.id"
+            :checked="o.id === selectedId"
+            :aria-label="`${o.name}, ${money(o.total)}`"
+            @change="choose(o.id)"
+            @keydown.enter.prevent="choose(o.id)"
+          >
           <div v-if="o.recommended && o.badge" class="ribbon">★ {{ o.badge }}</div>
           <span v-if="o.id === selectedId" class="chosen-check" aria-hidden="true"><UIcon name="i-lucide-check" class="size-5" /></span>
           <div v-if="o.tier" class="tier">{{ o.tier }}</div>
@@ -363,7 +393,7 @@ function confirm() {
               <span>{{ f }}</span>
             </li>
           </ul>
-          <div v-if="linePrices(o.id).length" class="items">
+          <div v-if="showBreakdown(o.id)" class="items">
             <button type="button" class="items-toggle" @click.stop="openItems[o.id] = !openItems[o.id]">
               {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
             </button>
@@ -459,17 +489,27 @@ function confirm() {
       </div>
     </div>
 
-    <div v-if="momentOpen && moment" class="moment" role="status" data-testid="approval-moment">
-      <svg class="moment-check" viewBox="0 0 72 72" aria-hidden="true">
-        <circle class="moment-ring" cx="36" cy="36" r="33" />
-        <path class="moment-mark" d="M22 37.5 31.5 47 50.5 26" />
-      </svg>
-      <h2 ref="momentTitle" tabindex="-1">{{ moment.title }}</h2>
-      <p class="moment-option">{{ moment.option }}</p>
-      <p class="moment-signed">{{ moment.signed }}</p>
-      <p v-if="moment.deposit" class="moment-deposit">{{ moment.deposit }}</p>
-      <p class="moment-next">{{ moment.next }}</p>
-      <button type="button" class="btn moment-done" @click="momentOpen = false">See your quote</button>
+    </div>
+    <div
+      v-if="momentOpen && moment"
+      class="moment"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="approval-title"
+      data-testid="approval-moment"
+    >
+      <div class="moment-inner">
+        <svg class="moment-check" viewBox="0 0 72 72" aria-hidden="true">
+          <circle class="moment-ring" cx="36" cy="36" r="33" />
+          <path class="moment-mark" d="M22 37.5 31.5 47 50.5 26" />
+        </svg>
+        <h2 id="approval-title" ref="momentTitle" tabindex="-1">{{ moment.title }}</h2>
+        <p class="moment-option">{{ moment.option }}</p>
+        <p class="moment-signed">{{ moment.signed }}</p>
+        <p v-if="moment.deposit" class="moment-deposit">{{ moment.deposit }}</p>
+        <p class="moment-next">{{ moment.next }}</p>
+        <button type="button" class="btn moment-done" @click="momentOpen = false">See your quote</button>
+      </div>
     </div>
   </div>
 </template>
@@ -638,6 +678,11 @@ function confirm() {
   .nav { min-width: 48px; min-height: 48px; padding: 0 12px; }
 }
 
+.opt-radio {
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0;
+  opacity: 0; cursor: pointer;
+}
+.opt:focus-within { outline: 3px solid var(--blue); outline-offset: 3px; }
 .opt {
   min-width: 0;
   position: relative; background: var(--color-surface); border-radius: var(--qm-radius-xl); padding: 26px 22px 20px;
@@ -677,7 +722,7 @@ function confirm() {
 .features svg { flex: 0 0 20px; color: var(--green); }
 .sel .features svg { color: var(--color-success-on-dark); }
 
-.items { margin-bottom: 12px; }
+.items { position: relative; z-index: 2; margin-bottom: 12px; }
 .items-toggle { background: none; border: 0; padding: 8px 0; min-height: 48px; color: var(--blue); font-weight: 600; font-size: var(--text-md); }
 .sel .items-toggle { color: var(--color-inverse-primary); }
 .items-toggle span { display: inline-block; transition: transform .2s; }
@@ -713,7 +758,7 @@ function confirm() {
 }
 .addon.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .addon input { position: absolute; opacity: 0; pointer-events: none; }
-.box { flex: 0 0 26px; height: 26px; border-radius: 8px; border: 2px solid #c4ccd8; color: transparent; display: grid; place-items: center; font-weight: 900; font-size: var(--text-body); transition: all .15s; }
+.box { flex: 0 0 26px; height: 26px; border-radius: 8px; border: 2px solid var(--ink-2); color: transparent; display: grid; place-items: center; font-weight: 900; font-size: var(--text-body); transition: all .15s; }
 .addon.on .box { background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); }
 .addon-text { flex: 1; display: grid; gap: 2px; font-size: var(--text-body); }
 .addon-text span { font-size: var(--text-md); color: var(--ink-3); }
@@ -741,7 +786,13 @@ function confirm() {
 .bar-call { min-height: 54px; width: 54px; padding: 0; border-radius: var(--qm-radius-lg); color: var(--navy); }
 .bar-decline { min-height: 54px; color: var(--red); }
 @media (max-width: 560px) { .bar-call { display: none; } }
-@media (max-width: 380px) { .bar-total { font-size: var(--qm-text-xl); } .bar-cta { padding: 0 16px; } .bar-decline { padding: 0 10px; } }
+@media (max-width: 420px) {
+  .bar { padding-left: 12px; padding-right: 12px; }
+  .bar-inner { gap: 8px; }
+  .bar-total { display: none; }
+  .bar-cta { padding: 0 12px; min-width: 0; }
+  .bar-decline { padding: 0 10px; }
+}
 
 .consent { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; margin-top: 14px; font-size: var(--qm-text-sm); line-height: 1.45; color: var(--ink-2); cursor: pointer; }
 .consent input { flex: 0 0 24px; width: 24px; height: 24px; margin: 1px 0 0; accent-color: var(--green); }
@@ -750,11 +801,18 @@ function confirm() {
 .summary-box .tot { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; font-weight: 800; font-size: var(--qm-text-lg); }
 
 .moment {
-  position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  text-align: center; padding: 32px 24px calc(var(--safe-bottom) + 32px); background: var(--bg); color: var(--ink);
+  position: fixed; inset: 0; z-index: 70; overflow-y: auto; overscroll-behavior: contain;
+  padding: calc(var(--safe-top) + 24px) 24px calc(var(--safe-bottom) + 24px);
+  background: var(--bg); color: var(--ink);
+}
+.moment-inner {
+  box-sizing: border-box; width: 100%; max-width: 520px; margin: 0 auto;
+  min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 48px);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
 }
 .moment h2 { margin: 16px 0 0; font-size: clamp(32px, 8vw, 44px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
-.moment-option { margin: 10px 0 0; font-size: var(--qm-text-xl); font-weight: 700; }
+.moment h2:focus { outline: 3px solid var(--blue); outline-offset: 4px; }
+.moment-option { margin: 10px 0 0; max-width: 100%; font-size: var(--qm-text-xl); font-weight: 700; overflow-wrap: anywhere; }
 .moment-signed, .moment-deposit, .moment-next { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
 .moment-next { margin-top: 14px; font-weight: 700; color: var(--ink); }
 .moment-done { min-height: 48px; min-width: 180px; margin-top: 28px; padding: 0 22px; border-radius: var(--qm-radius-lg); background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); font-size: var(--qm-text-lg); }

@@ -2,7 +2,7 @@
 // e-signature record (consent, time, IP, device, fingerprint of the version).
 // Stored privately (bucket "agreements") and emailed to the customer and you.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
-import { workLines } from '../../app/utils/estimatePresent'
+import { showsAddonPrice } from '../../app/utils/estimatePresent'
 import { visibleFeatures } from '../../app/utils/features'
 
 interface Item { name: string, qty: number, price: number }
@@ -16,8 +16,9 @@ export interface QuoteData {
   number?: number, title?: string, note?: string, createdAt?: string
   customer?: { name?: string, phone?: string, email?: string, address?: string }
   options?: Option[], addOns?: AddOn[], approval?: Approval
-  /** #25: customer saw per-line prices only when this was on at send time. */
+  /** #25: line prices were on the estimate only when this was on. `si` is the shared-link name. */
   showItems?: boolean
+  si?: boolean
 }
 
 const NAVY = rgb(0.106, 0.227, 0.361)
@@ -99,31 +100,27 @@ export async function buildAgreementPdf(o: {
   for (const l of [c.address, c.phone, c.email]) if (l) text(l, { color: GREY })
 
   heading('Work approved')
-  // Same rule as the estimate: line prices only when this quote's breakdown was on.
-  const showLinePrices = o.quote.showItems === true
+  // Line prices only when the customer estimate showed them. Everything else matches the previous agreement.
+  const showLinePrices = o.quote.showItems === true || o.quote.si === true
   if (opt) {
-    const tier = typeof opt.tier === 'string' ? opt.tier : ''
-    const name = typeof opt.name === 'string' ? opt.name : ''
-    text(`${tier ? tier + ' - ' : ''}${name}`, { size: 13, f: bold, gap: 6 })
+    text(`${opt.tier ? opt.tier + ' - ' : ''}${opt.name}`, { size: 13, f: bold, gap: 6 })
     if (opt.warranty) text(`Warranty: ${opt.warranty}`)
     for (const f of visibleFeatures(opt)) text(`•  ${f}`, { x: M + 6 })
     y -= 4
-    for (const line of workLines(opt)) {
+    for (const it of opt.items) {
       need(16)
-      page.drawText(safe(line.name).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
-      if (showLinePrices && line.price != null) right(money(line.price), 10.5, font, y - 10.5)
+      const label = `${it.name}${it.qty !== 1 ? `  x ${it.qty}` : ''}`
+      page.drawText(safe(label).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
+      if (showLinePrices) right(money(it.qty * it.price), 10.5, font, y - 10.5)
       y -= 16
     }
   } else {
     text('(The option chosen was later removed from the quote. Total below is what was approved.)', { color: GREY })
   }
   for (const x of extras) {
-    const label = typeof x.name === 'string' ? x.name : ''
-    if (!label) continue
     need(16)
-    // An extra is its own price, labeled as an extra, not a line inside the option.
-    page.drawText(safe(`Extra: ${label}`).slice(0, 70), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
-    if (typeof x.price === 'number' && Number.isFinite(x.price)) right(money(x.price), 10.5, font, y - 10.5)
+    page.drawText(safe(`Extra: ${x.name}`).slice(0, 90), { x: M, y: y - 10.5, size: 10.5, font, color: INK })
+    if (showsAddonPrice(x.price)) right(money(x.price), 10.5, font, y - 10.5)
     y -= 16
   }
   rule()

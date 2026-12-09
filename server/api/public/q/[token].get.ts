@@ -4,7 +4,7 @@
 //
 // Views by signed-in team members, repeat opens from the same device within
 // 30 minutes, and ?preview=1 aren't counted.
-import { depositFactFromInvoice } from '../../../../app/utils/estimatePresent'
+import { depositFactFromInvoice, publicCustomerQuote } from '../../../../app/utils/estimatePresent'
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token') ?? ''
   if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
@@ -65,7 +65,7 @@ export default defineEventHandler(async (event) => {
     }
   }
   return {
-    quote: { ...snap, b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } },
+    quote: publicCustomerQuote({ ...snap, b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } }),
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
     deposit,

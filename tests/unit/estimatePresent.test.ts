@@ -6,7 +6,9 @@ import {
   depositFactFromInvoice,
   depositStatus,
   presentOptions,
+  publicCustomerQuote,
   recordedOptionTotal,
+  showsLineBreakdown,
   workLines,
 } from '../../app/utils/estimatePresent'
 
@@ -92,6 +94,42 @@ describe('customer line prices', () => {
       { name: 'Unpriced', price: null },
     ])
     expect(workLines(option)).toEqual(customerLinePrices(option, true))
+  })
+
+  it('uses one rule for a single line and for several lines', () => {
+    const one = { items: [{ name: 'Spring', qty: 1, price: 799 }] }
+    expect(showsLineBreakdown(one, true)).toBe(true)
+    expect(showsLineBreakdown(one, false)).toBe(false)
+    expect(showsLineBreakdown(option, true)).toBe(showsLineBreakdown(one, true))
+    expect(showsLineBreakdown(option, false)).toBe(false)
+  })
+})
+
+describe('public customer quote', () => {
+  const quote = {
+    si: false,
+    o: [{
+      id: 'better',
+      name: 'LiftMaster belt',
+      items: [{ name: 'LiftMaster 2420L', qty: 1, price: 999 }, { name: 'Labor', qty: 1, price: 250 }],
+    }],
+    a: [{ id: 'tune', name: 'Tune-up', price: 79 }],
+  }
+
+  it('drops line prices when the breakdown is off and keeps the option total', () => {
+    const out = publicCustomerQuote(quote)
+    expect(out.o[0]?.total).toBe(1249)
+    expect(out.o[0]?.items).toEqual([{ name: 'LiftMaster 2420L', qty: 1 }, { name: 'Labor', qty: 1 }])
+    expect(JSON.stringify(out.o)).not.toContain('"price"')
+    expect(out.a).toEqual(quote.a)
+    expect(recordedOptionTotal(out.o[0]!)).toBe(1249)
+  })
+
+  it('keeps line prices when the breakdown is on', () => {
+    const on = { ...quote, si: true }
+    const out = publicCustomerQuote(on)
+    expect(out).toBe(on)
+    expect(out.o[0]?.items[0]).toMatchObject({ price: 999 })
   })
 })
 
