@@ -1137,6 +1137,8 @@ export class Sync {
             // A refused warranty must not stop invoices and photos.
             if (result.error) {
               if (result.error.code === '42501') { refused.add(row.id); await this.holdRefusedWarranty(row.id); continue }
+              // WD410: the office deleted this warranty. No pull needed.
+              if (result.error.code === 'WD410') { refused.add(row.id); this.markWarrantyGone(row.id); continue }
               error = result.error
               break
             }
@@ -1413,6 +1415,13 @@ export class Sync {
     const copy = { ...row.data, id } as WarrantyRecord
     this.bases.set(`warranties:${id}`, JSON.stringify(copy))
     return copy
+  }
+
+  /** The server said this warranty is deleted (WD410): same outcome as a one-row pull that finds nothing. */
+  private markWarrantyGone(id: string) {
+    const local = this.s.warranties.find((w) => w.id === id)
+    if (local) this.dropGoneWarranty(id, local)
+    else this.rememberRefused(id, '', true, true)
   }
 
   /** The office removed this warranty: drop it here and never rebuild it. */
