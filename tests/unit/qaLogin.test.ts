@@ -5,6 +5,7 @@ import {
   qaTechEmail,
   productionQaSignIn,
   qaFailureStatus,
+  techEmailIsOwner,
   type ProductionQaDeps,
   type QaMembership,
 } from '../../server/utils/qaLogin'
@@ -210,6 +211,28 @@ describe('technician QA sign-in', () => {
     const s = setup()
     expect(await productionQaSignIn({ email: EMAIL, orgId: ORG, role: 'tech', deps: { org: s.org, authUser: s.authUser, memberships: s.memberships, mint: s.mint } }))
       .toMatchObject({ ok: false, reason: 'tech_setup_failed' })
+  })
+
+  it('refuses when the tech email is the owner QA email (any case), and changes nothing', async () => {
+    const ownerEmail = 'qa@example.com'
+    const techEmail = qaTechEmail(ownerEmail, 'QA@Example.com')
+    expect(techEmailIsOwner(ownerEmail, techEmail)).toBe(true)
+    expect(techEmailIsOwner(ownerEmail, qaTechEmail(ownerEmail))).toBe(false)
+    const ensureTech = vi.fn(async () => ({}))
+    const mint = vi.fn(async () => ({ tokenHash: 'h' }))
+    const org = vi.fn(async () => ({ qaSandbox: true }))
+    const result = await productionQaSignIn({
+      email: techEmail,
+      ownerEmail,
+      orgId: ORG,
+      role: 'tech',
+      deps: { ensureTech, mint, org, authUser: vi.fn(), memberships: vi.fn() } as unknown as ProductionQaDeps,
+    })
+    expect(result).toMatchObject({ ok: false, reason: 'tech_email_is_owner' })
+    expect(qaFailureStatus('tech_email_is_owner')).toBe(403)
+    expect(ensureTech).not.toHaveBeenCalled()
+    expect(mint).not.toHaveBeenCalled()
+    expect(org).not.toHaveBeenCalled()
   })
 
   it('reads the role and derives the tech email', () => {

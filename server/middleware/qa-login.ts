@@ -1,6 +1,6 @@
 import process from 'node:process'
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { AUTH_USER_PAGE_SIZE, findAuthUserByEmail, parseQaRole, productionQaSignIn, qaFailureStatus, qaTechEmail } from '../utils/qaLogin'
+import { AUTH_USER_PAGE_SIZE, findAuthUserByEmail, parseQaRole, productionQaSignIn, qaFailureStatus, qaTechEmail, techEmailIsOwner } from '../utils/qaLogin'
 
 // QA sign-in, for the QA tester only. Off unless QA_LOGIN_ENABLED=true. When
 // off it does nothing at all: /qa-login is handled like any unknown address.
@@ -100,10 +100,16 @@ export default defineEventHandler(async (event) => {
   // Only the QA account, and only while it belongs to the QA company alone.
   const ownerEmail = process.env.QA_LOGIN_EMAIL!.trim().toLowerCase()
   const email = role === 'tech' ? qaTechEmail(ownerEmail, process.env.QA_LOGIN_TECH_EMAIL) : ownerEmail
+  if (role === 'tech' && techEmailIsOwner(ownerEmail, email)) {
+    console.error('[qa-login] refused: QA_LOGIN_TECH_EMAIL is the owner QA email; no roles changed', { email })
+    setResponseStatus(event, 403)
+    return form('QA_LOGIN_TECH_EMAIL must not be the owner QA email. Fix the setting and try again.', role)
+  }
   const db = adminClient()
   if (process.env.VERCEL_ENV === 'production') {
     const result = await productionQaSignIn({
       email,
+      ownerEmail,
       orgId: process.env.QA_LOGIN_ORG_ID,
       role,
       deps: {

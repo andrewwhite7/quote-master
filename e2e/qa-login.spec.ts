@@ -39,6 +39,14 @@ test('QA passphrase signs in to the QA company in under 10 seconds, no email', a
   expect(page.url()).not.toContain('token_hash')
 })
 
+// Both tests share one tech email (QA email + +tech), so they must not overlap
+// across workers or device projects: serial, and chromium only.
+test.describe('technician sign-in', () => {
+test.describe.configure({ mode: 'serial' })
+test.beforeEach(({}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'shared tech email: chromium project only')
+})
+
 test('?role=technician signs in as a non-owner in the same QA company, and repeats cleanly', async ({ page }) => {
   const { data: ownerRows } = await admin.from('members').select('org_id').eq('email', QA_EMAIL)
   const qaOrg = ownerRows![0]!.org_id
@@ -77,6 +85,7 @@ test('technician sign-in is refused when the tech is on another company', async 
   } finally {
     await admin.from('members').delete().eq('org_id', team.orgId).eq('user_id', userId)
   }
+})
 })
 
 test('wrong passphrase is refused', async ({ page }) => {

@@ -46,6 +46,11 @@ export function qaTechEmail(ownerEmail: string, override?: string): string {
   return `${local.split('+')[0]}+tech@${domain}`
 }
 
+/** True when the tech address is the owner's (case-insensitive). The tech path must refuse then, or it would demote the owner. */
+export function techEmailIsOwner(ownerEmail: string, techEmail: string): boolean {
+  return ownerEmail.trim().toLowerCase() === techEmail.trim().toLowerCase()
+}
+
 export interface ProductionQaDeps {
   /** Tech sign-in only: create the tech user and member inside orgId if missing. Runs after the org check. */
   ensureTech?: (orgId: string, email: string) => Promise<{ error?: string }>
@@ -69,6 +74,7 @@ export type QaFailureReason =
   | 'not_active_owner'
   | 'not_active_tech'
   | 'tech_setup_failed'
+  | 'tech_email_is_owner'
   | 'mint_failed'
 
 export type QaSignInResult =
@@ -128,9 +134,14 @@ export async function productionQaSignIn(input: {
   email: string
   orgId: string | undefined
   role?: QaRole
+  /** The owner QA email. On the tech path, a tech email equal to it is refused before anything runs. */
+  ownerEmail?: string
   deps: ProductionQaDeps
 }): Promise<QaSignInResult> {
   const role: QaRole = input.role ?? 'owner'
+  if (role === 'tech' && input.ownerEmail && techEmailIsOwner(input.ownerEmail, input.email)) {
+    return failure('tech_email_is_owner', 'QA_LOGIN_TECH_EMAIL is the owner QA email')
+  }
   const orgId = (input.orgId ?? '').trim()
   if (!orgId) return failure('missing_org_id')
   if (!UUID.test(orgId)) return failure('invalid_org_id')
