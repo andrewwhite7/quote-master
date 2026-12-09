@@ -60,6 +60,10 @@ export function useCompanyBilling() {
   }
 
   async function read(orgId: string, force = false): Promise<BillingRead> {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const saved = cached(orgId)
+      return saved ? { ok: true, row: saved } : { ok: false }
+    }
     if (!force && memory?.orgId === orgId && Date.now() - memory.at < FRESH_MS) {
       return { ok: true, row: memory.row }
     }
