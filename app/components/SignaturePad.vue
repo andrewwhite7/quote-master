@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const emit = defineEmits<{ change: [empty: boolean], activate: [] }>()
+const emit = defineEmits<{ change: [empty: boolean], activate: [], drawn: [] }>()
 
 const canvas = ref<HTMLCanvasElement>()
 const empty = ref(true)
@@ -40,6 +40,8 @@ function down(e: PointerEvent) {
   canvas.value!.setPointerCapture(e.pointerId)
   drawing = true
   last = pos(e)
+  // Freehand stroke replaces a typed signature as the source of truth.
+  emit('drawn')
 }
 function move(e: PointerEvent) {
   if (!drawing || !ctx || !last) return
@@ -59,7 +61,7 @@ function up() {
 /** Draw the typed name as a signature image so keyboard users can approve. */
 function applyTypedName(name: string) {
   const trimmed = name.trim()
-  if (!trimmed || !canvas.value) return false
+  if (trimmed.length < 2 || !canvas.value) return false
   size()
   if (!ctx) return false
   const r = canvas.value.getBoundingClientRect()

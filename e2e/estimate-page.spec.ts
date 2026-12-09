@@ -236,11 +236,17 @@ test('keyboard users can approve with a typed-name signature', async ({ page }) 
   await expect(approve).toBeDisabled()
 
   const name = page.getByPlaceholder('Full name')
-  await name.fill('Casey Buyer')
-  // Focus the pad and press Enter — accessible typed-name path.
+  await name.fill('A')
   await pad.focus()
   await expect(pad).toBeFocused()
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert')).toContainText(/at least 2 characters/i)
+
+  await name.fill('Casey Buyer')
+  // Focus the pad and press Enter — accessible typed-name path.
+  await pad.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await page.locator('.consent input').check({ force: true })
   await expect(approve).toBeEnabled()
   await approve.click()

@@ -240,22 +240,55 @@ const confirmingDecline = ref(false)
 const signedName = ref(q.value.c.name)
 const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty: boolean, applyTypedName: (name: string) => boolean }>()
 const padEmpty = ref(true)
+/** True only while the pad shows a typed-name image (not freehand ink). */
+const typedSig = ref(false)
+const nameHint = ref('')
 const consented = ref(false)
 const canConfirm = computed(() => signedName.value.trim().length > 1 && consented.value && !padEmpty.value && !props.busy)
 function onPadChange(empty: boolean) {
   padEmpty.value = empty
+  if (empty) typedSig.value = false
+}
+function onPadDrawn() {
+  typedSig.value = false
+  nameHint.value = ''
 }
 function useTypedSignature() {
   const name = signedName.value.trim()
-  if (name.length < 2) return
-  pad.value?.applyTypedName(name)
+  if (name.length < 2) {
+    nameHint.value = 'Enter your full name (at least 2 characters) to use a typed signature.'
+    return
+  }
+  nameHint.value = ''
+  // Don't silently wipe freehand ink — ask first.
+  if (!padEmpty.value && !typedSig.value) {
+    if (!window.confirm('Replace your drawn signature with a typed one?')) return
+  }
+  if (pad.value?.applyTypedName(name)) typedSig.value = true
 }
 function onPadActivate() {
   useTypedSignature()
 }
 function clearPad() {
   pad.value?.clear()
+  typedSig.value = false
+  nameHint.value = ''
 }
+// Keep the typed signature PNG in sync with the printed name.
+watch(signedName, (next) => {
+  const name = next.trim()
+  if (!typedSig.value) {
+    if (name.length >= 2) nameHint.value = ''
+    return
+  }
+  if (name.length < 2) {
+    nameHint.value = 'Enter your full name (at least 2 characters) to use a typed signature.'
+    return
+  }
+  nameHint.value = ''
+  // applyTypedName clears then redraws (emits empty briefly); restore typed flag.
+  if (pad.value?.applyTypedName(name)) typedSig.value = true
+})
 // Link mode: the sheet stays open until the server confirms (or shows why not).
 watch(() => props.approved, (next, prev) => {
   if (next) showSign.value = false
@@ -518,15 +551,16 @@ function confirm() {
         </div>
         <label class="field" style="margin:16px 0 12px">
           <span>Your name</span>
-          <input v-model="signedName" class="input" autocomplete="name" placeholder="Full name">
+          <input v-model="signedName" class="input" autocomplete="name" placeholder="Full name" :aria-invalid="nameHint ? 'true' : undefined" :aria-describedby="nameHint ? 'sign-name-hint' : undefined">
         </label>
+        <p v-if="nameHint" id="sign-name-hint" class="sign-err" role="alert">{{ nameHint }}</p>
         <div class="row" style="margin-bottom:6px">
           <span id="sign-pad-label" style="font-size:13px;font-weight:600;color:var(--ink-2)">Sign here</span>
           <span class="spacer" />
           <button type="button" class="btn ghost sm" @click="clearPad">Clear</button>
         </div>
-        <SignaturePad ref="pad" @change="onPadChange" @activate="onPadActivate" />
-        <button type="button" class="btn ghost typed-sig" :disabled="signedName.trim().length < 2" @click="useTypedSignature">
+        <SignaturePad ref="pad" @change="onPadChange" @activate="onPadActivate" @drawn="onPadDrawn" />
+        <button type="button" class="btn ghost typed-sig" @click="useTypedSignature">
           Use typed name as signature
         </button>
         <label class="consent">
