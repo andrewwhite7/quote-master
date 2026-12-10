@@ -19,6 +19,7 @@ const password = ref('')
 const step = ref<'email' | 'code' | 'password'>('email')
 const busy = ref(false)
 const error = ref(String(route.query.error ?? ''))
+const googleError = ref('')
 const codeInput = ref<HTMLInputElement>()
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone
 const native = computed(() => isNativeApp())
@@ -41,6 +42,7 @@ const shownError = computed(() => {
 
 function showPassword() {
   error.value = ''
+  googleError.value = ''
   showPw.value = false
   step.value = 'password'
   nextTick(() => (validEmail.value ? passwordInput : passwordEmailInput).value?.focus())
@@ -52,6 +54,7 @@ async function signInWithPassword() {
   if (!passwordReady.value || busy.value) return
   busy.value = true
   error.value = ''
+  googleError.value = ''
   suspendForSignIn()
   const addr = email.value.trim().toLowerCase()
   let failure: string | null = null
@@ -77,6 +80,7 @@ async function sendCode() {
   if (!validEmail.value || busy.value) return
   busy.value = true
   error.value = ''
+  googleError.value = ''
   const addr = email.value.trim().toLowerCase()
   const { error: e } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: false } })
   busy.value = false
@@ -101,6 +105,7 @@ async function verify() {
   if (!codeOk.value || busy.value) return
   busy.value = true
   error.value = ''
+  googleError.value = ''
   // Stop the signed-in person's sync before the session can change under it.
   suspendForSignIn()
   let failure: string | null = null
@@ -143,6 +148,7 @@ async function finish() {
 async function google() {
   busy.value = true
   error.value = ''
+  googleError.value = ''
   const next = String(route.query.next ?? '/')
   // Google refuses OAuth inside the Capacitor WebView (disallowed_useragent).
   // Native: open the system browser and return via com.squatchflow.app://confirm
@@ -157,14 +163,16 @@ async function google() {
     })
     if (e || !data.url) {
       busy.value = false
-      error.value = e?.message || 'Could not start Google sign-in.'
+      console.error('[login] google start', e?.message)
+      googleError.value = 'Couldn’t start Google sign-in. Try again, or use an email code.'
       return
     }
     try {
       await Browser.open({ url: data.url })
     } catch (err) {
       busy.value = false
-      error.value = err instanceof Error ? err.message : 'Could not open the browser.'
+      console.error('[login] google browser', err instanceof Error ? err.message : err)
+      googleError.value = 'Couldn’t open the browser. Try again, or use an email code.'
       return
     }
     busy.value = false
@@ -227,7 +235,7 @@ watch(code, (v, old) => {
           </div>
         </div>
         <button class="btn primary block big" :disabled="!passwordReady || busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
-        <button type="button" class="btn ghost sm" @click="step = 'email'; password = ''; error = ''">Use an email code</button>
+        <button type="button" class="btn ghost sm" @click="step = 'email'; password = ''; error = ''; googleError = ''">Use an email code</button>
       </form>
 
       <p v-if="shownError" class="err" role="alert">{{ shownError }}</p>
@@ -237,8 +245,9 @@ watch(code, (v, old) => {
         <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
         Continue with Google
       </button>
+      <p v-if="step === 'email' && googleError" class="err" role="alert">{{ googleError }}</p>
       <p v-if="step === 'email' && (standalone || native)" class="muted hint">
-        {{ native ? 'Google opens in the system browser, then returns to this app.' : 'In the home-screen app, the email code is the most reliable way in.' }}
+        {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
       </p>
       <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
     </div>
