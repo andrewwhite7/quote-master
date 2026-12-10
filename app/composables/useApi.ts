@@ -1,4 +1,5 @@
 // Calls to our own server routes, signed with the current session.
+// Native shell uses Capacitor server.url (hosted origin), so relative /api paths work.
 export function useApi() {
   const supabase = useSupabaseClient()
   return async function api<T = unknown>(path: string, method: 'GET' | 'POST' | 'PATCH', body?: unknown): Promise<T> {

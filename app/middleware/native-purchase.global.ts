@@ -1,4 +1,4 @@
-import { isNativeApp, purchaseUiAllowed } from '~/utils/nativeApp'
+import { purchaseUiAllowed } from '~/utils/nativeApp'
 
 /**
  * Apple 3.1.3(b): native shells are sign-in only.
@@ -13,7 +13,7 @@ import { isNativeApp, purchaseUiAllowed } from '~/utils/nativeApp'
  * `purchaseUiAllowed()` / `usePurchaseUi()` so they never render in-app.
  */
 export default defineNuxtRouteMiddleware((to) => {
-  if (!isNativeApp() || purchaseUiAllowed()) return
+  if (purchaseUiAllowed()) return
   if (to.path === '/billing') return
   // Future checkout / portal return paths — keep them inside the neutral page.
   if (
@@ -24,3 +24,4 @@ export default defineNuxtRouteMiddleware((to) => {
     return navigateTo({ path: '/billing', replace: true })
   }
 })
+
