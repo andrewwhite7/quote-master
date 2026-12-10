@@ -129,6 +129,12 @@ function companyList(companies: CompanyAction[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
+/** Add a period only when the text does not already end with one ("Co." stays "Co."). */
+function closeSentence(text: string): string {
+  const trimmed = text.trim()
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
+}
+
 const canDelete = computed(() => !!preview.value && !preview.value.blocked && !deleteLoading.value)
 const canSubmit = computed(() => {
   const plan = preview.value
@@ -477,7 +483,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
 
     <UButton class="mt-7" size="xl" block color="error" variant="outline" icon="i-lucide-log-out" @click="doSignOut">Sign out</UButton>
 
-    <UModal v-model:open="deleteOpen" title="Delete your account?" description="This can't be undone." :scrollable="false" :dismissible="!deleteBusy" :close="{ class: 'min-h-11 min-w-11' }" :ui="{ body: 'overflow-y-auto', footer: 'sticky bottom-0 z-10 shrink-0 bg-default' }">
+    <UModal v-model:open="deleteOpen" title="Delete your account?" :scrollable="false" :dismissible="!deleteBusy" :close="{ class: 'min-h-11 min-w-11' }" :ui="{ body: 'overflow-y-auto', footer: 'sticky bottom-0 z-10 shrink-0 bg-default' }">
       <template #body>
         <div class="grid gap-3 text-sm">
           <p v-if="deleteLoading">Checking your account…</p>
@@ -489,7 +495,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
             <p><strong>This can't be undone.</strong></p>
             <p>This permanently deletes your sign-in and your profile. You won't be able to sign in again.</p>
             <p v-if="preview.leaveCompanies.length">
-              You'll be removed from {{ companyList(preview.leaveCompanies) }}.
+              You'll be removed from {{ closeSentence(companyList(preview.leaveCompanies)) }}
               {{ preview.leaveCompanies.length === 1 ? 'That company keeps its quotes and customers.' : 'Those companies keep their quotes and customers.' }}
             </p>
             <p v-for="company in preview.deleteCompanies" :key="company.orgId">
@@ -499,7 +505,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
             <UFormField label="Type DELETE to confirm">
               <UInput v-model="confirmText" size="xl" class="min-h-11 w-full" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
             </UFormField>
-            <UFormField v-for="company in preview.deleteCompanies" :key="`${company.orgId}-name`" :label="`Type ${company.name} to confirm`" hint="The company name must match.">
+            <UFormField v-for="company in preview.deleteCompanies" :key="`${company.orgId}-name`" :label="`Type ${company.name} to confirm`" help="The company name must match." :ui="{ label: 'whitespace-normal', help: 'mt-1.5 text-sm text-muted' }">
               <UInput v-model="companyNames[company.orgId]" size="xl" class="min-h-11 w-full" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
             </UFormField>
             <p v-if="deleteError" class="font-semibold text-error" role="alert">{{ deleteError }}</p>

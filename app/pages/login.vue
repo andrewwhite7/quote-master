@@ -28,7 +28,10 @@ const passwordInput = ref<HTMLInputElement>()
 const showPw = ref(false)
 const shownError = computed(() => {
   if (!error.value || step.value !== 'password' || /email code/i.test(error.value)) return error.value
-  return `${error.value.replace(/\.$/, '')}. Try again or use an email code.`
+  const base = error.value.replace(/[. ]+$/, '')
+  // Messages that already say "try again" only need the other way in.
+  if (/try again/i.test(base)) return `${base}, or use an email code.`
+  return `${base}. Try again or use an email code.`
 })
 
 function showPassword() {
@@ -185,13 +188,13 @@ watch(code, (v, old) => {
           <span>Work email</span>
           <input ref="passwordEmailInput" v-model="email" class="input" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="you@email.com">
         </label>
-        <label class="field" for="account-password">
-          <span>Password</span>
-          <span class="pw-row">
+        <div class="field">
+          <label for="account-password">Password</label>
+          <div class="pw-row">
             <input id="account-password" ref="passwordInput" v-model="password" class="input" :type="showPw ? 'text' : 'password'" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
             <button type="button" class="pw-toggle" :aria-pressed="showPw" :aria-label="showPw ? 'Hide password' : 'Show password'" @click="showPw = !showPw">{{ showPw ? 'Hide' : 'Show' }}</button>
-          </span>
-        </label>
+          </div>
+        </div>
         <button class="btn primary block big" :disabled="!passwordReady || busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
         <button type="button" class="btn ghost sm" @click="step = 'email'; password = ''; error = ''">Use an email code</button>
       </form>
@@ -236,6 +239,7 @@ form { display: grid; gap: 14px; }
   min-height: 44px; margin-top: 4px; padding: 8px; border: 0; background: none;
   color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500;
 }
+.field > label { display: block; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); margin: 0 0 6px 2px; }
 .pw-row { display: flex; align-items: stretch; gap: 8px; }
 .pw-row .input { flex: 1; min-width: 0; }
 .pw-toggle {

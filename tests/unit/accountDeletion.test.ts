@@ -136,6 +136,15 @@ describe('sole-owner rules', () => {
     })
   })
 
+  it('does not add a second period when the company name already ends with one', () => {
+    const plan = planAccountDeletion([company({ name: 'Example Garage Doors Co.', others: [{ role: 'tech' }] })])
+    expect(plan.ok).toBe(false)
+    if (!plan.ok) {
+      expect(plan.message).toContain("You're the only owner of Example Garage Doors Co. Make")
+      expect(plan.message).not.toContain('Co..')
+    }
+  })
+
   it('names every company that still needs an owner', () => {
     const plan = planAccountDeletion([
       company({ name: 'Northwind Doors', others: [{ role: 'tech' }] }),

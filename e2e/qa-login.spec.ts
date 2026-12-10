@@ -106,7 +106,9 @@ test('wrong passphrase is refused', async ({ page }) => {
 test('the normal sign-in screen shows nothing about QA', async ({ page }) => {
   await page.goto('/login')
   await expect(page.getByRole('button', { name: 'Email me a sign-in code' })).toBeVisible()
-  await expect(page.locator('body')).not.toContainText(/QA|passphrase|password/i)
+  // "Have a password?" is the real sign-in path. This screen still must not mention QA.
+  await expect(page.locator('body')).not.toContainText(/QA|passphrase/i)
+  await expect(page.getByRole('button', { name: 'Have a password?' })).toBeVisible()
   expect(await page.locator('a[href*="qa"]').count()).toBe(0)
 })
 

@@ -53,7 +53,8 @@ function soleManagerMessage(names: string[]): string {
   const tail = names.length === 1
     ? 'Make a teammate an Admin on the Team page first, then you can delete your account.'
     : 'Make a teammate an Admin on the Team page for each company first, then you can delete your account.'
-  return `You're the only owner of ${list}. ${tail}`
+  const lead = `You're the only owner of ${list}`
+  return `${/[.!?]$/.test(lead.trim()) ? lead.trim() : `${lead}.`} ${tail}`
 }
 
 /**
