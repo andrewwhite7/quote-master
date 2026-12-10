@@ -150,6 +150,7 @@ Exclude customer paths so `/pay`, `/view`, and `/s/` stay in Safari:
           "NOT /s/*",
           "NOT /sms-privacy",
           "NOT /sms-privacy/*",
+          "NOT /privacy",
           "*"
         ]
       }

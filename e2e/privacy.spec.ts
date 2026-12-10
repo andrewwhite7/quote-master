@@ -15,3 +15,12 @@ test('SMS privacy policy is public and has the opt-out wording', async ({ page }
   await expect(page.getByRole('link', { name: 'truesafegaragedoors@gmail.com' })).toHaveAttribute('href', 'mailto:truesafegaragedoors@gmail.com')
   await expect(page.getByRole('navigation')).toHaveCount(0) // no app tabs
 })
+
+test('general privacy policy is public and links to the SMS policy', async ({ page }) => {
+  await page.goto('/privacy')
+  await expect(page).toHaveURL(/\/privacy$/)
+  await expect(page).toHaveTitle(/Privacy Policy · SquatchFlow/)
+  await expect(page.getByRole('heading', { name: 'Privacy Policy' })).toBeVisible()
+  await expect(page.getByText('SquatchFlow does not store card numbers.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'SMS Privacy Policy' })).toHaveAttribute('href', '/sms-privacy')
+})

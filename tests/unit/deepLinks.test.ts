@@ -7,6 +7,7 @@ describe('isCustomerDeepLinkPath', () => {
     expect(isCustomerDeepLinkPath('/view')).toBe(true)
     expect(isCustomerDeepLinkPath('/s/token')).toBe(true)
     expect(isCustomerDeepLinkPath('/sms-privacy')).toBe(true)
+    expect(isCustomerDeepLinkPath('/privacy')).toBe(true)
   })
 
   it('leaves staff paths alone', () => {
