@@ -43,6 +43,35 @@ test.describe('signed out', () => {
     await expect(page).toHaveURL(/\/login/)
   })
 
+  test('an existing account signs in with a password', async ({ page, team }) => {
+    // Password exists only on this throwaway user. Nothing here sets a password
+    // for a real account, a seed, or a migration.
+    const email = `e2e-pw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`
+    const password = 'e2e-password-not-real'
+    const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
+    if (error || !data.user) throw error ?? new Error('no user')
+    team.users.push(data.user.id)
+    const { error: memberError } = await admin.from('members').insert({
+      org_id: team.orgId, user_id: data.user.id, role: 'tech', email, active: true,
+    })
+    if (memberError) throw memberError
+
+    await page.goto('/login')
+    await expect(page.getByRole('button', { name: 'Have a password?' })).toBeVisible()
+    await expect(page.getByText(/forgot password/i)).toHaveCount(0)
+    await expect(page.getByText(/sign up|create an account/i)).toHaveCount(0)
+    await page.getByRole('button', { name: 'Have a password?' }).click()
+    await page.getByLabel('Work email').fill(email)
+    await page.getByLabel('Password').fill('wrong-password')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByText("That email or password isn't right.")).toBeVisible()
+    await expect(page).toHaveURL(/\/login/)
+
+    await page.getByLabel('Password').fill(password)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page).toHaveURL('/')
+  })
+
 })
 test('a removed team member loses access immediately, even with a valid session', async ({ team }) => {
   const tech = await createUser(team, 'tech', 'removed')

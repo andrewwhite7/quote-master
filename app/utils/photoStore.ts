@@ -255,3 +255,22 @@ export function adoptCompanyPhotos(orgId: string, userId: string): Promise<void>
   adopting = run
   return run.finally(() => { if (adopting === run) adopting = null })
 }
+
+/** Drop every photo on this device, including another person's queue. Account deletion only. */
+export function wipePhotoStore(): Promise<void> {
+  memory.clear()
+  adopting = null
+  owner = ''
+  memoryOnly = false
+  const db = activeDb
+  activeDb = null
+  dbPromise = null
+  try { db?.close() } catch { /* already closed */ }
+  if (typeof indexedDB === 'undefined') return Promise.resolve()
+  return new Promise((resolve) => {
+    const req = indexedDB.deleteDatabase(DB_NAME)
+    req.onsuccess = () => resolve()
+    req.onerror = () => resolve()
+    req.onblocked = () => resolve()
+  })
+}

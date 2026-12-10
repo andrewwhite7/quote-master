@@ -78,9 +78,14 @@ export function useSession() {
   }
 
   async function signOut() {
-    await supabase.auth.signOut()
-    localStorage.removeItem(CACHE)
-    session.member = null
+    try {
+      await supabase.auth.signOut()
+    } finally {
+      // The auth user may already be gone (account deletion). Still drop the
+      // local session so the app doesn't keep treating them as signed in.
+      localStorage.removeItem(CACHE)
+      session.member = null
+    }
   }
 
   const can = {
