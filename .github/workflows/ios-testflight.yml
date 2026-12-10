@@ -1,0 +1,89 @@
+name: iOS TestFlight
+
+# Manual-only: builds the Capacitor iOS app on a macOS runner, signs it with
+# automatic signing via an App Store Connect API key, and uploads the build
+# to App Store Connect (TestFlight). Requires repo secrets:
+#   ASC_KEY_ID     - App Store Connect API key ID
+#   ASC_ISSUER_ID  - App Store Connect API issuer ID
+#   ASC_KEY_P8     - full contents of the AuthKey .p8 file for that key
+# Team: HV8MJRTN8R (Andrew White, Individual). Bundle: com.squatchflow.app.
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Web app the native shell loads'
+        required: true
+        type: choice
+        options:
+          - https://app.squatchflow.com
+          - https://dev.squatchflow.com
+        default: https://app.squatchflow.com
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets (webDir for Capacitor)
+        run: npm run generate
+
+      - name: Sync Capacitor iOS
+        env:
+          CAP_SERVER_URL: ${{ inputs.server_url }}
+        run: npx cap sync ios
+
+      - name: Write App Store Connect API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          mkdir -p ~/private_keys
+          printf '%s' "$ASC_KEY_P8" > ~/private_keys/AuthKey_${ASC_KEY_ID}.p8
+
+      - name: Archive
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -archivePath "$RUNNER_TEMP/SquatchFlow.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM=HV8MJRTN8R \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            archive
+
+      - name: Export and upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$RUNNER_TEMP/SquatchFlow.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist ios/ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
