@@ -7,7 +7,12 @@
 	<key>teamID</key>
 	<string>HV8MJRTN8R</string>
 	<key>signingStyle</key>
-	<string>automatic</string>
+	<string>manual</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>com.squatchflow.app</key>
+		<string>SquatchFlow App Store</string>
+	</dict>
 	<key>stripSwiftSymbols</key>
 	<true/>
 	<key>uploadBitcode</key>

@@ -1,12 +1,17 @@
 name: iOS TestFlight
 
 # Manual-only: builds the Capacitor iOS app on a macOS runner, signs it with
-# automatic signing via an App Store Connect API key, and uploads the build
-# to App Store Connect (TestFlight). Requires repo secrets:
-#   ASC_KEY_ID     - App Store Connect API key ID
-#   ASC_ISSUER_ID  - App Store Connect API issuer ID
-#   ASC_KEY_P8     - full contents of the AuthKey .p8 file for that key
+# manual signing (distribution certificate + App Store provisioning profile
+# stored as secrets), and uploads the build to App Store Connect (TestFlight)
+# using an App Store Connect API key for the upload. Requires repo secrets:
+#   ASC_KEY_ID        - App Store Connect API key ID (upload auth)
+#   ASC_ISSUER_ID     - App Store Connect API issuer ID
+#   ASC_KEY_P8        - full contents of the AuthKey .p8 file for that key
+#   ASC_CERT_P12      - base64 of the Apple Distribution .p12
+#   ASC_CERT_PASSWORD - password for the .p12
+#   ASC_PROFILE_B64   - base64 of the "SquatchFlow App Store" .mobileprovision
 # Team: HV8MJRTN8R (Andrew White, Individual). Bundle: com.squatchflow.app.
+# Certificate and profile expire 2027-12-10; re-mint via the ASC API.
 
 on:
   workflow_dispatch:
@@ -55,10 +60,29 @@ jobs:
           mkdir -p ~/private_keys
           printf '%s' "$ASC_KEY_P8" > ~/private_keys/AuthKey_${ASC_KEY_ID}.p8
 
-      - name: Archive
+      - name: Install distribution certificate
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_CERT_P12: ${{ secrets.ASC_CERT_P12 }}
+          ASC_CERT_PASSWORD: ${{ secrets.ASC_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$ASC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/cert.p12" -P "$ASC_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+      - name: Install provisioning profile
+        env:
+          ASC_PROFILE_B64: ${{ secrets.ASC_PROFILE_B64 }}
+        run: |
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$ASC_PROFILE_B64" | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/475614e2-ffb9-4ad2-ba61-1ab7b53afd11.mobileprovision
+
+      - name: Archive
         run: |
           xcodebuild \
             -project ios/App/App.xcodeproj \
@@ -66,12 +90,10 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/SquatchFlow.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath ~/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM=HV8MJRTN8R \
+            CODE_SIGN_STYLE=Manual \
+            'CODE_SIGN_IDENTITY=Apple Distribution' \
+            PROVISIONING_PROFILE_SPECIFIER='SquatchFlow App Store' \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             archive
 
@@ -85,7 +107,6 @@ jobs:
             -archivePath "$RUNNER_TEMP/SquatchFlow.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" \
             -exportOptionsPlist ios/ExportOptions.plist \
-            -allowProvisioningUpdates \
             -authenticationKeyPath ~/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
