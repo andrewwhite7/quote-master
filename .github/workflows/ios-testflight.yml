@@ -80,8 +80,16 @@ jobs:
           ASC_PROFILE_B64: ${{ secrets.ASC_PROFILE_B64 }}
         run: |
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          echo "$ASC_PROFILE_B64" | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/475614e2-ffb9-4ad2-ba61-1ab7b53afd11.mobileprovision
+          echo "$ASC_PROFILE_B64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          PROFILE_UUID=$(security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" | plutil -extract UUID raw -)
+          cp "$RUNNER_TEMP/profile.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/${PROFILE_UUID}.mobileprovision
+          echo "Installed profile UUID: $PROFILE_UUID"
 
+      # Signing settings (Manual style, Apple Distribution identity, the
+      # "SquatchFlow App Store" profile specifier) live in the App target's
+      # Release build settings in project.pbxproj. They must NOT be passed as
+      # global xcodebuild settings: that also applies them to the Capacitor
+      # Swift Package targets, which reject provisioning profiles.
       - name: Archive
         run: |
           xcodebuild \
@@ -91,9 +99,6 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/SquatchFlow.xcarchive" \
             DEVELOPMENT_TEAM=HV8MJRTN8R \
-            CODE_SIGN_STYLE=Manual \
-            'CODE_SIGN_IDENTITY=Apple Distribution' \
-            PROVISIONING_PROFILE_SPECIFIER='SquatchFlow App Store' \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             archive
 
