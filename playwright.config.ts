@@ -83,8 +83,11 @@ export default defineConfig({
   ],
   webServer: [
     {
-      // The production build, the same thing Vercel runs. Node 24 to match Vercel.
-      command: `npx -y node@24${existsSync(envFile) ? ` --env-file=${envFile}` : ''} .output/server/index.mjs`,
+      // Node from PATH. CI and .nvmrc are Node 24, the same major Vercel runs.
+      // Do not use the npm package `node` (`npx node@24`): npm 11 skips its
+      // install script, so the platform binary is never downloaded and the
+      // command exits before any test starts.
+      command: `node${existsSync(envFile) ? ` --env-file=${envFile}` : ''} .output/server/index.mjs`,
       url: `http://localhost:${PORT}/login`,
       env: {
         PORT: String(PORT),
