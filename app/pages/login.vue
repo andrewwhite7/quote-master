@@ -2,8 +2,9 @@
 // Sign in with an email code (works inside the iPhone home-screen app)
 // or Google. Accounts are invite-only: shouldCreateUser is false, and public
 // sign-ups are off in Supabase.
+import { Browser } from '@capacitor/browser'
 import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
-
+import { isNativeApp } from '~/utils/nativeApp'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -14,18 +15,72 @@ const router = useRouter()
 
 const email = ref(String(route.query.email ?? localStorage.getItem('qm.lastEmail') ?? ''))
 const code = ref('')
-const step = ref<'email' | 'code'>('email')
+const password = ref('')
+const step = ref<'email' | 'code' | 'password'>('email')
 const busy = ref(false)
 const error = ref(String(route.query.error ?? ''))
+const googleError = ref('')
 const codeInput = ref<HTMLInputElement>()
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone
+const native = computed(() => isNativeApp())
+
+/** Custom scheme return for Google OAuth from the system browser (see docs/MOBILE.md). */
+const NATIVE_OAUTH_REDIRECT = 'com.squatchflow.app://confirm'
 
 const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
+const passwordReady = computed(() => validEmail.value && password.value.length > 0)
+const passwordEmailInput = ref<HTMLInputElement>()
+const passwordInput = ref<HTMLInputElement>()
+const showPw = ref(false)
+const shownError = computed(() => {
+  if (!error.value || step.value !== 'password' || /email code/i.test(error.value)) return error.value
+  const base = error.value.replace(/[. ]+$/, '')
+  // Messages that already say "try again" only need the other way in.
+  if (/try again/i.test(base)) return `${base}, or use an email code.`
+  return `${base}. Try again or use an email code.`
+})
+
+function showPassword() {
+  error.value = ''
+  googleError.value = ''
+  showPw.value = false
+  step.value = 'password'
+  nextTick(() => (validEmail.value ? passwordInput : passwordEmailInput).value?.focus())
+}
+
+// Existing accounts only. signInWithPassword does not create a user, and this
+// page never calls signUp or a password-reset flow.
+async function signInWithPassword() {
+  if (!passwordReady.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  googleError.value = ''
+  suspendForSignIn()
+  const addr = email.value.trim().toLowerCase()
+  let failure: string | null = null
+  try {
+    // Loaded here so this file's import block stays free for the native Google flow.
+    const { passwordSignInMessage } = await import('~/utils/passwordSignIn')
+    const { error: e } = await supabase.auth.signInWithPassword({ email: addr, password: password.value })
+    if (e) failure = passwordSignInMessage(e.message, e.code ?? '')
+  } catch (e) {
+    failure = e instanceof Error && e.message ? e.message : 'Could not sign in. Check your connection and try again.'
+  }
+  if (failure !== null) {
+    resumeAfterFailedSignIn()
+    busy.value = false
+    error.value = failure
+    return
+  }
+  localStorage.setItem('qm.lastEmail', addr)
+  await finish()
+}
 
 async function sendCode() {
   if (!validEmail.value || busy.value) return
   busy.value = true
   error.value = ''
+  googleError.value = ''
   const addr = email.value.trim().toLowerCase()
   const { error: e } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: false } })
   busy.value = false
@@ -50,6 +105,7 @@ async function verify() {
   if (!codeOk.value || busy.value) return
   busy.value = true
   error.value = ''
+  googleError.value = ''
   // Stop the signed-in person's sync before the session can change under it.
   suspendForSignIn()
   let failure: string | null = null
@@ -92,7 +148,36 @@ async function finish() {
 async function google() {
   busy.value = true
   error.value = ''
+  googleError.value = ''
   const next = String(route.query.next ?? '/')
+  // Google refuses OAuth inside the Capacitor WebView (disallowed_useragent).
+  // Native: open the system browser and return via com.squatchflow.app://confirm
+  // (handled by deepLinks.client.ts → /confirm). Web: normal redirect.
+  if (native.value) {
+    const { data, error: e } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${NATIVE_OAUTH_REDIRECT}?next=${encodeURIComponent(next)}`,
+        skipBrowserRedirect: true,
+      },
+    })
+    if (e || !data.url) {
+      busy.value = false
+      console.error('[login] google start', e?.message)
+      googleError.value = 'Couldn’t start Google sign-in. Try again, or use an email code.'
+      return
+    }
+    try {
+      await Browser.open({ url: data.url })
+    } catch (err) {
+      busy.value = false
+      console.error('[login] google browser', err instanceof Error ? err.message : err)
+      googleError.value = 'Couldn’t open the browser. Try again, or use an email code.'
+      return
+    }
+    busy.value = false
+    return
+  }
   const { error: e } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: `${location.origin}/confirm?next=${encodeURIComponent(next)}` },
@@ -114,6 +199,7 @@ watch(code, (v, old) => {
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
       <h1>SquatchFlow</h1>
       <p class="muted sub">Sign in to continue</p>
+      <p v-if="route.query.deleted === '1'" class="deleted" role="status">Your account was deleted.</p>
 
       <form v-if="step === 'email'" @submit.prevent="sendCode">
         <label class="field">
@@ -123,7 +209,7 @@ watch(code, (v, old) => {
         <button class="btn primary block big" :disabled="!validEmail || busy">{{ busy ? 'Sending…' : 'Email me a sign-in code' }}</button>
       </form>
 
-      <form v-else @submit.prevent="verify">
+      <form v-else-if="step === 'code'" @submit.prevent="verify">
         <p class="sent">We emailed a sign-in code to <strong>{{ email }}</strong>. It can take a minute; check spam if it doesn't show up.</p>
         <label class="field">
           <span>Code</span>
@@ -136,14 +222,34 @@ watch(code, (v, old) => {
         </div>
       </form>
 
-      <p v-if="error" class="err">{{ error }}</p>
+      <form v-else @submit.prevent="signInWithPassword">
+        <label class="field">
+          <span>Work email</span>
+          <input ref="passwordEmailInput" v-model="email" class="input" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="you@email.com">
+        </label>
+        <div class="field">
+          <label for="account-password">Password</label>
+          <div class="pw-row">
+            <input id="account-password" ref="passwordInput" v-model="password" class="input" :type="showPw ? 'text' : 'password'" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <button type="button" class="pw-toggle" :aria-pressed="showPw" :aria-label="showPw ? 'Hide' : 'Show'" @click="showPw = !showPw">{{ showPw ? 'Hide' : 'Show' }}</button>
+          </div>
+        </div>
+        <button class="btn primary block big" :disabled="!passwordReady || busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
+        <button type="button" class="btn ghost sm" @click="step = 'email'; password = ''; error = ''; googleError = ''">Use an email code</button>
+      </form>
+
+      <p v-if="shownError" class="err" role="alert">{{ shownError }}</p>
 
       <div v-if="step === 'email'" class="or"><span>or</span></div>
       <button v-if="step === 'email'" class="btn block big google" :disabled="busy" @click="google">
         <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
         Continue with Google
       </button>
-      <p v-if="step === 'email' && standalone" class="muted hint">In the home-screen app, the email code is the most reliable way in.</p>
+      <p v-if="step === 'email' && googleError" class="err" role="alert">{{ googleError }}</p>
+      <p v-if="step === 'email' && (standalone || native)" class="muted hint">
+        {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
+      </p>
+      <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
     </div>
   </div>
 </template>
@@ -169,4 +275,18 @@ form { display: grid; gap: 14px; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .google { gap: 10px; }
 .hint { font-size: var(--qm-text-sm); text-align: center; margin: 10px 0 0; }
+.deleted { margin: -8px 0 16px; padding: 12px 14px; border-radius: var(--qm-radius-md); background: color-mix(in srgb, var(--color-success) 16%, var(--color-surface)); color: var(--ink); font-weight: 700; text-align: center; line-height: 1.4; }
+.pw-link {
+  display: flex; align-items: center; justify-content: center; width: 100%;
+  min-height: 44px; margin-top: 4px; padding: 8px; border: 0; background: none;
+  color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500;
+}
+.field > label { display: block; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); margin: 0 0 6px 2px; }
+.pw-row { display: flex; align-items: stretch; gap: 8px; }
+.pw-row .input { flex: 1; min-width: 0; }
+.pw-toggle {
+  min-width: 44px; min-height: 44px; padding: 0 12px; flex: 0 0 auto;
+  border: 1px solid var(--line); border-radius: var(--qm-radius-md); background: transparent;
+  color: var(--ink-2); font-size: var(--qm-text-sm); font-weight: 600;
+}
 </style>

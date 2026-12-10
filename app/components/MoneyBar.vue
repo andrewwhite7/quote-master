@@ -38,6 +38,7 @@ useBarHeight(bar, '--actionbar-h')
 .money-cta { flex: 0 0 auto; min-height: 48px; padding: 0 20px; white-space: nowrap; font-weight: 800; font-size: var(--qm-text-lg); border-radius: var(--qm-radius-lg); }
 @media (max-width: 380px) { .money-cta { padding: 0 14px; } }
 @media (min-width: 1024px) {
-  .money-bar { left: 248px; bottom: 0; }
+  /* Same width the sidebar publishes (--sidebar-w is 0 when it is collapsed). */
+  .money-bar { left: var(--sidebar-w, var(--sidebar-open-w)); bottom: 0; }
 }
 </style>

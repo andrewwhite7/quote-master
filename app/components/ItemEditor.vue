@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Create or edit one pricebook item. Works on a copy; nothing is saved until "Save".
 import type { CatalogItem } from '~/utils/types'
-import { uid } from '~/utils/helpers'
+import type { HandSetChoice } from '~/utils/catalogPush'
+import { money, uid } from '~/utils/helpers'
 
 const props = defineProps<{ item?: CatalogItem, defaultCategory?: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -30,7 +31,113 @@ const termChoice = computed({
   set: (v: string) => { d.warrantyMonths = v === '' ? undefined : v === 'lifetime' ? null : Number(v) },
 })
 
-function save() {
+const chooser = ref<{
+  clean: CatalogItem
+  previous?: CatalogItem
+  handSet: HandSetChoice[]
+  templates: number
+  drafts: number
+} | null>(null)
+const picked = ref<string[]>([])
+const chooserEl = ref<HTMLElement | null>(null)
+const allOn = computed(() => !!chooser.value && chooser.value.handSet.length > 0 && picked.value.length === chooser.value.handSet.length)
+const someOn = computed(() => picked.value.length > 0 && !allOn.value)
+const selectAllValue = computed(() => (allOn.value ? true : someOn.value ? 'indeterminate' as const : false))
+const updateCount = computed(() => {
+  const pending = chooser.value
+  if (!pending) return 0
+  return syncCatalogItem(pending.clean, true, { previous: pending.previous, overwrite: new Set(picked.value) }).lines
+})
+const updateLabel = computed(() => `Save pricebook and update ${updateCount.value === 1 ? '1 line' : `${updateCount.value} lines`}`)
+
+function usedWhere(templates: number, drafts: number) {
+  return [templates && `${templates} template${templates > 1 ? 's' : ''}`, drafts && `${drafts} draft quote${drafts > 1 ? 's' : ''}`].filter(Boolean).join(' and ')
+}
+function writeCatalog(clean: CatalogItem) {
+  const i = state.catalog.findIndex((c) => c.id === clean.id)
+  if (i >= 0) state.catalog.splice(i, 1, clean)
+  else state.catalog.push(clean)
+}
+function rowLabel(row: HandSetChoice) {
+  return `Replace the current price on ${row.place}, ${row.optionLabel}, ${row.lineName}. Current ${money(row.currentPrice)}. New ${money(row.nextPrice)}.`
+}
+function onSelectAll(value: boolean | 'indeterminate') {
+  if (!chooser.value) return
+  picked.value = value === true ? chooser.value.handSet.map((h) => h.key) : []
+}
+function onRow(key: string, value: boolean | 'indeterminate') {
+  const on = value === true
+  picked.value = on ? (picked.value.includes(key) ? picked.value : [...picked.value, key]) : picked.value.filter((k) => k !== key)
+}
+function focusables(root: HTMLElement) {
+  return [...root.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]')]
+    .filter((el) => !el.hasAttribute('disabled') && el.tabIndex !== -1)
+}
+function holdPage() {
+  document.getElementById('__nuxt')?.setAttribute('inert', '')
+}
+function releasePage() {
+  document.getElementById('__nuxt')?.removeAttribute('inert')
+}
+async function focusChooser() {
+  await nextTick()
+  if (!chooser.value) return
+  holdPage()
+  const root = chooserEl.value
+  if (!root) return
+  const items = focusables(root)
+  ;(items[0] ?? root).focus()
+}
+function backToEditing() {
+  releasePage()
+  chooser.value = null
+  nextTick(() => document.querySelector<HTMLElement>('.sheet-head button')?.focus())
+}
+function savePricebookOnly() {
+  const pending = chooser.value
+  if (!pending) return
+  releasePage()
+  chooser.value = null
+  writeCatalog(pending.clean)
+  emit('close')
+}
+function applyChooser() {
+  const pending = chooser.value
+  if (!pending) return
+  const overwrite = new Set(picked.value)
+  releasePage()
+  chooser.value = null
+  writeCatalog(pending.clean)
+  syncCatalogItem(pending.clean, false, { previous: pending.previous, overwrite })
+  emit('close')
+}
+function onChooserKey(e: KeyboardEvent) {
+  if (!chooser.value || !chooserEl.value) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    backToEditing()
+    return
+  }
+  if (e.key !== 'Tab') return
+  const items = focusables(chooserEl.value)
+  if (!items.length) return
+  const first = items[0]!
+  const last = items[items.length - 1]!
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault()
+    first.focus()
+  }
+}
+onMounted(() => window.addEventListener('keydown', onChooserKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onChooserKey)
+  releasePage()
+})
+
+function preparedItem() {
   if (hasVariants.value) {
     // Base price = cheapest variant, so lists and sorting still make sense.
     const cheapest = d.variants!.reduce((a, b) => (b.price < a.price ? b : a))
@@ -38,16 +145,36 @@ function save() {
     d.cost = cheapest.cost
   }
   const clean = { ...toRaw(d), name: d.name.trim(), category: d.category.trim(), variants: hasVariants.value ? toRaw(d.variants) : undefined }
-  const i = state.catalog.findIndex((c) => c.id === d.id)
-  if (i >= 0) state.catalog.splice(i, 1, clean)
-  else state.catalog.push(clean)
-
-  // Templates and draft quotes hold their own copy of each item. Offer to update them.
-  const r = syncCatalogItem(clean, true)
-  if (r.changed) {
-    const where = [r.templates && `${r.templates} template${r.templates > 1 ? 's' : ''}`, r.drafts && `${r.drafts} draft quote${r.drafts > 1 ? 's' : ''}`].filter(Boolean).join(' and ')
-    if (confirm(`"${clean.name}" is used in ${where}. Update them with these changes?\n\nSent and approved quotes are never changed.`)) syncCatalogItem(clean)
+  const previous = props.item ? structuredClone(toRaw(props.item)) : undefined
+  return { clean, previous }
+}
+function confirmPush(clean: CatalogItem, templates: number, drafts: number) {
+  const where = usedWhere(templates, drafts)
+  return confirm(`"${clean.name}" is used in ${where}. Update them with these changes?\n\nSent and approved quotes are never changed.`)
+}
+function save() {
+  const { clean, previous } = preparedItem()
+  const plan = syncCatalogItem(clean, true, { previous })
+  if (!plan.changed && !plan.handSet.length) {
+    writeCatalog(clean)
+    emit('close')
+    return
   }
+  // The sheet already offers save-only and back to editing, so the browser
+  // confirm is only for a push that has no hand-set prices to choose.
+  if (plan.handSet.length) {
+    chooser.value = { clean, previous, handSet: plan.handSet, templates: plan.templates, drafts: plan.drafts }
+    picked.value = []
+    void focusChooser()
+    return
+  }
+  if (!confirmPush(clean, plan.templates, plan.drafts)) {
+    writeCatalog(clean)
+    emit('close')
+    return
+  }
+  writeCatalog(clean)
+  syncCatalogItem(clean, false, { previous })
   emit('close')
 }
 function remove() {
@@ -129,6 +256,53 @@ function remove() {
       </div>
     </div>
   </div>
+
+  <Teleport to="body">
+    <div v-if="chooser" class="sheet-backdrop catalog-push" @click.self="backToEditing">
+      <div ref="chooserEl" class="sheet catalog-push-sheet" role="dialog" aria-modal="true" aria-labelledby="catalog-push-h" tabindex="-1">
+        <h2 id="catalog-push-h">Custom prices</h2>
+        <p class="push-lead">
+          <strong>{{ chooser.clean.name }}</strong> is used in {{ usedWhere(chooser.templates, chooser.drafts) }}.
+          Lines still at the old price update on their own. Check a line to replace its current price.
+          Sent and approved quotes are never changed.
+        </p>
+        <UCheckbox
+          :model-value="selectAllValue"
+          size="xl"
+          class="push-check"
+          label="Overwrite all custom prices"
+          aria-label="Overwrite all custom prices"
+          @update:model-value="onSelectAll"
+        />
+        <div class="push-list">
+          <UCheckbox
+            v-for="row in chooser.handSet"
+            :key="row.key"
+            :model-value="picked.includes(row.key)"
+            size="xl"
+            class="push-check"
+            :aria-label="rowLabel(row)"
+            @update:model-value="onRow(row.key, $event)"
+          >
+            <template #label>
+              <span class="push-place">{{ row.place }}</span>
+              <span class="push-line">{{ row.optionLabel }} · {{ row.lineName }}</span>
+              <span class="push-prices tabular">
+                <span>Current {{ money(row.currentPrice) }}</span>
+                <UIcon name="i-lucide-arrow-right" class="push-arrow size-4" aria-hidden="true" />
+                <span>New {{ money(row.nextPrice) }}</span>
+              </span>
+            </template>
+          </UCheckbox>
+        </div>
+        <div class="push-actions">
+          <UButton block size="xl" class="push-btn" :disabled="updateCount === 0" @click="applyChooser">{{ updateLabel }}</UButton>
+          <UButton block size="xl" color="neutral" variant="outline" class="push-btn" @click="savePricebookOnly">Save pricebook only</UButton>
+          <UButton block size="xl" color="neutral" variant="ghost" class="push-btn" @click="backToEditing">Back to editing</UButton>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -145,4 +319,27 @@ function remove() {
   .v-nums { flex-wrap: wrap; }
   .v-nums .money-in { flex: 1 1 110px; }
 }
+.catalog-push { z-index: 80; }
+.catalog-push-sheet {
+  display: flex; flex-direction: column; overflow: hidden;
+  color: var(--ink); background: var(--color-surface);
+}
+.push-lead { margin: 0 0 8px; color: var(--ink-2); font-size: var(--text-body); overflow-wrap: anywhere; }
+.push-lead strong { color: var(--ink); }
+.push-list { overflow: auto; min-height: 0; flex: 1 1 auto; }
+.push-check { width: 100%; min-height: 44px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.push-check :deep([data-slot="container"]) { min-width: 44px; min-height: 44px; }
+.push-check :deep([data-slot="label"]) {
+  min-height: 44px; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  white-space: normal; overflow-wrap: anywhere; font-weight: 500;
+}
+.push-place { color: var(--ink); font-weight: 700; }
+.push-line { color: var(--ink-2); font-size: 14px; font-weight: 500; }
+.push-prices { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--ink); font-weight: 700; }
+.push-arrow { color: var(--ink-3); flex: 0 0 auto; }
+.push-actions {
+  display: grid; gap: 8px; flex: 0 0 auto; padding-top: 12px;
+  background: var(--color-surface);
+}
+.push-btn { min-height: 44px; white-space: normal; text-align: center; }
 </style>

@@ -8,10 +8,15 @@ const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 
 async function fits(page: Page) {
   const overflow = await page.evaluate(() => {
+    const W = document.documentElement.clientWidth
+    const doc = document.documentElement.scrollWidth - W
     const el = document.querySelector('.today-page')
-    if (!el) return 999
-    const box = el.getBoundingClientRect()
-    return Math.max(0, box.right - document.documentElement.clientWidth, el.scrollWidth - document.documentElement.clientWidth)
+    const box = el ? el.getBoundingClientRect().right - W : 999
+    const off = [...document.querySelectorAll('.today-page *')].filter((node) => {
+      const r = node.getBoundingClientRect()
+      return r.width > 0 && r.right > W + 1
+    }).length
+    return Math.max(0, doc, box, off)
   })
   expect(overflow).toBeLessThanOrEqual(1)
 }
@@ -41,6 +46,7 @@ test('owner Today is a command center: hero, round actions, attention cards', as
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
 
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
   await expect(page.getByTestId('today-hero')).toContainText('Waiting on customer')
   await expect(page.getByTestId('today-hero-value')).toHaveText(/^\d+$/)
   const hero = Number(await page.getByTestId('today-hero-value').innerText())
@@ -53,12 +59,38 @@ test('owner Today is a command center: hero, round actions, attention cards', as
   await expect(page.getByTestId('quick-pricebook')).toHaveAttribute('href', /\/pricebook/)
   await expect(page.getByRole('group', { name: 'Which jobs' })).toBeVisible()
 
-  for (const width of [375, 768, 1280]) {
+  for (const width of [375, 768, 820, 1024, 1180, 1280, 1366]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(page.getByTestId('today-hero-value')).toBeVisible()
     await fits(page)
     await tapTargets(page)
+    const segBtns = page.getByRole('group', { name: 'Which jobs' }).getByRole('button')
+    const boxes = await segBtns.evaluateAll((els) => els.map((e) => {
+      const r = e.getBoundingClientRect()
+      return { top: Math.round(r.top), height: Math.round(r.height) }
+    }))
+    expect(boxes, `segments at ${width}`).toHaveLength(2)
+    expect(boxes[0]!.top, `segment tops at ${width}`).toBe(boxes[1]!.top)
+    expect(boxes[0]!.height, `segment heights at ${width}`).toBe(boxes[1]!.height)
+    expect(boxes[0]!.height).toBeGreaterThanOrEqual(48)
+    const jobsLink = await page.getByRole('link', { name: 'All jobs ›' }).boundingBox()
+    const segBox = await page.getByRole('group', { name: 'Which jobs' }).boundingBox()
+    expect(jobsLink!.y + jobsLink!.height).toBeLessThanOrEqual(segBox!.y + 1)
+    if (width === 375) {
+      const card = await page.getByTestId('attention-schedule').boundingBox()
+      expect(card!.height).toBeLessThan(200)
+    }
+    if (width >= 1024) {
+      await page.getByRole('button', { name: 'Hide sidebar' }).click()
+      await fits(page)
+      await tapTargets(page)
+      await page.getByRole('button', { name: 'Show sidebar' }).click()
+      await fits(page)
+    }
   }
+  await page.getByRole('button', { name: 'Mine', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Everyone', exact: true }).click()
 
   await page.setViewportSize({ width: 375, height: 900 })
   await page.goto('/settings')
@@ -72,6 +104,21 @@ test('owner Today is a command center: hero, round actions, attention cards', as
 
   await page.getByTestId('attention-schedule').getByRole('link', { name: 'Schedule' }).click()
   await expect(page).toHaveURL(/\/jobs/)
+})
+
+test('an admin’s home stays Today in the title and the nav', async ({ browser, team }, info) => {
+  const person = await createUser(team, 'admin', `today-admin-${info.workerIndex}-${rand()}`)
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
+  const ap = await ctx.newPage()
+  await signIn(ap, person.email)
+  await ap.goto('/')
+  await expect(ap.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
+  await expect(ap.getByRole('heading', { name: 'My Day', exact: true })).toHaveCount(0)
+  await expect(ap.getByRole('link', { name: 'Today', exact: true })).toBeVisible()
+  await ap.setViewportSize({ width: 1280, height: 800 })
+  await expect(ap.getByRole('complementary', { name: 'Main menu' }).getByRole('link', { name: 'Today', exact: true })).toBeVisible()
+  await ctx.close()
 })
 
 test('tech My Day shows only that tech’s jobs, with Next up above the headline', async ({ page, browser, team }, info) => {
@@ -110,6 +157,9 @@ test('tech My Day shows only that tech’s jobs, with Next up above the headline
   const tp = await ctx.newPage()
   await signIn(tp, tech.email)
   await tp.goto('/')
+  await expect(tp.getByRole('heading', { name: 'My Day', exact: true })).toBeVisible()
+  await expect(tp.getByRole('heading', { name: 'Today', exact: true })).toHaveCount(0)
+  await expect(tp.getByRole('link', { name: 'My Day', exact: true })).toBeVisible()
   await expect(tp.locator('.today-page')).toContainText(own, { timeout: 20_000 })
   await expect(tp.locator('.today-page')).not.toContainText(open)
   await expect(tp.locator('.today-page')).not.toContainText(theirs)
@@ -125,6 +175,9 @@ test('tech My Day shows only that tech’s jobs, with Next up above the headline
   await expect(tp.getByTestId('quick-pricebook')).toHaveCount(0)
   await expect(tp.getByTestId('attention-cards')).toHaveCount(0)
   await expect(tp.getByRole('group', { name: 'Which jobs' })).toHaveCount(0)
+  await tp.setViewportSize({ width: 1280, height: 800 })
+  await expect(tp.getByRole('complementary', { name: 'Main menu' }).getByRole('link', { name: 'My Day', exact: true })).toBeVisible()
+  await expect(tp.getByRole('heading', { name: 'My Day', exact: true })).toBeVisible()
   await tp.setViewportSize({ width: 375, height: 667 })
   const nextBox = (await next.boundingBox())!
   const heroBox = (await tp.getByTestId('today-hero').boundingBox())!

@@ -11,7 +11,7 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "test:e2e": "E2E_HTTP=1 npm run build && npx -y node@24 node_modules/@playwright/test/cli.js test",
+    "test:e2e": "E2E_HTTP=1 npm run build && node node_modules/@playwright/test/cli.js test",
     "db:push:dev": "node --env-file=.env scripts/db-target.mjs cotooydvktvngmtwahmg && npx --yes supabase@2.122.1 db push --db-url \"$(node --env-file=.env scripts/db-url.mjs)\" --yes",
     "db:push:prod": "node --env-file=.env.production.local scripts/db-target.mjs jsmzrhfyskidhjndpmzv && npx --yes supabase@2.122.1 db push --db-url \"$(node --env-file=.env.production.local scripts/db-url.mjs)\"",
     "env:pull": "npx --yes vercel env pull .env --environment=development --yes",
@@ -19,9 +19,22 @@
     "qa:setup": "node --env-file=.env scripts/qa-setup.mjs",
     "test:unit": "vitest run",
     "prebuild": "node scripts/write-version.mjs",
-    "predev": "node scripts/write-version.mjs"
+    "predev": "node scripts/write-version.mjs",
+    "pregenerate": "node scripts/write-version.mjs",
+    "cap:sync": "npm run generate && npx cap sync",
+    "cap:sync:dev": "CAP_SERVER_URL=https://dev.squatchflow.com npm run cap:sync",
+    "cap:sync:prod": "CAP_SERVER_URL=https://app.squatchflow.com npm run cap:sync",
+    "cap:ios": "npm run cap:sync:dev && npx cap open ios",
+    "cap:android": "npm run cap:sync:dev && npx cap open android"
   },
+
   "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "@capacitor/status-bar": "^9.0.2",
     "@iconify-json/lucide": "^1.2.163",
     "@nuxt/ui": "^4.13.1",
     "@nuxtjs/supabase": "^2.1.0",
@@ -33,6 +46,7 @@
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
     "@playwright/test": "^1.65.1",
     "@types/pg": "^8.23.1",
     "@vue/compiler-sfc": "3.5.46",

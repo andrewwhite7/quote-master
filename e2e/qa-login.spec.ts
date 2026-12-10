@@ -55,7 +55,7 @@ test('?role=technician signs in as a non-owner in the same QA company, and repea
     await page.goto('/qa-login?role=technician')
     await page.getByLabel('QA passphrase').fill(QA_SECRET)
     await page.getByRole('button', { name: 'Sign in as QA' }).click()
-    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'My Day', exact: true })).toBeVisible()
     const m = await page.evaluate(() => JSON.parse(localStorage.getItem('qm.membership') || 'null'))
     expect(m.role).not.toBe('owner')
     expect(m).toMatchObject({ role: 'tech', orgId: qaOrg })
@@ -106,7 +106,9 @@ test('wrong passphrase is refused', async ({ page }) => {
 test('the normal sign-in screen shows nothing about QA', async ({ page }) => {
   await page.goto('/login')
   await expect(page.getByRole('button', { name: 'Email me a sign-in code' })).toBeVisible()
-  await expect(page.locator('body')).not.toContainText(/QA|passphrase|password/i)
+  // "Have a password?" is the real sign-in path. This screen still must not mention QA.
+  await expect(page.locator('body')).not.toContainText(/QA|passphrase/i)
+  await expect(page.getByRole('button', { name: 'Have a password?' })).toBeVisible()
   expect(await page.locator('a[href*="qa"]').count()).toBe(0)
 })
 

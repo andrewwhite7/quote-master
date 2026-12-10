@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
+import { clearDeviceAccountData } from '~/utils/accountCache'
 import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
 import { WEEKDAY_NAMES, closedDaysOf } from '~/utils/jobs'
 import { LOGO_TYPES, removeLogo, uploadLogo } from '~/utils/logo'
+import { isNativeApp } from '~/utils/nativeApp'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
 const { session, can, signOut } = useSession()
+const api = useApi()
 const supabase = useSupabaseClient()
 const router = useRouter()
 const me = session.member!
@@ -106,7 +109,91 @@ async function doSignOut() {
   router.replace('/login')
 }
 
+// ---------- delete account (Apple 5.1.1(v): accounts are created in the app) ----------
+interface CompanyAction { orgId: string, name: string }
+interface DeletionPreview {
+  blocked: string | null
+  deleteCompanies: CompanyAction[]
+  leaveCompanies: CompanyAction[]
+}
+const deleteOpen = ref(false)
+const deleteBusy = ref(false)
+const deleteError = ref('')
+const deleteLoading = ref(false)
+const preview = ref<DeletionPreview | null>(null)
+const confirmText = ref('')
+const companyNames = reactive<Record<string, string>>({})
+
+function companyList(companies: CompanyAction[]): string {
+  const names = companies.map((company) => company.name)
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/** Add a period only when the text does not already end with one ("Co." stays "Co."). */
+function closeSentence(text: string): string {
+  const trimmed = text.trim()
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
+}
+
+const canDelete = computed(() => !!preview.value && !preview.value.blocked && !deleteLoading.value)
+const showUndoWarning = computed(() => canDelete.value)
+const canSubmit = computed(() => {
+  const plan = preview.value
+  if (!plan || plan.blocked || deleteBusy.value) return false
+  if (confirmText.value.trim().toLocaleLowerCase('en-US') !== 'delete') return false
+  return plan.deleteCompanies.every((company) =>
+    (companyNames[company.orgId] ?? '').trim().toLocaleLowerCase('en-US') === company.name.trim().toLocaleLowerCase('en-US'))
+})
+
+async function openDelete() {
+  deleteOpen.value = true
+  deleteBusy.value = false
+  deleteError.value = ''
+  deleteLoading.value = true
+  preview.value = null
+  confirmText.value = ''
+  for (const key of Object.keys(companyNames)) delete companyNames[key]
+  try {
+    const plan = await api<DeletionPreview>('/api/account', 'GET')
+    preview.value = plan
+    for (const company of plan.deleteCompanies) companyNames[company.orgId] = ''
+  } catch (e) {
+    deleteError.value = (e as Error).message
+  } finally {
+    deleteLoading.value = false
+  }
+}
+
+function goTeam() {
+  deleteOpen.value = false
+  void router.push('/team')
+}
+
+async function submitDelete() {
+  const plan = preview.value
+  if (!plan || !canSubmit.value) return
+  deleteBusy.value = true
+  deleteError.value = ''
+  try {
+    await api('/api/account', 'POST', {
+      confirm: 'DELETE',
+      companyNames: plan.deleteCompanies.map((company) => companyNames[company.orgId] ?? ''),
+    })
+    try { await signOut() } catch { closeStore(true) }
+    await clearDeviceAccountData()
+    await router.replace('/login?deleted=1')
+  } catch (e) {
+    deleteError.value = (e as Error).message
+    deleteBusy.value = false
+  }
+}
+
 // ---------- updates ----------
+// Store builds update through the App Store and Google Play. check() on
+// native always returns 'current' with an empty server id, so the
+// "latest version (Server: )" line would be a lie. Hide it.
+const nativeApp = isNativeApp()
 const { $checkForUpdate, $applyUpdate } = useNuxtApp()
 const buildId = useRuntimeConfig().public.appVersion
 const updateMsg = ref('')
@@ -192,6 +279,13 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
         <UButton v-if="hasRefusedJobs" color="neutral" variant="outline" class="min-h-11" @click="sync.dismissRefusedJobs()">Dismiss</UButton>
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :disabled="sync.status.state === 'syncing'" @click="sync.run()">Sync now</UButton>
       </div>
+      <button type="button" class="flex min-h-14 w-full items-center gap-3 p-4 text-left" @click="openDelete">
+        <UIcon name="i-lucide-user-x" class="size-5 shrink-0 text-error" />
+        <div class="min-w-0 flex-1">
+          <strong class="block text-error">Delete my account</strong>
+          <div class="text-sm text-muted">Permanently remove your sign-in and profile</div>
+        </div>
+      </button>
     </UCard>
 
     <h2 class="sec">Your Profile · Customers Will See This</h2>
@@ -367,9 +461,10 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
       <div class="flex flex-wrap items-center gap-3">
         <div class="min-w-44 flex-1">
           <div class="tabular-nums font-bold">Build {{ buildId }}</div>
-          <div class="text-sm text-muted">{{ updateMsg || 'Updates also show as a banner at the top when you open the app.' }}</div>
+          <div v-if="nativeApp" class="text-sm text-muted">Updates are installed from the App Store or Google Play.</div>
+          <div v-else class="text-sm text-muted">{{ updateMsg || 'Updates also show as a banner at the top when you open the app.' }}</div>
         </div>
-        <UButton size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="checkUpdate">Check for updates</UButton>
+        <UButton v-if="!nativeApp" size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="checkUpdate">Check for updates</UButton>
       </div>
     </UCard>
 
@@ -394,6 +489,44 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
     <p v-if="msg" class="mx-1 mt-3 font-semibold">{{ msg }}</p>
 
     <UButton class="mt-7" size="xl" block color="error" variant="outline" icon="i-lucide-log-out" @click="doSignOut">Sign out</UButton>
+
+    <UModal v-model:open="deleteOpen" title="Delete your account?" :description="showUndoWarning ? `This can't be undone.` : undefined" :scrollable="false" :dismissible="!deleteBusy" :close="{ class: 'min-h-11 min-w-11' }" :ui="{ description: 'mt-1 text-base font-bold text-highlighted', body: 'overflow-y-auto', footer: 'sticky bottom-0 z-10 shrink-0 bg-default' }">
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <p v-if="deleteLoading">Checking your account…</p>
+          <p v-else-if="deleteError && !preview" class="font-semibold text-error" role="alert">{{ deleteError }}</p>
+          <template v-else-if="preview?.blocked">
+            <p>{{ preview.blocked }}</p>
+          </template>
+          <template v-else-if="preview">
+            <p>This permanently deletes your sign-in and your profile. You won't be able to sign in again.</p>
+            <p v-if="preview.leaveCompanies.length">
+              You'll be removed from {{ closeSentence(companyList(preview.leaveCompanies)) }}
+              {{ preview.leaveCompanies.length === 1 ? 'That company keeps its quotes and customers.' : 'Those companies keep their quotes and customers.' }}
+            </p>
+            <p v-for="company in preview.deleteCompanies" :key="company.orgId">
+              <strong>{{ company.name }}</strong> and all of its data will be deleted, including quotes, customers, jobs, invoices, and photos.
+            </p>
+            <p>Anything still only on this device is deleted too.</p>
+            <UFormField label="Type DELETE to confirm">
+              <UInput v-model="confirmText" size="xl" class="min-h-11 w-full" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+            </UFormField>
+            <UFormField v-for="company in preview.deleteCompanies" :key="`${company.orgId}-name`" :label="`Type ${company.name} to confirm`" help="The company name must match." :ui="{ label: 'whitespace-normal', help: 'mt-1.5 text-sm text-muted' }">
+              <UInput v-model="companyNames[company.orgId]" size="xl" class="min-h-11 w-full" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+            </UFormField>
+            <p v-if="deleteError" class="font-semibold text-error" role="alert">{{ deleteError }}</p>
+          </template>
+        </div>
+      </template>
+      <template #footer>
+        <div class="delete-footer flex w-full flex-wrap justify-end gap-2">
+          <UButton color="neutral" variant="outline" size="xl" class="min-h-11" :disabled="deleteBusy" @click="deleteOpen = false">{{ canDelete ? 'Cancel' : 'Close' }}</UButton>
+          <UButton v-if="preview?.blocked" size="xl" class="min-h-11" @click="goTeam">Go to Team</UButton>
+          <UButton v-else-if="deleteError && !preview && !deleteLoading" size="xl" class="min-h-11" @click="openDelete">Try again</UButton>
+          <UButton v-else-if="canDelete" :color="canSubmit || deleteBusy ? 'error' : 'neutral'" :variant="canSubmit || deleteBusy ? 'solid' : 'outline'" size="xl" class="min-h-11 delete-off" :loading="deleteBusy" :disabled="!canSubmit" @click="submitDelete">Delete my account</UButton>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
@@ -413,4 +546,13 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
 .swatch[aria-pressed="true"] { background: var(--ui-bg-elevated); color: var(--ui-text-highlighted); }
 .sw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; box-shadow: 0 0 0 2px var(--ui-border-accented); }
 fieldset:disabled .swatch { cursor: default; }
+/* Disabled Delete sits in the teleported modal, so it is not under .settings-page.
+   Neutral fill and a dashed border, in light and dark, instead of a faded red. */
+.delete-footer :deep(button.delete-off:disabled) {
+  opacity: 1 !important;
+  background: var(--ui-bg-muted) !important;
+  color: var(--ui-text-muted) !important;
+  border: 1px dashed var(--ui-border) !important;
+  box-shadow: none !important;
+}
 </style>
