@@ -54,11 +54,19 @@ describe('presentOptions', () => {
     { id: 'best', tier: 'Best', name: 'LiftMaster 98022', badge: '', features: ['Wall mount'], items: [{ qty: 1, price: 1949 }] },
   ]
 
-  it('puts the recommended option first and keeps the rest in price order', () => {
+  it('orders strictly high to low and leaves the badged mid-priced option mid-list', () => {
     const shown = presentOptions(options, 'high-low')
-    expect(shown.map((o) => o.id)).toEqual(['better', 'best', 'good'])
-    expect(shown[0]).toMatchObject({ recommended: true, badge: 'Most popular', total: 1149 })
-    expect(shown[1]).toMatchObject({ name: 'LiftMaster 98022', recommended: false, total: 1949 })
+    expect(shown.map((o) => o.id)).toEqual(['best', 'better', 'good'])
+    expect(shown[0]).toMatchObject({ name: 'LiftMaster 98022', recommended: false, total: 1949 })
+    expect(shown[1]).toMatchObject({ recommended: true, badge: 'Most popular', total: 1149 })
+  })
+
+  it('presents a six-option quote $2,499 down to $500 with the badge in place', () => {
+    const prices = [500, 1149, 799, 2499, 1599, 1999]
+    const six = prices.map((p) => ({ id: `o${p}`, badge: p === 1149 ? 'Most popular' : '', items: [{ qty: 1, price: p }] }))
+    const shown = presentOptions(six, 'high-low')
+    expect(shown.map((o) => o.total)).toEqual([2499, 1999, 1599, 1149, 799, 500])
+    expect(shown.filter((o) => o.recommended).map((o) => o.total)).toEqual([1149])
   })
 
   it('survives a quote with no options, a null option, and an option with no id', () => {
