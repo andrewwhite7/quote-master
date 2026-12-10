@@ -9,7 +9,7 @@ import { Client } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const url = process.env.WARRANTY_TEST_DATABASE_URL
-const migrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261212120000_company_billing.sql')
+const migrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261212130000_company_billing.sql')
 const database = 'billing_signup_test'
 
 function withDatabase(connectionString: string, name: string) {

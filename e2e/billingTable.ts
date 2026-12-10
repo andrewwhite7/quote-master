@@ -8,5 +8,5 @@ export function billingTableRequired(): boolean {
 }
 
 export function missingBillingTableMessage(): string {
-  return 'company_billing is required (BILLING_TABLE_REQUIRED=1) but the table is missing. Apply supabase/migrations/20261212120000_company_billing.sql on the dev project.'
+  return 'company_billing is required (BILLING_TABLE_REQUIRED=1) but the table is missing. Apply supabase/migrations/20261212130000_company_billing.sql on the dev project.'
 }
