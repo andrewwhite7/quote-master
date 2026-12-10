@@ -24,9 +24,12 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled true
+            // Keep off for the first internal-testing builds so R8 cannot strip
+            // Capacitor plugin classes found by reflection.
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+
     }
 }
 

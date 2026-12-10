@@ -22,13 +22,16 @@
     "predev": "node scripts/write-version.mjs",
     "pregenerate": "node scripts/write-version.mjs",
     "cap:sync": "npm run generate && npx cap sync",
-    "cap:ios": "npm run cap:sync && npx cap open ios",
-    "cap:android": "npm run cap:sync && npx cap open android"
+    "cap:sync:dev": "CAP_SERVER_URL=https://dev.squatchflow.com npm run cap:sync",
+    "cap:sync:prod": "CAP_SERVER_URL=https://app.squatchflow.com npm run cap:sync",
+    "cap:ios": "npm run cap:sync:dev && npx cap open ios",
+    "cap:android": "npm run cap:sync:dev && npx cap open android"
   },
 
   "dependencies": {
     "@capacitor/android": "^9.1.1",
     "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
     "@capacitor/core": "^9.1.1",
     "@capacitor/ios": "^9.1.1",
     "@iconify-json/lucide": "^1.2.163",

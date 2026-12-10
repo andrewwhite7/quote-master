@@ -136,6 +136,7 @@ function closeSentence(text: string): string {
 }
 
 const canDelete = computed(() => !!preview.value && !preview.value.blocked && !deleteLoading.value)
+const showUndoWarning = computed(() => canDelete.value)
 const canSubmit = computed(() => {
   const plan = preview.value
   if (!plan || plan.blocked || deleteBusy.value) return false
@@ -483,7 +484,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
 
     <UButton class="mt-7" size="xl" block color="error" variant="outline" icon="i-lucide-log-out" @click="doSignOut">Sign out</UButton>
 
-    <UModal v-model:open="deleteOpen" title="Delete your account?" description="This can't be undone." :scrollable="false" :dismissible="!deleteBusy" :close="{ class: 'min-h-11 min-w-11' }" :ui="{ description: 'mt-1 text-base font-bold text-highlighted', body: 'overflow-y-auto', footer: 'sticky bottom-0 z-10 shrink-0 bg-default' }">
+    <UModal v-model:open="deleteOpen" title="Delete your account?" :description="showUndoWarning ? `This can't be undone.` : undefined" :scrollable="false" :dismissible="!deleteBusy" :close="{ class: 'min-h-11 min-w-11' }" :ui="{ description: 'mt-1 text-base font-bold text-highlighted', body: 'overflow-y-auto', footer: 'sticky bottom-0 z-10 shrink-0 bg-default' }">
       <template #body>
         <div class="grid gap-3 text-sm">
           <p v-if="deleteLoading">Checking your account…</p>

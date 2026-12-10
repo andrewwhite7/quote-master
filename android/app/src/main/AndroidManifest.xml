@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -22,16 +22,37 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- App Links: https://app.squatchflow.com (host assetlinks.json — see docs/MOBILE.md) -->
+            <!-- App Links for staff paths only (customer /pay /view /s stay in the browser). -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="app.squatchflow.com" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:path="/" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/login" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/confirm" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/quotes" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/jobs" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/customers" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/invoices" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/settings" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/team" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/billing" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/warranties" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/pricebook" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/more" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/deleted" />
+                <data android:scheme="https" android:host="app.squatchflow.com" android:pathPrefix="/q/" />
+            </intent-filter>
+
+            <!-- Google OAuth return from the system browser -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.squatchflow.app" android:host="confirm" />
             </intent-filter>
 
         </activity>
-
 
         <provider
             android:name="androidx.core.content.FileProvider"

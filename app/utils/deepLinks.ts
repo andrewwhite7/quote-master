@@ -1,0 +1,36 @@
+/** Customer-facing paths must stay in the browser, not the staff Capacitor shell. */
+export function isCustomerDeepLinkPath(pathname: string): boolean {
+  return pathname === '/view'
+    || pathname.startsWith('/view/')
+    || pathname.startsWith('/s/')
+    || pathname.startsWith('/pay/')
+    || pathname === '/sms-privacy'
+    || pathname.startsWith('/sms-privacy/')
+}
+
+const APP_HOSTS = new Set([
+  'app.squatchflow.com',
+  'dev.squatchflow.com',
+  'qa.squatchflow.com',
+  'qa2.squatchflow.com',
+])
+
+/**
+ * Map an appUrlOpen URL to an in-app router path, or null to ignore.
+ * Supports https://app.squatchflow.com/... and com.squatchflow.app://confirm?…
+ */
+export function pathFromAppOpenUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw)
+    if (url.protocol === 'com.squatchflow.app:') {
+      const page = url.hostname || 'confirm'
+      const rest = url.pathname === '/' ? '' : url.pathname
+      return `/${page}${rest}${url.search}${url.hash}`
+    }
+    if (!APP_HOSTS.has(url.hostname)) return null
+    if (isCustomerDeepLinkPath(url.pathname)) return null
+    return `${url.pathname}${url.search}${url.hash}` || '/'
+  } catch {
+    return null
+  }
+}
