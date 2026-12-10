@@ -14,13 +14,49 @@ const router = useRouter()
 
 const email = ref(String(route.query.email ?? localStorage.getItem('qm.lastEmail') ?? ''))
 const code = ref('')
-const step = ref<'email' | 'code'>('email')
+const password = ref('')
+const step = ref<'email' | 'code' | 'password'>('email')
 const busy = ref(false)
 const error = ref(String(route.query.error ?? ''))
 const codeInput = ref<HTMLInputElement>()
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone
 
 const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
+const passwordReady = computed(() => validEmail.value && password.value.length > 0)
+const passwordEmailInput = ref<HTMLInputElement>()
+
+function showPassword() {
+  error.value = ''
+  step.value = 'password'
+  nextTick(() => passwordEmailInput.value?.focus())
+}
+
+// Existing accounts only. signInWithPassword does not create a user, and this
+// page never calls signUp or a password-reset flow.
+async function signInWithPassword() {
+  if (!passwordReady.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  suspendForSignIn()
+  const addr = email.value.trim().toLowerCase()
+  let failure: string | null = null
+  try {
+    // Loaded here so this file's import block stays free for the native Google flow.
+    const { passwordSignInMessage } = await import('~/utils/passwordSignIn')
+    const { error: e } = await supabase.auth.signInWithPassword({ email: addr, password: password.value })
+    if (e) failure = passwordSignInMessage(e.message, e.code ?? '')
+  } catch (e) {
+    failure = e instanceof Error && e.message ? e.message : 'Could not sign in. Check your connection and try again.'
+  }
+  if (failure !== null) {
+    resumeAfterFailedSignIn()
+    busy.value = false
+    error.value = failure
+    return
+  }
+  localStorage.setItem('qm.lastEmail', addr)
+  await finish()
+}
 
 async function sendCode() {
   if (!validEmail.value || busy.value) return
@@ -123,7 +159,7 @@ watch(code, (v, old) => {
         <button class="btn primary block big" :disabled="!validEmail || busy">{{ busy ? 'Sending…' : 'Email me a sign-in code' }}</button>
       </form>
 
-      <form v-else @submit.prevent="verify">
+      <form v-else-if="step === 'code'" @submit.prevent="verify">
         <p class="sent">We emailed a sign-in code to <strong>{{ email }}</strong>. It can take a minute; check spam if it doesn't show up.</p>
         <label class="field">
           <span>Code</span>
@@ -135,6 +171,21 @@ watch(code, (v, old) => {
           <button type="button" class="btn ghost sm" :disabled="busy" @click="sendCode">Send a new code</button>
         </div>
       </form>
+
+      <form v-else @submit.prevent="signInWithPassword">
+        <label class="field">
+          <span>Work email</span>
+          <input ref="passwordEmailInput" v-model="email" class="input" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="you@email.com">
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input v-model="password" class="input" type="password" autocomplete="current-password" autocapitalize="off">
+        </label>
+        <button class="btn primary block big" :disabled="!passwordReady || busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
+        <button type="button" class="btn ghost sm" @click="step = 'email'; password = ''; error = ''">Use an email code</button>
+      </form>
+
+      <button v-if="step !== 'password'" type="button" class="pw-link" @click="showPassword">Sign in with password</button>
 
       <p v-if="error" class="err">{{ error }}</p>
 
@@ -169,4 +220,9 @@ form { display: grid; gap: 14px; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .google { gap: 10px; }
 .hint { font-size: var(--qm-text-sm); text-align: center; margin: 10px 0 0; }
+.pw-link {
+  display: flex; align-items: center; justify-content: center; width: 100%;
+  min-height: 44px; margin-top: 4px; padding: 8px; border: 0; background: none;
+  color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500;
+}
 </style>
