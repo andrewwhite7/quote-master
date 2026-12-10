@@ -24,11 +24,18 @@ const standalone = matchMedia('(display-mode: standalone)').matches || (navigato
 const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
 const passwordReady = computed(() => validEmail.value && password.value.length > 0)
 const passwordEmailInput = ref<HTMLInputElement>()
+const passwordInput = ref<HTMLInputElement>()
+const showPw = ref(false)
+const shownError = computed(() => {
+  if (!error.value || step.value !== 'password' || /email code/i.test(error.value)) return error.value
+  return `${error.value.replace(/\.$/, '')}. Try again or use an email code.`
+})
 
 function showPassword() {
   error.value = ''
+  showPw.value = false
   step.value = 'password'
-  nextTick(() => passwordEmailInput.value?.focus())
+  nextTick(() => (validEmail.value ? passwordInput : passwordEmailInput).value?.focus())
 }
 
 // Existing accounts only. signInWithPassword does not create a user, and this
@@ -150,6 +157,7 @@ watch(code, (v, old) => {
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
       <h1>SquatchFlow</h1>
       <p class="muted sub">Sign in to continue</p>
+      <p v-if="route.query.deleted === '1'" class="deleted" role="status">Your account was deleted.</p>
 
       <form v-if="step === 'email'" @submit.prevent="sendCode">
         <label class="field">
@@ -177,17 +185,18 @@ watch(code, (v, old) => {
           <span>Work email</span>
           <input ref="passwordEmailInput" v-model="email" class="input" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="you@email.com">
         </label>
-        <label class="field">
+        <label class="field" for="account-password">
           <span>Password</span>
-          <input v-model="password" class="input" type="password" autocomplete="current-password" autocapitalize="off">
+          <span class="pw-row">
+            <input id="account-password" ref="passwordInput" v-model="password" class="input" :type="showPw ? 'text' : 'password'" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <button type="button" class="pw-toggle" :aria-pressed="showPw" :aria-label="showPw ? 'Hide password' : 'Show password'" @click="showPw = !showPw">{{ showPw ? 'Hide' : 'Show' }}</button>
+          </span>
         </label>
         <button class="btn primary block big" :disabled="!passwordReady || busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
         <button type="button" class="btn ghost sm" @click="step = 'email'; password = ''; error = ''">Use an email code</button>
       </form>
 
-      <button v-if="step !== 'password'" type="button" class="pw-link" @click="showPassword">Sign in with password</button>
-
-      <p v-if="error" class="err">{{ error }}</p>
+      <p v-if="shownError" class="err" role="alert">{{ shownError }}</p>
 
       <div v-if="step === 'email'" class="or"><span>or</span></div>
       <button v-if="step === 'email'" class="btn block big google" :disabled="busy" @click="google">
@@ -195,6 +204,7 @@ watch(code, (v, old) => {
         Continue with Google
       </button>
       <p v-if="step === 'email' && standalone" class="muted hint">In the home-screen app, the email code is the most reliable way in.</p>
+      <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
     </div>
   </div>
 </template>
@@ -220,9 +230,17 @@ form { display: grid; gap: 14px; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .google { gap: 10px; }
 .hint { font-size: var(--qm-text-sm); text-align: center; margin: 10px 0 0; }
+.deleted { margin: -8px 0 16px; padding: 12px 14px; border-radius: var(--qm-radius-md); background: color-mix(in srgb, var(--color-success) 16%, var(--color-surface)); color: var(--ink); font-weight: 700; text-align: center; line-height: 1.4; }
 .pw-link {
   display: flex; align-items: center; justify-content: center; width: 100%;
   min-height: 44px; margin-top: 4px; padding: 8px; border: 0; background: none;
   color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500;
+}
+.pw-row { display: flex; align-items: stretch; gap: 8px; }
+.pw-row .input { flex: 1; min-width: 0; }
+.pw-toggle {
+  min-width: 44px; min-height: 44px; padding: 0 12px; flex: 0 0 auto;
+  border: 1px solid var(--line); border-radius: var(--qm-radius-md); background: transparent;
+  color: var(--ink-2); font-size: var(--qm-text-sm); font-weight: 600;
 }
 </style>

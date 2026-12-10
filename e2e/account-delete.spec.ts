@@ -58,6 +58,7 @@ test('the last member can delete their account and the company', async ({ page }
     await dialog.getByLabel(`Type ${companyName} to confirm`).fill(companyName)
     await dialog.getByRole('button', { name: 'Delete my account' }).click()
     await expect(page).toHaveURL(/\/login/)
+    await expect(page.getByText('Your account was deleted')).toBeVisible()
 
     expect(await page.evaluate(() => localStorage.getItem('qm.billing.snapshot'))).toBeNull()
     expect(await page.evaluate(() => localStorage.getItem('qm.membership'))).toBeNull()

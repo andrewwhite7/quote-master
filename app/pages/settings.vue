@@ -133,7 +133,7 @@ const canDelete = computed(() => !!preview.value && !preview.value.blocked && !d
 const canSubmit = computed(() => {
   const plan = preview.value
   if (!plan || plan.blocked || deleteBusy.value) return false
-  if (confirmText.value.trim() !== 'DELETE') return false
+  if (confirmText.value.trim().toLocaleLowerCase('en-US') !== 'delete') return false
   return plan.deleteCompanies.every((company) =>
     (companyNames[company.orgId] ?? '').trim().toLocaleLowerCase('en-US') === company.name.trim().toLocaleLowerCase('en-US'))
 })
@@ -157,6 +157,11 @@ async function openDelete() {
   }
 }
 
+function goTeam() {
+  deleteOpen.value = false
+  void router.push('/team')
+}
+
 async function submitDelete() {
   const plan = preview.value
   if (!plan || !canSubmit.value) return
@@ -169,7 +174,7 @@ async function submitDelete() {
     })
     try { await signOut() } catch { closeStore(true) }
     await clearDeviceAccountData()
-    await router.replace('/login')
+    await router.replace('/login?deleted=1')
   } catch (e) {
     deleteError.value = (e as Error).message
     deleteBusy.value = false
@@ -472,7 +477,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
 
     <UButton class="mt-7" size="xl" block color="error" variant="outline" icon="i-lucide-log-out" @click="doSignOut">Sign out</UButton>
 
-    <UModal v-model:open="deleteOpen" title="Delete your account?" description="This can't be undone." :scrollable="true" :dismissible="!deleteBusy" :close="{ class: 'min-h-11 min-w-11' }">
+    <UModal v-model:open="deleteOpen" title="Delete your account?" description="This can't be undone." :scrollable="false" :dismissible="!deleteBusy" :close="{ class: 'min-h-11 min-w-11' }" :ui="{ body: 'overflow-y-auto', footer: 'sticky bottom-0 z-10 shrink-0 bg-default' }">
       <template #body>
         <div class="grid gap-3 text-sm">
           <p v-if="deleteLoading">Checking your account…</p>
@@ -481,6 +486,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
             <p>{{ preview.blocked }}</p>
           </template>
           <template v-else-if="preview">
+            <p><strong>This can't be undone.</strong></p>
             <p>This permanently deletes your sign-in and your profile. You won't be able to sign in again.</p>
             <p v-if="preview.leaveCompanies.length">
               You'll be removed from {{ companyList(preview.leaveCompanies) }}.
@@ -491,19 +497,21 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
             </p>
             <p>Anything still only on this device is deleted too.</p>
             <UFormField label="Type DELETE to confirm">
-              <UInput v-model="confirmText" size="xl" class="min-h-11 w-full" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <UInput v-model="confirmText" size="xl" class="min-h-11 w-full" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
             </UFormField>
-            <UFormField v-for="company in preview.deleteCompanies" :key="`${company.orgId}-name`" :label="`Type ${company.name} to confirm`">
-              <UInput v-model="companyNames[company.orgId]" size="xl" class="min-h-11 w-full" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <UFormField v-for="company in preview.deleteCompanies" :key="`${company.orgId}-name`" :label="`Type ${company.name} to confirm`" hint="The company name must match.">
+              <UInput v-model="companyNames[company.orgId]" size="xl" class="min-h-11 w-full" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
             </UFormField>
             <p v-if="deleteError" class="font-semibold text-error" role="alert">{{ deleteError }}</p>
           </template>
         </div>
       </template>
       <template #footer>
-        <div class="flex w-full flex-wrap justify-end gap-2">
+        <div class="delete-footer flex w-full flex-wrap justify-end gap-2">
           <UButton color="neutral" variant="outline" size="xl" class="min-h-11" :disabled="deleteBusy" @click="deleteOpen = false">{{ canDelete ? 'Cancel' : 'Close' }}</UButton>
-          <UButton v-if="canDelete" color="error" size="xl" class="min-h-11" :loading="deleteBusy" :disabled="!canSubmit" @click="submitDelete">Delete my account</UButton>
+          <UButton v-if="preview?.blocked" size="xl" class="min-h-11" @click="goTeam">Go to Team</UButton>
+          <UButton v-else-if="deleteError && !preview && !deleteLoading" size="xl" class="min-h-11" @click="openDelete">Try again</UButton>
+          <UButton v-else-if="canDelete" :color="canSubmit || deleteBusy ? 'error' : 'neutral'" :variant="canSubmit || deleteBusy ? 'solid' : 'outline'" size="xl" class="min-h-11 delete-off" :loading="deleteBusy" :disabled="!canSubmit" @click="submitDelete">Delete my account</UButton>
         </div>
       </template>
     </UModal>
@@ -526,4 +534,13 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
 .swatch[aria-pressed="true"] { background: var(--ui-bg-elevated); color: var(--ui-text-highlighted); }
 .sw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; box-shadow: 0 0 0 2px var(--ui-border-accented); }
 fieldset:disabled .swatch { cursor: default; }
+/* Disabled Delete sits in the teleported modal, so it is not under .settings-page.
+   Neutral fill and a dashed border, in light and dark, instead of a faded red. */
+.delete-footer :deep(button.delete-off:disabled) {
+  opacity: 1 !important;
+  background: var(--ui-bg-muted) !important;
+  color: var(--ui-text-muted) !important;
+  border: 1px dashed var(--ui-border) !important;
+  box-shadow: none !important;
+}
 </style>

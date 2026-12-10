@@ -48,9 +48,11 @@ function soleManagerMessage(names: string[]): string {
   const list = names.length === 1
     ? names[0]!
     : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  // Team roles are Admin and Tech. An Admin counts as an owner/admin here, and
+  // the Team page can make a teammate an Admin. It cannot create another Owner.
   const tail = names.length === 1
-    ? 'Make another teammate an owner first, then you can delete your account.'
-    : 'Make another teammate an owner on each company first, then you can delete your account.'
+    ? 'Make a teammate an Admin on the Team page first, then you can delete your account.'
+    : 'Make a teammate an Admin on the Team page for each company first, then you can delete your account.'
   return `You're the only owner of ${list}. ${tail}`
 }
 
@@ -94,8 +96,8 @@ export function confirmDeletion(
   plan: Extract<AccountPlan, { ok: true }>,
   input: { confirm?: unknown, companyNames?: unknown },
 ): { ok: true } | { ok: false, message: string } {
-  const confirm = typeof input.confirm === 'string' ? input.confirm.trim() : ''
-  if (confirm !== 'DELETE') return { ok: false, message: 'Type DELETE to confirm.' }
+  const confirm = typeof input.confirm === 'string' ? input.confirm.trim().toLocaleLowerCase('en-US') : ''
+  if (confirm !== 'delete') return { ok: false, message: 'Type DELETE to confirm.' }
   const typed = Array.isArray(input.companyNames)
     ? input.companyNames.filter((name): name is string => typeof name === 'string')
     : []
@@ -150,13 +152,22 @@ export async function executeAccountDeletion(
     if (!guard.allowed) return { ok: false, status: 403, message: guard.message }
   }
 
+  // Rows first. Storage is removed only after those deletes succeed, and a
+  // storage failure does not undo them. A failed database delete never leaves
+  // the company in place with its files already gone.
   for (const company of again.deleteCompanies) {
-    await db.removeFiles(company.orgId)
     await db.deleteOrganization(company.orgId)
   }
   for (const company of again.leaveCompanies) {
     await db.deleteMembership(company.orgId, userId)
   }
   await db.deleteAuthUser(userId)
+  for (const company of again.deleteCompanies) {
+    try {
+      await db.removeFiles(company.orgId)
+    } catch (error) {
+      console.error('[account] file cleanup failed', error instanceof Error ? error.message : error)
+    }
+  }
   return { ok: true }
 }

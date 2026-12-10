@@ -3,9 +3,9 @@ import { passwordSignInMessage } from '../../app/utils/passwordSignIn'
 
 describe('password sign-in copy', () => {
   it('turns a wrong password into a plain sentence', () => {
-    expect(passwordSignInMessage('Invalid login credentials')).toBe("That email or password isn't right.")
-    expect(passwordSignInMessage('Invalid credentials', 'invalid_credentials')).toBe("That email or password isn't right.")
-    expect(passwordSignInMessage('Signups not allowed for this instance', 'signup_disabled')).toBe("That email or password isn't right.")
+    expect(passwordSignInMessage('Invalid login credentials')).toBe("That email or password isn't right. Try again or use an email code.")
+    expect(passwordSignInMessage('Invalid credentials', 'invalid_credentials')).toBe("That email or password isn't right. Try again or use an email code.")
+    expect(passwordSignInMessage('Signups not allowed for this instance', 'signup_disabled')).toBe("That email or password isn't right. Try again or use an email code.")
   })
 
   it('explains an unconfirmed email and a rate limit', () => {

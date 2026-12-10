@@ -5,7 +5,7 @@
 export function passwordSignInMessage(raw: string, code = ''): string {
   const message = `${code} ${raw || ''}`
   if (/invalid_credentials|invalid login credentials|invalid credentials|invalid email or password|user_not_found|user not found|signup_disabled|signups not allowed/i.test(message)) {
-    return "That email or password isn't right."
+    return "That email or password isn't right. Try again or use an email code."
   }
   if (/email_not_confirmed|email not confirmed/i.test(message)) {
     return 'Confirm your email first, then try the password again.'

@@ -77,14 +77,14 @@ describe('sole-owner rules', () => {
     if (!plan.ok) {
       expect(plan.status).toBe(409)
       expect(plan.message).toContain('Northwind Doors')
-      expect(plan.message).toContain('Make another teammate an owner first')
+      expect(plan.message).toContain('Make a teammate an Admin on the Team page first')
     }
   })
 
   it('blocks the only admin the same way', () => {
     const plan = planAccountDeletion([company({ role: 'admin', name: 'Oak Doors', others: [{ role: 'tech' }, { role: 'tech' }] })])
     expect(plan.ok).toBe(false)
-    if (!plan.ok) expect(plan.message).toContain('Make another teammate an owner first')
+    if (!plan.ok) expect(plan.message).toContain('Make a teammate an Admin on the Team page first')
   })
 
   it('blocks when one of several companies would be left without an owner, and deletes nothing', async () => {
@@ -155,7 +155,9 @@ describe('confirm and execute', () => {
     const plan = planAccountDeletion(rows)
     expect(plan.ok).toBe(true)
     if (!plan.ok) return
-    expect(confirmDeletion(plan, { confirm: 'delete', companyNames: ['Northwind Doors'] }).ok).toBe(false)
+    expect(confirmDeletion(plan, { confirm: 'delete', companyNames: ['Northwind Doors'] }).ok).toBe(true)
+    expect(confirmDeletion(plan, { confirm: '  DeLeTe  ', companyNames: ['Northwind Doors'] }).ok).toBe(true)
+    expect(confirmDeletion(plan, { confirm: 'DELET', companyNames: ['Northwind Doors'] }).ok).toBe(false)
     expect(confirmDeletion(plan, { confirm: 'DELETE', companyNames: ['Oak Doors'] }).ok).toBe(false)
     expect(confirmDeletion(plan, { confirm: '  DELETE  ', companyNames: ['  northwind doors  '] }).ok).toBe(true)
 
@@ -171,7 +173,7 @@ describe('confirm and execute', () => {
       userId: STRANGER,
     })
     expect(done).toEqual({ ok: true })
-    expect(calls).toEqual([`files:${ORG}`, `org:${ORG}`, `user:${CALLER}`])
+    expect(calls).toEqual([`org:${ORG}`, `user:${CALLER}`, `files:${ORG}`])
     expect(calls.join(' ')).not.toContain(STRANGER)
   })
 
@@ -203,5 +205,31 @@ describe('confirm and execute', () => {
     const done = await executeAccountDeletion(db, CALLER, { confirm: 'DELETE' })
     expect(done).toEqual({ ok: true })
     expect(calls).toEqual([`user:${CALLER}`])
+  })
+
+  it('does not remove files when the company row cannot be deleted', async () => {
+    const calls: string[] = []
+    const db: AccountDb = {
+      memberships: async () => [company()],
+      removeFiles: async (orgId) => { calls.push(`files:${orgId}`) },
+      deleteOrganization: async () => { calls.push('org'); throw new Error('database') },
+      deleteMembership: async () => { calls.push('member') },
+      deleteAuthUser: async () => { calls.push('user') },
+    }
+    await expect(executeAccountDeletion(db, CALLER, { confirm: 'delete', companyNames: ['Northwind Doors'] })).rejects.toThrow('database')
+    expect(calls).toEqual(['org'])
+  })
+
+  it('still finishes when storage cleanup fails after the rows are gone', async () => {
+    const calls: string[] = []
+    const db: AccountDb = {
+      memberships: async () => [company()],
+      removeFiles: async () => { calls.push('files'); throw new Error('storage') },
+      deleteOrganization: async () => { calls.push('org') },
+      deleteMembership: async () => { calls.push('member') },
+      deleteAuthUser: async () => { calls.push('user') },
+    }
+    await expect(executeAccountDeletion(db, CALLER, { confirm: 'DELETE', companyNames: ['Northwind Doors'] })).resolves.toEqual({ ok: true })
+    expect(calls).toEqual(['org', 'user', 'files'])
   })
 })

@@ -57,10 +57,10 @@ test.describe('signed out', () => {
     if (memberError) throw memberError
 
     await page.goto('/login')
-    await expect(page.getByRole('button', { name: 'Sign in with password' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Have a password?' })).toBeVisible()
     await expect(page.getByText(/forgot password/i)).toHaveCount(0)
     await expect(page.getByText(/sign up|create an account/i)).toHaveCount(0)
-    await page.getByRole('button', { name: 'Sign in with password' }).click()
+    await page.getByRole('button', { name: 'Have a password?' }).click()
     await page.getByLabel('Work email').fill(email)
     await page.getByLabel('Password').fill('wrong-password')
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
