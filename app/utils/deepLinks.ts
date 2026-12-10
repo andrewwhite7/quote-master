@@ -23,9 +23,10 @@ export function pathFromAppOpenUrl(raw: string): string | null {
   try {
     const url = new URL(raw)
     if (url.protocol === 'com.squatchflow.app:') {
-      const page = url.hostname || 'confirm'
+      // iOS registers the whole scheme. Only the OAuth return host is ours.
+      if (url.hostname !== 'confirm') return null
       const rest = url.pathname === '/' ? '' : url.pathname
-      return `/${page}${rest}${url.search}${url.hash}`
+      return `/confirm${rest}${url.search}${url.hash}`
     }
     if (!APP_HOSTS.has(url.hostname)) return null
     if (isCustomerDeepLinkPath(url.pathname)) return null

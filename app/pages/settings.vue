@@ -5,6 +5,7 @@ import { clearDeviceAccountData } from '~/utils/accountCache'
 import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
 import { WEEKDAY_NAMES, closedDaysOf } from '~/utils/jobs'
 import { LOGO_TYPES, removeLogo, uploadLogo } from '~/utils/logo'
+import { isNativeApp } from '~/utils/nativeApp'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
 const { session, can, signOut } = useSession()
@@ -189,6 +190,10 @@ async function submitDelete() {
 }
 
 // ---------- updates ----------
+// Store builds update through the App Store and Google Play. check() on
+// native always returns 'current' with an empty server id, so the
+// "latest version (Server: )" line would be a lie. Hide it.
+const nativeApp = isNativeApp()
 const { $checkForUpdate, $applyUpdate } = useNuxtApp()
 const buildId = useRuntimeConfig().public.appVersion
 const updateMsg = ref('')
@@ -456,9 +461,10 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
       <div class="flex flex-wrap items-center gap-3">
         <div class="min-w-44 flex-1">
           <div class="tabular-nums font-bold">Build {{ buildId }}</div>
-          <div class="text-sm text-muted">{{ updateMsg || 'Updates also show as a banner at the top when you open the app.' }}</div>
+          <div v-if="nativeApp" class="text-sm text-muted">Updates are installed from the App Store or Google Play.</div>
+          <div v-else class="text-sm text-muted">{{ updateMsg || 'Updates also show as a banner at the top when you open the app.' }}</div>
         </div>
-        <UButton size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="checkUpdate">Check for updates</UButton>
+        <UButton v-if="!nativeApp" size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="checkUpdate">Check for updates</UButton>
       </div>
     </UCard>
 

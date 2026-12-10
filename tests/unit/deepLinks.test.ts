@@ -23,6 +23,11 @@ describe('pathFromAppOpenUrl', () => {
       .toBe('/confirm?code=abc&next=%2F')
   })
 
+  it('ignores other custom-scheme hosts', () => {
+    expect(pathFromAppOpenUrl('com.squatchflow.app://login')).toBeNull()
+    expect(pathFromAppOpenUrl('com.squatchflow.app://billing')).toBeNull()
+  })
+
   it('maps staff https deep links', () => {
     expect(pathFromAppOpenUrl('https://app.squatchflow.com/quotes')).toBe('/quotes')
     expect(pathFromAppOpenUrl('https://dev.squatchflow.com/jobs/1')).toBe('/jobs/1')

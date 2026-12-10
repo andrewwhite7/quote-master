@@ -43,9 +43,21 @@ const config: CapacitorConfig = {
     ],
   },
   ios: {
-    contentInset: 'automatic',
+    // `never`: the web app already pads with env(safe-area-inset-top).
+    // `automatic` would inset the web view a second time under the navy header.
+    // Status bar overlays the web view (the plugin default, and the only mode
+    // on Android 15+) so env() is the only top inset. Android MainActivity
+    // already enables edge-to-edge. backgroundColor does not paint while
+    // overlay is on; the navy header does.
+    contentInset: 'never',
   },
   plugins: {
+    StatusBar: {
+      overlaysWebView: true,
+      // DARK = light icons, for the navy (#1B3A5C) header.
+      style: 'DARK',
+      backgroundColor: '#1B3A5C',
+    },
     // Push notifications (APNs/FCM) are a follow-up — not in this PR.
   },
 }

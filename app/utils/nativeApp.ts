@@ -5,7 +5,8 @@ import { Capacitor } from '@capacitor/core'
  * False in every normal browser (including the installed PWA).
  *
  * Keep purchase and subscription UI behind `purchaseUiAllowed()` so the
- * native apps stay sign-in only (Apple 3.1.3(b) / Play equivalent).
+ * native apps stay sign-in only (Apple 3.1.3(c) enterprise / B2B services,
+ * purchased by the organization outside the app, and the Play equivalent).
  */
 export function isNativeApp(): boolean {
   try {
