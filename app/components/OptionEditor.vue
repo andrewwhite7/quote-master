@@ -3,6 +3,7 @@ import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, itemsTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 import { restoreLine } from '~/utils/lineUndo'
 import { visibleFeatures } from '~/utils/features'
+import { bulletSuggestions } from '~/utils/bulletSuggestions'
 import { addonChips, nextOptionName, isDuplicateChipTap, type AddonChip, type LastChipAdd } from '~/utils/quickAddons'
 
 const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
@@ -149,6 +150,16 @@ function hiddenFromCustomer(f: string) {
   if (!f.trim()) return false
   return !visibleFeatures({ warranty: o.value.warranty, features: [f] }).includes(f)
 }
+// Pills for bullets this company already uses, minus the ones on this option.
+const bulletPills = computed(() => bulletSuggestions(o.value.features, state.quotes, state.templates))
+const announceBullet = ref('')
+function tapBullet(text: string) {
+  // Fill a blank row if there is one, so no empty bullet is left behind.
+  const blank = o.value.features.findIndex((f) => !f.trim())
+  if (blank >= 0) o.value.features[blank] = text
+  else o.value.features.push(text)
+  announceBullet.value = `Added ${text}`
+}
 function removeFeature(i: number) {
   o.value.features.splice(i, 1)
   nextTick(() => featureEls.value[Math.max(0, i - 1)]?.focus())
@@ -176,7 +187,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
       <span class="grow">
         <span class="tier">{{ o.tier || 'Option' }}<span v-if="o.badge" class="ribbon"><UIcon name="i-lucide-star" class="size-3" />{{ o.badge }}</span></span>
         <strong class="ellipsis" style="display:block">{{ o.name || 'Untitled option' }}</strong>
-        <span v-if="o.warranty" class="w" :class="{ ellipsis: !open }"><UIcon name="i-lucide-shield-check" class="size-3.5 align-[-2px]" /> {{ o.warranty }}</span>
+        <span v-if="o.warranty" class="w ellipsis" :title="o.warranty"><UIcon name="i-lucide-shield-check" class="size-3.5 align-[-2px]" /> {{ o.warranty }}</span>
       </span>
       <span v-if="can.manage && state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
       <strong class="tabular total">{{ money(total) }}</strong>
@@ -204,7 +215,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
         <label v-if="customWarranty" :for="`warranty-${o.id}`">Warranty · shown as a badge under the price</label>
         <span v-else class="field-label">Warranty · shown as a badge under the price</span>
         <div v-if="!customWarranty" class="chips" role="group" aria-label="Warranty">
-          <button v-for="w in warranties" :key="w" type="button" class="chip-btn" :aria-pressed="o.warranty === w" @click="o.warranty = w"><UIcon name="i-lucide-shield-check" class="size-4" />{{ w }}</button>
+          <button v-for="w in warranties" :key="w" type="button" class="chip-btn" :aria-pressed="o.warranty === w" @click="o.warranty = w"><UIcon name="i-lucide-shield-check" class="size-4" /><span class="chip-txt">{{ w }}</span></button>
           <button type="button" class="chip-btn" :aria-pressed="!!o.warranty && !warranties.includes(o.warranty)" @click="customWarranty = true">Custom…<template v-if="o.warranty && !warranties.includes(o.warranty)"> · {{ o.warranty }}</template></button>
         </div>
         <div v-else class="custom-value">
@@ -254,7 +265,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
           </div>
           <span class="sr-only" role="status" aria-live="polite">{{ announce }}</span>
         </div>
-        <UButton block size="lg" class="min-h-11" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
+        <UButton block size="lg" class="min-h-11 add-line" color="primary" variant="soft" icon="i-lucide-plus" @click="picking = true">Add line item</UButton>
       </div>
 
       <div class="lbl">What the customer reads <span class="muted" style="font-weight:500;font-size:var(--qm-text-sm)">· Enter adds a line</span></div>
@@ -274,6 +285,13 @@ function onQty(it: LineItem, e: Event, done: boolean) {
           <p v-if="hiddenFromCustomer(f)" class="feat-note muted">Hidden from customer: the warranty badge shows the term</p>
         </div>
         <UButton color="primary" variant="ghost" size="lg" icon="i-lucide-plus" class="self-start min-h-11" @click="addFeature()">Add bullet</UButton>
+        <div v-if="bulletPills.length" class="quick">
+          <span :id="`bullets-${o.id}`" class="quick-lbl">Quick add</span>
+          <div class="chips quick-row" role="group" :aria-labelledby="`bullets-${o.id}`">
+            <button v-for="b in bulletPills" :key="b" type="button" class="chip-btn" data-testid="bullet-chip" @click="tapBullet(b)"><UIcon name="i-lucide-plus" class="size-4" />{{ b }}</button>
+          </div>
+          <span class="sr-only" role="status" aria-live="polite">{{ announceBullet }}</span>
+        </div>
       </div>
 
       <div class="actions">
@@ -309,7 +327,10 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .tier { font-size: var(--qm-text-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ui-primary); display: flex; gap: 8px; align-items: center; }
 .ribbon { display: inline-flex; align-items: center; gap: 3px; color: var(--gold-ink); background: var(--gold-soft); padding: 1px 8px; border-radius: var(--radius-full); letter-spacing: 0; text-transform: none; }
 .total { font-size: var(--qm-text-lg); color: var(--ink); white-space: nowrap; }
-.w { display: block; font-size: var(--qm-text-sm); font-weight: 600; color: var(--color-success); margin-top: 2px; }
+.w { display: block; font-size: var(--qm-text-sm); font-weight: 500; color: var(--ink-3); margin-top: 2px; }
+.w :deep(svg) { color: var(--color-success); }
+/* One line, truncated: the full text is in the editor below. */
+.summary .w.ellipsis { white-space: nowrap; overflow-wrap: normal; }
 .tier { flex-wrap: wrap; overflow-wrap: anywhere; }
 .summary .ellipsis { white-space: normal; overflow-wrap: anywhere; }
 .ribbon { max-width: 100%; overflow-wrap: anywhere; }
@@ -336,10 +357,21 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .quick-lbl { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
 /* One scrolling row, so the chips never push the editor down. */
 .quick-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.chip-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-row .chip-btn { flex: 0 0 auto; min-height: 44px; white-space: nowrap; max-width: none; }
 .chip-btn.added { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
-:global(html.dark) .quick-row .chip-btn { color: var(--ink); }
-:global(html.dark) .quick-row .chip-btn:not(.added) { border-color: var(--ink-3); }
+/* Dark mode contrast (WCAG AA). The default divider (#33415f) is only 1.5:1 on
+ * the card, so editor controls use the outline token (3.2:1 on cards, 4.0:1 on
+ * the page) for their boundaries, and placeholders are not faded further. */
+:global(html.dark) .opt-ed .chip-btn { color: var(--ink); }
+:global(html.dark) .opt-ed .chip-btn:not([aria-pressed="true"]):not(.added) { border-color: var(--md-sys-color-outline); }
+:global(html.dark) .opt-ed .input,
+:global(html.dark) .opt-ed .stepper-qty { border-color: var(--md-sys-color-outline); }
+:global(html.dark) .opt-ed .input::placeholder { opacity: 1; }
+:global(html.dark) .opt-ed .input.bare { border-color: transparent; }
+:global(html.dark) .opt-ed .add-line,
+:global(html.dark) .opt-ed .preset-btn { color: var(--ink); border: 1px solid var(--md-sys-color-outline); }
+:global(html.dark) .opt-ed .add-line { background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
 .terms { display: grid; grid-template-columns: 1fr; gap: 10px; }
 @media (min-width: 720px) { .terms { grid-template-columns: 1fr 1fr 1fr; } }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
