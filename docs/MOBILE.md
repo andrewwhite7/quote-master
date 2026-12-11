@@ -6,6 +6,8 @@ Push notifications (APNs / FCM) are **out of scope** for the Capacitor wrap PR. 
 
 App id: `com.squatchflow.app` · App name: `SquatchFlow` · Domain for deep links: `app.squatchflow.com`
 
+Real-device test list: [TestFlight Real-Device Smoke Checklist](IOS-QA.md).
+
 ## How the shell loads the app (`server.url`)
 
 The native shell does **not** run a bundled static SPA against `capacitor://localhost`. It loads the **hosted** web app via Capacitor `server.url`, chosen at sync/build time:
