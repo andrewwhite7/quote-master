@@ -80,6 +80,17 @@ That custom scheme is registered in iOS `Info.plist` and Android `AndroidManifes
 
 Do not paste secrets. Email sign-in codes work without this step.
 
+## Sign in with Apple (App Store Guideline 4.8)
+
+**Continue with Apple** sits next to Google on the login screen. Web uses Supabase's Apple OAuth redirect to `/confirm`. Native iOS uses `@capgo/capacitor-social-login` for the system sheet, then `supabase.auth.signInWithIdToken({ provider: 'apple', token, nonce })`. The plugin gets the SHA-256 of the nonce; Supabase gets the raw nonce (`app/utils/appleSignIn.ts`). The `com.apple.developer.applesignin` entitlement is in `App.entitlements`.
+
+After pulling this change run `npm run cap:sync:dev` so Capacitor adds the plugin to `CapApp-SPM/Package.swift`.
+
+**Manual (dashboards only, never in the repo):**
+
+- Apple Developer: enable Sign in with Apple on the App ID; create the Services ID (web) and the Sign in with Apple key.
+- Supabase (dev first, then prod): Authentication → Providers → Apple. Add the Services ID and the iOS bundle ID `com.squatchflow.app` as authorized client IDs, and the generated secret.
+
 ## iOS — signing, archive, TestFlight
 
 1. Open via `npm run cap:ios` (or `ios/App/App.xcodeproj`).
