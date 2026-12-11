@@ -71,7 +71,7 @@ onMounted(async () => {
   }
   if (!m) {
     await signOut()
-    return fail(session.error || 'This Google account is not on a team. Ask your admin to add your email, or sign in with an email code.')
+    return fail(session.error || 'This account is not on a team. Ask your admin to add you, or sign in with an email code.')
   }
   await initStore(m)
   const next = String(route.query.next ?? '/')
@@ -80,7 +80,7 @@ onMounted(async () => {
 
 function fail(msg: string) {
   const friendly = /signups not allowed|not allowed for this instance/i.test(msg)
-    ? 'This Google account is not on a team. Ask your admin to add your email, then try again.'
+    ? 'This account is not on a team. Ask your admin to add you, then try again.'
     : msg
   router.replace({ path: '/login', query: { error: friendly } })
 }

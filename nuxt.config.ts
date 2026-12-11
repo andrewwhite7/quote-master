@@ -36,7 +36,8 @@ export default defineNuxtConfig({
     },
   },
 
-  runtimeConfig: { public: { appVersion: appVersion() } },
+  // appleSignIn: set NUXT_PUBLIC_APPLE_SIGN_IN=true once the Apple provider is enabled in Supabase.
+  runtimeConfig: { public: { appVersion: appVersion(), appleSignIn: false } },
   // ui.css (Tailwind + Nuxt UI) first. The old tokens/main.css follow: their
   // class rules stay unlayered so old screens look as before, and their
   // element defaults sit in the base layer so Nuxt UI components aren't affected.
