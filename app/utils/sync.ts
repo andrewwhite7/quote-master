@@ -427,10 +427,12 @@ export class Sync {
     private sessionUserId = '',
   ) {
     this.meta = this.readMeta()
-    if (!this.canManage && this.meta.role === 'manager') this.parkOwnerState()
+    // A failed park (storage full) leaves the role as 'manager' and the state
+    // unsanitized, so the next start tries again and nothing is lost.
+    const parked = !(!this.canManage && this.meta.role === 'manager') || this.parkOwnerState()
     if (this.canManage && this.meta.role === 'tech') this.restoreOwnerState()
-    this.tagCapturedRole()
-    if (!this.canManage) {
+    if (parked) this.tagCapturedRole()
+    if (!this.canManage && parked) {
       sanitizeTechState(this.s)
       // Devices that previously received raw rows must replace them with the
       // sanitized RPC copies even if no server record changed.
@@ -485,8 +487,8 @@ export class Sync {
    * The switch back to owner/admin hands them back. Callable on the old
    * (manager) instance, before the state is sanitized.
    */
-  parkOwnerState() {
-    if (this.canManage === false && this.meta.role !== 'manager') return
+  parkOwnerState(): boolean {
+    if (this.canManage === false && this.meta.role !== 'manager') return true
     const held = (this.meta.ownerHeld ??= { invoices: [], jobs: [] })
     const key = this.metaKey + '.ownerHold'
     let hold: { invoices: Item[], jobs: Item[] } = { invoices: [], jobs: [] }
@@ -507,7 +509,7 @@ export class Sync {
       } catch {
         // Storage is full: do not sanitize, or the only copy is lost.
         this.notify("Couldn't keep your unsynced office changes. Free some phone storage, then switch roles again.", true)
-        return
+        return false
       }
       for (const x of inv) held.invoices.push(x.id)
       for (const x of jobs) held.jobs.push(x.id)
@@ -515,6 +517,7 @@ export class Sync {
     }
     this.meta.role = 'tech'
     this.saveMeta()
+    return true
   }
 
   /** Tech -> owner/admin: hand the parked owner records back so they upload. */

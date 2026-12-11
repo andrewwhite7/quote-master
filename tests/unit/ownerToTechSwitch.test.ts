@@ -86,4 +86,27 @@ describe('owner -> tech switch keeps unsynced owner work (#110)', () => {
     expect(state.jobs[0]!.assigneeId).toBe('tech-2')
     void owner2
   })
+
+  it('keeps invoices and job prices when storage is full, and stays safe on the next start', () => {
+    const fp = probe().fpOf.bind(probe())
+    store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'manager', settings: '', synced: { ...emptySynced, jobs: { j1: fp(syncedJob) } } }))
+    const state = ownerState()
+    const notes: string[] = []
+    const owner = new Sync(db({}), 'org', true, state, KEY, () => {}, () => {}, () => true, () => {}, (m) => notes.push(m))
+    const realSet = memory.setItem
+    memory.setItem = (k: string, v: string) => { if (k === KEY + '.ownerHold') throw new Error('QuotaExceededError'); realSet(k, v) }
+    try {
+      // The live switch: a failed park must tell the caller not to sanitize.
+      expect(owner.parkOwnerState()).toBe(false)
+      expect(notes.join(' ')).toMatch(/Couldn't keep/)
+      expect(JSON.parse(store.get(KEY)!).role).toBe('manager')
+      // Next start as a tech with storage still full: still nothing sanitized.
+      new Sync(db({}), 'org', false, state, KEY, () => {}, () => {}, () => true)
+      expect(state.invoices.map((i) => i.id)).toEqual(['i1'])
+      expect(state.jobs[0]!.items.map((i) => i.price)).toEqual([120, 75])
+      expect(JSON.parse(store.get(KEY)!).role).toBe('manager')
+    } finally {
+      memory.setItem = realSet
+    }
+  })
 })
