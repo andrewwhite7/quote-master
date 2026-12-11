@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Torsion-spring calculator (#222). Tech-facing and internal; never shown to
 // customers. Math lives in ~/utils/spring.
-import { DRUM_PRESETS, INSIDE_DIAMETERS, WIRE_SIZES, balancedWeight, designTurns, evaluateSpring, sizeSprings } from '~/utils/spring'
+import { DRUM_PRESETS, INSIDE_DIAMETERS, SPRING_CALIBRATION, WIRE_SIZES, balancedWeight, designTurns, evaluateSpring, sizeSprings } from '~/utils/spring'
 
 const mode = ref<'size' | 'measure'>('size')
 const weight = ref<number | null>(150)
@@ -13,13 +13,14 @@ const wire = ref<number>(0.234)
 const id = ref<number>(2)
 const length = ref<number | null>(30)
 const showAll = ref(false)
+const largeIds = ref(false)
 
 const turns = computed(() => height.value && drum.value ? designTurns(height.value, drum.value) : 0)
 const sizing = computed(() => {
   if (!weight.value || !height.value || !drum.value) return null
   return sizeSprings(
     { weight: weight.value, height: height.value, drumDiameter: drum.value },
-    { counts: count.value === 'both' ? [2, 1] : [count.value], targetCycles: targetCycles.value || undefined },
+    { counts: count.value === 'both' ? [2, 1] : [count.value], targetCycles: targetCycles.value || undefined, insideDiameters: largeIds.value ? INSIDE_DIAMETERS : undefined },
   )
 })
 const shown = computed(() => sizing.value ? (showAll.value ? sizing.value.options : sizing.value.options.slice(0, 12)) : [])
@@ -28,7 +29,7 @@ const measured = computed(() => {
   const r = evaluateSpring({ wire: wire.value, insideDiameter: id.value, length: length.value }, turns.value)
   return { ...r, one: Math.round(balancedWeight(r.ippt, drum.value, turns.value)), two: Math.round(balancedWeight(r.ippt * 2, drum.value, turns.value)) }
 })
-const cyc = (n: number) => n >= 1_000_000 ? '1,000,000+' : n.toLocaleString()
+const cyc = (n: number) => n >= SPRING_CALIBRATION.maxCycles ? `${SPRING_CALIBRATION.maxCycles.toLocaleString()}+` : n.toLocaleString()
 const fmt = (n: number) => String(Number(n.toFixed(3)))
 </script>
 
@@ -36,7 +37,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <h1 class="large-title">Spring calculator</h1>
     <p class="muted" style="font-size:13px;margin:0 4px 12px">
-      Torsion springs for sectional doors. A guide only: check the result against your spring chart before you order or install.
+      Torsion springs for sectional doors. Cycle counts are estimates and not yet calibrated. A guide only: check the result against your spring chart before you order or install.
     </p>
 
     <div class="seg" role="tablist">
@@ -57,6 +58,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
           <select v-model="count" class="num"><option value="both">One or two</option><option :value="2">Two</option><option :value="1">One</option></select>
         </label>
         <label class="list-row"><span class="grow">Target cycles</span><input v-model.number="targetCycles" type="number" inputmode="numeric" class="num" min="0" step="5000"></label>
+        <label class="list-row" style="min-height:44px"><span class="grow">Include 2.625" and 3.75" IDs</span><input v-model="largeIds" type="checkbox" style="width:24px;height:24px"></label>
       </template>
       <template v-else>
         <label class="list-row"><span class="grow">Wire size (in)</span><select v-model.number="wire" class="num"><option v-for="w in WIRE_SIZES" :key="w" :value="w">{{ w.toFixed(3) }}</option></select></label>
@@ -74,7 +76,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
             <strong>{{ o.count === 2 ? 'Pair' : 'Single' }} · {{ o.wire.toFixed(3) }} × {{ o.insideDiameter }} × {{ fmt(o.length) }}"</strong>
             <div class="sub">{{ o.ippt }} IPPT each · {{ o.winds.join(' + ') }} wind · {{ o.matchPct > 0 ? '+' : '' }}{{ o.matchPct }}% of need</div>
           </span>
-          <span class="cycles">{{ cyc(o.cycles) }}<div class="sub">cycles</div></span>
+          <span class="cycles">{{ cyc(o.cycles) }}<div class="sub">est. cycles</div></span>
         </div>
       </div>
       <UButton v-if="sizing.options.length > 12" class="min-h-11" variant="ghost" color="neutral" style="margin-top:8px" @click="showAll = !showAll">{{ showAll ? 'Show fewer' : `Show all ${sizing.options.length}` }}</UButton>
@@ -82,7 +84,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
 
     <div v-if="mode === 'measure' && measured" class="list" style="margin-top:12px">
       <div class="list-row"><span class="grow">Torque per turn</span><strong>{{ measured.ippt }} IPPT</strong></div>
-      <div class="list-row"><span class="grow">Wind {{ turns }} turns: cycle life</span><strong>{{ cyc(measured.cycles) }}</strong></div>
+      <div class="list-row"><span class="grow">Wind {{ turns }} turns: cycle life (estimate)</span><strong>{{ cyc(measured.cycles) }}</strong></div>
       <div class="list-row"><span class="grow">Balances a door of (single spring)</span><strong>{{ measured.one }} lb</strong></div>
       <div class="list-row"><span class="grow">Balances a door of (matched pair)</span><strong>{{ measured.two }} lb</strong></div>
     </div>

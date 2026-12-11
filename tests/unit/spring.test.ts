@@ -25,7 +25,16 @@ describe('spring calculator', () => {
 
   it('more stress means fewer cycles, and life is capped', () => {
     expect(cycleLife(0.234, 150_000)).toBeLessThan(cycleLife(0.234, 120_000))
-    expect(cycleLife(0.234, 10_000)).toBe(1_000_000)
+    expect(cycleLife(0.234, 10_000)).toBe(100_000)
+  })
+
+  it('ranks residential IDs first by closest match, and widens only when none fit', () => {
+    const r = sizeSprings({ weight: 150, height: 84, drumDiameter: 4 })
+    expect(r.options.every((o) => o.insideDiameter <= 2)).toBe(true)
+    const m = r.options.map((o) => Math.abs(o.matchPct))
+    expect([...m].sort((a, b) => a - b)).toEqual(m)
+    const heavy = sizeSprings({ weight: 260, height: 96, drumDiameter: 4 }, { counts: [2] })
+    expect(heavy.options.length).toBeGreaterThan(0)
   })
 
   it('every sizing option actually balances the door within tolerance', () => {

@@ -24,13 +24,15 @@ export const SPRING_CALIBRATION = {
   anchorCycles: 10_000,
   /** Stress-ratio drop that buys 10x the cycles. */
   ratioPerDecade: 0.055,
-  /** Displayed cap. */
-  maxCycles: 1_000_000,
+  /** Displayed cap. Estimates above this are not trusted until calibrated. */
+  maxCycles: 100_000,
 } as const
 
 export const WIRE_SIZES = [0.177, 0.192, 0.207, 0.218, 0.225, 0.234, 0.243, 0.250, 0.262, 0.273, 0.283, 0.295, 0.306] as const
 export const INSIDE_DIAMETERS = [1.75, 2, 2.625, 3.75] as const
-/** Drum diameters in inches. "Other" is a free entry in the UI. */
+/** Common residential IDs. Larger IDs are only offered on request or when nothing else fits. */
+export const RESIDENTIAL_IDS = [1.75, 2] as const
+/** Drum diameters in inches. The UI only offers these presets (no free entry yet). */
 export const DRUM_PRESETS = [
   { label: 'Standard 4"', diameter: 4 },
   { label: '5.25"', diameter: 5.25 },
@@ -123,21 +125,27 @@ const MAX_OFF_PCT = 3
 export function sizeSprings(door: DoorInput, opts: { counts?: (1 | 2)[], targetCycles?: number, insideDiameters?: readonly number[], wires?: readonly number[] } = {}): SizingResult {
   const turns = designTurns(door.height, door.drumDiameter)
   const need = requiredIppt(door.weight, door.drumDiameter, turns)
-  const options: SizingOption[] = []
-  for (const count of opts.counts ?? [2, 1]) {
-    const each = need / count
-    for (const id of opts.insideDiameters ?? INSIDE_DIAMETERS) {
-      for (const wire of opts.wires ?? WIRE_SIZES) {
-        const length = Math.round(lengthForIppt(wire, id, each) * 4) / 4
-        if (length < MIN_LENGTH || length > MAX_LENGTH) continue
-        const r = evaluateSpring({ wire, insideDiameter: id, length }, turns)
-        const matchPct = round(((r.ippt * count) / need - 1) * 100, 1)
-        if (Math.abs(matchPct) > MAX_OFF_PCT) continue
-        if (opts.targetCycles && r.cycles < opts.targetCycles) continue
-        options.push({ count, wire, insideDiameter: id, length, ippt: r.ippt, matchPct, stress: r.stress, cycles: r.cycles, turns, winds: count === 2 ? ['left', 'right'] : ['right'] })
+  const build = (ids: readonly number[]) => {
+    const options: SizingOption[] = []
+    for (const count of opts.counts ?? [2, 1]) {
+      const each = need / count
+      for (const id of ids) {
+        for (const wire of opts.wires ?? WIRE_SIZES) {
+          const length = Math.round(lengthForIppt(wire, id, each) * 4) / 4
+          if (length < MIN_LENGTH || length > MAX_LENGTH) continue
+          const r = evaluateSpring({ wire, insideDiameter: id, length }, turns)
+          const matchPct = round(((r.ippt * count) / need - 1) * 100, 1)
+          if (Math.abs(matchPct) > MAX_OFF_PCT) continue
+          if (opts.targetCycles && r.cycles < opts.targetCycles) continue
+          options.push({ count, wire, insideDiameter: id, length, ippt: r.ippt, matchPct, stress: r.stress, cycles: r.cycles, turns, winds: count === 2 ? ['left', 'right'] : ['right'] })
+        }
       }
     }
+    // Closest IPPT match first, then more cycles, then fewer springs.
+    return options.sort((a, b) => Math.abs(a.matchPct) - Math.abs(b.matchPct) || b.cycles - a.cycles || a.count - b.count)
   }
-  options.sort((a, b) => b.cycles - a.cycles || a.count - b.count)
+  // Explicit IDs are used as given. By default try residential IDs, and only widen if none fit.
+  let options = build(opts.insideDiameters ?? RESIDENTIAL_IDS)
+  if (!opts.insideDiameters && !options.length) options = build(INSIDE_DIAMETERS)
   return { turns, requiredIppt: round(need, 2), options }
 }
