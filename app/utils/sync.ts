@@ -1445,8 +1445,12 @@ export class Sync {
     this.forgetRev('warranties', id)
     this.bases.delete(`warranties:${id}`)
     this.rememberRefused(id, jobId, true, true)
-    this.notice('A warranty change was not saved because the warranty was removed in the office.'
-      + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''))
+    // Sticky, raised here (not by the warranty page) so the route change to
+    // "not found" cannot swallow it, and a timed toast cannot expire unseen.
+    const who = local.customer?.name?.trim()
+    this.notify('A warranty change was not saved because the warranty'
+      + (who ? ` for ${who}` : '') + ' was removed in the office.'
+      + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''), true)
   }
 
   /**

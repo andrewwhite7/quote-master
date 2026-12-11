@@ -739,6 +739,7 @@ describe('warranty revisions in sync', () => {
     } as unknown as WarrantyRecord
     server.put('warranties', 'w_job-1', rec, 0)
     const notices: string[] = []
+    const sticky: { msg: string, sticky?: boolean }[] = []
     const state = emptyState()
     const client = server.client()
     const rawRpc = (client as unknown as { rpc: (n: string, a?: Record<string, unknown>) => unknown }).rpc
@@ -750,7 +751,7 @@ describe('warranty revisions in sync', () => {
     }
     vi.useFakeTimers()
     try {
-      const sync = new Sync(client, 'org-1', false, state, 'test-meta-wd410', () => {}, () => {}, () => true, (t) => notices.push(t))
+      const sync = new Sync(client, 'org-1', false, state, 'test-meta-wd410', () => {}, () => {}, () => true, (t) => notices.push(t), (msg, s) => sticky.push({ msg, sticky: s }))
       await sync.run()
       expect(state.warranties).toHaveLength(1)
       state.warranties[0]!.claims.push({ id: 'c1', at: '2026-12-05T10:00:00.000Z', byUserId: 'u', byName: 'Tech', note: 'Spring snapped' } as never)
@@ -758,8 +759,12 @@ describe('warranty revisions in sync', () => {
       sync.changed()
       await sync.run()
       expect(state.warranties).toEqual([])
-      expect(notices.join(' ')).toContain('removed in the office')
-      expect(notices.join(' ')).toContain('Spring snapped')
+      // Sticky notice from the sync layer names the customer and the parked claim.
+      const gone = sticky.filter((n) => n.msg.includes('removed in the office'))
+      expect(gone).toHaveLength(1)
+      expect(gone[0]!.sticky).toBe(true)
+      expect(gone[0]!.msg).toContain('for T')
+      expect(gone[0]!.msg).toContain('Spring snapped')
       expect(sync.status.refused ?? 0).toBe(0)
     } finally {
       vi.clearAllTimers()
