@@ -409,6 +409,7 @@ function confirm() {
           <strong>Approved by {{ approved.signedName }}</strong>
           <div class="muted">{{ moment?.option }} · {{ money(approved.total) }} ·
             {{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
+          <slot name="approved-actions" />
         </div>
       </div>
 

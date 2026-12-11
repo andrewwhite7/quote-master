@@ -1,0 +1,84 @@
+// Mocked UI: the inline schedule sheet on the job page (#95), the Unscheduled
+// filter and Jobs tab badge (#108). The app opens offline from a cached
+// membership and one unscheduled job on the device; no Supabase company is made.
+import { test, expect, type Page } from '@playwright/test'
+
+const membership = { userId: 'ui-user', email: 'owner@example.com', orgId: 'ui-org', orgName: 'UI Company', role: 'owner' as const, displayName: 'Owner' }
+const now = '2026-12-01T12:00:00.000Z'
+const job = {
+  id: 'j-ui', createdAt: now, updatedAt: now, status: 'scheduled', quoteId: 'q-ui',
+  customer: { name: 'Jordan Example', phone: '', email: 'jordan@example.com', address: '' }, serviceAddress: '1 Oak St',
+  description: 'Spring replacement', items: [{ id: 'i1', name: 'Springs', qty: 1, price: 400, cost: 0 }],
+  scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+}
+const WIDTHS = [375, 768, 1280]
+const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+function nextWeekday(weekday: number) {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  while (d.getDay() !== weekday) d.setDate(d.getDate() + 1)
+  return d
+}
+
+async function seed(page: Page, scheme: 'light' | 'dark') {
+  await page.emulateMedia({ colorScheme: scheme })
+  await page.addInitScript(({ m, j }) => {
+    localStorage.setItem('qm.membership', JSON.stringify(m))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([j]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({ businessName: 'UI Company', validDays: 30, closedDays: [0], nextNumber: 1002, nextInvoiceNumber: 1001 }))
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    const sw = navigator.serviceWorker
+    if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  }, { m: membership, j: job })
+  await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of WIDTHS) {
+    test(`schedule then reschedule from the job page (${scheme}, ${width}px)`, async ({ page }) => {
+      await seed(page, scheme)
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/jobs/j-ui')
+      // Unscheduled: Schedule job is the big button, Start job is secondary.
+      const schedule = page.getByRole('button', { name: 'Schedule job' })
+      await expect(schedule).toBeVisible()
+      await expect(page.getByTestId('start-job')).toBeVisible()
+      expect((await schedule.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      await schedule.click()
+      const sheet = page.getByTestId('schedule-sheet')
+      await expect(sheet).toBeVisible()
+      // A Sunday warns, and asks again before saving.
+      await sheet.locator('#sched-date').fill(day(nextWeekday(0)))
+      await expect(page.getByTestId('sched-closed')).toBeVisible()
+      await page.getByTestId('sched-save').click()
+      await expect(page.getByRole('alertdialog')).toContainText('Sunday')
+      await page.getByRole('button', { name: 'Pick another day' }).click()
+      // Monday, a window, save.
+      await sheet.locator('#sched-date').fill(day(nextWeekday(1)))
+      await sheet.getByRole('button', { name: '8–10 AM' }).click()
+      await page.getByTestId('sched-save').click()
+      await expect(sheet).toHaveCount(0)
+      await expect(page.getByTestId('when-card')).toContainText('8–10 AM')
+      await expect(page.getByRole('button', { name: 'Start job' }).first()).toBeVisible()
+      // Reschedule by tapping the When card.
+      await page.getByTestId('when-card').click()
+      await expect(page.getByRole('heading', { name: 'Reschedule job' })).toBeVisible()
+      await sheet.getByRole('button', { name: '2–4 PM' }).click()
+      await page.getByTestId('sched-save').click()
+      await expect(page.getByTestId('when-card')).toContainText('2–4 PM')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+    })
+  }
+}
+
+test('Jobs shows an Unscheduled (1) pill, a tab badge, and the Today deep link selects it', async ({ page }) => {
+  await seed(page, 'light')
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/jobs?filter=unscheduled')
+  const pill = page.getByTestId('filter-unscheduled')
+  await expect(pill).toHaveText('Unscheduled (1)')
+  await expect(pill).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('jobs-badge')).toHaveText('1')
+  expect((await pill.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await expect(page.getByText('Jordan Example')).toBeVisible()
+})
