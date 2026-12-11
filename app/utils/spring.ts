@@ -5,69 +5,108 @@
 // sees must be checked against the Service Spring app before this ships:
 // see SPRING_CALIBRATION below. A wrong spring is a safety issue.
 
-/** Modulus of elasticity of oil-tempered spring wire, psi. */
-export const E_PSI = 30_000_000
-/** Industry torque-per-turn divisor (accounts for the turn/radian conversion). */
-export const RATE_DIVISOR = 10.8
+/**
+ * Torsion-spring rate constant, K = E / (64 / 2pi) in psi, so that
+ * IPPT = K * wire^4 / (meanDiameter * activeCoils). Fitted to Service Spring
+ * (SSC Spring Engineering) app readings; see tests/unit/spring.test.ts.
+ */
+export const RATE_K = 2_969_795
+/** Dead coils (the two cones) that do not count toward the spring rate. */
+export const DEAD_COILS = 3.9
 
 /**
- * Cycle-life model constants. These are the ONLY tuning knobs; adjust them
- * (and the test table) when Andrew's comparison against Service Spring says
- * so. Life is log-linear in stress as a fraction of wire tensile strength.
+ * Cycle-life model: the S-N bending-stress relation
+ * log10(cycles) = a + b * peakStress * wire^m, with the ASTM A229 exponent m.
+ * Pure formula (no lookup table). Cold-coiled oil-tempered wire runs above
+ * nominal bending stress in the wind direction; the fitted `a` and `b` absorb
+ * that. These are the ONLY tuning knobs.
  */
 export const SPRING_CALIBRATION = {
-  /** Tensile strength = tensileA / wire^tensileM, psi (oil-tempered, ASTM A229 class II shape). */
-  tensileA: 147_000,
-  tensileM: 0.187,
-  /** Stress ratio (max stress / tensile) that gives `anchorCycles`. */
-  anchorRatio: 0.67,
-  anchorCycles: 10_000,
-  /** Stress-ratio drop that buys 10x the cycles. */
-  ratioPerDecade: 0.055,
-  /** Displayed cap. Estimates above this are not trusted until calibrated. */
+  a: 6.4703,
+  b: -1.304762e-5,
+  m: 0.2,
+  /** Displayed cap. Estimates above this are not trusted. */
   maxCycles: 100_000,
 } as const
 
-export const WIRE_SIZES = [0.177, 0.192, 0.207, 0.218, 0.225, 0.234, 0.243, 0.250, 0.262, 0.273, 0.283, 0.295, 0.306] as const
+/** Exact ASTM / Service Spring wire gauges (d^4 amplifies rounding). Use `wireLabel` to display. */
+export const WIRE_SIZES = [0.177, 0.192, 0.207, 0.2187, 0.2253, 0.2343, 0.2437, 0.250, 0.2625, 0.273, 0.283, 0.295, 0.306] as const
+
+/** Clean wire label: `.207`, `.2187`, `.250`. */
+export function wireLabel(wire: number): string {
+  const t = wire.toFixed(4)
+  return (t.endsWith('0') ? t.slice(0, -1) : t).replace(/^0/, '')
+}
 export const INSIDE_DIAMETERS = [1.75, 2, 2.25, 2.625, 3.75] as const
 /** Common residential IDs. Larger IDs are only offered on request or when nothing else fits. */
 export const RESIDENTIAL_IDS = [1.75, 2] as const
-/** Drum diameters in inches. The UI only offers these presets (no free entry yet). */
-export const DRUM_PRESETS = [
-  { label: 'Standard 4"', diameter: 4 },
+
+export interface DrumPreset {
+  label: string
+  diameter: number
+  /**
+   * Fitted drum math. `turnAllowance` is the turns added to travel turns
+   * (height / (pi * diameter)); `arm` is the effective moment arm in inches
+   * (cable build-up makes it larger than the nominal radius). When absent,
+   * turns are travel rounded up to a half plus a half-turn pre-tension, and
+   * the arm is the nominal radius.
+   */
+  code?: string
+  turnAllowance?: number
+  arm?: number
+}
+
+/**
+ * Drum diameters in inches. The UI only offers these presets (no free entry yet).
+ * Standard 4" (CANIMEX/TF D400-144) is fitted to Service Spring: 7.88 turns on
+ * a 7' door, and weight = total IPPT / 0.291033 at those turns. Other heights
+ * are extrapolated with the same constants. 5.25" has no Service Spring data
+ * yet and keeps the generic math.
+ */
+export const DRUM_PRESETS: readonly DrumPreset[] = [
+  { label: 'Standard 4"', diameter: 4, code: 'D400-144', turnAllowance: 1.195, arm: 7.88 * 0.291033 },
   { label: '5.25"', diameter: 5.25 },
-] as const
+]
+
+const presetFor = (drumDiameter: number) => DRUM_PRESETS.find((p) => p.diameter === drumDiameter)
+
+/** Effective moment arm (in) of a drum. */
+export function drumArm(drumDiameter: number): number {
+  return presetFor(drumDiameter)?.arm ?? drumDiameter / 2
+}
 
 export type Wind = 'left' | 'right'
 
 const round = (n: number, places: number) => { const f = 10 ** places; return Math.round(n * f) / f }
 
-/** Turns to wind: travel turns rounded up to a half, plus a half-turn of pre-tension. */
+/** Turns to wind: fitted preset math, else travel turns rounded up to a half plus a half-turn of pre-tension. */
 export function designTurns(heightIn: number, drumDiameter: number): number {
   const travel = heightIn / (Math.PI * drumDiameter)
+  const allowance = presetFor(drumDiameter)?.turnAllowance
+  if (allowance !== undefined) return round(travel + allowance, 2)
   return Math.ceil(travel * 2) / 2 + 0.5
 }
 
 /** Inch-pounds of torque per turn of one spring. */
 export function ippt(wire: number, insideDiameter: number, length: number): number {
   const meanDiameter = insideDiameter + wire
-  const coils = length / wire
-  return (E_PSI * wire ** 4) / (RATE_DIVISOR * meanDiameter * coils)
+  const coils = length / wire - DEAD_COILS
+  return (RATE_K * wire ** 4) / (meanDiameter * coils)
 }
 
 /** Length (in) of a spring that delivers `target` IPPT. */
 export function lengthForIppt(wire: number, insideDiameter: number, target: number): number {
-  return (E_PSI * wire ** 5) / (RATE_DIVISOR * (insideDiameter + wire) * target)
+  return wire * (DEAD_COILS + (RATE_K * wire ** 4) / ((insideDiameter + wire) * target))
 }
 
 /** Total IPPT (all springs together) that balances the door. */
 export function requiredIppt(weight: number, drumDiameter: number, turns: number): number {
-  return (weight * (drumDiameter / 2)) / turns
+  return (weight * drumArm(drumDiameter)) / turns
 }
 
 /** Door weight (lb) that springs with total IPPT balance. */
 export function balancedWeight(totalIppt: number, drumDiameter: number, turns: number): number {
-  return (totalIppt * turns) / (drumDiameter / 2)
+  return (totalIppt * turns) / drumArm(drumDiameter)
 }
 
 /** Peak bending stress (psi) in one spring wound `turns` turns. */
@@ -78,11 +117,11 @@ export function peakStress(wire: number, insideDiameter: number, ipptEach: numbe
   return (kb * 32 * torque) / (Math.PI * wire ** 3)
 }
 
+/** Estimated cycles from peak bending stress (psi), rounded to the nearest 1,000 and capped. */
 export function cycleLife(wire: number, stress: number): number {
   const k = SPRING_CALIBRATION
-  const ratio = stress / (k.tensileA / wire ** k.tensileM)
-  const cycles = k.anchorCycles * 10 ** ((k.anchorRatio - ratio) / k.ratioPerDecade)
-  return Math.max(0, Math.min(k.maxCycles, Math.round(cycles / 100) * 100))
+  const cycles = 10 ** (k.a + k.b * stress * wire ** k.m)
+  return Math.max(0, Math.min(k.maxCycles, Math.round(cycles / 1000) * 1000))
 }
 
 export interface SpringSpec { wire: number, insideDiameter: number, length: number }

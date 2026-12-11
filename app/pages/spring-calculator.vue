@@ -1,14 +1,14 @@
 <script setup lang="ts">
 // Torsion-spring calculator (#222). Tech-facing and internal; never shown to
 // customers. Math lives in ~/utils/spring.
-import { DOOR_HEIGHTS, DRUM_PRESETS, INSIDE_DIAMETERS, SPRING_CALIBRATION, WIRE_SIZES, balancedWeight,  designTurns, evaluateSpring, formatFeet, pctOfNeed, sizeSprings, springsByWire } from '~/utils/spring'
+import { DOOR_HEIGHTS, DRUM_PRESETS, INSIDE_DIAMETERS, SPRING_CALIBRATION, WIRE_SIZES, balancedWeight, designTurns, evaluateSpring, formatFeet, pctOfNeed, sizeSprings, springsByWire, wireLabel } from '~/utils/spring'
 
 const mode = ref<'size' | 'measure'>('size')
 const weight = ref<number | null>(150)
 const height = ref<number | null>(84)
 const drum = ref<number | null>(4)
 const count = ref<'both' | 1 | 2>('both')
-const wire = ref<number>(0.234)
+const wire = ref<number>(0.2343)
 const id = ref<number>(2)
 const length = ref<number | null>(30)
 const sizeId = ref<number | 'all'>(2)
@@ -35,7 +35,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <h1 class="large-title">Spring calculator</h1>
     <p class="muted" style="font-size:13px;margin:0 4px 12px">
-      Torsion springs for sectional doors. Cycle counts are estimates and not yet calibrated. A guide only: check the result against your spring chart before you order or install.
+      Torsion springs for sectional doors. A guide only: verify against your spring chart before ordering or installing.
     </p>
 
     <div class="seg" role="group" aria-label="Calculator mode">
@@ -64,7 +64,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
         </label>
       </template>
       <template v-else>
-        <label class="list-row"><span class="grow">Wire size (in)</span><select v-model.number="wire" class="num"><option v-for="w in WIRE_SIZES" :key="w" :value="w">{{ w.toFixed(3) }}</option></select></label>
+        <label class="list-row"><span class="grow">Wire size (in)</span><select v-model.number="wire" class="num"><option v-for="w in WIRE_SIZES" :key="w" :value="w">{{ wireLabel(w) }}</option></select></label>
         <label class="list-row"><span class="grow">Inside diameter (in)</span><select v-model.number="id" class="num"><option v-for="i in INSIDE_DIAMETERS" :key="i" :value="i">{{ i }}</option></select></label>
         <label class="list-row"><span class="grow">Length (in)</span><input v-model.number="length" type="number" inputmode="decimal" class="num" min="1" step="0.25"></label>
       </template>
@@ -77,7 +77,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
       <div class="list">
         <div v-for="o in wireList.rows" :key="`${o.count}-${o.insideDiameter}-${o.wire}`" class="list-row" style="min-height:44px">
           <span class="grow">
-            <strong>{{ o.count === 2 ? 'Pair' : 'Single' }} · {{ o.wire.toFixed(3) }} × {{ o.insideDiameter }} × {{ fmt(o.length) }}"</strong>
+            <strong>{{ o.count === 2 ? 'Pair' : 'Single' }} · {{ wireLabel(o.wire) }} × {{ o.insideDiameter }} × {{ fmt(o.length) }}"</strong>
             <div class="sub spring-sub">{{ o.ippt }} IPPT each · {{ o.winds.join(' + ') }} wind · {{ pctOfNeed(o.matchPct) }}% of need</div>
           </span>
           <span class="cycles">{{ cyc(o.cycles) }}<div class="sub">est. cycles</div></span>
