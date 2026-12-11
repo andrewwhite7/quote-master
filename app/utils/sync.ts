@@ -1068,8 +1068,11 @@ export class Sync {
       if (table === 'warranties') {
         if (!row.deleted) delete this.meta.refusedWarranties?.[row.id]
         else if (!this.meta.refusedWarranties?.[row.id]?.gone) {
+          // Set the mark even when the job is not on this device yet (or was
+          // reassigned off it): the job can arrive later, and without the
+          // mark the backfill would rebuild the removed warranty (#200).
           const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === row.id)
-          if (job) (this.meta.refusedWarranties ??= {})[row.id] = { jobUpdatedAt: job.updatedAt ?? '', noticed: true, gone: true }
+          if (job || row.id.startsWith('w_')) (this.meta.refusedWarranties ??= {})[row.id] = { jobUpdatedAt: job?.updatedAt ?? '', noticed: true, gone: true }
           else delete this.meta.refusedWarranties?.[row.id]
         }
         delete this.meta.heldWarranties?.[row.id]
@@ -1680,7 +1683,10 @@ export class Sync {
     this.rollbackJobWarranty(id)
     // The job is gone from this device, so a refusal mark on its warranty
     // would hold the chip up with nothing the tech can do.
-    delete this.meta.refusedWarranties?.[warrantyIdForJob(id)]
+    // A "gone" mark stays: the office removed that warranty, and it must not
+    // be rebuilt if the job comes back (#200).
+    const wmark = this.meta.refusedWarranties?.[warrantyIdForJob(id)]
+    if (wmark && !wmark.gone) delete this.meta.refusedWarranties![warrantyIdForJob(id)]
     // Remembered so the chip says "needs attention" after the job is gone (#204).
     ;(this.meta.refusedJobs ??= {})[id] = { at: new Date().toISOString() }
     this.refreshPending()
