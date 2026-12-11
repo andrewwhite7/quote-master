@@ -29,7 +29,7 @@ const measured = computed(() => {
   const r = evaluateSpring({ wire: wire.value, insideDiameter: id.value, length: length.value }, turns.value)
   return { ...r, one: Math.round(balancedWeight(r.ippt, drum.value, turns.value)), two: Math.round(balancedWeight(r.ippt * 2, drum.value, turns.value)) }
 })
-const cyc = (n: number) => n >= SPRING_CALIBRATION.maxCycles ? `${SPRING_CALIBRATION.maxCycles.toLocaleString()}+` : n.toLocaleString()
+const cyc = (n: number) => n < 1000 ? 'Under 1,000' : n >= SPRING_CALIBRATION.maxCycles ? `${SPRING_CALIBRATION.maxCycles.toLocaleString()}+` : n.toLocaleString()
 const fmt = (n: number) => String(Number(n.toFixed(3)))
 </script>
 
@@ -40,9 +40,9 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
       Torsion springs for sectional doors. Cycle counts are estimates and not yet calibrated. A guide only: check the result against your spring chart before you order or install.
     </p>
 
-    <div class="seg" role="tablist">
-      <UButton class="min-h-11" :variant="mode === 'size' ? 'solid' : 'outline'" color="neutral" @click="mode = 'size'">Find springs</UButton>
-      <UButton class="min-h-11" :variant="mode === 'measure' ? 'solid' : 'outline'" color="neutral" @click="mode = 'measure'">Measure old spring</UButton>
+    <div class="seg" role="group" aria-label="Calculator mode">
+      <button type="button" :class="{ on: mode === 'size' }" :aria-pressed="mode === 'size'" @click="mode = 'size'">Find springs</button>
+      <button type="button" :class="{ on: mode === 'measure' }" :aria-pressed="mode === 'measure'" @click="mode = 'measure'">Measure spring</button>
     </div>
 
     <div class="list" style="margin-top:12px">
@@ -74,7 +74,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
         <div v-for="(o, i) in shown" :key="i" class="list-row" style="min-height:44px">
           <span class="grow">
             <strong>{{ o.count === 2 ? 'Pair' : 'Single' }} · {{ o.wire.toFixed(3) }} × {{ o.insideDiameter }} × {{ fmt(o.length) }}"</strong>
-            <div class="sub">{{ o.ippt }} IPPT each · {{ o.winds.join(' + ') }} wind · {{ o.matchPct > 0 ? '+' : '' }}{{ o.matchPct }}% of need</div>
+            <div class="sub spring-sub">{{ o.ippt }} IPPT each · {{ o.winds.join(' + ') }} wind · {{ o.matchPct > 0 ? '+' : '' }}{{ o.matchPct }}% of need</div>
           </span>
           <span class="cycles">{{ cyc(o.cycles) }}<div class="sub">est. cycles</div></span>
         </div>
@@ -93,6 +93,6 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
 
 <style scoped>
 .num { width: 120px; min-height: 44px; text-align: right; background: transparent; color: inherit; font: inherit; }
-.seg { display: flex; gap: 8px; }
+.list-row .sub.spring-sub { white-space: normal; overflow: visible; text-overflow: clip; }
 .cycles { text-align: right; font-weight: 600; }
 </style>
