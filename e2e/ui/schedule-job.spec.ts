@@ -71,6 +71,29 @@ for (const scheme of ['light', 'dark'] as const) {
   }
 }
 
+test('Schedule job on the approved Present screen attempts the confirmation email when ticked', async ({ page }) => {
+  await seed(page, 'light')
+  const quote = {
+    id: 'q-ui', number: 1001, status: 'approved', createdAt: now, updatedAt: now,
+    customer: job.customer, title: 'Spring replacement', note: '', showItems: false, addOns: [],
+    options: [{ id: 'o1', tier: 'Good', name: 'Springs', features: [], items: [{ id: 'i1', name: 'Springs', qty: 1, price: 400, cost: 0 }] }],
+    approval: { optionId: 'o1', addOnIds: [], total: 400, signedName: 'Jordan Example', at: now, via: 'device' },
+  }
+  await page.addInitScript(({ m, q }) => {
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+  }, { m: membership, q: quote })
+  await page.setViewportSize({ width: 768, height: 900 })
+  await page.goto('/q/q-ui/present')
+  await page.getByTestId('present-schedule').click()
+  const sheet = page.getByTestId('schedule-sheet')
+  await sheet.locator('#sched-date').fill(day(nextWeekday(1)))
+  await page.getByTestId('sched-confirm').check()
+  await page.getByTestId('sched-save').click()
+  await expect(sheet).toHaveCount(0)
+  // Offline in this mock, so the send is refused with the job page's message: proof it was attempted.
+  await expect(page.getByText(/No signal/)).toBeVisible()
+})
+
 test('Jobs shows an Unscheduled (1) pill, a tab badge, and the Today deep link selects it', async ({ page }) => {
   await seed(page, 'light')
   await page.setViewportSize({ width: 375, height: 800 })

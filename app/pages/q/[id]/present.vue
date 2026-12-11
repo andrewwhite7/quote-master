@@ -15,6 +15,7 @@ definePageMeta({ layout: false })
 const route = useRoute()
 const { state, ensureJobForApproval, jobForQuote } = useStore()
 const toast = useAppToast()
+const { sendConfirmation } = useJobs()
 const agreement = useAgreement()
 const expired = computed(() => !!q.value && isExpired(q.value.createdAt, state.settings.validDays))
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
@@ -35,11 +36,16 @@ const deposit = computed(() => {
 // The job this approval made. Schedule job opens the same sheet as the job page.
 const job = computed(() => q.value ? jobForQuote(q.value.id) : undefined)
 const scheduling = ref(false)
-function onScheduled(next: Job) {
+async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   scheduling.value = false
-  if (!job.value) return
-  reconcile(job.value as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>)
-  toast.show(`Scheduled · ${scheduledLabel(job.value)}`)
+  const j = job.value
+  if (!j) return
+  reconcile(j as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>)
+  toast.show(`Scheduled · ${scheduledLabel(j)}`)
+  // Same as the job page: the sheet promised an email, so send it.
+  if (opts.sendConfirmation) {
+    try { toast.show(`Scheduled · confirmation emailed to ${await sendConfirmation(j.id)}`) } catch (e) { toast.show(`Scheduled · ${(e as Error).message}`) }
+  }
 }
 
 // Works offline: the signed record is kept on the quote and uploads with it.
