@@ -3,7 +3,7 @@
  * server so both apply the same rules.
  */
 export const MAX_RECIPIENTS = 10
-export const looksLikeEmail = (s: unknown): s is string =>
+export const looksLikeEmail = (s: unknown): boolean =>
   typeof s === 'string' && s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
 
 /** Trim, lowercase and drop duplicates. Keeps first-seen order. */
