@@ -35,7 +35,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <h1 class="large-title">Spring calculator</h1>
     <p class="muted" style="font-size:13px;margin:0 4px 12px">
-      Torsion springs for sectional doors. A guide only: verify against your spring chart before ordering or installing.
+      Torsion springs for sectional doors. Cycle counts are estimates and not yet calibrated. A guide only: verify against your spring chart before ordering or installing.
     </p>
 
     <div class="seg" role="group" aria-label="Calculator mode">
