@@ -1,4 +1,5 @@
-// Customer estimate: recommended option first, one price per option, and the
+// Customer estimate: options in strict price order, high to low (the badge
+// stays on its option and does not move it), one price per option, and the
 // approval moment. Offline, from a quote already on the device. No company is created.
 import { test, expect, type Page } from '@playwright/test'
 
@@ -108,8 +109,8 @@ test('the estimate sells one price per option, then confirms approval', async ({
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 375, height: 900 })
   await page.goto(`/q/${quoteId}/present`)
-  await expect(page.getByRole('heading', { name: 'High-Cycle' })).toBeVisible()
-  await expect(page.locator('article').first()).toContainText('Most popular')
+  await expect(page.locator('article').first().getByRole('heading', { name: 'Lifetime DuraMaster' })).toBeVisible()
+  await expect(page.locator('article').filter({ hasText: 'High-Cycle' }).first()).toContainText('Most popular')
   await expect(page.getByText('price breakdown')).toHaveCount(0)
   await expect(page.getByText('LiftMaster quiet drive')).toBeVisible()
   await expect(page.getByText('DuraMaster drums')).toBeVisible()
@@ -132,11 +133,14 @@ test('the estimate sells one price per option, then confirms approval', async ({
   await page.setViewportSize({ width: 375, height: 900 })
   await page.getByRole('button', { name: /See all/ }).click()
   const first = page.locator('article.opt').first()
-  await expect(first.getByRole('heading', { name: 'High-Cycle', exact: true })).toBeVisible()
-  await expect(first.getByTestId('option-price')).toContainText('1,149')
+  await expect(first.getByRole('heading', { name: 'Lifetime DuraMaster', exact: true })).toBeVisible()
+  await expect(first.getByTestId('option-price')).toContainText('1,399')
+  const popular = page.locator('article.opt').filter({ hasText: 'High-Cycle' })
+  await expect(popular).toContainText('Most popular')
+  await expect(popular.getByTestId('option-price')).toContainText('1,149')
   await expect(page.getByText('Lifetime DuraMaster Springs')).toBeVisible()
   await expect(page.getByText('Your choice')).toHaveCount(0)
-  await first.click()
+  await popular.click()
   await expect(page.getByText('Your choice')).toBeVisible()
   // A dev overlay or a sync retry can sit on the fixed bar. Dispatch the click
   // on the button itself so the sign sheet still opens.
