@@ -83,15 +83,15 @@ function newTemplate() {
           <template #action><UButton v-if="can.manage" size="xl" class="min-h-11" @click="creating = true">Add first item</UButton></template>
         </EmptyState>
 
-        <template v-for="[name, items] in groups" :key="name">
+        <template v-for="([name, items], gi) in groups" :key="name">
           <h2 class="cat-head">
-            <button type="button" class="cat-toggle" :aria-expanded="isOpen(name)" :aria-controls="`cat-${name}`" @click="toggleCat(name)">
+            <button type="button" class="cat-toggle" :aria-expanded="isOpen(name)" :aria-controls="`cat-${gi}`" @click="toggleCat(name)">
               <span class="cat-name">{{ name }}</span>
               <span class="count">{{ items.length }}</span>
               <UIcon name="i-lucide-chevron-down" class="cat-chev size-5" :class="{ open: isOpen(name) }" />
             </button>
           </h2>
-          <div v-show="isOpen(name)" :id="`cat-${name}`" class="list">
+          <div v-show="isOpen(name)" :id="`cat-${gi}`" class="list">
             <button v-for="c in items" :key="c.id" class="list-row" @click="editing = c">
               <span class="grow">
                 <strong>{{ c.name }}</strong>
