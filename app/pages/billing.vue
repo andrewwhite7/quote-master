@@ -1,18 +1,25 @@
 <script setup lang="ts">
+import { App as CapApp } from '@capacitor/app'
+import type { PluginListenerHandle } from '@capacitor/core'
 import { closeStore, useStore } from '~/composables/useStore'
 import { companyHasAccess, paywallAction, paywallTerms, type CompanyBilling } from '~/utils/billingAccess'
+import { fetchCompanyPlan } from '~/utils/fetchCompanyPlan'
+import { planScreenAfterCheck } from '~/utils/nativePlanStatus'
 import { isNativeApp } from '~/utils/nativeApp'
 
+// Native: #247's status screen only. No Subscribe, Manage billing, price, or link.
+// Web: the company paywall.
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const native = isNativeApp()
 
-const { session, signOut } = useSession()
+const { session, load, signOut } = useSession()
 const { sync } = useStore()
 const billing = useCompanyBilling()
 const api = useApi()
 const route = useRoute()
 const router = useRouter()
+const supabase = useSupabaseClient()
 
 const busy = ref(false)
 const error = ref('')
@@ -27,6 +34,43 @@ const manager = computed(() => session.member?.role === 'owner' || session.membe
 const action = computed(() => paywallAction(row.value))
 const terms = computed(() => paywallTerms(priceLabel.value, trialDays.value, row.value))
 const subscribeDisabled = computed(() => busy.value || confirming.value || awaitingConfirm.value || summary.value === 'loading')
+
+const showing = ref(false)
+const checking = ref(native)
+const note = ref('')
+let generation = 0
+let resumeHandle: PluginListenerHandle | undefined
+
+async function recheck() {
+  if (!native) return
+  const gen = ++generation
+  checking.value = true
+  note.value = ''
+  const member = session.member ?? await load()
+  if (gen !== generation) return
+  if (!member) {
+    checking.value = false
+    await router.replace('/login')
+    return
+  }
+  const check = await fetchCompanyPlan(supabase, member.orgId)
+  if (gen !== generation) return
+  checking.value = false
+  const next = planScreenAfterCheck(check, showing.value)
+  if (next === 'home') {
+    await router.replace('/')
+    return
+  }
+  const wasShowing = showing.value
+  showing.value = true
+  if (check.state === 'unknown') {
+    note.value = navigator.onLine
+      ? 'Couldn’t check the plan. Try again in a moment.'
+      : 'Offline. Try again with signal.'
+  } else if (wasShowing) {
+    note.value = 'The plan is still inactive.'
+  }
+}
 
 async function allowed(): Promise<boolean> {
   const member = session.member
@@ -70,7 +114,13 @@ async function confirmSubscription() {
 }
 
 onMounted(async () => {
-  if (native) return
+  if (native) {
+    void recheck()
+    void CapApp.addListener('resume', () => { void recheck() }).then((handle) => {
+      resumeHandle = handle
+    })
+    return
+  }
   if (await allowed()) {
     await router.replace('/')
     return
@@ -83,7 +133,14 @@ function onPageShow(e: PageTransitionEvent) {
   if (e.persisted) busy.value = false
 }
 onMounted(() => { if (!native) addEventListener('pageshow', onPageShow) })
-onUnmounted(() => { if (!native) removeEventListener('pageshow', onPageShow) })
+onUnmounted(() => {
+  if (native) {
+    generation += 1
+    void resumeHandle?.remove()
+    return
+  }
+  removeEventListener('pageshow', onPageShow)
+})
 
 async function subscribe() {
   const member = session.member
@@ -114,6 +171,18 @@ async function openPortal() {
 }
 
 async function doSignOut() {
+  if (native) {
+    try {
+      await sync.run()
+      if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+      closeStore(true)
+    } catch {
+      // Store never started. Still sign out.
+    }
+    await signOut()
+    await router.replace('/login')
+    return
+  }
   if (busy.value) return
   await sync.run()
   if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
@@ -124,14 +193,25 @@ async function doSignOut() {
 </script>
 
 <template>
-  <!-- Native stays status-only. Another change adds Check again, Sign out, and a resume re-check here. -->
   <div v-if="native" class="wrap" data-testid="subscription-on-web">
-    <div class="box">
+    <div class="box" :aria-busy="checking">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
-      <h1>Manage your subscription on the web</h1>
-      <p class="lead">
-        This app is for signing in and doing field work. Subscriptions are managed in a browser, not here.
-      </p>
+      <template v-if="showing">
+        <h1>Your company’s SquatchFlow plan is inactive</h1>
+        <p class="lead">An account owner can manage it from the SquatchFlow website.</p>
+      </template>
+      <template v-else>
+        <h1>Checking the plan</h1>
+        <p class="lead">Looking up this company’s SquatchFlow plan.</p>
+      </template>
+      <p v-if="note" class="note" role="status">{{ note }}</p>
+      <!-- No link, no URL, no price — Apple 3.1.3(c). -->
+      <div class="actions">
+        <button class="btn primary block" type="button" :disabled="checking" @click="recheck">
+          {{ checking ? 'Checking…' : 'Check again' }}
+        </button>
+        <button class="btn block" type="button" @click="doSignOut">Sign out</button>
+      </div>
     </div>
   </div>
   <div v-else class="gate" data-testid="paywall">
