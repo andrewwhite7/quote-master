@@ -46,6 +46,9 @@ useHead({
       <h2>Security and retention</h2>
       <p>Data is encrypted in transit and access is limited to signed-in members of the owning company. We keep company data while the account is active and remove it when the company is deleted, except where the law requires us to keep records.</p>
 
+      <h2>Contact</h2>
+      <p>Questions about this policy, or a request to export or delete your company's data, email us at <a href="mailto:support@squatchflow.com">support@squatchflow.com</a>.</p>
+
       <h2>Changes</h2>
       <p>If we change this policy, we will update the date above.</p>
     </article>
