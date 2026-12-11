@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Torsion-spring calculator (#222). Tech-facing and internal; never shown to
 // customers. Math lives in ~/utils/spring.
-import { DOOR_HEIGHTS, DRUM_PRESETS, INSIDE_DIAMETERS, SPRING_CALIBRATION, WIRE_SIZES, balancedWeight, bestByTier, designTurns, evaluateSpring, formatFeet, pctOfNeed, sizeSprings } from '~/utils/spring'
+import { DOOR_HEIGHTS, DRUM_PRESETS, INSIDE_DIAMETERS, SPRING_CALIBRATION, WIRE_SIZES, balancedWeight,  designTurns, evaluateSpring, formatFeet, pctOfNeed, sizeSprings, springsByWire } from '~/utils/spring'
 
 const mode = ref<'size' | 'measure'>('size')
 const weight = ref<number | null>(150)
@@ -21,8 +21,7 @@ const sizing = computed(() => {
     { counts: count.value === 'both' ? [2, 1] : [count.value], insideDiameters: sizeId.value === 'all' ? INSIDE_DIAMETERS : [sizeId.value] },
   )
 })
-const tiers = computed(() => sizing.value ? bestByTier(sizing.value.options) : [])
-const tierLabel = (n: number) => `${n / 1000}K`
+const wireList = computed(() => sizing.value ? springsByWire(sizing.value.options) : { rows: [], belowFloor: false })
 const measured = computed(() => {
   if (!length.value || !turns.value || !drum.value) return null
   const r = evaluateSpring({ wire: wire.value, insideDiameter: id.value, length: length.value }, turns.value)
@@ -73,19 +72,18 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
 
     <template v-if="mode === 'size' && sizing">
       <p class="muted" style="margin:12px 4px">Wind {{ sizing.turns }} turns. The door needs {{ sizing.requiredIppt }} IPPT in total.</p>
+      <p v-if="wireList.belowFloor" class="muted" style="margin:0 4px 12px">No spring reaches 10,000 estimated cycles for this door. Showing the longest-lived option available.</p>
+      <p v-else-if="wireList.rows.length" class="muted" style="margin:0 4px 12px">Smallest wire first (about 10K cycles) up to the largest wire (100K+).</p>
       <div class="list">
-        <div v-for="t in tiers" :key="t.tier" class="list-row" style="min-height:44px">
+        <div v-for="o in wireList.rows" :key="`${o.count}-${o.insideDiameter}-${o.wire}`" class="list-row" style="min-height:44px">
           <span class="grow">
-            <template v-if="t.option">
-              <strong>{{ tierLabel(t.tier) }}+ · {{ t.option.count === 2 ? 'Pair' : 'Single' }} · {{ t.option.wire.toFixed(3) }} × {{ t.option.insideDiameter }} × {{ fmt(t.option.length) }}"</strong>
-              <div class="sub spring-sub">{{ t.option.ippt }} IPPT each · {{ t.option.winds.join(' + ') }} wind · {{ pctOfNeed(t.option.matchPct) }}% of need</div>
-            </template>
-            <template v-else>
-              <strong>{{ tierLabel(t.tier) }}+</strong>
-              <div class="sub spring-sub">No standard spring fits at this ID. Try another ID or All standard.</div>
-            </template>
+            <strong>{{ o.count === 2 ? 'Pair' : 'Single' }} · {{ o.wire.toFixed(3) }} × {{ o.insideDiameter }} × {{ fmt(o.length) }}"</strong>
+            <div class="sub spring-sub">{{ o.ippt }} IPPT each · {{ o.winds.join(' + ') }} wind · {{ pctOfNeed(o.matchPct) }}% of need</div>
           </span>
-          <span v-if="t.option" class="cycles">{{ cyc(t.option.cycles) }}<div class="sub">est. cycles</div></span>
+          <span class="cycles">{{ cyc(o.cycles) }}<div class="sub">est. cycles</div></span>
+        </div>
+        <div v-if="!wireList.rows.length" class="list-row" style="min-height:44px">
+          <span class="grow sub spring-sub">No standard spring fits at this ID. Try another ID or All standard.</span>
         </div>
       </div>
     </template>

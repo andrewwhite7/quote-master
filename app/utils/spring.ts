@@ -150,8 +150,8 @@ export function sizeSprings(door: DoorInput, opts: { counts?: (1 | 2)[], targetC
   return { turns, requiredIppt: round(need, 2), options }
 }
 
-/** Standard cycle tiers shown side by side, 10K up to 100K. */
-export const CYCLE_TIERS = [10_000, 15_000, 20_000, 25_000, 30_000, 50_000, 75_000, 100_000] as const
+/** Fewest estimated cycles a spring may have to be listed. */
+export const MIN_CYCLES = 10_000
 
 /** Door heights offered in the UI, in inches (7', 7'6", 8', 9', 10', 12'). */
 export const DOOR_HEIGHTS = [84, 90, 96, 108, 120, 144] as const
@@ -168,16 +168,29 @@ export function pctOfNeed(matchPct: number): number {
   return round(100 + matchPct, 1)
 }
 
-export interface TierPick { tier: number, option: SizingOption | null }
+export interface WireList {
+  rows: SizingOption[]
+  /** True when nothing reaches the floor and `rows` holds the best available instead. */
+  belowFloor: boolean
+}
 
 /**
- * Best fit at each cycle tier: among options reaching the tier, the closest
- * IPPT match, then the one with the least cycle overshoot, then fewer springs.
+ * One row per distinct (count, ID, wire): the closest IPPT length, then the
+ * most cycles. Rows reach `minCycles` and run smallest wire to largest, then
+ * shortest length, then closest match. If nothing reaches the floor, returns
+ * the single longest-lived option and sets `belowFloor`.
  */
-export function bestByTier(options: SizingOption[], tiers: readonly number[] = CYCLE_TIERS): TierPick[] {
-  return tiers.map((tier) => {
-    const fit = options.filter((o) => o.cycles >= tier)
-    fit.sort((a, b) => Math.abs(a.matchPct) - Math.abs(b.matchPct) || a.cycles - b.cycles || a.count - b.count)
-    return { tier, option: fit[0] ?? null }
-  })
+export function springsByWire(options: SizingOption[], minCycles: number = MIN_CYCLES): WireList {
+  const closest = (a: SizingOption, b: SizingOption) => Math.abs(a.matchPct) - Math.abs(b.matchPct) || b.cycles - a.cycles
+  const best = new Map<string, SizingOption>()
+  for (const o of options) {
+    if (o.cycles < minCycles) continue
+    const key = `${o.count}|${o.insideDiameter}|${o.wire}`
+    const cur = best.get(key)
+    if (!cur || closest(o, cur) < 0) best.set(key, o)
+  }
+  const rows = [...best.values()].sort((a, b) => a.wire - b.wire || a.length - b.length || Math.abs(a.matchPct) - Math.abs(b.matchPct) || a.count - b.count || a.insideDiameter - b.insideDiameter)
+  if (rows.length || !options.length) return { rows, belowFloor: false }
+  const fallback = [...options].sort((a, b) => b.cycles - a.cycles || Math.abs(a.matchPct) - Math.abs(b.matchPct))[0]!
+  return { rows: [fallback], belowFloor: true }
 }

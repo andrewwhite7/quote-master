@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CYCLE_TIERS, balancedWeight, bestByTier, cycleLife, formatFeet, pctOfNeed, designTurns, evaluateSpring, ippt, lengthForIppt, requiredIppt, sizeSprings } from '../../app/utils/spring'
+import { MIN_CYCLES, balancedWeight, cycleLife, formatFeet, pctOfNeed, designTurns, evaluateSpring, ippt, lengthForIppt, requiredIppt, sizeSprings, springsByWire } from '../../app/utils/spring'
 
 describe('spring calculator', () => {
   it('uses the familiar 7.5 / 8.5 turns for 7ft / 8ft doors on a 4in drum', () => {
@@ -63,14 +63,35 @@ describe('spring calculator', () => {
     expect(formatFeet(144)).toBe("12'")
   })
 
-  it('picks a best fit per cycle tier from 10K to 100K', () => {
-    expect(CYCLE_TIERS[0]).toBe(10_000)
-    expect(CYCLE_TIERS.at(-1)).toBe(100_000)
+  it('lists distinct wire sizes small to large, starting near 10K cycles', () => {
+    // 2.25" ID: with the current (uncalibrated) cycle model, a 2" ID pair only has one wire above 10K.
+    const r = sizeSprings({ weight: 150, height: 84, drumDiameter: 4 }, { counts: [2], insideDiameters: [2.25] })
+    const { rows, belowFloor } = springsByWire(r.options)
+    expect(belowFloor).toBe(false)
+    expect(rows.length).toBeGreaterThan(1)
+    for (const o of rows) expect(o.cycles).toBeGreaterThanOrEqual(MIN_CYCLES)
+    for (let i = 1; i < rows.length; i++) expect(rows[i]!.wire).toBeGreaterThan(rows[i - 1]!.wire)
+    expect(rows[0]!.wire).toBeLessThan(rows.at(-1)!.wire)
+    expect(rows[0]!.wire).toBe(0.234)
+    expect(rows[0]!.cycles).toBeLessThan(20_000)
+    expect(rows.at(-1)!.cycles).toBeGreaterThanOrEqual(100_000)
+  })
+
+  it('never repeats a (count, wire, ID, length) row', () => {
     const r = sizeSprings({ weight: 150, height: 84, drumDiameter: 4 }, { insideDiameters: [2] })
-    const picks = bestByTier(r.options)
-    expect(picks).toHaveLength(CYCLE_TIERS.length)
-    for (const p of picks) if (p.option) expect(p.option.cycles).toBeGreaterThanOrEqual(p.tier)
-    expect(picks[0].option).not.toBeNull()
+    const { rows } = springsByWire(r.options)
+    const keys = rows.map((o) => `${o.count}|${o.wire}|${o.insideDiameter}|${o.length}`)
+    expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  it('keeps the closest IPPT length per wire and falls back below the 10K floor', () => {
+    const base = { count: 2 as const, wire: 0.234, insideDiameter: 2, ippt: 1, stress: 1, turns: 7.5, winds: ['left', 'right'] as ('left' | 'right')[] }
+    const far = { ...base, length: 30, matchPct: 2, cycles: 20_000 }
+    const near = { ...base, length: 29.5, matchPct: -0.5, cycles: 20_000 }
+    expect(springsByWire([far, near]).rows).toEqual([near])
+    const low = { ...base, length: 20, matchPct: 0, cycles: 4_000 }
+    expect(springsByWire([low])).toEqual({ rows: [low], belowFloor: true })
+    expect(springsByWire([])).toEqual({ rows: [], belowFloor: false })
   })
 
   it('a 7 ft door at 84 in is not mistaken for 7 in', () => {
