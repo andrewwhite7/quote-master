@@ -1,0 +1,17 @@
+# Unauthenticated smoke flow for the iOS Simulator (Maestro).
+# Runs against the Capacitor shell pointed at https://dev.squatchflow.com.
+# No credentials: it only proves the native wrapper boots and the WKWebView
+# renders the login screen. Never point it at app.squatchflow.com.
+appId: com.squatchflow.app
+---
+- launchApp:
+    clearState: true
+    stopApp: true
+# WebView content shows up in the accessibility tree once the page has rendered.
+- extendedWaitUntil:
+    visible: 'Sign in to continue'
+    timeout: 60000
+- assertVisible: 'SquatchFlow'
+- assertVisible: 'Work email'
+- assertVisible: 'Email me a sign-in code'
+- takeScreenshot: login-screen
