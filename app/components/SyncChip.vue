@@ -20,7 +20,7 @@ const router = useRouter()
 const hidden = computed(() => {
   const p = route.path
   return p.startsWith('/s/') || p.startsWith('/pay/') || p.endsWith('/present')
-    || p === '/view' || p === '/login' || p === '/sms-privacy' || p === '/confirm'
+    || p === '/view' || p === '/login' || p === '/sms-privacy' || p === '/privacy' || p === '/confirm'
     || p === '/settings'
 })
 

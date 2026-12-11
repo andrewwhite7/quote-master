@@ -17,7 +17,7 @@ export default defineNuxtPlugin({
   async setup() {
     const { load, session } = useSession()
     const supabase = useSupabaseClient()
-    const publicPage = () => location.pathname.startsWith('/view') || location.pathname.startsWith('/s/') || location.pathname.startsWith('/pay/') || location.pathname.startsWith('/sms-privacy')
+    const publicPage = () => location.pathname.startsWith('/view') || location.pathname.startsWith('/s/') || location.pathname.startsWith('/pay/') || location.pathname.startsWith('/sms-privacy') || location.pathname.startsWith('/privacy')
 
     const landing = () => isSignInLanding(location.pathname, location.search)
 
