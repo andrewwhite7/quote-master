@@ -86,6 +86,8 @@ Do not paste secrets. Email sign-in codes work without this step.
 
 After pulling this change run `npm run cap:sync:dev` so Capacitor adds the plugin to `CapApp-SPM/Package.swift`.
 
+**Feature flag:** the button is hidden unless `NUXT_PUBLIC_APPLE_SIGN_IN=true` (`runtimeConfig.public.appleSignIn`, off by default). Set it per environment (Vercel env, and in the shell before the native build, since the native bundle bakes it in) only after the Apple provider is enabled in Supabase for that environment.
+
 **Manual (dashboards only, never in the repo):**
 
 - Apple Developer: enable Sign in with Apple on the App ID; create the Services ID (web) and the Sign in with Apple key.
