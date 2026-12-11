@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { balancedWeight, cycleLife, designTurns, evaluateSpring, ippt, lengthForIppt, requiredIppt, sizeSprings } from '../../app/utils/spring'
+import { CYCLE_TIERS, balancedWeight, bestByTier, cycleLife, formatFeet, pctOfNeed, designTurns, evaluateSpring, ippt, lengthForIppt, requiredIppt, sizeSprings } from '../../app/utils/spring'
 
 describe('spring calculator', () => {
   it('uses the familiar 7.5 / 8.5 turns for 7ft / 8ft doors on a 4in drum', () => {
@@ -47,6 +47,35 @@ describe('spring calculator', () => {
       expect(balancedWeight(o.ippt * o.count, 4, r.turns)).toBeLessThan(door.weight * 1.04)
       expect(o.winds).toHaveLength(o.count)
     }
+  })
+
+  it('reports percent OF need, not percent error', () => {
+    expect(pctOfNeed(0)).toBe(100)
+    expect(pctOfNeed(-1.5)).toBe(98.5)
+    expect(pctOfNeed(2.1)).toBe(102.1)
+    const r = sizeSprings({ weight: 150, height: 84, drumDiameter: 4 })
+    for (const o of r.options) expect(pctOfNeed(o.matchPct)).toBeCloseTo((o.ippt * o.count / r.requiredIppt) * 100, 0)
+  })
+
+  it('formats door heights in feet', () => {
+    expect(formatFeet(84)).toBe("7'")
+    expect(formatFeet(90)).toBe("7'6\"")
+    expect(formatFeet(144)).toBe("12'")
+  })
+
+  it('picks a best fit per cycle tier from 10K to 100K', () => {
+    expect(CYCLE_TIERS[0]).toBe(10_000)
+    expect(CYCLE_TIERS.at(-1)).toBe(100_000)
+    const r = sizeSprings({ weight: 150, height: 84, drumDiameter: 4 }, { insideDiameters: [2] })
+    const picks = bestByTier(r.options)
+    expect(picks).toHaveLength(CYCLE_TIERS.length)
+    for (const p of picks) if (p.option) expect(p.option.cycles).toBeGreaterThanOrEqual(p.tier)
+    expect(picks[0].option).not.toBeNull()
+  })
+
+  it('a 7 ft door at 84 in is not mistaken for 7 in', () => {
+    expect(designTurns(7, 4)).toBe(1.5)
+    expect(designTurns(84, 4)).toBe(7.5)
   })
 
   it('respects the target cycle count and the one/two-spring choice', () => {

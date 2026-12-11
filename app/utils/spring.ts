@@ -29,7 +29,7 @@ export const SPRING_CALIBRATION = {
 } as const
 
 export const WIRE_SIZES = [0.177, 0.192, 0.207, 0.218, 0.225, 0.234, 0.243, 0.250, 0.262, 0.273, 0.283, 0.295, 0.306] as const
-export const INSIDE_DIAMETERS = [1.75, 2, 2.625, 3.75] as const
+export const INSIDE_DIAMETERS = [1.75, 2, 2.25, 2.625, 3.75] as const
 /** Common residential IDs. Larger IDs are only offered on request or when nothing else fits. */
 export const RESIDENTIAL_IDS = [1.75, 2] as const
 /** Drum diameters in inches. The UI only offers these presets (no free entry yet). */
@@ -148,4 +148,36 @@ export function sizeSprings(door: DoorInput, opts: { counts?: (1 | 2)[], targetC
   let options = build(opts.insideDiameters ?? RESIDENTIAL_IDS)
   if (!opts.insideDiameters && !options.length) options = build(INSIDE_DIAMETERS)
   return { turns, requiredIppt: round(need, 2), options }
+}
+
+/** Standard cycle tiers shown side by side, 10K up to 100K. */
+export const CYCLE_TIERS = [10_000, 15_000, 20_000, 25_000, 30_000, 50_000, 75_000, 100_000] as const
+
+/** Door heights offered in the UI, in inches (7', 7'6", 8', 9', 10', 12'). */
+export const DOOR_HEIGHTS = [84, 90, 96, 108, 120, 144] as const
+
+/** Feet-and-inches label for a height in inches, e.g. 90 -> `7'6"`. */
+export function formatFeet(inches: number): string {
+  const ft = Math.floor(inches / 12)
+  const rest = round(inches - ft * 12, 2)
+  return rest ? `${ft}'${rest}"` : `${ft}'`
+}
+
+/** Total IPPT of a set as a percent of what the door needs, e.g. 100 for a perfect match. */
+export function pctOfNeed(matchPct: number): number {
+  return round(100 + matchPct, 1)
+}
+
+export interface TierPick { tier: number, option: SizingOption | null }
+
+/**
+ * Best fit at each cycle tier: among options reaching the tier, the closest
+ * IPPT match, then the one with the least cycle overshoot, then fewer springs.
+ */
+export function bestByTier(options: SizingOption[], tiers: readonly number[] = CYCLE_TIERS): TierPick[] {
+  return tiers.map((tier) => {
+    const fit = options.filter((o) => o.cycles >= tier)
+    fit.sort((a, b) => Math.abs(a.matchPct) - Math.abs(b.matchPct) || a.cycles - b.cycles || a.count - b.count)
+    return { tier, option: fit[0] ?? null }
+  })
 }
