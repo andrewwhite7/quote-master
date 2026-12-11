@@ -114,6 +114,15 @@ interface Meta {
    * toward status.refused (the chip) until edited or dismissed.
    */
   refusedRows?: Record<string, { fp: string, at: string, dismissed?: boolean }>
+  /**
+   * Owner-captured records parked on an owner -> tech switch (#110): unsynced
+   * invoices and payments, new job lines, offline reassignments. The full
+   * copies are in `<log>.ownerHold`. While held, the tech path never uploads
+   * the sanitized job ($0 lines). Handed back on the switch to owner/admin.
+   */
+  ownerHeld?: { invoices: string[], jobs: string[] }
+  /** Held jobs handed back here: an owner edit, never treated as a tech copy. Pruned once synced. */
+  ownerRestored?: string[]
 }
 
 const PAGE = 1000
@@ -418,6 +427,8 @@ export class Sync {
     private sessionUserId = '',
   ) {
     this.meta = this.readMeta()
+    if (!this.canManage && this.meta.role === 'manager') this.parkOwnerState()
+    if (this.canManage && this.meta.role === 'tech') this.restoreOwnerState()
     this.tagCapturedRole()
     if (!this.canManage) {
       sanitizeTechState(this.s)
@@ -461,13 +472,76 @@ export class Sync {
         // Records the tech created here have no server row to overwrite: they
         // upload through the owner path like any new record.
         const known = this.meta.synced[table][x.id] !== undefined || this.meta.rev?.[table]?.[x.id] !== undefined
-        if (known && this.meta.synced[table][x.id] !== this.fpOf(x) && !tagged.includes(x.id)) tagged.push(x.id)
+        if (known && this.meta.synced[table][x.id] !== this.fpOf(x) && !tagged.includes(x.id) && !(table === 'jobs' && this.meta.ownerRestored?.includes(x.id))) tagged.push(x.id)
       }
     }
   }
 
+  /**
+   * Owner/admin -> tech (#110). Sanitizing wipes invoices and zeroes job
+   * prices, which would lose unsynced invoices and payments and upload $0
+   * lines. First park every unsynced owner record in full (`<log>.ownerHold`,
+   * uncapped, not the 50-entry parked list) and hold the job from uploading.
+   * The switch back to owner/admin hands them back. Callable on the old
+   * (manager) instance, before the state is sanitized.
+   */
+  parkOwnerState() {
+    if (this.canManage === false && this.meta.role !== 'manager') return
+    const held = (this.meta.ownerHeld ??= { invoices: [], jobs: [] })
+    const key = this.metaKey + '.ownerHold'
+    let hold: { invoices: Item[], jobs: Item[] } = { invoices: [], jobs: [] }
+    try { hold = { ...hold, ...JSON.parse(localStorage.getItem(key) || '{}') } } catch { /* unreadable: start a new hold */ }
+    const unsynced = (table: 'invoices' | 'jobs') => (this.list(table) as Item[])
+      .filter((x) => this.meta.synced[table][x.id] !== this.fpOf(x) && !held[table].includes(x.id))
+    const inv = unsynced('invoices')
+    const jobs = unsynced('jobs')
+    for (const [table, items] of [['invoices', inv], ['jobs', jobs]] as const) {
+      for (const x of items) {
+        hold[table] = hold[table].filter((h) => h.id !== x.id)
+        hold[table].push(JSON.parse(JSON.stringify(x)))
+      }
+    }
+    if (inv.length || jobs.length) {
+      try {
+        localStorage.setItem(key, JSON.stringify(hold))
+      } catch {
+        // Storage is full: do not sanitize, or the only copy is lost.
+        this.notify("Couldn't keep your unsynced office changes. Free some phone storage, then switch roles again.", true)
+        return
+      }
+      for (const x of inv) held.invoices.push(x.id)
+      for (const x of jobs) held.jobs.push(x.id)
+      this.notify(`${inv.length + jobs.length} unsynced office change${inv.length + jobs.length > 1 ? 's' : ''} kept on this device. They upload when you sign back in as owner or admin.`, true)
+    }
+    this.meta.role = 'tech'
+    this.saveMeta()
+  }
+
+  /** Tech -> owner/admin: hand the parked owner records back so they upload. */
+  private restoreOwnerState() {
+    const held = this.meta.ownerHeld
+    if (!held || (!held.invoices.length && !held.jobs.length)) return
+    let hold: { invoices?: Item[], jobs?: Item[] } = {}
+    try { hold = JSON.parse(localStorage.getItem(this.metaKey + '.ownerHold') || '{}') } catch { return }
+    const left = { invoices: [] as string[], jobs: [] as string[] }
+    for (const table of ['invoices', 'jobs'] as const) {
+      const list = this.list(table) as Item[]
+      for (const id of held[table]) {
+        const copy = hold[table]?.find((x) => x.id === id)
+        if (!copy) continue
+        const i = list.findIndex((x) => x.id === id)
+        if (i >= 0) list[i] = copy
+        else list.push(copy)
+        if (table === 'jobs') (this.meta.ownerRestored ??= []).push(id)
+      }
+    }
+    this.meta.ownerHeld = left
+    try { localStorage.removeItem(this.metaKey + '.ownerHold') } catch { /* nothing to free */ }
+  }
+
   private isTechCaptured(table: Table, id: string, local?: Item) {
     if (!this.canManage) return false
+    if (table === 'jobs' && this.meta.ownerRestored?.includes(id)) return false
     if ((this.meta.techCaptured as Partial<Record<Table, string[]>> | undefined)?.[table]?.includes(id)) return true
     // An owner edit made before the post-switch pull landed is built on a
     // sanitized copy: treat it like a tech-captured one.
@@ -1514,6 +1588,8 @@ export class Sync {
 
   private isDirty(table: Table, x: Item) {
     if (this.isTechCaptured(table, x.id, x)) return false
+    // Parked owner edit: the sanitized copy here is not an edit (#110).
+    if (!this.canManage && this.meta.ownerHeld?.[table as 'jobs' | 'invoices']?.includes(x.id)) return false
     return this.meta.synced[table][x.id] !== this.fpOf(x)
   }
 
@@ -1797,6 +1873,13 @@ export class Sync {
   private pruneRefused() {
     this.refusedWarrantyIds()
     let changed = false
+    if (this.meta.ownerRestored?.length) {
+      const keep = this.meta.ownerRestored.filter((id) => {
+        const j = this.s.jobs.find((x) => x.id === id)
+        return !!j && this.meta.synced.jobs[id] !== this.fpOf(j)
+      })
+      if (keep.length !== this.meta.ownerRestored.length) { this.meta.ownerRestored = keep; changed = true }
+    }
     // A rejected row that was edited, deleted or uploaded is no longer held.
     for (const key of Object.keys(this.meta.refusedRows ?? {})) {
       const i = key.indexOf(':')

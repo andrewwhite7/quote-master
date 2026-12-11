@@ -244,6 +244,9 @@ async function doInit(m: Membership) {
   const db = useSupabaseClient()
   const sameUser = currentUser === m.userId
   if (state && currentOrg === m.orgId && sameUser && m.role === 'tech' && currentRole !== 'tech') {
+    // Park unsynced owner records first: sanitizing drops invoices and zeroes
+    // job prices, which would lose them or upload $0 lines (#110).
+    sync?.parkOwnerState()
     sanitizeTechState(state)
     sync?.persist()
   } else if (state && holding && !sameUser) {
