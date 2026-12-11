@@ -106,9 +106,27 @@ interface Meta {
    * the id succeeds or a pull brings the row back (#196).
    */
   heldWarranties?: Record<string, true>
+  /**
+   * Rows the server permanently rejected (a constraint or permission error
+   * that retrying cannot fix), keyed `table:id` (#216). The row stays on this
+   * device, untouched and recoverable, and is not retried while its content is
+   * the rejected version (`fp`). Later tables and rows keep syncing. Counts
+   * toward status.refused (the chip) until edited or dismissed.
+   */
+  refusedRows?: Record<string, { fp: string, at: string, dismissed?: boolean }>
 }
 
 const PAGE = 1000
+
+/**
+ * A server answer that retrying the same row cannot fix: a permission refusal
+ * (42501) or a data/constraint error (SQLSTATE class 22 or 23). Network
+ * failures, timeouts and 5xx stay retryable.
+ */
+export function isPermanentRejection(e: { code?: unknown, message?: string } | null | undefined): boolean {
+  const c = typeof e?.code === 'string' ? e.code : ''
+  return c === '42501' || c.startsWith('22') || c.startsWith('23')
+}
 
 const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos', 'warranties']
 /** Pull/push order: what others refer to goes first. */
@@ -1199,7 +1217,7 @@ export class Sync {
       if (this.meta.refresh?.includes(table)) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
-      const dirty = list.filter((x) => this.isDirty(table, x))
+      const dirty = list.filter((x) => this.isDirty(table, x) && !this.rowRefused(table, x))
       const ids = new Set(list.map((x) => x.id))
       const removed = [...new Set([
         ...this.tombs(table).filter((id) => !ids.has(id)),
@@ -1219,7 +1237,7 @@ export class Sync {
         }))
         if (!this.gate()) return
         let data: Array<{ id: string, number?: number, data?: Quote & Invoice, rev?: number }> = []
-        let error: { message?: string } | null = null
+        let error: { message?: string, code?: unknown } | null = null
         if (!this.canManage && table === 'quotes') {
           for (const row of rows) {
             if (!this.gate()) return
@@ -1286,10 +1304,31 @@ export class Sync {
           }
           this.refusedThisPush = refused
         } else {
-          const result = await this.db.from(table).upsert(rows, { onConflict: 'org_id,id' }).abortSignal(this.limit())
-            .select(table === 'quotes' || table === 'invoices' ? 'id, number, data, rev' : hasRev(table) ? 'id, rev' : 'id')
+          const sel = table === 'quotes' || table === 'invoices' ? 'id, number, data, rev' : hasRev(table) ? 'id, rev' : 'id'
+          const send = (batch: typeof rows) => this.db.from(table).upsert(batch, { onConflict: 'org_id,id' }).abortSignal(this.limit()).select(sel)
+          const result = await send(rows)
           data = (result.data ?? []) as unknown as typeof data
           error = result.error
+          if (error && isPermanentRejection(error)) {
+            // One bad row must not block every later table and row (#216).
+            // Send the rows one at a time; the rejected ones are held back
+            // and surfaced, the rest upload.
+            error = null
+            data = []
+            const refused = new Set<string>()
+            for (const row of rows) {
+              if (!this.gate()) return
+              const one = await send([row])
+              if (!this.gate()) return
+              if (one.error) {
+                if (isPermanentRejection(one.error)) { refused.add(row.id); this.holdRefusedRow(table, row.id, row.data); continue }
+                error = one.error
+                break
+              }
+              data.push(...((one.data ?? []) as unknown as typeof data))
+            }
+            this.refusedThisPush = refused
+          }
         }
         if (error) throw error
         // The server skipped these: its copy is newer than the one they were
@@ -1696,11 +1735,26 @@ export class Sync {
     }
   }
 
-  hasRefusedJobs() { return Object.keys(this.meta.refusedJobs ?? {}).length > 0 }
+  hasRefusedJobs() { return Object.keys(this.meta.refusedJobs ?? {}).length > 0 || Object.values(this.meta.refusedRows ?? {}).some((m) => !m.dismissed) }
+
+  /** True while this row is still the version the server permanently rejected. */
+  private rowRefused(table: Table, x: Item) {
+    const mark = this.meta.refusedRows?.[`${table}:${x.id}`]
+    return !!mark && mark.fp === this.fpOf(x)
+  }
+
+  /** Hold a permanently rejected row on this device and tell the person once. */
+  private holdRefusedRow(table: Table, id: string, sent: Item) {
+    const key = `${table}:${id}`
+    const first = !this.meta.refusedRows?.[key]
+    ;(this.meta.refusedRows ??= {})[key] = { fp: this.fpOf(sent), at: new Date().toISOString() }
+    if (first) this.notice("A change couldn't be saved to the server. It is kept on this device.")
+  }
 
   /** The person dismissed the "needs attention" note for refused jobs (Settings). */
   dismissRefusedJobs() {
-    if (!Object.keys(this.meta.refusedJobs ?? {}).length) return
+    for (const m of Object.values(this.meta.refusedRows ?? {})) m.dismissed = true
+    if (!Object.keys(this.meta.refusedJobs ?? {}).length) { this.saveMeta(); this.refreshPending(); return }
     delete this.meta.refusedJobs
     this.saveMeta()
     this.refreshPending()
@@ -1723,6 +1777,7 @@ export class Sync {
   private countRefused() {
     // pruneRefused has already dropped job marks whose job is back.
     let n = Object.keys(this.meta.refusedJobs ?? {}).length
+    for (const m of Object.values(this.meta.refusedRows ?? {})) if (!m.dismissed) n++
     for (const [id, mark] of Object.entries(this.meta.refusedWarranties ?? {})) {
       const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
       // A "gone" mark is permanent and needs nothing from the tech: the office
@@ -1742,6 +1797,13 @@ export class Sync {
   private pruneRefused() {
     this.refusedWarrantyIds()
     let changed = false
+    // A rejected row that was edited, deleted or uploaded is no longer held.
+    for (const key of Object.keys(this.meta.refusedRows ?? {})) {
+      const i = key.indexOf(':')
+      const table = key.slice(0, i) as Table
+      const row = (this.list(table) as Item[]).find((x) => x.id === key.slice(i + 1))
+      if (!row || !this.isDirty(table, row) || !this.rowRefused(table, row)) { delete this.meta.refusedRows![key]; changed = true }
+    }
     for (const id of Object.keys(this.meta.refusedJobs ?? {})) {
       // The office gave the job back: a pull put it on this device again.
       if (this.s.jobs.some((j) => j.id === id)) { delete this.meta.refusedJobs![id]; changed = true }
@@ -1760,7 +1822,7 @@ export class Sync {
     for (const table of ALL) {
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
-      n += list.filter((x) => this.isDirty(table, x)).length
+      n += list.filter((x) => this.isDirty(table, x) && !this.rowRefused(table, x)).length
       const ids = new Set(list.map((x) => x.id))
       n += Object.keys(this.meta.synced[table]).filter((id) => !ids.has(id)).length
     }
