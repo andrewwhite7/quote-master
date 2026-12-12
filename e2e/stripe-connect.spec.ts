@@ -88,12 +88,16 @@ async function techPage(browser: Browser, team: Team, info: TestInfo) {
 }
 
 test('techs do not see the card and get 403 from the endpoints', async ({ browser, team }, info) => {
-  const { page, ctx } = await techPage(browser, team, info)
+  const { page, ctx, tech } = await techPage(browser, team, info)
   await page.goto('/settings')
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
   await expect(page.getByTestId('stripe-card')).toHaveCount(0)
-  const token = await page.evaluate(() => Object.keys(localStorage).map((k) => localStorage.getItem(k)).find((v) => v?.includes('access_token')) ?? '')
-  const access = (JSON.parse(token) as { access_token: string }).access_token
+  // Real tech session token, same approach as links.spec.ts (the app keeps its session in cookies, not localStorage).
+  const { data: link } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
+  const { createClient } = await import('@supabase/supabase-js')
+  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
+  expect((await client.auth.verifyOtp({ token_hash: link!.properties.hashed_token, type: 'magiclink' })).error).toBeNull()
+  const access = (await client.auth.getSession()).data.session!.access_token
   const headers = { Authorization: `Bearer ${access}` }
   expect((await page.request.post('/api/stripe/connect/onboard', { headers, data: { orgId: team.orgId } })).status()).toBe(403)
   expect((await page.request.get(`/api/stripe/connect/status?orgId=${team.orgId}`, { headers })).status()).toBe(403)
