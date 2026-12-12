@@ -2,8 +2,10 @@
 // The job screen. Made for a driveway: the next step is one big button.
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
-import type { JobStatus } from '~/utils/types'
-import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobTotal, weekdayName } from '~/utils/jobs'
+import type { Job, JobStatus } from '~/utils/types'
+import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobTotal, scheduledLabel, weekdayName } from '~/utils/jobs'
+import { depositFactFromInvoice } from '~/utils/estimatePresent'
+import { reconcile } from '~/utils/sync'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
 import { balanceOf, depositDue } from '~/utils/payments'
 import { money } from '~/utils/helpers'
@@ -21,6 +23,27 @@ const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
 const invoice = computed(() => job.value?.invoiceId ? state.invoices.find((i) => i.id === job.value!.invoiceId) : undefined)
 const equipment = computed(() => job.value?.equipmentId ? state.equipment.find((e) => e.id === job.value!.equipmentId) : undefined)
 const quote = computed(() => job.value?.quoteId ? state.quotes.find((q) => q.id === job.value!.quoteId) : undefined)
+/** Deposit the estimate asked for, read from the record (the invoice made from the quote), never recomputed. */
+const depositFact = computed(() => {
+  const qid = job.value?.quoteId
+  const inv = invoice.value ?? (qid ? state.invoices.find((i) => i.quoteId === qid) : undefined)
+  return inv ? depositFactFromInvoice(inv) : null
+})
+const unscheduled = computed(() => !!job.value && job.value.status === 'scheduled' && !job.value.scheduledDate)
+
+// ---- schedule sheet (#95): date, window, assignee, without /edit
+const scheduling = ref(false)
+async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
+  scheduling.value = false
+  const j = job.value
+  if (!j) return
+  // Update in place: this screen holds a reference to the stored object.
+  reconcile(j as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>)
+  toast.show(`Scheduled · ${scheduledLabel(j)}`)
+  if (opts.sendConfirmation) {
+    try { toast.show(`Scheduled · confirmation emailed to ${await sendConfirmation(j.id)}`) } catch (e) { toast.show(`Scheduled · ${(e as Error).message}`) }
+  }
+}
 const total = computed(() => job.value ? jobTotal(job.value) : 0)
 const tel = computed(() => job.value ? callUrl(job.value.customer.phone) : '')
 /** This job's own warranty record, once the work is completed. */
@@ -63,7 +86,9 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
   const j = job.value
   if (!j) return null
   switch (j.status) {
-    case 'scheduled': return { label: 'Start job', icon: 'i-lucide-play', color: 'secondary', run: () => setStatus('in_progress') }
+    case 'scheduled': return !j.scheduledDate
+      ? { label: 'Schedule job', icon: 'i-lucide-calendar-plus', color: 'secondary', run: () => { scheduling.value = true } }
+      : { label: 'Start job', icon: 'i-lucide-play', color: 'secondary', run: () => setStatus('in_progress') }
     case 'in_progress': return can.revenue
       ? { label: 'Complete & invoice', icon: 'i-lucide-check', color: 'success', run: completeAndInvoice }
       : { label: 'Mark completed', icon: 'i-lucide-check', color: 'success', run: () => setStatus('completed') }
@@ -132,16 +157,24 @@ async function confirmAgain() {
         </ol>
         <UButton v-if="next && !isMoney" block size="xl" :color="next.color" :icon="next.icon" class="next" @click="next.run">{{ next.label }}</UButton>
         <div v-else-if="job.status === 'paid'" class="paid-banner"><UIcon name="i-lucide-badge-check" class="size-6" /> Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
+        <UButton v-if="unscheduled" variant="soft" color="neutral" block size="lg" class="mt-1.5 min-h-[44px]" data-testid="start-job" @click="setStatus('in_progress')">Start job</UButton>
         <UButton v-if="can.revenue && job.status === 'scheduled'" variant="ghost" block size="lg" class="mt-1.5" @click="completeAndInvoice">Complete & invoice now</UButton>
         <UButton v-if="can.revenue && job.status === 'in_progress'" variant="ghost" block size="lg" class="mt-1.5" @click="setStatus('completed')">Mark completed (invoice later)</UButton>
       </div>
 
       <!-- When and where -->
       <div class="card info">
-        <div class="when">
+        <button v-if="job.status !== 'cancelled' && job.status !== 'paid'" type="button" class="when when-tap" data-testid="when-card" :aria-label="job.scheduledDate ? 'Reschedule job' : 'Schedule job'" @click="scheduling = true">
+          <div v-if="job.scheduledDate" class="when-day">{{ dayLabel(job.scheduledDate) }}</div>
+          <div v-else class="when-day none">Not scheduled</div>
+          <div v-if="job.arrivalWindow" class="when-win tabular">{{ job.arrivalWindow }}</div>
+          <UIcon name="i-lucide-calendar-plus" class="size-5 when-ico" />
+        </button>
+        <div v-else class="when">
           <div v-if="job.scheduledDate" class="when-day">{{ dayLabel(job.scheduledDate) }}</div>
           <div v-if="job.arrivalWindow" class="when-win tabular">{{ job.arrivalWindow }}</div>
         </div>
+        <div v-if="depositFact" class="assignee" data-testid="job-deposit">Deposit <strong class="tabular">{{ money(depositFact.amount) }}</strong> · <strong :class="depositFact.due > 0 ? 'dep-unpaid' : 'dep-paid'">{{ depositFact.due > 0 ? 'Unpaid' : 'Paid' }}</strong></div>
         <p v-if="onClosedDay" class="warn-box" style="margin:10px 0 0"><UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" /><span>{{ closedNote }}</span></p>
         <div v-if="job.serviceAddress" class="addr">{{ job.serviceAddress }}</div>
         <NuxtLink v-if="equipment" :to="`/equipment/${equipment.id}`" class="assignee" style="display:block">
@@ -196,6 +229,7 @@ async function confirmAgain() {
       </div>
     </div>
 
+    <ScheduleSheet v-if="scheduling" :job="job" @close="scheduling = false" @saved="onScheduled" />
     <div v-if="changing" class="sheet-backdrop" @click.self="changing = false">
       <div class="sheet">
         <div class="grab" />
@@ -259,6 +293,11 @@ async function confirmAgain() {
 .info { padding: 16px; margin-top: 12px; }
 .when { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .when-day { font-size: var(--qm-text-2xl); font-weight: 800; color: var(--ink); }
+
+.when-tap { width: 100%; min-height: 44px; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; align-items: center; }
+.when-ico { margin-left: auto; color: var(--blue); }
+.dep-unpaid { color: var(--red); }
+.dep-paid { color: var(--green); }
 .when-day.none { color: var(--ink-2); font-size: var(--qm-text-lg); }
 .when-win { font-size: var(--qm-text-xl); font-weight: 700; color: var(--ink); }
 .addr { font-size: var(--qm-text-lg); margin-top: 8px; }

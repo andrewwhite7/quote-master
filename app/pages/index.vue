@@ -191,7 +191,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
         <div v-if="!todaysJobs.length" class="list-row none" data-testid="no-jobs">
           <UIcon name="i-lucide-sun" class="size-5" />
           <span class="grow">{{ emptyCopy }}</span>
-          <NuxtLink v-if="unscheduled.length && !isTech" to="/jobs#unscheduled" class="none-link">See unscheduled ›</NuxtLink>
+          <NuxtLink v-if="unscheduled.length && !isTech" to="/jobs?filter=unscheduled" class="none-link">See unscheduled ›</NuxtLink>
         </div>
       </div>
     </section>

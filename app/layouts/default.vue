@@ -7,6 +7,7 @@
 // detail screens (a quote…) still use no layout.
 import { navItems } from '~/utils/nav'
 import { homeLabel } from '~/utils/homeLabel'
+import { unscheduledJobs } from '~/utils/todayHome'
 import { companyLabel, QA_SANDBOX_LABEL } from '~/utils/companyLabel'
 
 const route = useRoute()
@@ -48,6 +49,8 @@ onUnmounted(() => document.documentElement.classList.remove('sidebar-ready'))
 const tabs = computed(() => items.value.filter((i) => i.tab))
 const showCompactTabs = computed(() => route.meta.compactTabs !== false)
 const isOn = (i: { match: (p: string) => boolean }) => i.match(route.path)
+// Jobs tab badge: how many jobs still need a date (office roles only).
+const jobsBadge = computed(() => can.manage ? unscheduledJobs(state.jobs).length : 0)
 const tabbar = ref<HTMLElement>()
 useBarHeight(tabbar, '--tabbar-h')
 const company = computed(() => companyLabel(session.member?.orgName, state.settings.businessName))
@@ -77,6 +80,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
         >
           <UIcon :name="i.icon" class="size-5 shrink-0" />
           <span>{{ i.label }}</span>
+          <span v-if="i.to === '/jobs' && jobsBadge" class="sb-badge" data-testid="jobs-badge-side">{{ jobsBadge > 99 ? '99+' : jobsBadge }}</span>
         </NuxtLink>
       </nav>
       <div class="sb-foot" :inert="collapsed"><UIcon name="i-lucide-footprints" class="size-4" /> SquatchFlow</div>
@@ -91,7 +95,10 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
         v-for="t in tabs" :key="t.to" :to="t.to"
         class="tab" :class="{ on: isOn(t) }" :aria-current="isOn(t) ? 'page' : undefined"
       >
-        <UIcon :name="t.icon" class="tab-ico" />
+        <span class="tab-ico-wrap">
+          <UIcon :name="t.icon" class="tab-ico" />
+          <span v-if="t.to === '/jobs' && jobsBadge" class="tab-badge" data-testid="jobs-badge" :aria-label="`${jobsBadge} unscheduled`">{{ jobsBadge > 99 ? '99+' : jobsBadge }}</span>
+        </span>
         <span>{{ t.label }}</span>
       </NuxtLink>
     </nav>
@@ -112,6 +119,9 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   font-size: var(--qm-text-xs); font-weight: 600; color: var(--ink-3); border-radius: var(--qm-radius-md);
 }
 .tab-ico { width: 25px; height: 25px; }
+.sb-badge { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: #fff; font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; }
+.tab-ico-wrap { position: relative; display: inline-flex; }
+.tab-badge { position: absolute; top: -4px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
 .tab.on { color: var(--ui-primary); }
 
 .tabbar.compact-off { display: none; }

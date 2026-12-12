@@ -3,7 +3,7 @@
 // touches the setting keeps the original behavior. An empty list means no
 // closed days and no warnings anywhere.
 import { describe, expect, it } from 'vitest'
-import { closedDaysOf, isClosedDay, weekdayName } from '../../app/utils/jobs'
+import { closedDaysOf, isClosedDay, scheduledLabel, weekdayName } from '../../app/utils/jobs'
 import { seedSettings } from '../../app/utils/seed'
 
 const SUNDAY = '2026-12-06'
@@ -52,5 +52,14 @@ describe('weekdayName', () => {
     expect(weekdayName(SUNDAY)).toBe('Sunday')
     expect(weekdayName(WEDNESDAY)).toBe('Wednesday')
     expect(weekdayName('')).toBe('')
+  })
+})
+
+describe('scheduledLabel', () => {
+  it('joins the day and the arrival window', () => {
+    expect(scheduledLabel({ scheduledDate: '2020-03-02', arrivalWindow: '8–10 AM' })).toBe('Mon, Mar 2, 2020, 8–10 AM')
+  })
+  it('leaves the window off when there is none', () => {
+    expect(scheduledLabel({ scheduledDate: '2020-03-02', arrivalWindow: '' })).toBe('Mon, Mar 2, 2020')
   })
 })

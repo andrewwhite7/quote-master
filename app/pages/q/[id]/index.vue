@@ -430,7 +430,8 @@ function confirmMarkApproved() {
   markApproved(q.value, markOptionId.value, { userId: session.member!.userId, name: myName.value })
   markingApproved.value = false
   void sync.run()
-  say('Approved · job created')
+  const job = jobForQuote(q.value.id)
+  appToast.show('Approved · job created', job ? { label: 'View job', run: () => navigateTo(`/jobs/${job.id}`) } : undefined)
 }
 const approvedOption = computed(() => q.value?.options.find((o) => o.id === q.value?.approval?.optionId))
 const approvedHow = computed(() => {

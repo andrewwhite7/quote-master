@@ -111,7 +111,7 @@ describe('attentionCards', () => {
     expect(attentionCards({ office: false, unscheduled: 2, waiting: 3 })).toEqual([])
     const cards = attentionCards({ office: true, unscheduled: 1, waiting: 3 })
     expect(cards.map((c) => c.action)).toEqual(['Schedule', 'Follow up'])
-    expect(cards[0]).toMatchObject({ title: '1 job needs scheduling', to: '/jobs#unscheduled' })
+    expect(cards[0]).toMatchObject({ title: '1 job needs scheduling', to: '/jobs?filter=unscheduled' })
     expect(cards[1]).toMatchObject({ title: '3 quotes waiting', to: '/quotes?status=sent' })
   })
   it('does not read quote options', () => {
