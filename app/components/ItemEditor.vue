@@ -145,6 +145,8 @@ function preparedItem() {
     d.cost = cheapest.cost
   }
   const clean = { ...toRaw(d), name: d.name.trim(), category: d.category.trim(), variants: hasVariants.value ? toRaw(d.variants) : undefined }
+  // Priced by the owner: no longer a starter placeholder ("Set price" badge goes away).
+  if (clean.starter && (clean.price > 0 || clean.variants?.some((v) => v.price > 0))) delete clean.starter
   const previous = props.item ? structuredClone(toRaw(props.item)) : undefined
   return { clean, previous }
 }

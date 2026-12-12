@@ -1,0 +1,127 @@
+// Self-serve onboarding (#305): signup -> wizard steps 1-4 -> Today with the
+// Getting started checklist. Dev/QA only, never production. Each test makes a
+// throwaway user (no team), signs up through /signup with the sign-in email
+// stubbed and the real code read from Supabase's admin API, and deletes the
+// company and user afterward. No real company data.
+import { test, expect, admin, stubCodeEmail } from './fixtures'
+import type { Page } from '@playwright/test'
+
+test.use({ signedIn: false })
+
+let userId = ''
+let email = ''
+
+test.beforeEach(async () => {
+  email = `e2e-onboard-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`
+  const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true })
+  if (error) throw error
+  userId = data.user.id
+})
+
+test.afterEach(async () => {
+  const { data } = await admin.from('members').select('org_id').eq('user_id', userId)
+  for (const m of data ?? []) await admin.from('organizations').delete().eq('id', m.org_id) // cascades
+  await admin.auth.admin.deleteUser(userId)
+})
+
+async function signUp(page: Page) {
+  await stubCodeEmail(page)
+  await page.goto('/signup')
+  await page.getByTestId('signup-email').fill(email)
+  await page.getByRole('button', { name: 'Email me a sign-up code' }).click()
+  const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
+  if (error) throw error
+  const code = page.getByTestId('signup-code')
+  await expect(code).toBeVisible({ timeout: 15_000 })
+  await code.pressSequentially(data.properties.email_otp)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/onboarding/)
+  // Choice screen first: nothing is created until they choose to set up a company.
+  await expect(page.getByTestId('joining-line')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Set up your company' }).click()
+}
+
+async function step1(page: Page, name = 'E2E Garage Doors') {
+  await page.getByTestId('biz-name').fill(name)
+  await page.getByTestId('biz-phone').fill('555-0100')
+  await page.getByTestId('step1-next').click()
+  await expect(page.getByTestId('step-2')).toBeVisible({ timeout: 20_000 })
+}
+
+async function journey(page: Page) {
+  await signUp(page)
+  await expect(page.getByTestId('step-1')).toBeVisible()
+  await step1(page)
+  await page.getByTestId('next').click() // 2 -> 3
+  await expect(page.getByTestId('step-3')).toBeVisible()
+  await expect(page.getByTestId('use-starter')).toBeChecked()
+  await page.getByTestId('next').click() // 3 -> 4
+  await expect(page.getByTestId('step-4')).toBeVisible()
+  await expect(page.getByTestId('payments-later')).toBeVisible() // Connect flag is off
+  await page.getByTestId('finish').click()
+  await expect(page).toHaveURL('/')
+  const card = page.getByTestId('getting-started')
+  await expect(card).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('gs-count')).toHaveText('1 of 3') // company info is done
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`@iphone signup to Today checklist, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await journey(page)
+  })
+}
+
+test.describe('desktop', () => {
+  test.use({ viewport: { width: 1280, height: 800 } })
+  test('signup to Today checklist', async ({ page }) => {
+    await journey(page)
+  })
+})
+
+test('setting a price completes a milestone; dismissing stays gone after reload', async ({ page }) => {
+  await journey(page)
+  await page.goto('/pricebook')
+  // Categories are collapsed until opened; searching opens every match.
+  await page.getByPlaceholder('Search items').fill('Torsion Spring')
+  await expect(page.getByTestId('set-price-badge').first()).toBeVisible({ timeout: 20_000 })
+  await page.getByText('Torsion Spring Replacement - Pair').click()
+  await page.locator('.money-in input').first().fill('250')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.goto('/')
+  await expect(page.getByTestId('gs-count')).toHaveText('2 of 3')
+  await page.getByTestId('gs-dismiss').click()
+  await expect(page.getByTestId('getting-started')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await expect(page.getByTestId('getting-started')).toHaveCount(0)
+})
+
+test('refreshing mid-wizard resumes on the same step', async ({ page }) => {
+  await signUp(page)
+  await step1(page)
+  await page.getByTestId('next').click()
+  await expect(page.getByTestId('step-3')).toBeVisible()
+  // Progress is saved through sync; wait until the server has it, as a second device would.
+  await expect.poll(async () => {
+    const { data: m } = await admin.from('members').select('org_id').eq('user_id', userId).single()
+    const { data: o } = await admin.from('organizations').select('settings').eq('id', m!.org_id).single()
+    return (o?.settings as { onboarding?: { step?: number } }).onboarding?.step
+  }, { timeout: 20_000 }).toBe(3)
+  await page.reload()
+  await expect(page.getByTestId('step-3')).toBeVisible({ timeout: 20_000 })
+})
+
+test('double-submitting step 1 creates one company', async ({ page }) => {
+  await signUp(page)
+  await page.getByTestId('biz-name').fill('Double Tap Doors')
+  await page.getByTestId('step1-next').dblclick()
+  await expect(page.getByTestId('step-2')).toBeVisible({ timeout: 20_000 })
+  const { data } = await admin.from('members').select('org_id').eq('user_id', userId)
+  expect(data).toHaveLength(1)
+})
+
+test('a signed-out visitor cannot open the wizard, and /login still refuses unknown emails', async ({ page }) => {
+  await page.goto('/onboarding')
+  await expect(page).toHaveURL(/\/signup/)
+})

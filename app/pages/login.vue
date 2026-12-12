@@ -5,6 +5,7 @@
 import { Browser } from '@capacitor/browser'
 import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 import { isNativeApp } from '~/utils/nativeApp'
+import { afterSignInRoute } from '~/utils/onboardingRoute'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -134,15 +135,19 @@ async function finish() {
     endSignIn()
   }
   busy.value = false
+  // No team yet: the self-serve setup wizard (never a dead end).
   if (!m) {
-    error.value = session.error || 'This account is not on a team.'
-    await signOut()
-    step.value = 'email'
+    if (session.error) {
+      error.value = session.error
+      await signOut()
+      step.value = 'email'
+      return
+    }
+    router.replace('/onboarding')
     return
   }
   await initStore(m)
-  const next = String(route.query.next ?? '/')
-  router.replace(next.startsWith('/') && !next.startsWith('//') ? next : '/')
+  router.replace(afterSignInRoute(m, route.query.next))
 }
 
 async function google() {
@@ -250,6 +255,7 @@ watch(code, (v, old) => {
         {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
       </p>
       <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
+      <NuxtLink v-if="step === 'email' && !native" to="/signup" class="pw-link" data-testid="to-signup">New here? Start your company</NuxtLink>
     </div>
   </div>
 </template>

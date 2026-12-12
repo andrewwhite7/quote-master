@@ -134,6 +134,8 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
       </template>
     </section>
 
+    <GettingStarted v-if="!isTech && confirmed" />
+
     <nav class="quick" data-testid="quick-actions" aria-label="Quick actions">
       <NuxtLink v-for="a in actions" :key="a.id" :to="a.to" class="qact" :data-testid="`quick-${a.id}`">
         <span class="qball"><UIcon :name="a.icon" class="size-6" /></span>

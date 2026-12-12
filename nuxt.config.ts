@@ -36,7 +36,8 @@ export default defineNuxtConfig({
     },
   },
 
-  runtimeConfig: { public: { appVersion: appVersion() } },
+  // stripeConnect: runtime flag (NUXT_PUBLIC_STRIPE_CONNECT=true). Off until Connect lands.
+  runtimeConfig: { public: { appVersion: appVersion(), stripeConnect: false } },
   // ui.css (Tailwind + Nuxt UI) first. The old tokens/main.css follow: their
   // class rules stay unlayered so old screens look as before, and their
   // element defaults sit in the base layer so Nuxt UI components aren't affected.

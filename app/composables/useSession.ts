@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { isNativeApp } from '~/utils/nativeApp'
 
 // Who is signed in and which company they work for.
 //
@@ -15,9 +16,14 @@ export interface Membership {
   orgName: string
   role: Role
   displayName: string
+  /** Company was created by self-serve onboarding: never gets the True Safe seed. */
+  onboarded?: boolean
+  /** Owner of a company whose setup wizard isn't finished. */
+  wizardUnfinished?: boolean
 }
 
 const CACHE = 'qm.membership'
+export const NOT_ON_TEAM = 'This account is not on a team. Ask your admin to add you back.'
 
 const session = reactive<{ ready: boolean, member: Membership | null, error: string }>({
   ready: false,
@@ -47,20 +53,33 @@ export function useSession() {
     try {
       const { data, error } = await supabase
         .from('members')
-        .select('org_id, role, email, display_name, active, organizations(name)')
+        .select('org_id, role, email, display_name, active, organizations(name, settings)')
         .eq('user_id', s.user.id)
         .eq('active', true)
         .order('created_at')
         .limit(1)
         .abortSignal(AbortSignal.timeout(5000))
       if (error) throw error
-      const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string } } | undefined
+      const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string, settings?: { onboardedAt?: string, onboarding?: { finished?: boolean } } } } | undefined
       if (!row) {
+        // Signed in but on no active team. A removed member (inactive row) gets a
+        // message; anyone with no row at all goes to /onboarding.
         session.member = null
-        session.error = 'This account is not on a team. Ask your admin to invite you.'
+        // The native apps are sign-in only: no wizard, so the same message as a removed member.
+        let removed = isNativeApp()
+        if (!removed) {
+          // RLS hides inactive rows from the user, so the server checks (service client).
+          try {
+            const r = await $fetch<{ removed: boolean }>('/api/onboarding/status', { headers: { Authorization: `Bearer ${s.access_token}` } })
+            removed = !!r.removed
+          } catch { removed = false }
+        }
+        session.error = removed ? NOT_ON_TEAM : ''
         localStorage.removeItem(CACHE)
         return null
       }
+      const orgSettings = row.organizations?.settings
+      const onboarded = !!orgSettings?.onboardedAt
       session.member = {
         userId: s.user.id,
         email: row.email || s.user.email || '',
@@ -68,6 +87,8 @@ export function useSession() {
         orgName: row.organizations?.name ?? '',
         role: row.role,
         displayName: row.display_name,
+        onboarded,
+        wizardUnfinished: onboarded && row.role === 'owner' && !orgSettings?.onboarding?.finished,
       }
       localStorage.setItem(CACHE, JSON.stringify(session.member))
     } catch {
