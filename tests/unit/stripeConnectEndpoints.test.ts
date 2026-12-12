@@ -56,6 +56,7 @@ beforeEach(() => {
     adminClient: db,
     stripeEnabled: () => true,
     stripeKey: () => 'sk_test_x',
+    keyLivemode: () => false,
     appOrigin: () => 'https://dev.example.test',
     stripe: () => ({ accounts: { create: accountsCreate, retrieve: accountsRetrieve }, accountLinks: { create: linksCreate } }),
     ORG_STRIPE_COLUMNS, accountColumns, connectState,

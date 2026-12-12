@@ -45,7 +45,7 @@ export function decideRoute(row: Partial<OrgStripeRow> | null | undefined, opts:
 /** Reads the org on the server (never from the request) and decides the route. */
 export async function orgPaymentRoute(orgId: string): Promise<PaymentRoute> {
   const { data } = await adminClient().from('organizations').select(ORG_STRIPE_COLUMNS).eq('id', orgId).maybeSingle()
-  return decideRoute(data as OrgStripeRow | null, { enabled: stripeEnabled(), liveKey: stripeKey().startsWith('sk_live_') })
+  return decideRoute(data as OrgStripeRow | null, { enabled: stripeEnabled(), liveKey: keyLivemode() })
 }
 
 export interface OrgStripe {
@@ -94,7 +94,19 @@ export function accountColumns(a: Pick<Stripe.Account, 'charges_enabled' | 'payo
   }
 }
 
-export const clearedColumns = { stripe_charges_enabled: false, stripe_payouts_enabled: false, stripe_onboarding_complete: false }
+/**
+ * After the company disconnects (account.application.deauthorized): flags off AND
+ * the dead account id cleared, so reconnecting creates a fresh account.
+ */
+export const clearedColumns = {
+  stripe_account_id: null,
+  stripe_charges_enabled: false,
+  stripe_payouts_enabled: false,
+  stripe_details_submitted: false,
+  stripe_onboarding_complete: false,
+  stripe_livemode: null,
+  stripe_connected_at: null,
+}
 
 /** Owner/admin of the company, or 403. */
 export async function requireOwnerOrAdmin(event: Parameters<typeof caller>[0], orgId: string) {

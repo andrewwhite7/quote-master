@@ -12,7 +12,7 @@ export default defineEventHandler(async (event) => {
 
   const { data: org } = await db.from('organizations').select('stripe_account_id, stripe_livemode').eq('id', orgId).maybeSingle()
   if (!org) throw createError({ statusCode: 404, statusMessage: 'Company not found' })
-  const liveKey = stripeKey().startsWith('sk_live_')
+  const liveKey = keyLivemode()
 
   let account = org.stripe_account_id as string | null
   // An account made with the other key's mode can't be reused (test vs live).
@@ -23,7 +23,6 @@ export default defineEventHandler(async (event) => {
     const created = await s.accounts.create({
       type: 'standard',
       country: 'US',
-      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
       metadata: { orgId },
     }, { idempotencyKey: `connect-account:${orgId}` })
     // Atomic: only the first save wins, so two clicks can never leave two accounts.

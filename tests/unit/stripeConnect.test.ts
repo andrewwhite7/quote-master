@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type Stripe from 'stripe'
 import { acct, accountColumns, clientForRoute, connectState, decideRoute, type OrgStripeRow } from '../../server/utils/stripeConnect'
+import { keyLivemode } from '../../server/utils/stripe'
 import { handleCheckoutCompleted, handleConnectEvent, type Deps } from '../../server/utils/stripeWebhook'
 
 const ORG = '11111111-1111-4111-8111-111111111111'
@@ -178,6 +179,34 @@ describe('connect webhook', () => {
     await handleConnectEvent(evt('account.application.deauthorized', { id: 'ca_1' }, ACCT), { db, notify })
     expect(orgs[ORG]).toMatchObject({ stripe_charges_enabled: false, stripe_payouts_enabled: false, stripe_onboarding_complete: false })
     expect(decideRoute(orgs[ORG], test).kind).toBe('none')
+  })
+  it('deauthorization also clears the dead account id so reconnecting starts fresh', async () => {
+    const orgs = { [ORG]: { id: ORG, ...ready() } }
+    const { db } = fakeDb(orgs)
+    await handleConnectEvent(evt('account.application.deauthorized', { id: 'ca_1' }, ACCT), { db, notify })
+    expect(orgs[ORG]).toMatchObject({ stripe_account_id: null, stripe_livemode: null, stripe_details_submitted: false })
+    expect(decideRoute(orgs[ORG], test)).toEqual({ kind: 'none', reason: 'not-connected' })
+  })
+})
+
+describe('keyLivemode', () => {
+  it('treats sk_live and rk_live as live', () => {
+    expect(keyLivemode('sk_live_abc')).toBe(true)
+    expect(keyLivemode('rk_live_abc')).toBe(true)
+    expect(keyLivemode(' RK_LIVE_abc ')).toBe(true)
+  })
+  it('treats test keys, empty and unknown keys as not live', () => {
+    expect(keyLivemode('sk_test_abc')).toBe(false)
+    expect(keyLivemode('rk_test_abc')).toBe(false)
+    expect(keyLivemode('')).toBe(false)
+    expect(keyLivemode('nonsense')).toBe(false)
+  })
+  it('reads STRIPE_SECRET_KEY by default', () => {
+    vi.stubEnv('STRIPE_SECRET_KEY', 'rk_live_unit_test')
+    expect(keyLivemode()).toBe(true)
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_unit_test')
+    expect(keyLivemode()).toBe(false)
+    vi.unstubAllEnvs()
   })
 })
 
