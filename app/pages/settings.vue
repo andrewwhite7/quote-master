@@ -449,6 +449,8 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
       </UCard>
     </fieldset>
 
+    <StripeConnectCard v-if="can.manage" />
+
     <template v-if="can.manage">
       <h2 class="sec">On This Device</h2>
       <UCard>

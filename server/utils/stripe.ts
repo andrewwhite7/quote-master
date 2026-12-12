@@ -19,11 +19,16 @@ export const stripeKey = () => process.env.STRIPE_SECRET_KEY?.trim() || ''
 export const stripeEnabled = () => /^sk_(test|live)_/.test(stripeKey())
 export const stripeTestMode = () => stripeKey().startsWith('sk_test_')
 
-/** Live secret keys, including restricted rk_live keys. Test keys are not live. */
-function liveSecretKey(secretKey: string) {
-  const key = secretKey.trim().toLowerCase()
-  return key.startsWith('sk_live') || key.startsWith('rk_live')
+/**
+ * True for live secret keys (sk_live) and restricted live keys (rk_live).
+ * Everything else (sk_test, rk_test, empty, unknown) is not live. Use this
+ * everywhere the key's mode matters; never test for 'sk_live_' directly.
+ */
+export function keyLivemode(secretKey: string = stripeKey()): boolean {
+  return /^(sk|rk)_live/.test(secretKey.trim().toLowerCase())
 }
+
+const liveSecretKey = keyLivemode
 
 /**
  * QA sandbox companies cannot start a charge on a live key. Test keys are
@@ -39,7 +44,7 @@ export function stripe(): Stripe {
   const key = stripeKey()
   if (!stripeEnabled()) throw createError({ statusCode: 503, statusMessage: 'Online card payments aren’t set up yet. Please call us to pay.' })
   if (client && clientKey === key) return client
-  const base = process.env.STRIPE_API_BASE && !key.startsWith('sk_live_') ? new URL(process.env.STRIPE_API_BASE) : null
+  const base = process.env.STRIPE_API_BASE && !keyLivemode(key) ? new URL(process.env.STRIPE_API_BASE) : null
   client = new Stripe(key, {
     maxNetworkRetries: 2,
     timeout: 20_000,
