@@ -10,6 +10,7 @@ import type { CatalogItem, Job, LineItem, Quote, QuoteOption, WarrantyComponent,
 import { addMonthsDayKey, buildWarrantyRecord } from '../../app/utils/warranty'
 
 const url = process.env.WARRANTY_TEST_DATABASE_URL
+const deletedMigrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261212120000_tech_upsert_warranty_refuse_deleted.sql')
 const migrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261210120000_warranty_register_fixes.sql')
 
 const org = '11111111-1111-4111-8111-111111111111'
@@ -165,6 +166,7 @@ describe.skipIf(!url)('tech_upsert_warranty on postgres', () => {
     await client.connect()
     await client.query(harness)
     await client.query(readFileSync(migrationPath, 'utf8'))
+    await client.query(readFileSync(deletedMigrationPath, 'utf8'))
     await client.query(
       `insert into public.members (org_id, user_id, role, active) values
         ($1, $2, 'tech', true), ($1, $3, 'owner', true)`,
@@ -340,6 +342,24 @@ describe.skipIf(!url)('tech_upsert_warranty on postgres', () => {
       )
     })
     expect((await warranty('w_job-1')).data.claims.map((c) => c.id)).toEqual(['c1'])
+  })
+
+  it('refuses a write to a soft-deleted warranty with WD410 and leaves the row alone (#197)', async () => {
+    const row = { id: 'w_deleted', source: 'job', jobId: 'job-1', claims: [], components: [] }
+    await client.query(`insert into public.warranties (org_id, id, data, deleted) values ($1, 'w_deleted', $2::jsonb, true)`, [org, JSON.stringify(row)])
+    const before = await warranty('w_deleted')
+    const claim = { ...row, claims: [{ id: 'c9', at: '2026-06-15T18:00:00.000Z', byUserId: tech, byName: 'Tech', note: 'late edit' }] }
+    await asRole(tech, async () => {
+      for (const rev of [null, 0, 99]) {
+        await expect(client.query(
+          `select id from public.tech_upsert_warranty($1, 'w_deleted', $2::jsonb, $3)`,
+          [org, JSON.stringify(claim), rev],
+        )).rejects.toMatchObject({ code: 'WD410' })
+      }
+    })
+    const after = await warranty('w_deleted')
+    expect(after.data).toEqual(before.data)
+    expect(after.rev).toBe(before.rev)
   })
 
   it('rejects a record that is not the caller\'s completed job', async () => {

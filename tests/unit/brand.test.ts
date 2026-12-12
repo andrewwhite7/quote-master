@@ -38,6 +38,10 @@ function color(scale: string, shade: number): RGB {
 const lum = ([r, g, b]: RGB) => 0.2126 * r + 0.7152 * g + 0.0722 * b
 const contrast = (x: RGB, y: RGB) => { const [a, b] = [lum(x), lum(y)].sort((p, q) => q - p); return (a! + 0.05) / (b! + 0.05) }
 const WHITE: RGB = [1, 1, 1]
+const enc = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055)
+const dec = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+/** `fg` at 10% over `base`, blended the way a browser does (in gamma-encoded sRGB). */
+const tint = (fg: RGB, base: RGB): RGB => fg.map((v, i) => dec(0.1 * enc(v) + 0.9 * enc(base[i]!))) as RGB
 const AA = 4.5
 
 describe('brand swatches', () => {
@@ -73,15 +77,25 @@ describe('status colors (same for every company)', () => {
   const STATUS = { success: 'emerald', info: 'blue', warning: 'amber', error: 'red' }
   for (const [role, scale] of Object.entries(STATUS)) {
     it(`${role}: badge text readable in light and dark`, () => {
-      expect(ours).toMatch(new RegExp(`--ui-${role}: var\\(--ui-color-${role}-700\\)`))
+      expect(ours).toMatch(new RegExp(`--ui-${role}: var\\(--ui-color-${role}-800\\)`))
       expect(ours).toMatch(new RegExp(`--ui-${role}: var\\(--ui-color-${role}-300\\)`))
-      // Light: 700 on white and on the subtle tint (about shade 50).
-      expect(contrast(color(scale, 700), WHITE)).toBeGreaterThanOrEqual(AA)
-      expect(contrast(color(scale, 700), color(scale, 50))).toBeGreaterThanOrEqual(AA)
+      // Light: 800 on white, on the subtle tint (the text color at 10%) over a
+      // white card, and over the gray page (#f5f7fa). Issue #149.
+      const text = color(scale, 800)
+      expect(contrast(text, WHITE)).toBeGreaterThanOrEqual(AA)
+      for (const base of [WHITE, fromHex('#f5f7fa')]) expect(contrast(text, tint(text, base))).toBeGreaterThanOrEqual(AA)
       // Dark: 300 on the lifted card (#1a2540); badges have no tint in dark mode.
       expect(contrast(color(scale, 300), fromHex('#1a2540'))).toBeGreaterThanOrEqual(AA)
     })
   }
+})
+
+describe('legacy status chips', () => {
+  it('--info (Sent, Scheduled) is at least 4.5:1 on --info-soft in light mode', () => {
+    const tokens = readFileSync(new URL('../../app/assets/tokens.css', import.meta.url), 'utf8')
+    const hex = (name: string) => tokens.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))![1]!
+    expect(contrast(fromHex(hex('info')), fromHex(hex('info-soft')))).toBeGreaterThanOrEqual(AA)
+  })
 })
 
 describe('brandCss', () => {

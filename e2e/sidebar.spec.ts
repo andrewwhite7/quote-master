@@ -120,3 +120,16 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   const tabletBar = (await bar.boundingBox())!
   expect(tabletBar.x).toBeLessThan(8)
 })
+
+// Issue #97: customer and equipment detail keep the desktop sidebar, and
+// the phone layout has no sidebar. The customer is made in the app (QA Sandbox only).
+test('customer detail shows the sidebar at 1280 and not at 375', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/customers')
+  await page.getByRole('button', { name: 'Customer', exact: true }).click()
+  await expect(page).toHaveURL(/\/customers\/.+/)
+  await expect(page.getByRole('complementary', { name: 'Main menu' })).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 800 })
+  await expect(page.getByRole('complementary', { name: 'Main menu' })).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Tabs' })).toBeHidden()
+})

@@ -137,7 +137,7 @@
   --navy-soft: var(--md-sys-color-primary-container);
   --blue: var(--md-sys-color-secondary);
   /* Status blue (Sent, Scheduled): fixed for every brand, unlike --blue. */
-  --info: #1f6fcf;
+  --info: #193cb8; /* blue-800: 4.5:1+ on --info-soft (issue #149) */
   --info-soft: #eaf2fd;
   --blue-soft: var(--md-sys-color-secondary-container);
   --gold: #f59e0b;

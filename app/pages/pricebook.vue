@@ -15,15 +15,24 @@ const tab = computed({
 
 // --- items ---
 const search = ref('')
-const cat = ref('All')
+// Categories are collapsible sections (issue #124). Searching opens every
+// section that has a match, so search still covers all categories.
+const openCats = ref(new Set<string>())
+const lastCat = ref('')
+const searching = computed(() => search.value.trim() !== '')
+const isOpen = (name: string) => searching.value || openCats.value.has(name)
+function toggleCat(name: string) {
+  const next = new Set(openCats.value)
+  if (next.has(name)) next.delete(name)
+  else { next.add(name); lastCat.value = name }
+  openCats.value = next
+}
 const editing = ref<CatalogItem | null>(null)
 const creating = ref(false)
-const cats = computed(() => ['All', ...new Set(state.catalog.map((c) => c.category))])
 const groups = computed(() => {
   const s = search.value.trim().toLowerCase()
   const m = new Map<string, CatalogItem[]>()
   for (const c of state.catalog) {
-    if (cat.value !== 'All' && c.category !== cat.value) continue
     if (s && !c.name.toLowerCase().includes(s)) continue
     if (!m.has(c.category)) m.set(c.category, [])
     m.get(c.category)!.push(c)
@@ -68,18 +77,21 @@ function newTemplate() {
 
       <template v-if="tab === 'items'">
         <UInput v-model="search" class="w-full" type="search" size="xl" icon="i-lucide-search" placeholder="Search items" />
-        <div class="pills categories" style="margin:12px 0 4px" role="group" aria-label="Category">
-          <button v-for="c in cats" :key="c" :class="{ on: c === cat }" :aria-pressed="c === cat" @click="cat = c">{{ c }}</button>
-        </div>
 
         <EmptyState v-if="!state.catalog.length" icon="i-lucide-book-open" title="Your pricebook is empty">
           Add the parts, labor and packages you sell. Give an item options (sizes, grades) when the price depends on them.
           <template #action><UButton v-if="can.manage" size="xl" class="min-h-11" @click="creating = true">Add first item</UButton></template>
         </EmptyState>
 
-        <template v-for="[name, items] in groups" :key="name">
-          <div class="section-title">{{ name }} <span class="count">{{ items.length }}</span></div>
-          <div class="list">
+        <template v-for="([name, items], gi) in groups" :key="name">
+          <h2 class="cat-head">
+            <button type="button" class="cat-toggle" :aria-expanded="isOpen(name)" :aria-controls="`cat-${gi}`" @click="toggleCat(name)">
+              <span class="cat-name">{{ name }}</span>
+              <span class="count">{{ items.length }}</span>
+              <UIcon name="i-lucide-chevron-down" class="cat-chev size-5" :class="{ open: isOpen(name) }" />
+            </button>
+          </h2>
+          <div v-show="isOpen(name)" :id="`cat-${gi}`" class="list">
             <button v-for="c in items" :key="c.id" class="list-row" @click="editing = c">
               <span class="grow">
                 <strong>{{ c.name }}</strong>
@@ -123,7 +135,7 @@ function newTemplate() {
       </template>
     </div>
 
-    <ItemEditor v-if="creating" :default-category="cat !== 'All' ? cat : ''" @close="creating = false" />
+    <ItemEditor v-if="creating" :default-category="lastCat" @close="creating = false" />
     <ItemEditor v-if="editing" :item="editing" @close="editing = null" />
   </div>
 </template>
@@ -132,8 +144,13 @@ function newTemplate() {
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .gm { font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); margin-top: 2px; }
 .tpl-ico { flex: 0 0 40px; height: 40px; border-radius: var(--qm-radius-md); background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; }
-.categories { flex-wrap: wrap; overflow: visible; }
-.categories button { max-width: 100%; overflow-wrap: anywhere; }
+.cat-head { margin: var(--space-4) 0 var(--space-2); font-size: inherit; }
+.cat-toggle { width: 100%; min-height: 48px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); text-align: left; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); color: var(--ink); }
+.cat-toggle:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
+.cat-name { flex: 1; min-width: 0; font-size: var(--qm-text-lg); font-weight: 700; overflow-wrap: anywhere; }
+.cat-chev { flex: 0 0 auto; color: var(--ink-3); transition: transform .15s ease; }
+.cat-chev.open { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .cat-chev { transition: none; } }
 .list-row .grow strong, .list-row .sub { overflow-wrap: anywhere; }
 .list-row .sub { white-space: normal; }
 .chev { flex: 0 0 auto; }
