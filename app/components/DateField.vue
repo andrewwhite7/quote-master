@@ -18,7 +18,7 @@
 const model = defineModel<string>({ default: '' })
 const props = withDefaults(defineProps<{ id?: string, placeholder?: string }>(), {
   id: 'date',
-  placeholder: 'MM/DD/YYYY or YYYY-MM-DD',
+  placeholder: 'MM/DD/YYYY',
 })
 const emit = defineEmits<{ invalid: [boolean] }>()
 
