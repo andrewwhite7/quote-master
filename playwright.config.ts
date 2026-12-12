@@ -99,6 +99,7 @@ export default defineConfig({
         STRIPE_SECRET_KEY: 'sk_test_e2e_local_only',
         STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
         STRIPE_CONNECT_WEBHOOK_SECRET: STRIPE_CONNECT_WEBHOOK_SECRET,
+        NUXT_PUBLIC_STRIPE_CONNECT: 'true',
         STRIPE_API_BASE: `http://localhost:${STRIPE_PORT}`,
         // QA sign-in route on, with a passphrase that only exists here.
         QA_LOGIN_ENABLED: 'true',

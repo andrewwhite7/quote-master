@@ -1,21 +1,26 @@
 <script setup lang="ts">
 // Online payments (Stripe Connect, Standard): owner/admin only. The parent
-// renders this only for people who can manage the company. Shows booleans-derived
-// state; the account id is never sent to the browser.
-type StripeState = 'not_connected' | 'incomplete' | 'ready' | 'restricted'
-interface StripeStatus { state: StripeState, chargesEnabled: boolean, payoutsEnabled: boolean, detailsSubmitted: boolean, usingPlatformAccount: boolean }
+// renders this only for people who can manage the company. Display state comes
+// from the shared helper (utils/stripeConnectStatus.ts); the account id is never
+// sent to the browser. Behind the public.stripeConnect runtime flag (default off).
+import { isNativeApp } from '~/utils/nativeApp'
+import {
+  STRIPE_DASHBOARD_URL, STRIPE_EXPECTATION, STRIPE_NATIVE_NOTE,
+  stripeCardVisible, stripeDisplay, type StripeStatus,
+} from '~/utils/stripeConnectStatus'
 
 const api = useApi()
 const { session } = useSession()
 const orgId = session.member!.orgId
 const route = useRoute()
+const enabled = stripeCardVisible(useRuntimeConfig().public.stripeConnect)
+const native = isNativeApp()
 const status = ref<StripeStatus | null>(null)
 const loading = ref(false)
 const error = ref('')
 const busy = ref(false)
-const returned = computed(() => route.query.stripe === 'return')
 
-async function load() {
+async function load(): Promise<StripeStatus | null> {
   loading.value = true
   error.value = ''
   try {
@@ -25,51 +30,54 @@ async function load() {
   } finally {
     loading.value = false
   }
+  return status.value
 }
 async function connect() {
   busy.value = true
   error.value = ''
   try {
-    const { url } = await api<{ url: string }>('/api/stripe/connect/onboard', 'POST', { orgId })
+    const { url } = await api<{ url: string }>('/api/stripe/connect/onboard', 'POST', { orgId, entry: '/settings' })
     window.location.assign(url)
   } catch (err) {
     error.value = (err as Error).message
     busy.value = false
   }
 }
-onMounted(() => {
-  // Stripe's "refresh" URL means the setup link expired: mint a new one.
-  if (route.query.stripe === 'refresh') void connect()
-  else void load()
+const { handle: handleReturn } = useStripeReturn(load)
+onMounted(async () => {
+  if (!enabled) return
+  // Stripe's "refresh" URL means the setup link expired: mint a new one (not in the native shell).
+  if (route.query.stripe === 'refresh' && !native) void connect()
+  else if (!(await handleReturn())) void load()
 })
-const copy = computed(() => {
-  const st = status.value?.state
-  if (st === 'ready') return { badge: 'Connected', color: 'success' as const, text: 'Customers can pay invoices by card. Payments go straight to your bank account.', button: 'Open Stripe Dashboard' }
-  if (st === 'incomplete' || st === 'restricted') return { badge: 'Setup incomplete', color: 'warning' as const, text: 'Stripe needs a few more details before you can take card payments.', button: 'Continue setup' }
-  return { badge: 'Not connected', color: 'neutral' as const, text: 'Connect your Stripe account so customers can pay invoices by card. Payments go straight to your bank account.', button: 'Connect Stripe' }
-})
+const display = computed(() => stripeDisplay(status.value))
 </script>
 
 <template>
-  <div>
-    <h2 class="sec">Online Payments (Stripe)</h2>
+  <div v-if="enabled">
+    <h2 class="sec">Online Payments (Stripe) · The Whole Team Sees It</h2>
     <UCard data-testid="stripe-card">
       <div class="grid min-h-40 content-start gap-3">
-        <p v-if="returned" class="text-sm text-muted" role="status" data-testid="stripe-return-note">Welcome back. Checking your Stripe account…</p>
         <div v-if="loading && !status" class="grid gap-3" role="status" aria-label="Loading Stripe status" data-testid="stripe-loading">
           <div class="h-6 w-28 animate-pulse rounded bg-elevated" />
           <div class="h-10 w-full animate-pulse rounded bg-elevated" />
           <div class="h-11 w-full animate-pulse rounded bg-elevated sm:w-56" />
         </div>
         <template v-else-if="status">
-          <div><UBadge :color="copy.color" variant="subtle" size="lg" data-testid="stripe-badge">{{ copy.badge }}</UBadge></div>
-          <p class="text-sm text-toned" data-testid="stripe-copy">{{ copy.text }}</p>
+          <div>
+            <UBadge :color="display.color" :icon="display.icon" variant="subtle" size="lg" data-testid="stripe-badge">{{ display.label }}</UBadge>
+          </div>
+          <p class="text-sm text-toned" data-testid="stripe-copy">{{ display.copy }}</p>
+          <p v-if="display.state === 'not_connected' && !native" class="text-sm text-muted" data-testid="stripe-expectation">{{ STRIPE_EXPECTATION }}</p>
           <p v-if="status.usingPlatformAccount" class="text-sm text-muted" data-testid="stripe-legacy">Using the SquatchFlow Stripe account for now.</p>
-          <UButton
-            v-if="status.state === 'ready'" size="xl" color="neutral" variant="outline" icon="i-lucide-external-link" class="min-h-11 justify-center sm:w-fit"
-            to="https://dashboard.stripe.com" target="_blank" rel="noopener noreferrer" data-testid="stripe-button"
-          >Open Stripe Dashboard</UButton>
-          <UButton v-else size="xl" color="primary" class="min-h-11 justify-center sm:w-fit" :loading="busy" data-testid="stripe-button" @click="connect">{{ copy.button }}</UButton>
+          <p v-if="native" class="text-sm text-toned" data-testid="stripe-native-note">{{ STRIPE_NATIVE_NOTE }}</p>
+          <template v-else-if="display.button">
+            <UButton
+              v-if="display.action === 'dashboard'" size="xl" color="neutral" variant="outline" icon="i-lucide-external-link" class="min-h-11 justify-center sm:w-fit"
+              :to="STRIPE_DASHBOARD_URL" target="_blank" rel="noopener noreferrer" data-testid="stripe-button"
+            >{{ display.button }}</UButton>
+            <UButton v-else size="xl" color="primary" class="min-h-11 justify-center sm:w-fit" :loading="busy" data-testid="stripe-button" @click="connect">{{ display.button }}</UButton>
+          </template>
         </template>
         <div v-if="error" class="grid gap-2" role="alert" data-testid="stripe-error">
           <p class="text-sm font-semibold text-error">{{ error }}</p>

@@ -10,6 +10,7 @@ import { callUrl } from '~/utils/phone'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
 import { homeLabel } from '~/utils/homeLabel'
+import { stripeCardVisible, type StripeStatus } from '~/utils/stripeConnectStatus'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 
 const { state, confirmed } = useStore()
@@ -37,6 +38,15 @@ const today = dayKey()
 const isTech = computed(() => session.member?.role === 'tech')
 const pageTitle = computed(() => homeLabel(session.member?.role))
 // The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
+// Back from Stripe setup that started on Today: refresh status here, say so once, clear ?stripe.
+if (can.manage &&stripeCardVisible(useRuntimeConfig().public.stripeConnect)) {
+  const api = useApi()
+  const { handle: handleStripeReturn } = useStripeReturn(async () => {
+    try { return await api<StripeStatus>(`/api/stripe/connect/status?orgId=${encodeURIComponent(session.member!.orgId)}`, 'GET') } catch { return null }
+  })
+  onMounted(() => { void handleStripeReturn() })
+}
+
 const showMine = ref(route.query.mine === '1')
 watch(showMine, (on) => router.replace({ query: { ...route.query, mine: on ? '1' : undefined } }))
 const mineOnly = computed(() => isTech.value || showMine.value)

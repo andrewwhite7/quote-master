@@ -29,7 +29,10 @@ async function connect(page: Page) {
 test('Settings card: Not connected → Connect leads to Stripe → Setup incomplete → Connected and ready', async ({ page, team }) => {
   await page.goto('/settings')
   const card = page.getByTestId('stripe-card')
+  await expect(page.getByRole('heading', { name: 'Online Payments (Stripe) · The Whole Team Sees It' })).toBeVisible()
   await expect(card.getByTestId('stripe-badge')).toHaveText('Not connected')
+  await expect(card.getByTestId('stripe-badge').locator('.i-lucide-circle-dashed')).toHaveCount(1)
+  await expect(card.getByTestId('stripe-expectation')).toHaveText('Takes about 5 minutes. Have your bank and business details ready. You’ll go to Stripe to finish setup.')
   await expect(card.getByTestId('stripe-copy')).toHaveText('Connect your Stripe account so customers can pay invoices by card. Payments go straight to your bank account.')
   await expect(card.getByTestId('stripe-button')).toHaveText('Connect Stripe')
   const acct = await connect(page)
@@ -38,15 +41,19 @@ test('Settings card: Not connected → Connect leads to Stripe → Setup incompl
   // Back from Stripe before finishing the form.
   await setAccount(acct, 'details=0&charges=0')
   await page.goto('/settings?stripe=return')
-  await expect(page.getByTestId('stripe-return-note')).toBeVisible()
+  await expect(page.getByText('Setup isn’t finished yet')).toBeVisible()
+  await expect(page).toHaveURL(/\/settings$/)
   await expect(card.getByTestId('stripe-badge')).toHaveText('Setup incomplete')
+  await expect(card.getByTestId('stripe-badge').locator('.i-lucide-clock')).toHaveCount(1)
   await expect(card.getByTestId('stripe-copy')).toHaveText('Stripe needs a few more details before you can take card payments.')
   await expect(card.getByTestId('stripe-button')).toHaveText('Continue setup')
 
   // Finished: return refreshes the state.
   await setAccount(acct, READY)
   await page.goto('/settings?stripe=return')
+  await expect(page.getByText('You’re connected')).toBeVisible()
   await expect(card.getByTestId('stripe-badge')).toHaveText('Connected')
+  await expect(card.getByTestId('stripe-badge').locator('.i-lucide-circle-check')).toHaveCount(1)
   await expect(card.getByTestId('stripe-copy')).toHaveText('Customers can pay invoices by card. Payments go straight to your bank account.')
   const dash = card.getByTestId('stripe-button')
   await expect(dash).toHaveText('Open Stripe Dashboard')
@@ -56,6 +63,58 @@ test('Settings card: Not connected → Connect leads to Stripe → Setup incompl
   await expect(dash).toHaveAttribute('rel', /noreferrer/)
   expect(await card.innerText()).not.toContain('acct_')
   expect(await orgRow(team.orgId)).toMatchObject({ stripe_charges_enabled: true, stripe_payouts_enabled: true, stripe_details_submitted: true, stripe_onboarding_complete: true, stripe_livemode: false })
+})
+
+test('restricted and payouts-paused show Action needed with their own copy and an Open Stripe button', async ({ page, team }) => {
+  await page.goto('/settings')
+  const acct = await connect(page)
+  const card = page.getByTestId('stripe-card')
+
+  await setAccount(acct, 'details=1&charges=0&payouts=0')
+  await page.goto('/settings')
+  await expect(card.getByTestId('stripe-badge')).toHaveText('Action needed')
+  await expect(card.getByTestId('stripe-badge').locator('.i-lucide-triangle-alert')).toHaveCount(1)
+  await expect(card.getByTestId('stripe-copy')).toHaveText('Stripe has paused card payments for your account. Open Stripe to see what’s needed.')
+  const open = card.getByTestId('stripe-button')
+  await expect(open).toHaveText('Open Stripe')
+  await expect(open).toHaveAttribute('href', 'https://dashboard.stripe.com')
+  await expect(open).toHaveAttribute('target', '_blank')
+  await expect(open).toHaveAttribute('rel', /noopener/)
+
+  await setAccount(acct, 'details=1&charges=1&payouts=0')
+  await page.goto('/settings')
+  await expect(card.getByTestId('stripe-badge')).toHaveText('Action needed')
+  await expect(card.getByTestId('stripe-copy')).toHaveText('Card payments are on, but Stripe has paused payouts to your bank.')
+  await expect(card.getByTestId('stripe-button')).toHaveText('Open Stripe Dashboard')
+  expect(await card.innerText()).not.toMatch(/Connected|straight to your bank/)
+  // Display only: card payments are still allowed.
+  expect((await orgRow(team.orgId)).stripe_charges_enabled).toBe(true)
+})
+
+test('returning to / or /settings refreshes status, toasts once and keeps other params', async ({ page }) => {
+  await page.goto('/settings')
+  const acct = await connect(page)
+  await setAccount(acct, READY)
+  await page.goto('/?stripe=return')
+  await expect(page.getByText('You’re connected')).toBeVisible()
+  await expect(page).not.toHaveURL(/stripe=/)
+  await setAccount(acct, 'details=0&charges=0')
+  await page.goto('/settings?stripe=return&tab=x')
+  await expect(page.getByText('Setup isn’t finished yet')).toBeVisible()
+  await expect(page).toHaveURL(/tab=x/)
+  await expect(page).not.toHaveURL(/stripe=/)
+})
+
+test('in the native app: badge and a web-handoff note, no Stripe action buttons', async ({ page }) => {
+  // Capacitor treats a window.androidBridge as the Android shell.
+  await page.addInitScript(() => { (window as unknown as Record<string, unknown>).androidBridge = {} })
+  await page.goto('/settings')
+  const card = page.getByTestId('stripe-card')
+  await expect(card.getByTestId('stripe-badge')).toHaveText('Not connected')
+  await expect(card.getByTestId('stripe-native-note')).toHaveText('Finish connecting online payments on the SquatchFlow website (app.squatchflow.com).')
+  await expect(card.getByTestId('stripe-button')).toHaveCount(0)
+  await expect(card.getByRole('button')).toHaveCount(0)
+  await expect(card.getByRole('link')).toHaveCount(0)
 })
 
 test('Settings card: mobile and dark/light, 44px buttons, nothing overflows', async ({ page }) => {

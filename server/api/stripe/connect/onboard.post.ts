@@ -1,8 +1,12 @@
+import { stripeReturnPath } from '../../../../app/utils/stripeConnectStatus'
+
+// Optional body.entry: where the user started (/settings, /, /onboarding?step=4).
+// Exact match against that allowlist, otherwise /settings: no open redirect.
 // Owner/admin: start (or continue) connecting the company's own Stripe account
 // (Stripe Connect, Standard). Body: { orgId }  →  { url } (Stripe's hosted setup page).
 // Never returns the account id.
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{ orgId?: string }>(event).catch(() => null)
+  const body = await readBody<{ orgId?: string, entry?: string }>(event).catch(() => null)
   const orgId = body?.orgId
   if (!isUuid(orgId)) throw createError({ statusCode: 400, statusMessage: 'Missing company' })
   await requireOwnerOrAdmin(event, orgId)
@@ -41,8 +45,8 @@ export default defineEventHandler(async (event) => {
   const link = await s.accountLinks.create({
     account,
     type: 'account_onboarding',
-    return_url: `${origin}/settings?stripe=return`,
-    refresh_url: `${origin}/settings?stripe=refresh`,
+    return_url: `${origin}${stripeReturnPath(body?.entry, 'return')}`,
+    refresh_url: `${origin}${stripeReturnPath(body?.entry, 'refresh')}`,
   })
   return { url: link.url }
 })

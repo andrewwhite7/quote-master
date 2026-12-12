@@ -76,6 +76,21 @@ describe('POST /api/stripe/connect/onboard', () => {
     await expect((await onboard())({ body: { orgId: '22222222-2222-4222-8222-222222222222' } })).rejects.toMatchObject({ statusCode: 403 })
     expect(accountsCreate).not.toHaveBeenCalled()
   })
+  it('return/refresh URLs go back to an allowed entry point; anything else is /settings', async () => {
+    const h = await onboard()
+    const urls = async (entry?: unknown) => {
+      linksCreate.mockClear()
+      await h({ body: { orgId: ORG, entry } })
+      const a = linksCreate.mock.calls[0]![0] as { return_url: string, refresh_url: string }
+      return [a.return_url, a.refresh_url]
+    }
+    const o = 'https://dev.example.test'
+    expect(await urls('/')).toEqual([`${o}/?stripe=return`, `${o}/?stripe=refresh`])
+    expect(await urls('/onboarding?step=4')).toEqual([`${o}/onboarding?step=4&stripe=return`, `${o}/onboarding?step=4&stripe=refresh`])
+    for (const bad of ['//evil.test', 'https://evil.test', '/settings?a=b', undefined]) {
+      expect(await urls(bad)).toEqual([`${o}/settings?stripe=return`, `${o}/settings?stripe=refresh`])
+    }
+  })
   it('creates a Standard account once; a second click reuses it; the response has only a url', async () => {
     const h = await onboard()
     const a = await h({ body: { orgId: ORG } })
