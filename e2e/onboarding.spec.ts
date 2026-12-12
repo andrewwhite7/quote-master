@@ -79,7 +79,9 @@ test.describe('desktop', () => {
 test('setting a price completes a milestone; dismissing stays gone after reload', async ({ page }) => {
   await journey(page)
   await page.goto('/pricebook')
-  await expect(page.getByTestId('set-price-badge').first()).toBeVisible()
+  // Categories are collapsed until opened; searching opens every match.
+  await page.getByPlaceholder('Search items').fill('Torsion Spring')
+  await expect(page.getByTestId('set-price-badge').first()).toBeVisible({ timeout: 20_000 })
   await page.getByText('Torsion Spring Replacement - Pair').click()
   await page.locator('.money-in input').first().fill('250')
   await page.getByRole('button', { name: 'Save', exact: true }).click()

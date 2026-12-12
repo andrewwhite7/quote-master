@@ -22,6 +22,7 @@ export interface Membership {
 }
 
 const CACHE = 'qm.membership'
+export const NOT_ON_TEAM = 'This account is not on a team. Ask your admin to add you back.'
 
 const session = reactive<{ ready: boolean, member: Membership | null, error: string }>({
   ready: false,
@@ -60,9 +61,11 @@ export function useSession() {
       if (error) throw error
       const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string, settings?: { onboardedAt?: string, onboarding?: { finished?: boolean } } } } | undefined
       if (!row) {
-        // Signed in but on no team: the caller sends them to /onboarding.
+        // Signed in but on no active team. A removed member (inactive row) gets a
+        // message; anyone with no row at all goes to /onboarding.
         session.member = null
-        session.error = ''
+        const { data: old } = await supabase.from('members').select('org_id').eq('user_id', s.user.id).eq('active', false).limit(1)
+        session.error = old?.length ? NOT_ON_TEAM : ''
         localStorage.removeItem(CACHE)
         return null
       }

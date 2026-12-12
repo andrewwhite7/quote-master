@@ -10,7 +10,7 @@ import { afterSignInRoute } from '~/utils/onboardingRoute'
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
-const { load } = useSession()
+const { load, session, signOut } = useSession()
 const route = useRoute()
 const router = useRouter()
 
@@ -136,7 +136,16 @@ async function finish() {
   }
   busy.value = false
   // No team yet: the self-serve setup wizard (never a dead end).
-  if (!m) { router.replace('/onboarding'); return }
+  if (!m) {
+    if (session.error) {
+      error.value = session.error
+      await signOut()
+      step.value = 'email'
+      return
+    }
+    router.replace('/onboarding')
+    return
+  }
   await initStore(m)
   router.replace(afterSignInRoute(m, route.query.next))
 }

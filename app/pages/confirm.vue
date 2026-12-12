@@ -16,7 +16,7 @@ import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from 
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
-const { load } = useSession()
+const { load, session, signOut } = useSession()
 const route = useRoute()
 const router = useRouter()
 const message = ref('Signing you in…')
@@ -71,6 +71,11 @@ onMounted(async () => {
     endSignIn()
   }
   // No team yet: the self-serve setup wizard (never a dead end).
+  if (!m && session.error) {
+    const msg = session.error
+    await signOut()
+    return fail(msg)
+  }
   if (!m) return void router.replace('/onboarding')
   await initStore(m)
   router.replace(afterSignInRoute(m, route.query.next))
