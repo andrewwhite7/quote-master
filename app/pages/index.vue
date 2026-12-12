@@ -44,12 +44,17 @@ const { handle: handleStripeReturn } = useStripeReturn(async () => {
   try { return await stripeApi<StripeStatus>(`/api/stripe/connect/status?orgId=${encodeURIComponent(session.member!.orgId)}`, 'GET') } catch { return null }
 })
 // The member may load after mount, so wait for owner/admin before handling the return (once).
-if (stripeCardVisible(useRuntimeConfig().public.stripeConnect)) {
-  const stop = watch(() => can.manage, (ok) => {
-    if (!ok) return
+// Only registered on a Stripe return, so every other visit (and every tech) does nothing extra.
+// Runs after mount, like the Settings card, so the toaster is up before the toast is added.
+if (stripeCardVisible(useRuntimeConfig().public.stripeConnect) && route.query.stripe === 'return') {
+  let handled = false
+  const runStripeReturn = () => {
+    if (handled || !can.manage) return
+    handled = true
     void handleStripeReturn()
-    nextTick(() => stop())
-  }, { immediate: true })
+  }
+  onMounted(runStripeReturn)
+  watch(() => can.manage, runStripeReturn)
 }
 
 const showMine = ref(route.query.mine === '1')
