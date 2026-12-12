@@ -39,12 +39,17 @@ const isTech = computed(() => session.member?.role === 'tech')
 const pageTitle = computed(() => homeLabel(session.member?.role))
 // The address follows the filter, so Back and a reload keep Mine. A fresh visit to `/` stays on Everyone.
 // Back from Stripe setup that started on Today: refresh status here, say so once, clear ?stripe.
-if (can.manage &&stripeCardVisible(useRuntimeConfig().public.stripeConnect)) {
-  const api = useApi()
-  const { handle: handleStripeReturn } = useStripeReturn(async () => {
-    try { return await api<StripeStatus>(`/api/stripe/connect/status?orgId=${encodeURIComponent(session.member!.orgId)}`, 'GET') } catch { return null }
-  })
-  onMounted(() => { void handleStripeReturn() })
+const stripeApi = useApi()
+const { handle: handleStripeReturn } = useStripeReturn(async () => {
+  try { return await stripeApi<StripeStatus>(`/api/stripe/connect/status?orgId=${encodeURIComponent(session.member!.orgId)}`, 'GET') } catch { return null }
+})
+// The member may load after mount, so wait for owner/admin before handling the return (once).
+if (stripeCardVisible(useRuntimeConfig().public.stripeConnect)) {
+  const stop = watch(() => can.manage, (ok) => {
+    if (!ok) return
+    void handleStripeReturn()
+    nextTick(() => stop())
+  }, { immediate: true })
 }
 
 const showMine = ref(route.query.mine === '1')
