@@ -39,7 +39,15 @@ describe('decideRoute (fail closed)', () => {
   it('reads the key mode', () => {
     expect(keyLivemode('sk_test_a')).toBe(false)
     expect(keyLivemode('sk_live_a')).toBe(true)
-    expect(keyLivemode('rk_live_a')).toBeNull()
+    expect(keyLivemode('rk_live_a')).toBe(true)
+    expect(keyLivemode('rk_test_a')).toBe(false)
+    expect(keyLivemode(' rk_test_a ')).toBe(false)
+    expect(keyLivemode('pk_test_a')).toBeNull()
+    expect(keyLivemode('')).toBeNull()
+  })
+  it('restricted keys still route legacy and connected orgs', () => {
+    expect(decideRoute(row({ stripe_use_platform_account: true }), 'rk_test_abc')).toEqual({ kind: 'legacy-platform' })
+    expect(decideRoute(row(), 'rk_test_abc').kind).toBe('none')
   })
 })
 

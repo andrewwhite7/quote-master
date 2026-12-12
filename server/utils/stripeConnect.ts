@@ -30,8 +30,8 @@ export type PaymentRoute =
 /** Which mode the platform key is in, or null when no usable key is set. */
 export function keyLivemode(secretKey: string): boolean | null {
   const k = secretKey.trim()
-  if (k.startsWith('sk_test_')) return false
-  if (k.startsWith('sk_live_')) return true
+  if (k.startsWith('sk_test_') || k.startsWith('rk_test_')) return false
+  if (k.startsWith('sk_live_') || k.startsWith('rk_live_')) return true
   return null
 }
 
