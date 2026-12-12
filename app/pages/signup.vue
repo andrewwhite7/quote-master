@@ -4,7 +4,7 @@
 // without a team continues to /onboarding (utils/onboardingRoute).
 import { Browser } from '@capacitor/browser'
 import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
-import { isNativeApp } from '~/utils/nativeApp'
+import { isNativeApp, purchaseUiAllowed } from '~/utils/nativeApp'
 import { afterSignInRoute } from '~/utils/onboardingRoute'
 
 definePageMeta({ layout: false, colorMode: 'light' })
@@ -137,6 +137,10 @@ watch(code, (v, old) => {
         </button>
         <!-- Sign in with Apple slot: #271 adds its button here. -->
       </template>
+      <p v-if="step === 'email' && purchaseUiAllowed()" class="fine" data-testid="trial-line">
+        14-day free trial, $99/mo after. Card required to start. <NuxtLink to="/privacy" class="link">Privacy</NuxtLink>
+      </p>
+      <p class="fine" data-testid="joining-line">Joining a team? Ask your owner or admin to invite the email you sign in with.</p>
       <NuxtLink to="/login" class="pw-link" data-testid="to-login">Already have an account? Sign in</NuxtLink>
     </div>
   </div>
@@ -162,5 +166,7 @@ form { display: grid; gap: 14px; }
 .or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--ink-3); font-size: var(--qm-text-sm); }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .google { gap: 10px; }
+.fine { margin: 14px 0 0; text-align: center; color: var(--ink-3); font-size: var(--qm-text-sm); line-height: 1.45; }
+.fine .link { text-decoration: underline; }
 .pw-link { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 8px; padding: 8px; color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500; }
 </style>

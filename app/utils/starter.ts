@@ -8,6 +8,7 @@
 //   owner sets a price.
 
 import type { CatalogItem, Settings, Template } from './types'
+import { SQUATCHFLOW_BRAND } from './brand'
 import { lineFromCatalog, uid } from './helpers'
 
 const item = (id: string, category: string, name: string, description?: string): CatalogItem => ({
@@ -111,6 +112,9 @@ export const starterTemplates = (catalog: CatalogItem[] = starterCatalog()): Tem
 
 /** Blank, brand-free company settings. Nothing here belongs to any real company. */
 export const starterSettings = (): Settings => ({
+  // New companies start Evergreen (SquatchFlow's color), never True Safe's navy.
+  // DEFAULT_BRAND stays navy for existing companies that never picked one.
+  brand: SQUATCHFLOW_BRAND,
   businessName: '',
   phone: '',
   email: '',

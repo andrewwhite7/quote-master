@@ -255,7 +255,7 @@ watch(code, (v, old) => {
         {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
       </p>
       <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
-      <NuxtLink v-if="step === 'email'" to="/signup" class="pw-link" data-testid="to-signup">New here? Start your company</NuxtLink>
+      <NuxtLink v-if="step === 'email' && !native" to="/signup" class="pw-link" data-testid="to-signup">New here? Start your company</NuxtLink>
     </div>
   </div>
 </template>

@@ -1,5 +1,5 @@
 import { starterCatalog, starterSettings, starterTemplates } from '../../../app/utils/starter'
-import { cleanCompanyName } from '../../utils/onboarding'
+import { NOT_ON_TEAM_MESSAGE, cleanCompanyName, isRemovedMember } from '../../utils/onboarding'
 
 // Create the caller's company (self-serve signup). Idempotent: someone who is
 // already on a team gets that company back and nothing new is created.
@@ -13,6 +13,9 @@ export default defineEventHandler(async (event) => {
   const db = adminClient()
   const { data: { user }, error: authErr } = await db.auth.getUser(token)
   if (authErr || !user) throw createError({ statusCode: 401, statusMessage: 'Your session expired. Sign in again.' })
+
+  // A removed member (inactive rows only) must be re-added by an admin, not start a new company.
+  if (await isRemovedMember(db, user.id)) throw createError({ statusCode: 403, statusMessage: NOT_ON_TEAM_MESSAGE })
 
   const body = await readBody<{ name?: string, phone?: string, email?: string, serviceArea?: string, starter?: boolean }>(event)
   const name = cleanCompanyName(body?.name)

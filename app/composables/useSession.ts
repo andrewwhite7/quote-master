@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { isNativeApp } from '~/utils/nativeApp'
 
 // Who is signed in and which company they work for.
 //
@@ -64,8 +65,16 @@ export function useSession() {
         // Signed in but on no active team. A removed member (inactive row) gets a
         // message; anyone with no row at all goes to /onboarding.
         session.member = null
-        const { data: old } = await supabase.from('members').select('org_id').eq('user_id', s.user.id).eq('active', false).limit(1)
-        session.error = old?.length ? NOT_ON_TEAM : ''
+        // The native apps are sign-in only: no wizard, so the same message as a removed member.
+        let removed = isNativeApp()
+        if (!removed) {
+          // RLS hides inactive rows from the user, so the server checks (service client).
+          try {
+            const r = await $fetch<{ removed: boolean }>('/api/onboarding/status', { headers: { Authorization: `Bearer ${s.access_token}` } })
+            removed = !!r.removed
+          } catch { removed = false }
+        }
+        session.error = removed ? NOT_ON_TEAM : ''
         localStorage.removeItem(CACHE)
         return null
       }

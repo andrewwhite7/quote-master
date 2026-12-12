@@ -36,6 +36,9 @@ async function signUp(page: Page) {
   await code.pressSequentially(data.properties.email_otp)
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page).toHaveURL(/\/onboarding/)
+  // Choice screen first: nothing is created until they choose to set up a company.
+  await expect(page.getByTestId('joining-line')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Set up your company' }).click()
 }
 
 async function step1(page: Page, name = 'E2E Garage Doors') {
@@ -90,7 +93,7 @@ test('setting a price completes a milestone; dismissing stays gone after reload'
   await page.getByTestId('gs-dismiss').click()
   await expect(page.getByTestId('getting-started')).toHaveCount(0)
   await page.reload()
-  await expect(page.getByRole('heading', { level: 1 }).or(page.getByTestId('today-hero'))).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
   await expect(page.getByTestId('getting-started')).toHaveCount(0)
 })
 
