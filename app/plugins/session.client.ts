@@ -30,7 +30,12 @@ export default defineNuxtPlugin({
         if (m) await initStore(m)
         else {
           closeStore(true)
-          if (!location.pathname.startsWith('/login')) await navigateTo('/login')
+          // Signed in with no team yet: setup wizard. Signed out: sign-in.
+          const { data } = await supabase.auth.getSession()
+          const here = location.pathname
+          if (data.session) {
+            if (!here.startsWith('/onboarding') && !here.startsWith('/signup') && !here.startsWith('/login')) await navigateTo('/onboarding')
+          } else if (!here.startsWith('/login') && !here.startsWith('/signup')) await navigateTo('/login')
         }
       } finally {
         refreshing = false

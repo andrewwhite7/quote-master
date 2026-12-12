@@ -15,6 +15,10 @@ export interface Membership {
   orgName: string
   role: Role
   displayName: string
+  /** Company was created by self-serve onboarding: never gets the True Safe seed. */
+  onboarded?: boolean
+  /** Owner of a company whose setup wizard isn't finished. */
+  wizardUnfinished?: boolean
 }
 
 const CACHE = 'qm.membership'
@@ -47,20 +51,23 @@ export function useSession() {
     try {
       const { data, error } = await supabase
         .from('members')
-        .select('org_id, role, email, display_name, active, organizations(name)')
+        .select('org_id, role, email, display_name, active, organizations(name, settings)')
         .eq('user_id', s.user.id)
         .eq('active', true)
         .order('created_at')
         .limit(1)
         .abortSignal(AbortSignal.timeout(5000))
       if (error) throw error
-      const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string } } | undefined
+      const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string, settings?: { onboardedAt?: string, onboarding?: { finished?: boolean } } } } | undefined
       if (!row) {
+        // Signed in but on no team: the caller sends them to /onboarding.
         session.member = null
-        session.error = 'This account is not on a team. Ask your admin to invite you.'
+        session.error = ''
         localStorage.removeItem(CACHE)
         return null
       }
+      const orgSettings = row.organizations?.settings
+      const onboarded = !!orgSettings?.onboardedAt
       session.member = {
         userId: s.user.id,
         email: row.email || s.user.email || '',
@@ -68,6 +75,8 @@ export function useSession() {
         orgName: row.organizations?.name ?? '',
         role: row.role,
         displayName: row.display_name,
+        onboarded,
+        wizardUnfinished: onboarded && row.role === 'owner' && !orgSettings?.onboarding?.finished,
       }
       localStorage.setItem(CACHE, JSON.stringify(session.member))
     } catch {
