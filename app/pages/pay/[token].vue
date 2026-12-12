@@ -222,7 +222,7 @@ const view = computed(() => {
             </div>
             <label v-if="data.canPayOnline && choice === 'custom'" class="custom-amt"><span>Amount to pay</span><input v-model="custom" class="input" type="number" inputmode="decimal" min="0.50" step="0.01" :max="data.invoice.balance" aria-label="Amount to pay"></label>
             <button v-if="data.canPayOnline" class="btn green block pay-btn" :disabled="busy || !amountOk" @click="pay">{{ busy ? 'Opening secure checkout…' : `Pay ${money(amountToPay)}` }}</button>
-            <p v-else class="note">To pay, call <a :href="tel">{{ data.business.phone }}</a>.</p>
+            <p v-else class="note" data-testid="pay-unavailable">Online card payments aren’t available for this company yet. Please call <a :href="tel">{{ data.business.phone }}</a>.</p>
             <p v-if="error" class="err" role="alert">{{ error }}</p>
             <p v-if="data.canPayOnline" class="secure muted small">Secure card payment. We never see your card number.</p>
           </template>

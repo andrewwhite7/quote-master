@@ -39,4 +39,10 @@ stripe listen --forward-to localhost:3000/api/stripe/webhook
 # copy the whsec_... it prints, then in another terminal:
 STRIPE_WEBHOOK_SECRET=whsec_... npm run dev
 ```
+Stripe Connect (each company takes card payments into its own Stripe account):
+- Env var: `STRIPE_CONNECT_WEBHOOK_SECRET` (`whsec_...` of the Connect endpoint below). Vercel Preview/dev first, Production at release. Never in the repo.
+- Stripe Dashboard: enable Connect (Express) and complete the platform profile, test mode first.
+- Second webhook endpoint, "Events on Connected accounts": `https://<host>/api/stripe/connect/webhook` with the events `account.updated`, `account.application.deauthorized` and `checkout.session.completed`. (The existing `/api/stripe/webhook` stays, for platform-account events only.)
+- Local: `stripe listen --forward-connect-to localhost:3000/api/stripe/connect/webhook`, then put that `whsec_...` in `STRIPE_CONNECT_WEBHOOK_SECRET`.
+
 New dev database (once): `npm run db:push:dev && npm run qa:setup`.

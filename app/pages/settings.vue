@@ -247,6 +247,54 @@ const PRESENT_ORDERS = [
   { value: 'as-built', label: 'As I arrange' },
 ] as const
 const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg-muted', error: 'bg-error' } as Record<string, string>)[sync.status.state] ?? 'bg-success')
+
+// ---------- online payments (Stripe Connect, owner/admin only) ----------
+// The server only ever sends booleans and a URL; no account ids reach here.
+type StripeStatus = { state: 'not_connected' | 'incomplete' | 'ready' | 'restricted', usingPlatformAccount: boolean }
+const route = useRoute()
+const stripeStatus = ref<StripeStatus | null>(null)
+const stripeLoading = ref(false)
+const stripeBusy = ref(false)
+const stripeError = ref('')
+const stripeNote = ref('')
+async function loadStripe() {
+  stripeLoading.value = true
+  stripeError.value = ''
+  try {
+    stripeStatus.value = await api<StripeStatus>(`/api/stripe/connect/status?orgId=${me.orgId}`, 'GET')
+  } catch (e) {
+    stripeError.value = (e as Error).message
+  } finally {
+    stripeLoading.value = false
+  }
+}
+/** Go to Stripe's hosted page (onboarding, or the Express dashboard). */
+async function goStripe(path: 'onboard' | 'dashboard') {
+  stripeBusy.value = true
+  stripeError.value = ''
+  try {
+    const r = await api<{ url: string }>(`/api/stripe/connect/${path}`, 'POST', { orgId: me.orgId })
+    window.location.assign(r.url)
+  } catch (e) {
+    stripeError.value = (e as Error).message
+    stripeBusy.value = false
+  }
+}
+const stripeView = computed(() => {
+  const st = stripeStatus.value?.state
+  if (st === 'ready') return { badge: 'Connected', color: 'success' as const, icon: 'i-lucide-circle-check', copy: 'Customers can pay invoices by card. Payments go straight to your bank account.', button: 'Open Stripe Dashboard', go: 'dashboard' as const }
+  if (st === 'incomplete' || st === 'restricted') return { badge: 'Setup incomplete', color: 'warning' as const, icon: 'i-lucide-triangle-alert', copy: 'Stripe needs a few more details before you can take card payments.', button: 'Continue setup', go: 'onboard' as const }
+  return { badge: 'Not connected', color: 'neutral' as const, icon: 'i-lucide-circle-dashed', copy: 'Connect your Stripe account so customers can pay invoices by card. Payments go straight to your bank account.', button: 'Connect Stripe', go: 'onboard' as const }
+})
+onMounted(async () => {
+  if (!can.manage) return
+  const back = route.query.stripe
+  if (back === 'return') stripeNote.value = 'Welcome back. Checking your Stripe setup…'
+  if (back) router.replace({ query: {} })
+  if (back === 'refresh') return void goStripe('onboard') // the Stripe link expired: make a fresh one
+  await loadStripe()
+  if (back === 'return' && !stripeError.value) stripeNote.value = 'Stripe status updated.'
+})
 </script>
 
 <template>
@@ -467,6 +515,28 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
         <UButton v-if="!nativeApp" size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="checkUpdate">Check for updates</UButton>
       </div>
     </UCard>
+
+    <!-- Owner/admin only: where customers' card payments go. -->
+    <template v-if="can.manage">
+      <h2 class="sec">Online Payments (Stripe)</h2>
+      <UCard data-testid="stripe-card">
+        <div class="min-h-40" :aria-busy="stripeLoading">
+          <div v-if="!stripeStatus && stripeLoading" class="flex min-h-40 items-center text-sm text-muted" data-testid="stripe-loading">Checking your Stripe setup…</div>
+          <div v-else-if="!stripeStatus" class="flex min-h-40 flex-col items-start justify-center gap-3" data-testid="stripe-error">
+            <p class="font-semibold text-error" role="alert">{{ stripeError || 'Couldn’t load your Stripe status.' }}</p>
+            <UButton size="xl" class="min-h-11" color="neutral" variant="outline" icon="i-lucide-refresh-cw" @click="loadStripe">Try again</UButton>
+          </div>
+          <template v-else>
+            <UBadge :color="stripeView.color" variant="subtle" size="lg" :icon="stripeView.icon" data-testid="stripe-badge">{{ stripeView.badge }}</UBadge>
+            <p class="mt-3 text-sm" data-testid="stripe-copy">{{ stripeView.copy }}</p>
+            <p v-if="stripeStatus.usingPlatformAccount && stripeStatus.state !== 'ready'" class="mt-2 text-sm text-muted" data-testid="stripe-legacy">Using the SquatchFlow Stripe account for now.</p>
+            <p v-if="stripeNote" class="mt-2 text-sm text-muted" role="status" data-testid="stripe-note">{{ stripeNote }}</p>
+            <p v-if="stripeError" class="mt-2 text-sm font-semibold text-error" role="alert">{{ stripeError }}</p>
+            <UButton size="xl" class="mt-4 min-h-11 w-full justify-center sm:w-auto" :loading="stripeBusy" :disabled="stripeBusy" data-testid="stripe-action" @click="goStripe(stripeView.go)">{{ stripeView.button }}</UButton>
+          </template>
+        </div>
+      </UCard>
+    </template>
 
     <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
     <template v-if="can.manage">

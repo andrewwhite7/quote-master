@@ -246,7 +246,7 @@ function pay() {
         </button>
         <button class="list-row" :disabled="linkBusy" @click="copyPayLink">
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
-          <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'They can pay by card from it, no account' }}</div></span>
+          <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'They can view the invoice from it, no account' }}</div></span>
         </button>
         <div class="list-row send-status" data-testid="send-status">
           <span class="ico"><UIcon :name="sentInfo ? sentInfo.icon : 'i-lucide-circle-dashed'" class="size-5" /></span>

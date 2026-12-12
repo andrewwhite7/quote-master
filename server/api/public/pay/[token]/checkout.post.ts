@@ -20,14 +20,17 @@ export default defineEventHandler(async (event) => {
   // Company comes from the pay link row on the server, never from the request body.
   const blocked = qaSandboxChargeRefusal(org.qaSandbox, stripeKey())
   if (blocked) throw createError({ statusCode: 403, statusMessage: blocked })
-  const s = stripe()
+  // Fail closed: the only way to a Stripe client. 409 (and no Stripe call at
+  // all) unless this company has its own ready account or the legacy flag.
+  const { client: s, stripeAccount } = await stripeForOrg(link.org_id)
+  const acct = stripeAccount ? { stripeAccount } : {}
   const db = adminClient()
 
   // One open checkout per invoice: expire the previous one so it can't be paid
   // later on top of this one (e.g. a second tab).
   if (row.checkout_session_id) {
     try {
-      const prev = await s.checkout.sessions.retrieve(row.checkout_session_id)
+      const prev = await s.checkout.sessions.retrieve(row.checkout_session_id, undefined, acct)
       if (prev.status === 'complete') {
         // A completed session is fine if it was a deposit/part payment that
         // our webhook already recorded: the balance above is what's left.
@@ -36,7 +39,7 @@ export default defineEventHandler(async (event) => {
         const recorded = paymentsOf(row.data as never).some((p) => p.stripe?.sessionId === prev.id)
         if (!recorded) throw createError({ statusCode: 409, statusMessage: 'We’re confirming your last payment. Give it a minute, then reload.' })
       }
-      if (prev.status === 'open') await s.checkout.sessions.expire(prev.id)
+      if (prev.status === 'open') await s.checkout.sessions.expire(prev.id, undefined, acct)
     } catch (e) {
       if ((e as { statusCode?: number }).statusCode === 409) throw e
       // Older session Stripe no longer knows about: ignore.
@@ -65,7 +68,7 @@ export default defineEventHandler(async (event) => {
   // Keyed on the session it replaces: tapping Pay twice in a row makes one
   // session, but after that one is expired (or another tab opens a new amount)
   // the next tap makes a fresh session instead of replaying the old one.
-  }, { idempotencyKey: `checkout:${link.invoice_id}:${row.checkout_session_id ?? 'first'}:${cents}` })
+  }, { idempotencyKey: `checkout:${link.invoice_id}:${row.checkout_session_id ?? 'first'}:${cents}`, ...acct })
 
   await db.from('invoices').update({ checkout_session_id: session.id }).eq('org_id', link.org_id).eq('id', link.invoice_id)
   if (!session.url) throw createError({ statusCode: 502, statusMessage: 'Card payment didn’t start. Please try again.' })

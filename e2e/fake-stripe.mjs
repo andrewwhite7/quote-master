@@ -14,9 +14,14 @@ import { createHmac, randomBytes } from 'node:crypto'
 const PORT = Number(process.env.FAKE_STRIPE_PORT || 3457)
 const APP = process.env.APP_URL || 'http://localhost:3456'
 const SECRET = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_e2e_local'
+const CONNECT_SECRET = process.env.STRIPE_CONNECT_WEBHOOK_SECRET || 'whsec_e2e_connect_local'
 
 const sessions = new Map() // id -> session
 const events = new Map() // id -> { event, payload }
+/** Connect: accounts by id, and every Stripe API call we got (with its Stripe-Account header). */
+const accounts = new Map()
+const idemAccounts = new Map() // Idempotency-Key -> account id
+const calls = [] // { method, path, account, orgId? }
 const deliveries = [] // { eventId, status }
 /** invoiceId -> ms to hold the webhook back (Stripe is sometimes slow). */
 const delays = new Map()
@@ -39,7 +44,9 @@ function sign(payload, t = Math.floor(Date.now() / 1000), secret = SECRET) {
 
 async function deliver(eventId, { secret } = {}) {
   const e = events.get(eventId)
-  const res = await fetch(`${APP}/api/stripe/webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': sign(e.payload, undefined, secret) }, body: e.payload })
+  // Events on a connected account go to the Connect endpoint (its own secret).
+  const connect = !!e.event.account
+  const res = await fetch(`${APP}/api/stripe/${connect ? 'connect/' : ''}webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': sign(e.payload, undefined, secret ?? (connect ? CONNECT_SECRET : SECRET)) }, body: e.payload })
   const text = await res.text()
   deliveries.push({ eventId, status: res.status, body: text })
   return { status: res.status, body: text }
@@ -49,7 +56,7 @@ async function complete(s) {
   s.status = 'complete'
   s.payment_status = 'paid'
   s.payment_intent = id('pi')
-  const event = { id: id('evt'), object: 'event', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), livemode: false, api_version: '2025-01-01', data: { object: sessionObject(s) } }
+  const event = { id: id('evt'), object: 'event', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), livemode: false, api_version: '2025-01-01', ...(s.account ? { account: s.account } : {}), data: { object: sessionObject(s) } }
   const payload = JSON.stringify(event)
   events.set(event.id, { event, payload })
   s.eventId = event.id
@@ -77,6 +84,33 @@ http.createServer(async (req, res) => {
   const p = url.pathname
   try {
     // ---- Stripe API (what the SDK calls)
+    let m
+    const acctHeader = req.headers['stripe-account'] ? String(req.headers['stripe-account']) : null
+    if (p.startsWith('/v1/')) calls.push({ method: req.method, path: p, account: acctHeader })
+
+    // Connect: accounts, onboarding links, Express dashboard login links.
+    if (req.method === 'POST' && p === '/v1/accounts') {
+      const f = parseForm(await read(req))
+      const key = String(req.headers['idempotency-key'] || '')
+      const existing = key && idemAccounts.get(key)
+      if (existing) return json(res, 200, accounts.get(existing))
+      const a = { id: id('acct'), object: 'account', type: f.type, country: f.country, charges_enabled: false, payouts_enabled: false, details_submitted: false, metadata: { orgId: f['metadata[orgId]'] } }
+      accounts.set(a.id, a)
+      if (key) idemAccounts.set(key, a.id)
+      return json(res, 200, a)
+    }
+    m = p.match(/^\/v1\/accounts\/([^/]+)(\/login_links)?$/)
+    if (m) {
+      const a = accounts.get(m[1])
+      if (!a) return json(res, 404, { error: { type: 'invalid_request_error', message: 'No such account' } })
+      if (m[2] && req.method === 'POST') return json(res, 200, { object: 'login_link', url: `http://localhost:${PORT}/express/${a.id}` })
+      return json(res, 200, a)
+    }
+    if (req.method === 'POST' && p === '/v1/account_links') {
+      const f = parseForm(await read(req))
+      if (!accounts.has(f.account)) return json(res, 404, { error: { type: 'invalid_request_error', message: 'No such account' } })
+      return json(res, 200, { object: 'account_link', url: `http://localhost:${PORT}/onboarding/${f.account}`, return_url: f.return_url, refresh_url: f.refresh_url })
+    }
     if (req.method === 'POST' && p === '/v1/checkout/sessions') {
       if (!/^Bearer sk_test_/.test(req.headers.authorization || '')) return json(res, 401, { error: { type: 'authentication_error', message: 'Invalid API Key' } })
       const f = parseForm(await read(req))
@@ -85,17 +119,24 @@ http.createServer(async (req, res) => {
         amount: Number(f['line_items[0][price_data][unit_amount]']) * Number(f['line_items[0][quantity]'] || 1),
         metadata: Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('metadata[')).map(([k, v]) => [k.slice(9, -1), v])),
         client_reference_id: f.client_reference_id, customer_email: f.customer_email, success_url: f.success_url, cancel_url: f.cancel_url,
+        account: acctHeader,
       }
+      if (acctHeader && !accounts.has(acctHeader)) return json(res, 404, { error: { type: 'invalid_request_error', message: 'No such account' } })
       sessions.set(s.id, s)
       return json(res, 200, sessionObject(s))
     }
-    let m = p.match(/^\/v1\/checkout\/sessions\/([^/]+)(\/expire)?$/)
+    m = p.match(/^\/v1\/checkout\/sessions\/([^/]+)(\/expire)?$/)
     if (m) {
       const s = sessions.get(m[1])
-      if (!s) return json(res, 404, { error: { type: 'invalid_request_error', message: 'No such checkout.session' } })
+      // A session lives in exactly one account: asking with another key/account is "not found".
+      if (!s || (s.account ?? null) !== acctHeader) return json(res, 404, { error: { type: 'invalid_request_error', message: 'No such checkout.session' } })
       if (m[2] && req.method === 'POST') { if (s.status === 'open') s.status = 'expired'; return json(res, 200, sessionObject(s)) }
       return json(res, 200, sessionObject(s))
     }
+
+    // ---- Hosted Express onboarding / dashboard stand-ins
+    m = p.match(/^\/(onboarding|express)\/([^/]+)$/)
+    if (m) return html(res, `<!doctype html><title>Stripe (test stand-in)</title><h1>${m[1] === 'onboarding' ? 'Fake Stripe onboarding' : 'Fake Stripe Express dashboard'}</h1><p>${m[2]}</p>`)
 
     // ---- Hosted checkout page
     m = p.match(/^\/checkout\/([^/]+)(\/pay|\/auth)?$/)
@@ -121,6 +162,16 @@ http.createServer(async (req, res) => {
 
     // ---- Test controls
     if (p === '/__test/sessions') return json(res, 200, [...sessions.values()].map(sessionObject).map((x, i) => ({ ...x, eventId: [...sessions.values()][i].eventId ?? null })))
+    // Connect test controls: set an account's flags; list accounts and every API call.
+    m = p.match(/^\/__test\/accounts\/([^/]+)$/)
+    if (m && req.method === 'POST') {
+      const a = accounts.get(m[1])
+      if (!a) return json(res, 404, { error: 'no account' })
+      Object.assign(a, JSON.parse((await read(req)) || '{}'))
+      return json(res, 200, a)
+    }
+    if (p === '/__test/accounts') return json(res, 200, [...accounts.values()])
+    if (p === '/__test/calls') return json(res, 200, calls)
     if (p === '/__test/deliveries') return json(res, 200, deliveries)
     m = p.match(/^\/__test\/redeliver\/([^/]+)$/)
     if (m && req.method === 'POST') return json(res, 200, await deliver(m[1]))

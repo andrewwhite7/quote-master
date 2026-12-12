@@ -134,7 +134,7 @@ export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam:
 
   workerTeam: [async ({ browser }, use, info) => {
     const { data: org, error } = await admin.from('organizations')
-      .insert({ name: `E2E worker ${info.workerIndex} ${Date.now()}` }).select().single()
+      .insert({ name: `E2E worker ${info.workerIndex} ${Date.now()}`, stripe_use_platform_account: true }) // legacy-flagged: card checkout works through the fake Stripe.select().single()
     if (error) throw error
     const team: Team = { orgId: org.id, owner: { id: '', email: '' }, statePath: '', users: [] }
     team.owner = await createUser(team, 'owner', `owner-w${info.workerIndex}`)
