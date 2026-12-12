@@ -233,6 +233,50 @@ function reset() {
     msg.value = 'Templates and pricebook reset.'
   }
 }
+// ---------- online payments (Stripe Connect): owner/admin only ----------
+type StripeState = 'not_connected' | 'incomplete' | 'ready' | 'restricted'
+interface StripeStatus { state: StripeState, chargesEnabled: boolean, payoutsEnabled: boolean, detailsSubmitted: boolean, usingPlatformAccount: boolean }
+const stripeRoute = useRoute()
+const stripeStatus = ref<StripeStatus | null>(null)
+const stripeLoading = ref(false)
+const stripeError = ref('')
+const stripeBusy = ref(false)
+const stripeReturned = computed(() => stripeRoute.query.stripe === 'return')
+async function loadStripe() {
+  if (!can.manage) return
+  stripeLoading.value = true
+  stripeError.value = ''
+  try {
+    stripeStatus.value = await api<StripeStatus>(`/api/stripe/connect/status?orgId=${encodeURIComponent(me.orgId)}`, 'GET')
+  } catch (err) {
+    stripeError.value = (err as Error).message
+  } finally {
+    stripeLoading.value = false
+  }
+}
+async function connectStripe() {
+  stripeBusy.value = true
+  stripeError.value = ''
+  try {
+    const { url } = await api<{ url: string }>('/api/stripe/connect/onboard', 'POST', { orgId: me.orgId })
+    window.location.assign(url)
+  } catch (err) {
+    stripeError.value = (err as Error).message
+    stripeBusy.value = false
+  }
+}
+onMounted(() => {
+  if (!can.manage) return
+  // Stripe's "refresh" URL means the setup link expired: mint a new one.
+  if (stripeRoute.query.stripe === 'refresh') void connectStripe()
+  else void loadStripe()
+})
+const stripeCopy = computed(() => {
+  const st = stripeStatus.value?.state
+  if (st === 'ready') return { badge: 'Connected', color: 'success' as const, text: 'Customers can pay invoices by card. Payments go straight to your bank account.', button: 'Open Stripe Dashboard' }
+  if (st === 'incomplete' || st === 'restricted') return { badge: 'Setup incomplete', color: 'warning' as const, text: 'Stripe needs a few more details before you can take card payments.', button: 'Continue setup' }
+  return { badge: 'Not connected', color: 'neutral' as const, text: 'Connect your Stripe account so customers can pay invoices by card. Payments go straight to your bank account.', button: 'Connect Stripe' }
+})
 const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 
 // ---------- quote validity: tap a preset, or Custom… for any other number ----------
@@ -448,6 +492,34 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
         </div>
       </UCard>
     </fieldset>
+
+    <template v-if="can.manage">
+      <h2 class="sec">Online Payments (Stripe)</h2>
+      <UCard data-testid="stripe-card">
+        <div class="grid min-h-40 content-start gap-3">
+          <p v-if="stripeReturned" class="text-sm text-muted" role="status" data-testid="stripe-return-note">Welcome back. Checking your Stripe account…</p>
+          <div v-if="stripeLoading && !stripeStatus" class="grid gap-3" role="status" aria-label="Loading Stripe status" data-testid="stripe-loading">
+            <div class="h-6 w-28 animate-pulse rounded bg-elevated" />
+            <div class="h-10 w-full animate-pulse rounded bg-elevated" />
+            <div class="h-11 w-full animate-pulse rounded bg-elevated sm:w-56" />
+          </div>
+          <template v-else-if="stripeStatus">
+            <div><UBadge :color="stripeCopy.color" variant="subtle" size="lg" data-testid="stripe-badge">{{ stripeCopy.badge }}</UBadge></div>
+            <p class="text-sm text-toned" data-testid="stripe-copy">{{ stripeCopy.text }}</p>
+            <p v-if="stripeStatus.usingPlatformAccount" class="text-sm text-muted" data-testid="stripe-legacy">Using the SquatchFlow Stripe account for now.</p>
+            <UButton
+              v-if="stripeStatus.state === 'ready'" size="xl" color="neutral" variant="outline" icon="i-lucide-external-link" class="min-h-11 justify-center sm:w-fit"
+              to="https://dashboard.stripe.com" target="_blank" rel="noopener noreferrer" data-testid="stripe-button"
+            >Open Stripe Dashboard</UButton>
+            <UButton v-else size="xl" color="primary" class="min-h-11 justify-center sm:w-fit" :loading="stripeBusy" data-testid="stripe-button" @click="connectStripe">{{ stripeCopy.button }}</UButton>
+          </template>
+          <div v-if="stripeError" class="grid gap-2" role="alert" data-testid="stripe-error">
+            <p class="text-sm font-semibold text-error">{{ stripeError }}</p>
+            <UButton size="xl" color="neutral" variant="outline" class="min-h-11 justify-center sm:w-fit" @click="loadStripe">Try again</UButton>
+          </div>
+        </div>
+      </UCard>
+    </template>
 
     <template v-if="can.manage">
       <h2 class="sec">On This Device</h2>

@@ -16,18 +16,22 @@ export default defineEventHandler(async (event) => {
   if (cents < 50) throw createError({ statusCode: 400, statusMessage: 'Card payments start at $0.50. Please call us.' })
   if (cents > toCents(inv.balance)) throw createError({ statusCode: 409, statusMessage: `Only ${inv.balance.toFixed(2)} is left to pay on this invoice.` })
   const kind = body?.kind === 'deposit' || body?.kind === 'balance' || body?.kind === 'custom' ? body.kind : (cents === toCents(inv.balance) ? 'balance' : 'partial')
-  const org = await getOrg(link.org_id)
   // Company comes from the pay link row on the server, never from the request body.
+  // Resolve the payment route BEFORE any Stripe call: a company that hasn't
+  // connected Stripe is refused here (409) and Stripe is never contacted.
+  // stripeForOrg is the only way this path gets a Stripe client.
+  const { client: s, stripeAccount } = await stripeForOrg(link.org_id)
+  const org = await getOrg(link.org_id)
   const blocked = qaSandboxChargeRefusal(org.qaSandbox, stripeKey())
   if (blocked) throw createError({ statusCode: 403, statusMessage: blocked })
-  const s = stripe()
+  const onAccount = { stripeAccount }
   const db = adminClient()
 
   // One open checkout per invoice: expire the previous one so it can't be paid
   // later on top of this one (e.g. a second tab).
   if (row.checkout_session_id) {
     try {
-      const prev = await s.checkout.sessions.retrieve(row.checkout_session_id)
+      const prev = await s.checkout.sessions.retrieve(row.checkout_session_id, undefined, acct(onAccount))
       if (prev.status === 'complete') {
         // A completed session is fine if it was a deposit/part payment that
         // our webhook already recorded: the balance above is what's left.
@@ -36,7 +40,7 @@ export default defineEventHandler(async (event) => {
         const recorded = paymentsOf(row.data as never).some((p) => p.stripe?.sessionId === prev.id)
         if (!recorded) throw createError({ statusCode: 409, statusMessage: 'We’re confirming your last payment. Give it a minute, then reload.' })
       }
-      if (prev.status === 'open') await s.checkout.sessions.expire(prev.id)
+      if (prev.status === 'open') await s.checkout.sessions.expire(prev.id, undefined, acct(onAccount))
     } catch (e) {
       if ((e as { statusCode?: number }).statusCode === 409) throw e
       // Older session Stripe no longer knows about: ignore.
@@ -65,7 +69,7 @@ export default defineEventHandler(async (event) => {
   // Keyed on the session it replaces: tapping Pay twice in a row makes one
   // session, but after that one is expired (or another tab opens a new amount)
   // the next tap makes a fresh session instead of replaying the old one.
-  }, { idempotencyKey: `checkout:${link.invoice_id}:${row.checkout_session_id ?? 'first'}:${cents}` })
+  }, acct(onAccount, { idempotencyKey: `checkout:${link.invoice_id}:${row.checkout_session_id ?? 'first'}:${cents}` }))
 
   await db.from('invoices').update({ checkout_session_id: session.id }).eq('org_id', link.org_id).eq('id', link.invoice_id)
   if (!session.url) throw createError({ statusCode: 502, statusMessage: 'Card payment didn’t start. Please try again.' })
