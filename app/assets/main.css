@@ -24,8 +24,17 @@
 }
 html.update-shown { --topbar-safe: 0px; }
 
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  /* Paint the root too: on iOS the area below a short body (e.g. /more) and
+     the overscroll take the root colour, not the theme-color meta. */
+  background: var(--bg);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
 body {
+  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
   font-family: var(--font-family);
   font-size: var(--text-body);
