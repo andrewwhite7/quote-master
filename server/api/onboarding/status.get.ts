@@ -8,5 +8,5 @@ export default defineEventHandler(async (event) => {
   const db = adminClient()
   const { data: { user }, error } = await db.auth.getUser(token)
   if (error || !user) throw createError({ statusCode: 401, statusMessage: 'Your session expired. Sign in again.' })
-  return { removed: await isRemovedMember(db, user.id) }
+  return { removed: await isRemovedMember(db as unknown as Parameters<typeof isRemovedMember>[0], user.id) }
 })

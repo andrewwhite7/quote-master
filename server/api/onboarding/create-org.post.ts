@@ -15,7 +15,8 @@ export default defineEventHandler(async (event) => {
   if (authErr || !user) throw createError({ statusCode: 401, statusMessage: 'Your session expired. Sign in again.' })
 
   // A removed member (inactive rows only) must be re-added by an admin, not start a new company.
-  if (await isRemovedMember(db, user.id)) throw createError({ statusCode: 403, statusMessage: NOT_ON_TEAM_MESSAGE })
+  // Cast through unknown: structurally matching the typed client against the minimal query shape is TS2589.
+  if (await isRemovedMember(db as unknown as Parameters<typeof isRemovedMember>[0], user.id)) throw createError({ statusCode: 403, statusMessage: NOT_ON_TEAM_MESSAGE })
 
   const body = await readBody<{ name?: string, phone?: string, email?: string, serviceArea?: string, starter?: boolean }>(event)
   const name = cleanCompanyName(body?.name)
