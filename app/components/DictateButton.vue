@@ -1,13 +1,17 @@
 <script setup lang="ts">
 // Voice dictation for the few fields that still need words (field-first:
 // tap, don't type). Speaks into the bound text, adding to what's there.
-// Hidden where the browser has no speech recognition.
+// Hidden where the browser has no speech recognition (never on the native app).
 import { dictateProblem, type MicPermission } from '~/utils/dictate'
 import { createDictation, type RecognitionCtor } from '~/utils/dictateSession'
+import { createNativeRecognition, isNativeDictation, nativeMicPermission } from '~/utils/nativeDictation'
 
 const model = defineModel<string>({ default: '' })
 const w = typeof window === 'undefined' ? undefined : window as unknown as { SpeechRecognition?: RecognitionCtor, webkitSpeechRecognition?: RecognitionCtor }
-const Rec = w?.SpeechRecognition ?? w?.webkitSpeechRecognition
+// Inside the Capacitor shell the Web Speech API is unreliable or missing in
+// WKWebView, so use the native speech plugin there. Browsers keep Web Speech.
+const native = isNativeDictation()
+const Rec = native ? createNativeRecognition() : (w?.SpeechRecognition ?? w?.webkitSpeechRecognition)
 const listening = ref(false)
 const problem = ref('')
 // Set only inside the click handler, before start(). Errors that fire with
@@ -15,6 +19,7 @@ const problem = ref('')
 let requested = false
 
 async function permission(): Promise<MicPermission> {
+  if (native) return nativeMicPermission()
   try {
     const status = await navigator.permissions.query({ name: 'microphone' as PermissionName })
     if (status.state === 'granted' || status.state === 'denied' || status.state === 'prompt') return status.state

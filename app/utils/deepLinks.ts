@@ -6,6 +6,7 @@ export function isCustomerDeepLinkPath(pathname: string): boolean {
     || pathname.startsWith('/pay/')
     || pathname === '/sms-privacy'
     || pathname.startsWith('/sms-privacy/')
+    || pathname === '/privacy'
 }
 
 const APP_HOSTS = new Set([

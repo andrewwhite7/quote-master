@@ -6,6 +6,8 @@
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
         <string>SquatchFlow</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -20,6 +22,14 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>SquatchFlow uses the microphone so you can dictate job notes instead of typing.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>SquatchFlow turns your spoken job notes into text.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>SquatchFlow uses the camera so you can attach photos to jobs and quotes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>SquatchFlow lets you attach existing photos to jobs and quotes.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

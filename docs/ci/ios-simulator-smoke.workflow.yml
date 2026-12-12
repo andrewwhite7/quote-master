@@ -1,0 +1,84 @@
+# TO INSTALL: copy this file to .github/workflows/ios-simulator-smoke.yml.
+# It lives here only because the Claude GitHub App cannot push workflow files.
+
+name: iOS Simulator smoke
+
+# Builds the Capacitor iOS app for an iPhone Simulator on macos-26, launches
+# it, and runs a Maestro smoke flow (.maestro/smoke.yaml) inside the real
+# WKWebView wrapper. Unauthenticated: it checks launch + login screen only.
+# The shell is pointed at https://dev.squatchflow.com. No secrets, no signing.
+#
+# Report-only for now: continue-on-error keeps a failure from blocking merges.
+# Remove it (and make the check required for ios/ changes) once it is stable
+# on dev. Run locally: docs/IOS-QA.md.
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'ios/**'
+      - 'capacitor.config.*'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/ios-sim-smoke.sh'
+      - '.maestro/**'
+      - '.github/workflows/ios-simulator-smoke.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-simulator-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Simulator smoke (report-only)
+    runs-on: macos-26
+    timeout-minutes: 45
+    continue-on-error: true
+    env:
+      CAP_SERVER_URL: https://dev.squatchflow.com
+      MAESTRO_VERSION: 2.0.10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ios/App/DerivedData/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('ios/App/CapApp-SPM/Package.swift', 'package-lock.json') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Build, boot simulator, run smoke flow
+        run: scripts/ios-sim-smoke.sh
+
+      - name: Upload screenshots and Maestro output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-smoke
+          path: ios-smoke-out/
+          if-no-files-found: warn
+          retention-days: 14

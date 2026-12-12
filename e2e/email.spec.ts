@@ -39,6 +39,16 @@ test('Email sends the quote from the server with a button to the customer’s li
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
   await page.locator('.sheet').getByRole('button', { name: /Email/ }).click()
+  // Tapping Email only opens the confirmation. Nothing is sent yet.
+  const confirm = page.getByTestId('confirm-send')
+  await expect(confirm).toBeVisible()
+  await expect(confirm.getByText(cust)).toBeVisible()
+  await page.waitForTimeout(1000)
+  expect(mailTo(cust)).toHaveLength(0)
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  expect(mailTo(cust)).toHaveLength(0)
+  await page.locator('.sheet').getByRole('button', { name: /Email/ }).click()
+  await page.getByTestId('confirm-send-go').click()
   await expect(page.getByText(`Emailed to ${cust}`)).toBeVisible({ timeout: 15_000 })
 
   const [mail, ...more] = mailTo(cust)
@@ -52,6 +62,29 @@ test('Email sends the quote from the server with a button to the customer’s li
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.status).toBe('sent')
   const { data: ev } = await admin.from('quote_events').select('type').eq('quote_id', id).eq('type', 'emailed')
   expect(ev).toHaveLength(1)
+})
+
+test('Email confirmation: replace the recipient and add a second, one email each, bad address rejected', async ({ page }) => {
+  const cust = `cust-${rand()}@example.com`, me = `me-${rand()}@example.com`, extra = `extra-${rand()}@example.com`
+  await newQuote(page)
+  await page.getByPlaceholder('jane@email.com').fill(cust)
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
+  await page.locator('.sheet').getByRole('button', { name: /Email/ }).click()
+  const confirm = page.getByTestId('confirm-send')
+  await confirm.getByRole('button', { name: `Remove ${cust}` }).click()
+  await confirm.getByLabel('Add another email').fill('not-an-email')
+  await confirm.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(confirm.getByRole('alert')).toContainText('not a valid email')
+  await confirm.getByLabel('Add another email').fill(`${me}, ${extra}`)
+  await confirm.getByRole('button', { name: 'Add', exact: true }).click()
+  await confirm.getByTestId('confirm-send-go').click()
+  await expect(page.getByText(`Emailed to ${me}, ${extra}`)).toBeVisible({ timeout: 15_000 })
+  expect(mailTo(cust)).toHaveLength(0)
+  const [a] = mailTo(me), [b] = mailTo(extra)
+  expect(mailTo(me)).toHaveLength(1)
+  expect(mailTo(extra)).toHaveLength(1)
+  expect(a!.text.match(/https?:\/\/\S+\/s\/[A-Za-z0-9_-]+/)?.[0]).toBe(b!.text.match(/https?:\/\/\S+\/s\/[A-Za-z0-9_-]+/)?.[0])
 })
 
 test('link approval: team told on first view and on approval; signed PDF stored and emailed to both', async ({ page, browser, team }, info) => {
