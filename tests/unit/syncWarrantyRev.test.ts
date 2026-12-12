@@ -85,6 +85,7 @@ class FakeServer {
     if (this.refuseAll || (!existing && this.refuseInserts)) {
       return { data: [], error: { code: '42501', message: 'not assigned to this job' } }
     }
+    if (existing?.deleted) return { data: [], error: { code: 'WD410', message: 'warranty was deleted' } }
     if (existing && pRev != null && pRev !== existing.rev) {
       this.skipped++
       return { data: [], error: null }
@@ -729,5 +730,47 @@ describe('warranty revisions in sync', () => {
     expect(server.get('warranties', 'w_job-1')).toBeUndefined()
     expect(notices).toEqual(["Job reassigned. Your offline changes weren't saved."])
     expect(sync.status.state).toBe('idle')
+  })
+
+  it('a tech write the server refuses as deleted (WD410) is dropped as gone, not marked synced (#197)', async () => {
+    const server = new FakeServer()
+    const rec = {
+      id: 'w_job-1', source: 'job', jobId: 'job-1', customer: { name: 'T', phone: '', email: '', address: '1 Main St' },
+      serviceAddress: '1 Main St', startDate: '2026-12-01', components: [], claims: [],
+      createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T15:00:00.000Z',
+    } as unknown as WarrantyRecord
+    server.put('warranties', 'w_job-1', rec, 0)
+    const notices: string[] = []
+    const sticky: { msg: string, sticky?: boolean }[] = []
+    const state = emptyState()
+    const client = server.client()
+    const rawRpc = (client as unknown as { rpc: (n: string, a?: Record<string, unknown>) => unknown }).rpc
+    let deleteBeforeUpload = false
+    ;(client as unknown as { rpc: unknown }).rpc = (name: string, args?: Record<string, unknown>) => {
+      // The office deletes the row after the tech's pull, before the upload.
+      if (deleteBeforeUpload && name === 'tech_upsert_warranty') server.get('warranties', 'w_job-1')!.deleted = true
+      return rawRpc(name, args)
+    }
+    vi.useFakeTimers()
+    try {
+      const sync = new Sync(client, 'org-1', false, state, 'test-meta-wd410', () => {}, () => {}, () => true, (t) => notices.push(t), (msg, s) => sticky.push({ msg, sticky: s }))
+      await sync.run()
+      expect(state.warranties).toHaveLength(1)
+      state.warranties[0]!.claims.push({ id: 'c1', at: '2026-12-05T10:00:00.000Z', byUserId: 'u', byName: 'Tech', note: 'Spring snapped' } as never)
+      deleteBeforeUpload = true
+      sync.changed()
+      await sync.run()
+      expect(state.warranties).toEqual([])
+      // Sticky notice from the sync layer names the customer and the parked claim.
+      const gone = sticky.filter((n) => n.msg.includes('removed in the office'))
+      expect(gone).toHaveLength(1)
+      expect(gone[0]!.sticky).toBe(true)
+      expect(gone[0]!.msg).toContain('for T')
+      expect(gone[0]!.msg).toContain('Spring snapped')
+      expect(sync.status.refused ?? 0).toBe(0)
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
   })
 })
