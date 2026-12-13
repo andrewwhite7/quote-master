@@ -2,7 +2,7 @@
 import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/utils/types'
 import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
-import { cloneOption, customerQuoteTitle, markAddedBy, money, optionTotal, uid } from '~/utils/helpers'
+import { cloneOption, customerQuoteTitle, listedOptions, markAddedBy, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote, toShared } from '~/utils/share'
 import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
@@ -11,6 +11,7 @@ import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 import { textUrl } from '~/utils/phone'
+import { MAX_RECIPIENTS, looksLikeEmail, normalizeRecipients } from '~/utils/recipients'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 definePageMeta({ layout: false })
@@ -163,6 +164,42 @@ const markSent = () => {
 }
 const greeting = () => `Hi${firstName() ? ' ' + firstName() : ''}`
 
+// Nothing sends from the Send sheet directly. Text and Email open this
+// confirmation first; only its Send button fires.
+const confirming = ref<null | 'text' | 'email'>(null)
+const recipients = ref<string[]>([])
+const recipientDraft = ref('')
+const recipientErr = ref('')
+function askConfirm(kind: 'text' | 'email') {
+  recipients.value = kind === 'email' ? normalizeRecipients([q.value!.customer.email]) : []
+  recipientDraft.value = ''
+  recipientErr.value = ''
+  confirming.value = kind
+}
+function addRecipients() {
+  const parts = recipientDraft.value.split(/[\s,;]+/).filter(Boolean)
+  if (!parts.length) return true
+  const bad = parts.find((p) => !looksLikeEmail(p))
+  if (bad) { recipientErr.value = `“${bad.slice(0, 60)}” is not a valid email`; return false }
+  const next = normalizeRecipients([...recipients.value, ...parts])
+  if (next.length > MAX_RECIPIENTS) { recipientErr.value = `Send to at most ${MAX_RECIPIENTS} emails at a time`; return false }
+  recipients.value = next
+  recipientDraft.value = ''
+  recipientErr.value = ''
+  return true
+}
+const removeRecipient = (e: string) => { recipients.value = recipients.value.filter((x) => x !== e) }
+const confirmTitle = computed(() => q.value ? (customerQuoteTitle(q.value.customer.name) || `Quote #${q.value.number}`) : '')
+const confirmOptions = computed(() => (q.value ? listedOptions<QuoteOption>(q.value.options) : []).map((o) => ({ id: o.id, name: o.name, tier: o.tier, total: money(optionTotal(o)) })))
+async function confirmSend() {
+  if (confirming.value === 'text') { confirming.value = null; return textCustomer() }
+  if (!addRecipients()) return
+  if (!recipients.value.length) { recipientErr.value = 'Add an email to send to'; return }
+  const to = recipients.value
+  confirming.value = null
+  await emailCustomer(to)
+}
+
 function textCustomer() {
   const body = `${greeting()}, here's your quote from ${state.settings.businessName}: ${linkUrl.value}`
   markSent()
@@ -173,16 +210,16 @@ function textCustomer() {
 // Sent by the server from quotes@truesafegaragedoors.com (replies come to the
 // business email). No signal: falls back to the phone's mail app.
 const emailing = ref(false)
-async function emailCustomer() {
-  if (linkState.value === 'offline') return mailCustomer()
+async function emailCustomer(to: string[]) {
+  if (linkState.value === 'offline') return mailCustomer(to)
   emailing.value = true
   try {
     await api('/api/quotes/email', 'POST', {
-      orgId: session.member!.orgId, quoteId: q.value!.id, snapshot: toShared(q.value!, state.settings), to: q.value!.customer.email.trim(),
+      orgId: session.member!.orgId, quoteId: q.value!.id, snapshot: toShared(q.value!, state.settings), to,
     })
     markSent()
     sending.value = false
-    say(`Emailed to ${q.value!.customer.email.trim()}`)
+    say(`Emailed to ${to.join(', ')}`)
   } catch (e) {
     linkErr.value = (e as Error).message
     linkState.value = 'error'
@@ -190,11 +227,11 @@ async function emailCustomer() {
     emailing.value = false
   }
 }
-function mailCustomer() {
+function mailCustomer(to: string[]) {
   const body = `${greeting()},\n\nHere's your quote from ${state.settings.businessName}. Tap the link to see your options and approve:\n\n${linkUrl.value}\n\nThanks,\n${state.settings.preparedBy || state.settings.businessName}\n${state.settings.phone}`
   markSent()
   sending.value = false
-  location.href = `mailto:${q.value!.customer.email}?subject=${encodeURIComponent(`Your quote #${q.value!.number} from ${state.settings.businessName}`)}&body=${encodeURIComponent(body)}`
+  location.href = `mailto:${to.join(',')}?subject=${encodeURIComponent(`Your quote #${q.value!.number} from ${state.settings.businessName}`)}&body=${encodeURIComponent(body)}`
 }
 async function copyLink() {
   try { await navigator.clipboard.writeText(linkUrl.value); say('Link copied') } catch { say('Couldn’t copy. Press and hold the link instead.') }
@@ -591,12 +628,12 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         </div>
         <p class="muted" style="font-size:14px;margin:0 0 10px">{{ expired ? 'This quote has expired. The customer can’t approve it.' : `Customer can approve until ${validUntil}.` }}</p>
         <div class="list" :class="{ waiting: !linkUrl }">
-          <button class="list-row" :disabled="!q.customer.phone || !linkUrl" @click="textCustomer">
+          <button class="list-row" :disabled="!q.customer.phone || !linkUrl" @click="askConfirm('text')">
             <span class="ico"><UIcon name="i-lucide-message-square" class="size-5" /></span>
             <span class="grow"><strong>Text message</strong><div class="sub">{{ q.customer.phone || 'Add a mobile number first' }}</div></span>
             <UIcon name="i-lucide-chevron-right" class="chev size-5" />
           </button>
-          <button class="list-row" :disabled="!q.customer.email || !linkUrl || emailing" @click="emailCustomer">
+          <button class="list-row" :disabled="!q.customer.email || !linkUrl || emailing" @click="askConfirm('email')">
             <span class="ico"><UIcon name="i-lucide-mail" class="size-5" /></span>
             <span class="grow"><strong>{{ emailing ? 'Sending…' : 'Email' }}</strong><div class="sub">{{ q.customer.email || 'Add an email first' }}</div></span>
             <UIcon name="i-lucide-chevron-right" class="chev size-5" />
@@ -607,6 +644,32 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
             <UIcon name="i-lucide-chevron-right" class="chev size-5" />
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- Confirm before anything is sent -->
+    <div v-if="confirming" class="sheet-backdrop" @click.self="confirming = null">
+      <div class="sheet" role="alertdialog" aria-labelledby="confirm-send-h" data-testid="confirm-send">
+        <div class="grab" />
+        <div class="sheet-head"><h2 id="confirm-send-h">{{ confirming === 'email' ? 'Email this quote?' : 'Text this quote?' }}</h2></div>
+        <p style="margin:0 0 4px"><strong>{{ confirmTitle }}</strong> <span class="muted">#{{ q.number }}</span></p>
+        <ul class="confirm-opts">
+          <li v-for="o in confirmOptions" :key="o.id"><span>{{ o.tier ? `${o.tier} · ` : '' }}{{ o.name }}</span><strong>{{ o.total }}</strong></li>
+        </ul>
+        <template v-if="confirming === 'email'">
+          <p class="muted" style="font-size:14px;margin:8px 0 6px">Sends to</p>
+          <div class="chips" data-testid="recipient-chips">
+            <span v-for="e in recipients" :key="e" class="chip-r">{{ e }}<button type="button" :aria-label="`Remove ${e}`" @click="removeRecipient(e)"><UIcon name="i-lucide-x" class="size-4" /></button></span>
+          </div>
+          <div class="add-row">
+            <input v-model="recipientDraft" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="Add another email" aria-label="Add another email" @keydown.enter.prevent="addRecipients" @input="recipientErr = ''">
+            <button type="button" class="btn" style="min-height:44px;min-width:44px" @click="addRecipients">Add</button>
+          </div>
+          <p v-if="recipientErr" class="muted" style="color:var(--red,#b42318);font-size:14px;margin:6px 0 0" role="alert">{{ recipientErr }}</p>
+        </template>
+        <p v-else class="muted" style="font-size:14px;margin:8px 0 0">To {{ q.customer.phone }}</p>
+        <button class="btn block primary" style="min-height:54px;margin-top:14px" data-testid="confirm-send-go" @click="confirmSend">Send</button>
+        <button class="btn block" style="min-height:48px;margin-top:8px" @click="confirming = null">Cancel</button>
       </div>
     </div>
 
@@ -693,6 +756,13 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .suggest-row { display: grid; width: 100%; text-align: left; gap: 1px; padding: 10px 12px; min-height: 48px; background: none; border: 0; border-top: 1px solid var(--line-2); font-size: var(--text-body); }
 .suggest-row:active { background: var(--blue-soft); }
 .suggest-row .muted { font-size: var(--qm-text-sm); }
+.confirm-opts { list-style: none; margin: 6px 0 0; padding: 0; }
+.confirm-opts li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-2); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.chip-r { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; min-height: 44px; border-radius: 999px; background: var(--blue-soft); color: var(--blue); font-weight: 600; overflow-wrap: anywhere; }
+.chip-r button { min-width: 44px; min-height: 44px; display: grid; place-items: center; background: none; border: 0; color: inherit; }
+.add-row { display: flex; gap: 8px; }
+.add-row .input { flex: 1; min-width: 0; }
 .autosave { font-size: var(--qm-text-sm); margin: 6px 4px 0; }
 .section-title { text-transform: none; letter-spacing: 0; font-size: var(--qm-text-lg); font-weight: 600; color: var(--ink); }
 .title-hint { font-size: var(--qm-text-sm); font-weight: 500; color: var(--ink-3); }

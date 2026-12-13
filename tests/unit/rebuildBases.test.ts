@@ -136,7 +136,7 @@ describe('refused warranty the office removed', () => {
       synced: { ...emptySynced, warranties: { w1: 'old' } },
     }))
     const notices: string[] = []
-    const sync = new Sync({} as SupabaseClient, 'org', false, state, KEY, () => {}, () => {}, () => true, (t) => notices.push(t))
+    const sync = new Sync({} as SupabaseClient, 'org', false, state, KEY, () => {}, () => {}, () => true, () => {}, (t, s) => notices.push(s ? t : 'NOT STICKY: ' + t))
     const inner = sync as unknown as { holdRefusedWarranty: (id: string) => Promise<void>, pullOneWarranty: (id: string) => Promise<unknown>, bases: Map<string, string>, meta: { synced: { warranties: Record<string, string> } } }
     inner.bases.set('warranties:w1', '{}')
     vi.spyOn(inner, 'pullOneWarranty').mockResolvedValue('gone')

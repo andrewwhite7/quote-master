@@ -59,14 +59,15 @@
 .tabular-nums, [data-money] { font-variant-numeric: tabular-nums; }
 
 /* Status colors: Nuxt UI uses shade 500 for status text and icons in light
-   mode, which is too faint on white for amber and green. Light mode uses 700,
+   mode, which is too faint on white for amber and green. Light mode uses 800
+   (700 fell under 4.5:1 for amber and green on a tint over the gray page, issue #149),
    dark mode uses 300 (icon + word, no tint). tests/unit/brand.test.ts checks both.
    (html:root / html .dark outrank Nuxt UI's generated :root / .dark rules.) */
 html:root, html .light {
-  --ui-success: var(--ui-color-success-700);
-  --ui-info: var(--ui-color-info-700);
-  --ui-warning: var(--ui-color-warning-700);
-  --ui-error: var(--ui-color-error-700);
+  --ui-success: var(--ui-color-success-800);
+  --ui-info: var(--ui-color-info-800);
+  --ui-warning: var(--ui-color-warning-800);
+  --ui-error: var(--ui-color-error-800);
 }
 html.dark, html .dark {
   --ui-success: var(--ui-color-success-300);

@@ -107,8 +107,9 @@ export interface PresentedOption {
 }
 
 /**
- * Options in presentation order: the recommended one first, then the rest in
- * the company's present order. Options without an id are skipped.
+ * Options in presentation order: by total, highest first (the default
+ * "high-low" setting), regardless of badge. The badged option keeps its price
+ * position. Options without an id are skipped.
  */
 export function presentOptions(options: unknown, order: unknown): PresentedOption[] {
   const indexed = asOptions(options).map((o, index) => ({ o, index }))
@@ -116,12 +117,9 @@ export function presentOptions(options: unknown, order: unknown): PresentedOptio
   if (dir) {
     indexed.sort((a, b) => dir * (recordedOptionTotal(a.o) - recordedOptionTotal(b.o)) || a.index - b.index)
   }
-  const rec = indexed.findIndex(({ o }) => typeof o.badge === 'string' && o.badge.trim().length > 0)
-  if (rec > 0) {
-    const [row] = indexed.splice(rec, 1)
-    indexed.unshift(row!)
-  }
-  const recommendedId = rec >= 0 && typeof indexed[0]?.o.id === 'string' ? indexed[0].o.id : undefined
+  // The badge marks an option. It never moves it: order is price only.
+  const rec = indexed.find(({ o }) => typeof o.badge === 'string' && o.badge.trim().length > 0)
+  const recommendedId = typeof rec?.o.id === 'string' ? rec.o.id : undefined
   const out: PresentedOption[] = []
   for (const { o } of indexed) {
     if (typeof o.id !== 'string' || !o.id) continue

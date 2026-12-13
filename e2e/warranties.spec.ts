@@ -68,7 +68,7 @@ test('completing a job generates the record: lifetime springs, found by phone an
   // The customer page carries the same record in its Warranties section.
   const customerId = row.data.customerId as string
   await page.goto(`/customers/${customerId}`)
-  await expect(page.getByText('Warranties')).toBeVisible()
+  await expect(page.locator('.section-title', { hasText: 'Warranties' })).toBeVisible()
   await expect(page.getByText('Springs · Lifetime')).toBeVisible()
 })
 

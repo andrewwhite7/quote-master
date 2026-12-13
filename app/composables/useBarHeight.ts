@@ -14,7 +14,8 @@ export function useBarHeight(el: Ref<HTMLElement | null | undefined>, name: stri
     ro?.disconnect()
     if (!node) return set(0)
     ro = new ResizeObserver(() => set(node.offsetHeight))
-    ro.observe(node)
+    // border-box: safe-area inset changes are padding-only and don't resize the content box (issue #43).
+    ro.observe(node, { box: 'border-box' })
     set(node.offsetHeight)
   }, { immediate: true, flush: 'post' })
   onBeforeUnmount(() => {

@@ -7,7 +7,7 @@ import { dayLabel, invoiceLabel, jobTotal } from '~/utils/jobs'
 import { INVOICE_STATUS, jobStatus, QUOTE_STATUS } from '~/utils/status'
 import { balanceOf } from '~/utils/payments'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, saveEquipment, deleteEquipment } = useStore()

@@ -1,17 +1,19 @@
 import process from 'node:process'
 import type Stripe from 'stripe'
+import { verifyStripeWebhookEvent } from '../../utils/billingSignature'
 
 const amountNum = (ps: { amount?: number }[] | undefined) => (ps ?? []).reduce((t, p) => t + (Number(p.amount) || 0), 0)
 
-// Stripe → us. The ONLY place an invoice becomes paid by card.
+// Stripe → us. The only place an invoice becomes paid by card, and the only
+// place a company subscription changes status.
 //
-// Acts on checkout.session.completed (with payment_status "paid") and nothing
-// else. The customer's return to the pay page proves nothing (they can close
-// the tab, or open the success URL by hand); this does.
+// Invoice payments act on checkout.session.completed (mode "payment", with
+// payment_status "paid"). The customer's return to the pay page proves
+// nothing. Company subscriptions act on checkout.session.completed (mode
+// "subscription"), customer.subscription.created/updated/deleted, and
+// invoice.payment_failed for a subscription invoice.
 //
-// Safe to receive twice: record_stripe_payment() remembers every event id and
-// never records a second payment for the same invoice. If the invoice was
-// already paid another way, the card payment is flagged on the invoice.
+// Safe to receive twice: both paths remember the event id and skip a replay.
 export default defineEventHandler(async (event) => {
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim()
   if (!secret || !stripeEnabled()) throw createError({ statusCode: 503, statusMessage: 'Stripe is not set up' })
@@ -21,11 +23,14 @@ export default defineEventHandler(async (event) => {
 
   let evt: Stripe.Event
   try {
-    evt = stripe().webhooks.constructEvent(raw, signature, secret)
+    evt = verifyStripeWebhookEvent(raw, signature, secret, stripeKey())
   } catch {
     // Not from Stripe (or a different endpoint's secret).
     throw createError({ statusCode: 400, statusMessage: 'Bad signature' })
   }
+
+  const billing = await dispatchCompanyBillingEvent(evt)
+  if (billing) return billing
 
   if (evt.type !== 'checkout.session.completed') return { received: true, ignored: evt.type }
 
