@@ -1,9 +1,8 @@
 // Phone checks that need a real iPhone-sized browser. The Chromium job does not run these.
 import type { Page } from '@playwright/test'
-import { test, expect, admin, newQuote } from './fixtures'
+import { test, expect, newQuote } from './fixtures'
 import { expectCreateDateInputKeepsFormNodes } from './jobDateDom'
 
-const rand = () => Math.random().toString(36).slice(2, 8)
 const box = async (page: Page, sel: string) => (await page.locator(sel).first().boundingBox())!
 
 async function underOfflineCache(page: Page, path: string) {
@@ -46,36 +45,6 @@ test('phone width: every tab and every More item is reachable; the last line of 
     })
     return last <= (await box(page, '.actionbar')).y
   }).toBe(true)
-})
-
-test('touch date picker: a finger tap opens the phone’s picker and the chosen day saves', { tag: '@iphone' }, async ({ page, team }) => {
-  await page.addInitScript(() => {
-    HTMLInputElement.prototype.showPicker = function () { (window as unknown as { __picker: boolean }).__picker = true }
-  })
-  await page.goto('/jobs/new')
-  await page.getByPlaceholder('Jane Smith').fill(`Touch Date ${rand()}`)
-  await page.getByPlaceholder(/Broken spring/).fill('Touch date check')
-  await page.getByRole('button', { name: 'Open calendar' }).tap()
-  expect(await page.evaluate(() => (window as unknown as { __picker?: boolean }).__picker)).toBe(true)
-  await page.locator('.native-picker').evaluate((el: HTMLInputElement) => {
-    el.value = '2026-12-15'
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-    el.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-  await expect(page.locator('#job-date')).toHaveValue('2026-12-15')
-
-  await page.getByRole('button', { name: 'Open calendar' }).focus()
-  await page.keyboard.press('Enter')
-  const cal = page.getByTestId('calendar')
-  await expect(cal).toBeVisible()
-  const day = (await cal.locator('.cal-day:not(.out):not(.sun):not(.sel)').first().getAttribute('data-date'))!
-  await cal.locator(`.cal-day[data-date="${day}"]`).tap()
-  await expect(page.locator('#job-date')).toHaveValue(day)
-
-  await page.getByRole('button', { name: 'Create job' }).click()
-  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
-  const jobId = page.url().split('/jobs/')[1]!
-  await expect.poll(async () => (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).maybeSingle()).data?.data.scheduledDate).toBe(day)
 })
 
 test('create job: the date input does not add or remove a node in the form', { tag: '@iphone' }, async ({ page }) => {

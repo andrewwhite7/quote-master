@@ -159,7 +159,7 @@ body {
 .chev { color: var(--ink-3); font-size: var(--qm-text-xl); line-height: 1; }
 
 .field { display: block; }
-.field > span { display: block; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); margin: 0 0 6px 2px; }
+.field > span, .field > label { display: block; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); margin: 0 0 6px 2px; }
 .input {
   width: 100%; min-height: 48px; padding: 10px 12px; border-radius: var(--qm-radius-md);
   border: 1px solid var(--line); background: var(--color-surface); font-size: var(--text-body); /* 16px stops iOS zoom-on-focus */
