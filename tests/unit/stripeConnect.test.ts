@@ -121,7 +121,7 @@ const session = (over: Partial<Stripe.Checkout.Session> = {}) => ({
   id: 'cs_test_1', payment_status: 'paid', currency: 'usd', amount_total: 5000, payment_intent: 'pi_1',
   metadata: { orgId: ORG, invoiceId: 'inv1', amount: '5000' }, ...over,
 }) as Stripe.Checkout.Session
-const evt = (type: string, object: unknown, account?: string, id = 'evt_1') => ({ id, type, account, created: 1_800_000_000, data: { object } }) as unknown as Stripe.Event
+const evt = (type: string, object: unknown, account?: string, id = 'evt_1', livemode = false) => ({ id, type, account, livemode, created: 1_800_000_000, data: { object } }) as unknown as Stripe.Event
 
 describe('connect webhook', () => {
   let notify: Deps['notify']
@@ -149,6 +149,27 @@ describe('connect webhook', () => {
     expect((await handleConnectEvent(evt('checkout.session.completed', session({ amount_total: 4000 }), ACCT), { db, notify })).ignored).toBe('amount mismatch')
     expect((await handleConnectEvent(evt('checkout.session.completed', session({ currency: 'eur' }), ACCT), { db, notify })).ignored).toBe('amount mismatch')
     expect(rpc).not.toHaveBeenCalled()
+  })
+  it('ignores events whose livemode differs from the key mode', async () => {
+    const orgs = { [ORG]: { id: ORG, ...ready() } }
+    const { db, rpc, updates } = fakeDb(orgs)
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_unit_test')
+    expect((await handleConnectEvent(evt('checkout.session.completed', session(), ACCT, 'evt_live', true), { db, notify })).ignored).toBe('mode mismatch')
+    expect((await handleConnectEvent(evt('account.updated', { id: ACCT, charges_enabled: false }, ACCT, 'evt_live2', true), { db, notify })).ignored).toBe('mode mismatch')
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_unit_test')
+    expect((await handleConnectEvent(evt('checkout.session.completed', session(), ACCT, 'evt_test'), { db, notify })).ignored).toBe('mode mismatch')
+    expect((await handleConnectEvent(evt('account.application.deauthorized', { id: 'ca_1' }, ACCT, 'evt_test2'), { db, notify })).ignored).toBe('mode mismatch')
+    vi.unstubAllEnvs()
+    expect(rpc).not.toHaveBeenCalled()
+    expect(updates).toHaveLength(0)
+    expect(orgs[ORG]).toMatchObject({ stripe_charges_enabled: true })
+  })
+  it('platform events must also match usd and the checkout amount', async () => {
+    const { db, rpc } = fakeDb({ [ORG]: { id: ORG, ...ready(), stripe_account_id: null, stripe_use_platform_account: true } })
+    expect((await handleCheckoutCompleted(evt('checkout.session.completed', session({ amount_total: 4000 })), 'platform', { db, notify })).ignored).toBe('amount mismatch')
+    expect((await handleCheckoutCompleted(evt('checkout.session.completed', session({ currency: 'eur' })), 'platform', { db, notify })).ignored).toBe('amount mismatch')
+    expect(rpc).not.toHaveBeenCalled()
+    expect((await handleCheckoutCompleted(evt('checkout.session.completed', session()), 'platform', { db, notify })).outcome).toBe('paid')
   })
   it('ignores unpaid sessions', async () => {
     const { db, rpc } = fakeDb({ [ORG]: { id: ORG, ...ready() } })

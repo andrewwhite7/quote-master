@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { stripeReturnPath } from '../../../../app/utils/stripeConnectStatus'
 
 // Optional body.entry: where the user started (/settings, /, /onboarding?step=4).
@@ -28,7 +29,9 @@ export default defineEventHandler(async (event) => {
       type: 'standard',
       country: 'US',
       metadata: { orgId },
-    }, { idempotencyKey: `connect-account:${orgId}` })
+    // Per attempt: a fixed key would replay the dead account for 24h after a deauthorization.
+    // The atomic save below still guarantees only one account is kept per company.
+    }, { idempotencyKey: `connect-account:${orgId}:${randomUUID()}` })
     // Atomic: only the first save wins, so two clicks can never leave two accounts.
     const { data: saved } = await db.from('organizations')
       .update({ stripe_account_id: created.id, stripe_livemode: liveKey, stripe_connected_at: new Date().toISOString() })

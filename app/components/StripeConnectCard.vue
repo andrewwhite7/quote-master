@@ -19,14 +19,18 @@ const status = ref<StripeStatus | null>(null)
 const loading = ref(false)
 const error = ref('')
 const busy = ref(false)
+const offline = ref(false)
 
 async function load(): Promise<StripeStatus | null> {
   loading.value = true
   error.value = ''
+  offline.value = false
   try {
     status.value = await api<StripeStatus>(`/api/stripe/connect/status?orgId=${encodeURIComponent(orgId)}`, 'GET')
   } catch (err) {
-    error.value = (err as Error).message
+    // Offline is not a fault: a muted note below, not the red error.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) offline.value = true
+    else error.value = (err as Error).message
   } finally {
     loading.value = false
   }
@@ -55,7 +59,7 @@ const display = computed(() => stripeDisplay(status.value))
 
 <template>
   <div v-if="enabled">
-    <h2 class="sec">Online Payments (Stripe) · The Whole Team Sees It</h2>
+    <h2 class="sec">Online Payments (Stripe) · Owners and Admins Only</h2>
     <UCard data-testid="stripe-card">
       <div class="grid min-h-40 content-start gap-3">
         <div v-if="loading && !status" class="grid gap-3" role="status" aria-label="Loading Stripe status" data-testid="stripe-loading">
@@ -79,6 +83,7 @@ const display = computed(() => stripeDisplay(status.value))
             <UButton v-else size="xl" color="primary" class="min-h-11 justify-center sm:w-fit" :loading="busy" data-testid="stripe-button" @click="connect">{{ display.button }}</UButton>
           </template>
         </template>
+        <p v-if="offline" class="text-sm text-muted" data-testid="stripe-offline">Stripe status will show when you’re back online.</p>
         <div v-if="error" class="grid gap-2" role="alert" data-testid="stripe-error">
           <p class="text-sm font-semibold text-error">{{ error }}</p>
           <UButton size="xl" color="neutral" variant="outline" class="min-h-11 justify-center sm:w-fit" @click="load">Try again</UButton>

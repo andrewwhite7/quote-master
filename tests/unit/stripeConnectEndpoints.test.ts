@@ -97,7 +97,7 @@ describe('POST /api/stripe/connect/onboard', () => {
     const b = await h({ body: { orgId: ORG } })
     expect(accountsCreate).toHaveBeenCalledTimes(1)
     expect(accountsCreate.mock.calls[0]![0]).toMatchObject({ type: 'standard', country: 'US', metadata: { orgId: ORG } })
-    expect(accountsCreate.mock.calls[0]![1]).toEqual({ idempotencyKey: `connect-account:${ORG}` })
+    expect(accountsCreate.mock.calls[0]![1].idempotencyKey).toMatch(new RegExp(`^connect-account:${ORG}:[0-9a-f-]{36}$`))
     expect(linksCreate.mock.calls[0]![0]).toMatchObject({
       account: 'acct_new', type: 'account_onboarding',
       return_url: 'https://dev.example.test/settings?stripe=return', refresh_url: 'https://dev.example.test/settings?stripe=refresh',

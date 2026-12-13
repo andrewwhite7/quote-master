@@ -30,20 +30,28 @@ export default defineEventHandler(async (event) => {
   // One open checkout per invoice: expire the previous one so it can't be paid
   // later on top of this one (e.g. a second tab).
   if (row.checkout_session_id) {
-    try {
-      const prev = await s.checkout.sessions.retrieve(row.checkout_session_id, undefined, acct(onAccount))
-      if (prev.status === 'complete') {
-        // A completed session is fine if it was a deposit/part payment that
-        // our webhook already recorded: the balance above is what's left.
-        // If it isn't recorded yet, don't start another checkout on top of a
-        // payment that's still on its way in.
-        const recorded = paymentsOf(row.data as never).some((p) => p.stripe?.sessionId === prev.id)
-        if (!recorded) throw createError({ statusCode: 409, statusMessage: 'We’re confirming your last payment. Give it a minute, then reload.' })
+    // The previous session lives on the connected account, or, for a legacy
+    // company that has since connected its own account, on the platform account.
+    // Check the connected account first, then the platform (same client, no
+    // stripeAccount), so an old platform session can't be paid on top of this one.
+    const places = stripeAccount ? [onAccount, {}] : [onAccount]
+    for (const where of places) {
+      try {
+        const prev = await s.checkout.sessions.retrieve(row.checkout_session_id, undefined, acct(where))
+        if (prev.status === 'complete') {
+          // A completed session is fine if it was a deposit/part payment that
+          // our webhook already recorded: the balance above is what's left.
+          // If it isn't recorded yet, don't start another checkout on top of a
+          // payment that's still on its way in.
+          const recorded = paymentsOf(row.data as never).some((p) => p.stripe?.sessionId === prev.id)
+          if (!recorded) throw createError({ statusCode: 409, statusMessage: 'We’re confirming your last payment. Give it a minute, then reload.' })
+        }
+        if (prev.status === 'open') await s.checkout.sessions.expire(prev.id, undefined, acct(where))
+        break
+      } catch (e) {
+        if ((e as { statusCode?: number }).statusCode === 409) throw e
+        // Not on this account, or a session Stripe no longer knows about: try the next place.
       }
-      if (prev.status === 'open') await s.checkout.sessions.expire(prev.id, undefined, acct(onAccount))
-    } catch (e) {
-      if ((e as { statusCode?: number }).statusCode === 409) throw e
-      // Older session Stripe no longer knows about: ignore.
     }
   }
 

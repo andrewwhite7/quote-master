@@ -2,6 +2,7 @@ import type Stripe from 'stripe'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
 import { accountColumns, clearedColumns } from './stripeConnect'
+import { keyLivemode } from './stripe'
 
 // Shared processing for the two Stripe webhook endpoints:
 //   POST /api/stripe/webhook          platform-account events (legacy True Safe, #239 subscriptions)
@@ -54,10 +55,11 @@ export async function handleCheckoutCompleted(evt: Stripe.Event, source: Source,
       console.warn('[stripe] connect payment account mismatch; ignored', session.id, orgId, evt.account ?? 'no-account')
       return { received: true, ignored: 'account mismatch' }
     }
-    if (String(session.currency).toLowerCase() !== 'usd' || String(session.amount_total) !== String(session.metadata?.amount)) {
-      console.warn('[stripe] connect payment amount/currency mismatch; ignored', session.id)
-      return { received: true, ignored: 'amount mismatch' }
-    }
+  }
+  // Both routes: usd, and exactly the amount checkout asked for.
+  if (String(session.currency).toLowerCase() !== 'usd' || String(session.amount_total) !== String(session.metadata?.amount)) {
+    console.warn('[stripe] payment amount/currency mismatch; ignored', session.id)
+    return { received: true, ignored: 'amount mismatch' }
   }
 
   const pi = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id ?? null
@@ -83,6 +85,9 @@ export async function handleCheckoutCompleted(evt: Stripe.Event, source: Source,
 
 /** Events that only the Connect endpoint handles. */
 export async function handleConnectEvent(evt: Stripe.Event, deps: Deps): Promise<Result> {
+  // Connect endpoints receive live and test events. Only the mode of our own key counts,
+  // so a test-mode event can never record a payment or overwrite live account flags.
+  if (evt.livemode !== keyLivemode()) return { received: true, ignored: 'mode mismatch' }
   if (evt.type === 'checkout.session.completed') return handleCheckoutCompleted(evt, 'connect', deps)
   if (evt.type !== 'account.updated' && evt.type !== 'account.application.deauthorized') return { received: true, ignored: evt.type }
 

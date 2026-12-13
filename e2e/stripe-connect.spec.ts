@@ -29,7 +29,7 @@ async function connect(page: Page) {
 test('Settings card: Not connected → Connect leads to Stripe → Setup incomplete → Connected and ready', async ({ page, team }) => {
   await page.goto('/settings')
   const card = page.getByTestId('stripe-card')
-  await expect(page.getByRole('heading', { name: 'Online Payments (Stripe) · The Whole Team Sees It' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Online Payments (Stripe) · Owners and Admins Only' })).toBeVisible()
   await expect(card.getByTestId('stripe-badge')).toHaveText('Not connected')
   await expect(card.getByTestId('stripe-badge').locator('.i-lucide-circle-dashed')).toHaveCount(1)
   await expect(card.getByTestId('stripe-expectation')).toHaveText('Takes about 5 minutes. Have your bank and business details ready. You’ll go to Stripe to finish setup.')
