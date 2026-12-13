@@ -14,6 +14,8 @@ export default defineNuxtConfig({
       title: 'SquatchFlow',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+        // Light-mode shell default. themeColor.client.ts updates this same
+        // tag (no custom key) when the resolved color mode changes.
         { name: 'theme-color', content: '#1B3A5C' },
         { name: 'robots', content: 'noindex, nofollow' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
@@ -36,7 +38,8 @@ export default defineNuxtConfig({
     },
   },
 
-  runtimeConfig: { public: { appVersion: appVersion() } },
+  // stripeConnect: Stripe Connect UI flag (NUXT_PUBLIC_STRIPE_CONNECT), default off. Shared with #305.
+  runtimeConfig: { public: { appVersion: appVersion(), stripeConnect: false } },
   // ui.css (Tailwind + Nuxt UI) first. The old tokens/main.css follow: their
   // class rules stay unlayered so old screens look as before, and their
   // element defaults sit in the base layer so Nuxt UI components aren't affected.

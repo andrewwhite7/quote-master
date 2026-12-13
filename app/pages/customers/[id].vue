@@ -10,7 +10,7 @@ import { hasOpenClaim } from '~/utils/warranty'
 import type { Quote } from '~/utils/types'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: 'default', compactTabs: false })
 
 const route = useRoute()
 const router = useRouter()
@@ -99,7 +99,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
     <header class="topbar">
       <div class="side"><UButton to="/customers" variant="ghost" size="lg" class="back-btn" aria-label="‹ Customers">‹ Customers</UButton></div>
       <h1>{{ c.name || 'New customer' }}</h1>
-      <div class="side end"><UButton size="lg" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : 'Save' }}</UButton></div>
+      <div class="side end"><UButton size="lg" class="min-h-[44px] min-w-[44px] justify-center" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : 'Save' }}</UButton></div>
     </header>
 
     <div class="page">
@@ -159,7 +159,7 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
       <div class="section-title">
         Quotes <span class="count">{{ quotes.length }}</span>
         <span class="spacer" />
-        <span v-if="won && can.revenue" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(won) }} approved</span>
+        <span v-if="won && can.revenue" class="won-total tabular">{{ money(won) }} approved</span>
       </div>
       <div class="list">
         <NuxtLink v-for="q in quotes" :key="q.id" :to="`/q/${q.id}`" class="list-row">
@@ -243,6 +243,8 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
 .section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .back-btn { padding-left: 4px; }
+/* Body size, not the 22px section-title size it sits inside (issue #83). */
+.won-total { font-size: var(--text-body); font-weight: 600; line-height: 1.4; color: var(--green); }
 .topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
 .add-link { min-height: 44px; }
 .page { padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px)); }

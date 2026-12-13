@@ -15,7 +15,7 @@ import { dayKey, dayLabel } from '~/utils/jobs'
 import { pickDetails } from '~/utils/customers'
 import { uid } from '~/utils/helpers'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty, blankJob, addJob } = useStore()
@@ -422,8 +422,4 @@ if (isNew) {
 .void-title { font-size: var(--qm-text-xl); margin: 4px 0 8px; }
 .create-record { margin-top: 22px; }
 .money-hint { font-size: var(--qm-text-sm); margin-top: 14px; }
-/* layout:false sets --tabbar-h to 0, which drops the .page fallback.
-   Keep the same clearance the tab bar uses: measured height, or the
-   tab-bar estimate, plus the standard gap. */
-.page { padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8)); }
 </style>

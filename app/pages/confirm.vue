@@ -10,6 +10,7 @@ const handledTokens = new Set<string>()
 <script setup lang="ts">
 // Google sign-in lands here. The Supabase client finishes the sign-in from the
 // URL on load; we wait for the session, check team membership, and continue.
+import { afterSignInRoute } from '~/utils/onboardingRoute'
 import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 
 definePageMeta({ layout: false, colorMode: 'light' })
@@ -69,18 +70,20 @@ onMounted(async () => {
     // The new session is in place (or the lookup failed). Either way a store may start.
     endSignIn()
   }
-  if (!m) {
+  // No team yet: the self-serve setup wizard (never a dead end).
+  if (!m && session.error) {
+    const msg = session.error
     await signOut()
-    return fail(session.error || 'This Google account is not on a team. Ask your admin to add your email, or sign in with an email code.')
+    return fail(msg)
   }
+  if (!m) return void router.replace('/onboarding')
   await initStore(m)
-  const next = String(route.query.next ?? '/')
-  router.replace(next.startsWith('/') && !next.startsWith('//') ? next : '/')
+  router.replace(afterSignInRoute(m, route.query.next))
 })
 
 function fail(msg: string) {
   const friendly = /signups not allowed|not allowed for this instance/i.test(msg)
-    ? 'This Google account is not on a team. Ask your admin to add your email, then try again.'
+    ? 'Sign-ups are not open yet. Ask your admin to add your email, then try again.'
     : msg
   router.replace({ path: '/login', query: { error: friendly } })
 }

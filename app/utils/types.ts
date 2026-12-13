@@ -94,6 +94,8 @@ export interface CatalogItem {
   warrantyMonths?: number | null
   /** If present, you pick one when adding the item; its price replaces the base price. */
   variants?: Variant[]
+  /** Came from the generic starter pricebook and has not been priced yet (utils/starter.ts). */
+  starter?: boolean
 }
 
 export interface AddOn {
@@ -231,6 +233,18 @@ export interface Settings {
    * Settings; the transfer action only appears when it's on.
    */
   warrantyTransferable?: boolean
+  /** Set when the company was created through self-serve onboarding (never for True Safe / legacy orgs). */
+  onboardedAt?: string
+  /** Setup wizard progress, saved so a refresh or second device resumes. */
+  onboarding?: { step: number, finished?: boolean }
+  /** The Today "Getting started" card was dismissed (shared by the team). */
+  checklistDismissed?: boolean
+  /** Short service-area text (city) shown on setup; informational. */
+  serviceArea?: string
+  /** Sales tax % entered in setup (informational; also written into the terms text). */
+  salesTaxPercent?: number
+  /** Warranty wording entered in setup (also written into the terms text). */
+  warrantyText?: string
 }
 
 /** What a shared link carries. Costs and internal fields are stripped. */

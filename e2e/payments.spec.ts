@@ -6,6 +6,12 @@ import type { Browser, Page } from '@playwright/test'
 import { test, expect, admin, customerPhone, confirmClosedDay, holds } from './fixtures'
 
 const STRIPE = 'http://localhost:3457'
+
+// These tests cover the legacy path (the platform Stripe account), so the
+// worker's company gets the explicit legacy flag. Only the service role can set it.
+test.beforeEach(async ({ team }) => {
+  await admin.from('organizations').update({ stripe_use_platform_account: true }).eq('id', team.orgId)
+})
 const rand = () => Math.random().toString(36).slice(2, 8)
 const money = (s: string) => Number(s.replace(/[^\d.-]/g, ''))
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
