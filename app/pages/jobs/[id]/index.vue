@@ -164,7 +164,7 @@ async function confirmAgain() {
 
       <!-- When and where -->
       <div class="card info">
-        <button v-if="job.status !== 'cancelled' && job.status !== 'paid'" type="button" class="when when-tap" data-testid="when-card" :aria-label="job.scheduledDate ? 'Reschedule job' : 'Schedule job'" @click="scheduling = true">
+        <button v-if="job.status !== 'cancelled' && job.status !== 'paid'" type="button" class="when when-tap" data-testid="when-card" :aria-label="job.scheduledDate ? 'Reschedule job' : 'Choose a date'" @click="scheduling = true">
           <div v-if="job.scheduledDate" class="when-day">{{ dayLabel(job.scheduledDate) }}</div>
           <div v-else class="when-day none">Not scheduled</div>
           <div v-if="job.arrivalWindow" class="when-win tabular">{{ job.arrivalWindow }}</div>
