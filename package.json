@@ -35,7 +35,6 @@
     "@capacitor/ios": "^9.1.1",
     "@capacitor/status-bar": "^9.0.2",
     "@capgo/capacitor-social-login": "^9.0.2",
-    "@capgo/capacitor-speech-recognition": "^9.0.0",
     "@iconify-json/lucide": "^1.2.163",
     "@nuxt/ui": "^4.13.1",
     "@nuxtjs/supabase": "^2.1.0",
