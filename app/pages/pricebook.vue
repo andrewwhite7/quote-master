@@ -102,7 +102,8 @@ function newTemplate() {
                 </div>
               </span>
               <span style="text-align:right">
-                <div class="tabular" style="font-weight:700;white-space:nowrap">{{ catalogPrice(c) }}</div>
+                <span v-if="c.starter && !(c.price > 0)" class="set-price" data-testid="set-price-badge">Set price</span>
+                <div v-else class="tabular" style="font-weight:700;white-space:nowrap">{{ catalogPrice(c) }}</div>
                 <div v-if="state.settings.showMargins && !c.variants?.length && gm(c) !== null" class="gm">{{ gm(c) }}% GM</div>
               </span>
               <UIcon name="i-lucide-chevron-right" class="chev size-5" />
@@ -142,6 +143,7 @@ function newTemplate() {
 
 <style scoped>
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
+.set-price { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: var(--radius-full); background: var(--color-warning-container); color: var(--color-warning); border: 1px solid var(--color-warning-outline); font-size: var(--qm-text-sm); font-weight: 700; white-space: nowrap; }
 .gm { font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); margin-top: 2px; }
 .tpl-ico { flex: 0 0 40px; height: 40px; border-radius: var(--qm-radius-md); background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; font-weight: 800; }
 .cat-head { margin: var(--space-4) 0 var(--space-2); font-size: inherit; }

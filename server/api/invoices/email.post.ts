@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
   const name = inv.customer.name.trim()
   const paid = inv.status === 'paid'
   const rows = inv.items.map((i) => `<tr><td style="padding:8px 0;border-top:1px solid #eef1f5">${esc(i.name)}${i.qty !== 1 ? ` <span style="color:#8a94a6">× ${esc(i.qty)}</span>` : ''}</td><td style="padding:8px 0;border-top:1px solid #eef1f5;text-align:right">${esc(usd(i.qty * i.price))}</td></tr>`).join('')
-  const canPay = !paid && stripeEnabled() && toCents(inv.balance) >= 50
+  const canPay = !paid && (await orgPaymentRoute(orgId)).kind !== 'none' && toCents(inv.balance) >= 50
   const payNow = inv.deposit && inv.deposit.due > 0 ? Math.min(inv.deposit.due, inv.balance) : inv.balance
   const payLabel = inv.deposit && inv.deposit.due > 0 ? `Pay deposit ${usd(payNow)}` : `Pay ${usd(inv.balance)}`
   const totals = `${inv.paidTotal > 0 ? `Paid so far: ${usd(inv.paidTotal)}\nBalance due: ${usd(inv.balance)}\n` : ''}${inv.deposit ? `Deposit requested: ${usd(inv.deposit.amount)}\n` : ''}`

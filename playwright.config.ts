@@ -30,6 +30,7 @@ if (process.env.CI && !supabaseUrl.includes(DEV_REF)) {
 const PORT = 3456
 const STRIPE_PORT = 3457
 const STRIPE_WEBHOOK_SECRET = 'whsec_e2e_local_only'
+const STRIPE_CONNECT_WEBHOOK_SECRET = 'whsec_e2e_connect_local_only'
 export const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
 // One throwaway QA account per run, so qa-login.spec.ts never reads the shared
 // QA Sandbox rows. Set before workers start so they inherit it (??= keeps the
@@ -97,6 +98,8 @@ export default defineConfig({
         // never to Stripe. The key only has to look like a test key.
         STRIPE_SECRET_KEY: 'sk_test_e2e_local_only',
         STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
+        STRIPE_CONNECT_WEBHOOK_SECRET: STRIPE_CONNECT_WEBHOOK_SECRET,
+        NUXT_PUBLIC_STRIPE_CONNECT: 'true',
         STRIPE_API_BASE: `http://localhost:${STRIPE_PORT}`,
         // QA sign-in route on, with a passphrase that only exists here.
         QA_LOGIN_ENABLED: 'true',
@@ -112,7 +115,7 @@ export default defineConfig({
     {
       command: 'node e2e/fake-stripe.mjs',
       url: `http://localhost:${STRIPE_PORT}/__health`,
-      env: { FAKE_STRIPE_PORT: String(STRIPE_PORT), APP_URL: `http://localhost:${PORT}`, STRIPE_WEBHOOK_SECRET },
+      env: { FAKE_STRIPE_PORT: String(STRIPE_PORT), APP_URL: `http://localhost:${PORT}`, STRIPE_WEBHOOK_SECRET, STRIPE_CONNECT_WEBHOOK_SECRET },
       reuseExistingServer: !process.env.CI,
       timeout: 20_000,
     },
