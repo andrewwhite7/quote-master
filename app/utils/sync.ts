@@ -1273,6 +1273,8 @@ export class Sync {
             // A refused warranty must not stop invoices and photos.
             if (result.error) {
               if (result.error.code === '42501') { refused.add(row.id); await this.holdRefusedWarranty(row.id); continue }
+              // WD410: the office deleted this warranty. No pull needed.
+              if (result.error.code === 'WD410') { refused.add(row.id); this.markWarrantyGone(row.id); continue }
               error = result.error
               break
             }
@@ -1551,6 +1553,13 @@ export class Sync {
     return copy
   }
 
+  /** The server said this warranty is deleted (WD410): same outcome as a one-row pull that finds nothing. */
+  private markWarrantyGone(id: string) {
+    const local = this.s.warranties.find((w) => w.id === id)
+    if (local) this.dropGoneWarranty(id, local)
+    else this.rememberRefused(id, '', true, true)
+  }
+
   /** The office removed this warranty: drop it here and never rebuild it. */
   private dropGoneWarranty(id: string, local: WarrantyRecord) {
     // The office removed this warranty. Drop the refused write and its base so
@@ -1572,8 +1581,12 @@ export class Sync {
     this.forgetRev('warranties', id)
     this.bases.delete(`warranties:${id}`)
     this.rememberRefused(id, jobId, true, true)
-    this.notice('A warranty change was not saved because the warranty was removed in the office.'
-      + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''))
+    // Sticky, raised here (not by the warranty page) so the route change to
+    // "not found" cannot swallow it, and a timed toast cannot expire unseen.
+    const who = local.customer?.name?.trim()
+    this.notify('A warranty change was not saved because the warranty'
+      + (who ? ` for ${who}` : '') + ' was removed in the office.'
+      + (notes.length ? ` Your claim note was saved on this device only: ${notes.join('; ')}` : ''), true)
   }
 
   /**
