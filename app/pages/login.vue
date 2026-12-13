@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // Sign in with an email code (works inside the iPhone home-screen app)
-// Google, or Sign in with Apple. Accounts are invite-only: shouldCreateUser is false, and public
-// sign-ups are off in Supabase.
+// Google, or Sign in with Apple. The email code here never creates an account
+// (shouldCreateUser is false); new companies start at /signup.
 import { Browser } from '@capacitor/browser'
 import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 import { isNativeApp } from '~/utils/nativeApp'
-import { appleFullName, isAppleCancel, makeAppleNonce } from '~/utils/appleSignIn'
+import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
 import { afterSignInRoute } from '~/utils/onboardingRoute'
 
 definePageMeta({ layout: false, colorMode: 'light' })
@@ -221,13 +221,7 @@ async function apple() {
   let raw = ''
   let fullName: string | null = null
   try {
-    const nonce = await makeAppleNonce()
-    raw = nonce.raw
-    const { SocialLogin } = await import('@capgo/capacitor-social-login')
-    await SocialLogin.initialize({ apple: {} })
-    const res = await SocialLogin.login({ provider: 'apple', options: { scopes: ['email', 'name'], nonce: nonce.hashed } })
-    idToken = res.result.idToken ?? ''
-    fullName = appleFullName(res.result.profile)
+    ;({ idToken, raw, fullName } = await requestNativeApple())
   } catch (err) {
     busy.value = false
     if (isAppleCancel(err)) return
@@ -254,7 +248,7 @@ async function apple() {
     resumeAfterFailedSignIn()
     busy.value = false
     appleError.value = /signups not allowed|not allowed for this instance/i.test(failure)
-      ? 'This Apple account is not on a team. Ask your admin to add you, then try again.'
+      ? 'Sign-ups are not open yet. Ask us to add you.'
       : failure
     return
   }

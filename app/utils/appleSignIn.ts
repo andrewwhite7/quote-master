@@ -34,6 +34,20 @@ export function appleFullName(profile: { givenName?: string | null, familyName?:
   return name || null
 }
 
+/**
+ * Native only: show Apple's sheet and return the identity token, the RAW nonce
+ * (for signInWithIdToken) and the name when Apple sent one. The plugin is
+ * imported here so it stays out of the web bundle. Throws on cancel or failure
+ * (use isAppleCancel). Shared by /login and /signup.
+ */
+export async function requestNativeApple(): Promise<{ idToken: string, raw: string, fullName: string | null }> {
+  const nonce = await makeAppleNonce()
+  const { SocialLogin } = await import('@capgo/capacitor-social-login')
+  await SocialLogin.initialize({ apple: {} })
+  const res = await SocialLogin.login({ provider: 'apple', options: { scopes: ['email', 'name'], nonce: nonce.hashed } })
+  return { idToken: res.result.idToken ?? '', raw: nonce.raw, fullName: appleFullName(res.result.profile) }
+}
+
 /** True for Apple's Hide My Email relay addresses (privaterelay.appleid.com). */
 export function isAppleRelayEmail(email: string | null | undefined): boolean {
   return /@privaterelay\.appleid\.com$/i.test((email ?? '').trim())
@@ -43,5 +57,5 @@ export function isAppleRelayEmail(email: string | null | undefined): boolean {
 export function isAppleCancel(e: unknown): boolean {
   const msg = e instanceof Error ? e.message : String((e as { message?: string } | null)?.message ?? e ?? '')
   const code = String((e as { code?: string } | null)?.code ?? '')
-  return /cancel|1001/i.test(msg) || /cancel/i.test(code)
+  return /cancel|\b1001\b/i.test(msg) || /cancel/i.test(code)
 }

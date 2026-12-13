@@ -4,6 +4,7 @@
 // without a team continues to /onboarding (utils/onboardingRoute).
 import { Browser } from '@capacitor/browser'
 import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
 import { isNativeApp, purchaseUiAllowed } from '~/utils/nativeApp'
 import { afterSignInRoute } from '~/utils/onboardingRoute'
 
@@ -20,6 +21,7 @@ const busy = ref(false)
 const error = ref('')
 const codeInput = ref<HTMLInputElement>()
 const native = computed(() => isNativeApp())
+const appleEnabled = ['true', '1'].includes(String(useRuntimeConfig().public.appleSignIn))
 const online = ref(navigator.onLine)
 onMounted(() => {
   addEventListener('online', () => (online.value = true))
@@ -92,6 +94,55 @@ async function google() {
   if (e) { busy.value = false; error.value = e.message }
 }
 
+// Sign in with Apple (Guideline 4.8). Off until NUXT_PUBLIC_APPLE_SIGN_IN is set.
+// Native: Apple sheet, then signInWithIdToken. Web: OAuth redirect to /confirm,
+// which sends a user with no team to /onboarding.
+async function apple() {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  if (!native.value) {
+    const { error: e } = await supabase.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: `${location.origin}/confirm` } })
+    if (e) { busy.value = false; error.value = e.message }
+    return
+  }
+  let token: Awaited<ReturnType<typeof requestNativeApple>>
+  try {
+    token = await requestNativeApple()
+  } catch (err) {
+    busy.value = false
+    if (isAppleCancel(err)) return
+    console.error('[signup] apple start', err instanceof Error ? err.message : err)
+    error.value = 'Couldn’t sign up with Apple. Try again, or use an email code.'
+    return
+  }
+  if (!token.idToken) {
+    busy.value = false
+    error.value = 'Couldn’t sign up with Apple. Try again, or use an email code.'
+    return
+  }
+  suspendForSignIn()
+  let failure: string | null = null
+  try {
+    const { error: e } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: token.idToken, nonce: token.raw })
+    if (e) failure = e.message || 'Could not sign up with Apple.'
+    else if (token.fullName) await supabase.auth.updateUser({ data: { full_name: token.fullName } }).catch(() => {})
+  } catch (err) {
+    failure = err instanceof Error && err.message ? err.message : 'Could not sign up. Check your connection and try again.'
+  }
+  if (failure !== null) {
+    resumeAfterFailedSignIn()
+    busy.value = false
+    error.value = /signups not allowed|not allowed for this instance/i.test(failure) ? 'Sign-ups are not open yet. Ask us to add you.' : failure
+    return
+  }
+  let m: Awaited<ReturnType<typeof load>>
+  try { m = await load() } finally { endSignIn() }
+  busy.value = false
+  if (m) await initStore(m)
+  router.replace(afterSignInRoute(m))
+}
+
 watch(code, (v, old) => {
   const added = v.replace(/\D/g, '').length - (old ?? '').replace(/\D/g, '').length
   if (added >= 6 && codeOk.value) verify()
@@ -135,7 +186,10 @@ watch(code, (v, old) => {
           <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
           Continue with Google
         </button>
-        <!-- Sign in with Apple slot: #271 adds its button here. -->
+        <button v-if="appleEnabled" class="apple-btn" type="button" :disabled="busy || !online" @click="apple">
+          <svg viewBox="0 0 814 1000" width="18" height="22" aria-hidden="true"><path fill="currentColor" d="M788.1 340.9c-5.8 4.5-108.2 62.2-108.2 190.5 0 148.4 130.3 200.9 134.2 202.2-.6 3.2-20.7 71.9-68.7 141.9-42.8 61.6-87.5 123.1-155.5 123.1s-85.5-39.5-164-39.5c-76.5 0-103.7 40.8-165.9 40.8s-105.6-57-155.5-127C46.7 790.7 0 663 0 541.8c0-194.4 126.4-297.5 250.8-297.5 66.1 0 121.2 43.4 162.7 43.4 39.5 0 101.1-46 176.3-46 28.5 0 130.9 2.6 198.3 99.2zm-234-181.5c31.1-36.9 53.1-88.1 53.1-139.3 0-7.1-.6-14.3-1.9-20.1-50.6 1.9-110.8 33.7-147.1 75.8-28.5 32.4-55.1 83.6-55.1 135.5 0 7.8 1.3 15.6 1.9 18.1 3.2.6 8.4 1.3 13.6 1.3 45.4 0 102.5-30.4 135.5-71.3z" /></svg>
+          Continue with Apple
+        </button>
       </template>
       <p v-if="step === 'email' && purchaseUiAllowed()" class="fine" data-testid="trial-line">
         14-day free trial, $99/mo after. Card required to start. <NuxtLink to="/privacy" class="link">Privacy</NuxtLink>
@@ -166,6 +220,14 @@ form { display: grid; gap: 14px; }
 .or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--ink-3); font-size: var(--qm-text-sm); }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .google { gap: 10px; }
+/* Apple HIG: black button, white glyph and text, 52px tall, same radius as Google. */
+.apple-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+  min-height: 52px; margin-top: 10px; border: 0; border-radius: var(--qm-radius-lg);
+  background: #000; color: #fff; font-size: var(--qm-text-lg); font-weight: 600;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+}
+.apple-btn:disabled { opacity: .6 }
 .fine { margin: 14px 0 0; text-align: center; color: var(--ink-3); font-size: var(--qm-text-sm); line-height: 1.45; }
 .fine .link { text-decoration: underline; }
 .pw-link { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 8px; padding: 8px; color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500; }
