@@ -69,7 +69,10 @@ async function journey(page: Page) {
   await expect(page.getByTestId('use-starter')).toBeChecked()
   await page.getByTestId('next').click() // 3 -> 4
   await expect(page.getByTestId('step-4')).toBeVisible()
-  await expect(page.getByTestId('payments-later')).toBeVisible() // Connect flag is off
+  // The e2e server runs with NUXT_PUBLIC_STRIPE_CONNECT=true (#308), so Step 4 shows the Connect
+  // button; with the flag off it shows the "later" note. Either is a valid Step 4.
+  await expect(page.getByTestId('connect-stripe').or(page.getByTestId('payments-later'))).toHaveCount(1)
+  await expect(page.getByTestId('connect-stripe').or(page.getByTestId('payments-later'))).toBeVisible()
   await page.getByTestId('finish').click()
   await expect(page).toHaveURL('/')
   const card = page.getByTestId('getting-started')
