@@ -127,7 +127,7 @@ jobs:
         include:
           - browser: chromium
             os: ubuntu-24.04
-            args: --project=chromium
+            args: --project=chromium --project=chromium-iphone
           - browser: webkit
             os: ubuntu-latest
             args: --project=iPhone --project=iPad

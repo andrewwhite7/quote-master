@@ -1,20 +1,23 @@
 <script setup lang="ts">
-// A date field that takes typed dates AND has a calendar.
-// Typing MM/DD/YYYY or YYYY-MM-DD is accepted; the stored value is
-// always YYYY-MM-DD.
+// A date field that takes typed dates AND has a calendar. The stored value
+// is always YYYY-MM-DD. Typing MM/DD/YYYY or YYYY-MM-DD is accepted.
 //
-// Two calendars:
-// - A finger (iPhone/iPad) tap on the field or the calendar button opens the
-//   phone's native picker, which works well for touch.
-// - A mouse click or keyboard press on the calendar button opens our own
-//   in-page calendar. Desktop Chrome's native popup, opened on a hidden input,
-//   closed on a mouse click without setting the date; the in-page one is plain
-//   buttons, so a click always lands.
-// A mouse click in the text field just puts the cursor there: an open desktop
-// calendar takes every keystroke, so opening it there made typed dates vanish.
+// One calendar everywhere: the in-page month grid. A finger tap on the field
+// or the calendar button opens it. A mouse click or keyboard press on the
+// button opens the same grid and moves focus into it. A mouse click in the
+// text field only places the cursor, so typed dates are not swallowed.
 //
-// commit() is the save-time contract: it reads what is on screen (and in the
-// picker) directly, so the date is never lost to a missed input/change event.
+// The native date input is not used. showPicker() on a hidden input opens
+// the iPhone picker and then loses it: the tap focuses this text field, the
+// date input blurs, and WKWebView dismisses the picker before a day is chosen.
+// That happened on every screen that uses this field (jobs, warranties,
+// equipment), which is why keeping one form row mounted did not fix it.
+//
+// commit() is the save-time contract: it reads what is on screen, so a date
+// is never lost to a missed input event.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { fieldGesture, parseDate, placeCalendar } from '~/utils/dateField'
+
 const model = defineModel<string>({ default: '' })
 const props = withDefaults(defineProps<{ id?: string, placeholder?: string }>(), {
   id: 'date',
@@ -25,30 +28,23 @@ const emit = defineEmits<{ invalid: [boolean] }>()
 const text = ref(model.value)
 const root = ref<HTMLElement>()
 const dateInput = ref<HTMLInputElement>()
-const nativePicker = ref<HTMLInputElement>()
 const calBtn = ref<HTMLButtonElement>()
+const calEl = ref<HTMLElement>()
 const error = ref('')
+// While a finger is choosing a day, the field is read-only so iOS cannot
+// open the keyboard on top of the calendar if the tap also focuses it.
+const lockTyping = ref(false)
+const calId = computed(() => `${props.id}-cal`)
 
 // Outside changes show up here; what you're typing stays as typed until you leave the field.
 watch(model, (v) => { if (v !== text.value && v !== parseDate(text.value)) text.value = v })
 
-function parseDate(value: string): string | null {
-  const s = value.trim()
-  if (!s) return ''
-  const pad = (n: string | number) => String(n).padStart(2, '0')
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
-  let y: string, mo: string, d: string
-  if (m) { y = m[1]!; mo = m[2]!; d = m[3]! }
-  else {
-    m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
-    if (!m) return null
-    mo = m[1]!; d = m[2]!; y = m[3]!
-  }
-  const iso = `${y}-${pad(mo)}-${pad(d)}`
-  const dt = new Date(`${iso}T12:00:00`)
-  return !Number.isNaN(dt.getTime()) && dt.getFullYear() === Number(y) && dt.getMonth() === Number(mo) - 1 && dt.getDate() === Number(d) ? iso : null
+function editing() {
+  return document.activeElement === dateInput.value && !lockTyping.value
 }
-function onInput() {
+function onInput(e: Event) {
+  const next = (e.target as HTMLInputElement | null)?.value
+  if (typeof next === 'string' && next !== text.value) text.value = next
   const iso = parseDate(text.value)
   const bad = text.value.trim() !== '' && iso === null
   error.value = ''
@@ -56,10 +52,8 @@ function onInput() {
   if (!bad) model.value = iso ?? ''
 }
 function normalize(): boolean {
-  // Read the DOM, not just the ref: v-model can lag (keyboard composition,
-  // autofill) and a picker can set its value without firing an event.
+  // Read the DOM, not just the ref: v-model can lag (keyboard composition, autofill).
   if (dateInput.value && dateInput.value.value !== text.value) text.value = dateInput.value.value
-  if (!text.value.trim()) syncFromPicker()
   const iso = parseDate(text.value)
   if (iso === null) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; emit('invalid', true); return false }
   error.value = ''
@@ -74,36 +68,52 @@ function setDate(iso: string) {
   error.value = ''
   emit('invalid', false)
 }
-function openNativePicker() {
-  const el = nativePicker.value
-  if (!el) return
-  try {
-    if (typeof el.showPicker === 'function') el.showPicker()
-    else { el.focus(); el.click() }
-  } catch {
-    el.focus()
-  }
+function lockField() {
+  // Set the DOM property now. Vue applies :readonly on the next render, which
+  // is too late: iOS decides whether to open the keyboard during this tap.
+  lockTyping.value = true
+  if (dateInput.value) dateInput.value.readOnly = true
+}
+function allowTyping() {
+  lockTyping.value = false
+  if (dateInput.value) dateInput.value.readOnly = false
+  closeCal()
+  nextTick(() => dateInput.value?.focus())
+}
+
+// Touchstart is registered non-passive so preventDefault can run before iOS
+// focuses the field. Pointerdown repeats the open for pens and for browsers
+// that do not emit touchstart. touchOpened stops the second event from
+// seeing an already-open calendar and closing it.
+let touchOpened = false
+function onFieldTouchStart(e: TouchEvent) {
+  if (fieldGesture('touch', editing(), calOpen.value) !== 'open') return
+  lockField()
+  if (e.cancelable) e.preventDefault()
+  openCal(false)
+  touchOpened = true
 }
 function onPointerDown(e: PointerEvent) {
   if (e.pointerType === 'mouse') return
-  if (document.activeElement !== dateInput.value) openNativePicker()
+  if (e.pointerType === 'touch' && touchOpened) { touchOpened = false; return }
+  const gesture = fieldGesture(e.pointerType, editing(), calOpen.value)
+  if (gesture === 'type') return
+  if (gesture === 'close-to-type') { allowTyping(); return }
+  lockField()
+  if (e.cancelable) e.preventDefault()
+  openCal(false)
 }
-/** Take the picker's value if it has one the field doesn't show yet. */
-function syncFromPicker() {
-  const v = nativePicker.value?.value
-  if (!v || v === model.value && v === text.value) return
-  setDate(v)
-}
+function clearTouchOpen() { touchOpened = false }
 
-// ---- calendar button: native picker for touch, in-page calendar otherwise
+// ---- calendar button: same in-page calendar for touch, mouse, and keyboard
 let btnPointer = ''
 function onBtnPointerDown(e: PointerEvent) { btnPointer = e.pointerType }
 function onBtnClick() {
   const touch = btnPointer === 'touch' || btnPointer === 'pen'
   btnPointer = ''
-  if (touch) openNativePicker()
-  else if (calOpen.value) closeCal(true)
-  else openCal()
+  if (touch) { lockField(); dateInput.value?.blur() }
+  if (calOpen.value) closeCal(!touch)
+  else openCal(!touch)
 }
 
 // ---- in-page calendar
@@ -113,7 +123,9 @@ const dateOf = (iso: string) => new Date(`${iso}T12:00:00`)
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 const calOpen = ref(false)
+const openedByTouch = ref(false)
 const focusDay = ref('') // the day that holds keyboard focus in the grid
+const calStyle = ref<Record<string, string>>({})
 const view = computed(() => { const d = dateOf(focusDay.value || isoOf(new Date())); return { y: d.getFullYear(), m: d.getMonth() } })
 const monthTitle = computed(() => new Date(view.value.y, view.value.m, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))
 const todayIso = ref('')
@@ -134,28 +146,44 @@ const cells = computed(() => {
   })
 })
 
-function focusGrid() {
-  nextTick(() => root.value?.querySelector<HTMLButtonElement>(`.cal-day[data-date="${focusDay.value}"]`)?.focus())
+function place() {
+  const anchor = root.value?.getBoundingClientRect()
+  if (!anchor) return
+  const box = placeCalendar(anchor, { width: window.innerWidth, height: window.innerHeight }, openedByTouch.value)
+  calStyle.value = {
+    top: `${box.top}px`,
+    left: `${box.left}px`,
+    width: `${box.width}px`,
+    maxHeight: `${box.maxHeight}px`,
+  }
 }
-function openCal() {
+function openCal(focus: boolean) {
+  if (calOpen.value) return
+  openedByTouch.value = !focus
   todayIso.value = isoOf(new Date())
   focusDay.value = model.value || parseDate(text.value) || todayIso.value
+  place()
   calOpen.value = true
-  focusGrid()
+  nextTick(() => {
+    place()
+    if (focus) calEl.value?.querySelector<HTMLButtonElement>(`.cal-day[data-date="${focusDay.value}"]`)?.focus()
+  })
 }
 function closeCal(refocus = false) {
   calOpen.value = false
+  openedByTouch.value = false
   if (refocus) calBtn.value?.focus()
 }
 function pick(iso: string) {
+  const refocus = !openedByTouch.value
   setDate(iso)
-  closeCal(true)
+  closeCal(refocus)
 }
 function moveDays(n: number) {
   const d = dateOf(focusDay.value)
   d.setDate(d.getDate() + n)
   focusDay.value = isoOf(d)
-  focusGrid()
+  nextTick(() => calEl.value?.querySelector<HTMLButtonElement>(`.cal-day[data-date="${focusDay.value}"]`)?.focus())
 }
 function moveMonths(n: number, focus = true) {
   const d = dateOf(focusDay.value)
@@ -165,7 +193,7 @@ function moveMonths(n: number, focus = true) {
   const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
   d.setDate(Math.min(day, last))
   focusDay.value = isoOf(d)
-  if (focus) focusGrid()
+  if (focus) nextTick(() => calEl.value?.querySelector<HTMLButtonElement>(`.cal-day[data-date="${focusDay.value}"]`)?.focus())
 }
 function onGridKey(e: KeyboardEvent) {
   const step: Record<string, () => void> = {
@@ -182,21 +210,48 @@ function onGridKey(e: KeyboardEvent) {
 function onCalKey(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCal(true) }
 }
-// Close when focus or a press goes somewhere else on the page. A press inside
-// the field (days, month arrows) never closes it, so a day click always lands.
+function eventInside(node: Node | null) {
+  if (!node) return false
+  return !!root.value?.contains(node) || !!calEl.value?.contains(node)
+}
+// Close when a press or focus goes somewhere else. A press on a day is inside
+// the calendar, so the day's click always lands. No relatedTarget means focus
+// went nowhere (Safari does not focus tapped buttons): keep it open.
 function onDocPointerDown(e: PointerEvent) {
-  if (calOpen.value && root.value && !root.value.contains(e.target as Node)) closeCal()
+  if (calOpen.value && !eventInside(e.target as Node)) closeCal()
 }
 function onFocusOut(e: FocusEvent) {
   const to = e.relatedTarget as Node | null
-  // No relatedTarget = focus went nowhere (Safari doesn't focus clicked buttons): keep it open.
-  if (to && root.value && !root.value.contains(to)) closeCal()
+  if (to && !eventInside(to)) closeCal()
 }
-watch(calOpen, (open) => {
-  if (open) document.addEventListener('pointerdown', onDocPointerDown, true)
-  else document.removeEventListener('pointerdown', onDocPointerDown, true)
+function onScroll(e: Event) {
+  const t = e.target
+  if (t instanceof Node && calEl.value?.contains(t)) return
+  place()
+}
+let listening = false
+function attachCalListeners() {
+  if (listening) return
+  listening = true
+  document.addEventListener('pointerdown', onDocPointerDown, true)
+  document.addEventListener('keydown', onCalKey, true)
+  window.addEventListener('resize', place)
+  document.addEventListener('scroll', onScroll, true)
+}
+function detachCalListeners() {
+  if (!listening) return
+  listening = false
+  document.removeEventListener('pointerdown', onDocPointerDown, true)
+  document.removeEventListener('keydown', onCalKey, true)
+  window.removeEventListener('resize', place)
+  document.removeEventListener('scroll', onScroll, true)
+}
+watch(calOpen, (open) => { if (open) attachCalListeners(); else detachCalListeners() })
+onMounted(() => dateInput.value?.addEventListener('touchstart', onFieldTouchStart, { passive: false }))
+onBeforeUnmount(() => {
+  dateInput.value?.removeEventListener('touchstart', onFieldTouchStart)
+  detachCalListeners()
 })
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDown, true))
 
 defineExpose({ commit: normalize })
 </script>
@@ -205,33 +260,40 @@ defineExpose({ commit: normalize })
   <span ref="root" class="date-field" @focusout="onFocusOut">
     <input
       :id="id" ref="dateInput" v-model="text" class="input" type="text" inputmode="numeric"
-      :placeholder="placeholder" autocomplete="off"
-      @input="onInput" @blur="normalize" @keydown.enter.prevent="normalize" @pointerdown="onPointerDown"
+      :placeholder="placeholder" :readonly="lockTyping" autocomplete="off"
+      @input="onInput" @blur="normalize" @keydown.enter.prevent="normalize"
+      @pointerdown="onPointerDown" @pointerup="clearTouchOpen" @pointercancel="clearTouchOpen"
     >
     <button
-      ref="calBtn" type="button" class="date-picker-btn" aria-label="Open calendar" :aria-expanded="calOpen" aria-haspopup="dialog"
+      ref="calBtn" type="button" class="date-picker-btn" aria-label="Open calendar"
+      :aria-expanded="calOpen" :aria-controls="calOpen ? calId : undefined" aria-haspopup="dialog"
       @pointerdown="onBtnPointerDown" @click="onBtnClick"
     >
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </button>
-    <input ref="nativePicker" class="native-picker" type="date" tabindex="-1" aria-hidden="true" :value="model" @input="syncFromPicker" @change="syncFromPicker" @blur="syncFromPicker">
-    <!-- click.prevent: this sits inside a <label>; a click on its blank space must not jump to the text field. -->
-    <span v-if="calOpen" class="cal" role="dialog" aria-label="Choose a date" data-testid="calendar" @keydown="onCalKey" @click.prevent>
-      <span class="cal-head">
-        <button type="button" class="cal-nav" aria-label="Previous month" @click="moveMonths(-1, false)">‹</button>
-        <strong class="cal-title" aria-live="polite">{{ monthTitle }}</strong>
-        <button type="button" class="cal-nav" aria-label="Next month" @click="moveMonths(1, false)">›</button>
+    <Teleport to="body">
+      <span
+        v-if="calOpen" :id="calId" ref="calEl" class="cal" :class="{ touch: openedByTouch }" :style="calStyle"
+        role="dialog" aria-label="Choose a date" data-testid="calendar"
+        @keydown="onCalKey" @focusout="onFocusOut"
+      >
+        <span class="cal-head">
+          <button type="button" class="cal-nav" aria-label="Previous month" @click="moveMonths(-1, false)">‹</button>
+          <strong class="cal-title" aria-live="polite">{{ monthTitle }}</strong>
+          <button type="button" class="cal-nav" aria-label="Next month" @click="moveMonths(1, false)">›</button>
+        </span>
+        <span class="cal-grid" role="grid" @keydown="onGridKey">
+          <span v-for="w in WEEKDAYS" :key="w" class="cal-wd" :class="{ sun: w === 'Sun' }" aria-hidden="true">{{ w.slice(0, 2) }}</span>
+          <button
+            v-for="c in cells" :key="c.iso" type="button" class="cal-day"
+            :class="{ out: !c.inMonth, sun: c.sunday, today: c.iso === todayIso, sel: c.iso === model }"
+            :data-date="c.iso" :aria-label="c.label" :aria-pressed="c.iso === model" :tabindex="c.iso === focusDay ? 0 : -1"
+            @click="pick(c.iso)"
+          >{{ c.day }}</button>
+        </span>
+        <button v-if="openedByTouch" type="button" class="cal-type" @click="allowTyping">Type the date</button>
       </span>
-      <span class="cal-grid" role="grid" @keydown="onGridKey">
-        <span v-for="w in WEEKDAYS" :key="w" class="cal-wd" :class="{ sun: w === 'Sun' }" aria-hidden="true">{{ w.slice(0, 2) }}</span>
-        <button
-          v-for="c in cells" :key="c.iso" type="button" class="cal-day"
-          :class="{ out: !c.inMonth, sun: c.sunday, today: c.iso === todayIso, sel: c.iso === model }"
-          :data-date="c.iso" :aria-label="c.label" :aria-pressed="c.iso === model" :tabindex="c.iso === focusDay ? 0 : -1"
-          @click="pick(c.iso)"
-        >{{ c.day }}</button>
-      </span>
-    </span>
+    </Teleport>
     <span v-if="error" class="date-err" role="alert">{{ error }}</span>
   </span>
 </template>
@@ -239,12 +301,22 @@ defineExpose({ commit: normalize })
 <style scoped>
 .date-field { position: relative; display: block; }
 .date-field .input { padding-right: 52px; }
-.date-picker-btn { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--qm-radius-md); background: transparent; color: var(--color-secondary); }
+.date-field .input[readonly] {
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  opacity: 1;
+  -webkit-text-fill-color: var(--color-on-surface);
+}
+.date-picker-btn { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--qm-radius-md); background: transparent; color: var(--color-secondary); touch-action: manipulation; }
 .date-picker-btn:active, .date-picker-btn[aria-expanded="true"] { background: var(--color-secondary-container); }
-.native-picker { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .date-err { display: block; color: var(--color-error); font-size: var(--qm-text-sm); font-weight: 600; margin: 4px 2px 0; }
 
-.cal { position: absolute; z-index: 40; top: calc(100% + 4px); right: 0; width: 304px; max-width: calc(100vw - 32px); padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); box-shadow: var(--qm-shadow-lg); display: block; cursor: default; }
+.cal {
+  position: fixed; z-index: 65; padding: var(--space-3); box-sizing: border-box;
+  background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg);
+  box-shadow: var(--qm-shadow-lg); display: block; cursor: default; overflow: auto; overscroll-behavior: contain;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none;
+}
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
 .cal-title { font-size: var(--text-body); color: var(--color-on-surface); }
 .cal-nav { width: 40px; height: 40px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--color-on-surface); font-size: 24px; line-height: 1; cursor: pointer; }
@@ -258,4 +330,11 @@ defineExpose({ commit: normalize })
 .cal-wd.sun { color: var(--color-text-muted); }
 .cal-day.today { box-shadow: inset 0 0 0 1.5px var(--color-primary); }
 .cal-day.sel { background: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
+.cal.touch .cal-nav { width: 44px; min-height: 44px; height: 44px; font-size: 16px; }
+.cal.touch .cal-day { width: 100%; min-height: 44px; height: 44px; font-size: 16px; }
+.cal-type {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 8px;
+  border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--color-secondary);
+  font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
+}
 </style>
