@@ -46,6 +46,18 @@ async function step1(page: Page, name = 'E2E Garage Doors') {
   await page.getByTestId('biz-phone').fill('555-0100')
   await page.getByTestId('step1-next').click()
   await expect(page.getByTestId('step-2')).toBeVisible({ timeout: 20_000 })
+  await compOrg()
+}
+
+// #239 enforces billing on new orgs (bootstrap_org does not comp them). Comp this
+// ephemeral test org right after creation so Finish reaches Today instead of /billing.
+async function compOrg() {
+  const { data: m, error } = await admin.from('members').select('org_id').eq('user_id', userId).single()
+  if (error) throw error
+  const { error: billingErr } = await admin
+    .from('company_billing')
+    .upsert({ org_id: m.org_id, comped: true }, { onConflict: 'org_id' })
+  if (billingErr) throw billingErr
 }
 
 async function journey(page: Page) {
