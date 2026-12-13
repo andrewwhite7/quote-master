@@ -91,7 +91,8 @@ test('Schedule job on the approved Present screen attempts the confirmation emai
   await page.getByTestId('sched-save').click()
   await expect(sheet).toHaveCount(0)
   // Offline in this mock, so the send is refused with the job page's message: proof it was attempted.
-  await expect(page.getByText(/No signal/)).toBeVisible()
+  // The toast also renders a hidden screen-reader announcer, so match the visible title only.
+  await expect(page.locator('[data-slot="title"]', { hasText: /No signal/ })).toBeVisible()
 })
 
 test('Jobs shows an Unscheduled (1) pill, a tab badge, and the Today deep link selects it', async ({ page }) => {

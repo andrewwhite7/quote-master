@@ -20,6 +20,8 @@ test('Present approval: one job; Schedule job from the approved screen; Done goe
   await expect(page.getByText('Approved by Present Person')).toBeVisible()
   await expect.poll(async () => (await jobsFor(team.orgId, qid)).length).toBe(1)
 
+  // Approval opens the "moment" dialog first; the approved banner (and Schedule job) sit behind it.
+  await page.getByTestId('approval-moment').getByRole('button', { name: 'See your quote' }).click()
   await page.getByTestId('present-schedule').click()
   await page.locator('#sched-date').fill(day(nextWeekday(1)))
   await page.getByRole('button', { name: '10 AM–12 PM' }).click()
@@ -52,7 +54,7 @@ test('customer link approval and Mark approved afterwards still make one job', a
 test('Mark approved makes one unscheduled job, and the Unscheduled pill and badge show it', async ({ page, team }) => {
   const qid = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Marked Person')
-  await page.getByRole('button', { name: 'More' }).click()
+  // Mark approved is on the status card, not in the More sheet (whose backdrop would block it).
   await page.getByRole('button', { name: /Mark approved/ }).click()
   await page.locator('[role=alertdialog] [role=radio], [role=alertdialog] input[type=radio]').first().click().catch(() => {})
   await page.getByRole('button', { name: /^Mark approved · / }).click()
