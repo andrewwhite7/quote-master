@@ -3,7 +3,7 @@ import { createError } from 'h3'
 
 // Sends email through Resend (the same account as sign-in codes), from the
 // verified truesafegaragedoors.com domain. RESEND_API_KEY is set in Vercel.
-const FROM_ADDRESS = 'quotes@squatchflow.com'
+const FROM_ADDRESS = 'quotes@truesafegaragedoors.com'
 
 export interface EmailAttachment { filename: string, content: Buffer | Uint8Array }
 
