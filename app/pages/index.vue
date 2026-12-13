@@ -10,7 +10,7 @@ import { callUrl } from '~/utils/phone'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
 import { homeLabel } from '~/utils/homeLabel'
-import { stripeCardVisible, type StripeStatus } from '~/utils/stripeConnectStatus'
+import type { StripeStatus } from '~/utils/stripeConnectStatus'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 
 const { state, confirmed } = useStore()
@@ -46,7 +46,15 @@ const { handle: handleStripeReturn } = useStripeReturn(async () => {
 // The member may load after mount, so wait for owner/admin before handling the return (once).
 // Only registered on a Stripe return, so every other visit (and every tech) does nothing extra.
 // Runs after mount, like the Settings card, so the toaster is up before the toast is added.
-if (stripeCardVisible(useRuntimeConfig().public.stripeConnect) && route.query.stripe === 'return') {
+// Not gated on the stripeConnect flag: Today is the prerendered route, so the
+// payload it ships carries the flag as it was at BUILD time, while every other
+// page is served the runtime value. With the flag set only at runtime (the e2e
+// server does exactly that), a flag check here would never pass on Today while
+// /settings works. The ?stripe=return URL is itself the gate: it only appears
+// after Stripe sends the user back, and onboarding can only be started from a
+// page where the flag shows the card. The status endpoint still enforces
+// owner/admin on the server.
+if (route.query.stripe === 'return') {
   let handled = false
   const runStripeReturn = () => {
     if (handled || !can.manage) return
