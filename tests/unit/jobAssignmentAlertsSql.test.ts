@@ -8,7 +8,7 @@ import { Client } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const url = process.env.WARRANTY_TEST_DATABASE_URL
-const migrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261213120000_job_assignment_alerts.sql')
+const migrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261213200000_job_assignment_alerts.sql')
 const database = 'job_alerts_test'
 
 const ORG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

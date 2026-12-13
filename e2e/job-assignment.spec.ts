@@ -7,6 +7,18 @@ import { test, expect, admin, createUser } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string }
 const OUTBOX = 'e2e/.outbox'
+const MIGRATION = 'supabase/migrations/20261213200000_job_assignment_alerts.sql'
+
+// Migrations are applied by hand on the dev project (see e2e/billingTable.ts).
+// Say so plainly if this one is missing, instead of failing on a later count.
+test.beforeAll(async () => {
+  const { error } = await admin.from('job_assignment_alerts').select('job_id').limit(1)
+  if (error?.code === '42P01' || error?.code === 'PGRST205') {
+    const msg = `job_assignment_alerts table is missing. Apply ${MIGRATION} on the dev project.`
+    if (process.env.BILLING_TABLE_REQUIRED === '1') throw new Error(msg)
+    test.skip(true, msg)
+  }
+})
 const mailTo = (addr: string): Mail[] => existsSync(OUTBOX)
   ? readdirSync(OUTBOX).map((f) => JSON.parse(readFileSync(`${OUTBOX}/${f}`, 'utf8')) as Mail).filter((m) => m.to.includes(addr))
   : []
