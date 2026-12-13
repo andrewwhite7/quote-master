@@ -21,6 +21,31 @@ export function dictateProblem(
     if (o.permission === 'granted') return 'Dictation isn’t available here.'
     return 'Allow the microphone to dictate.'
   }
+  // Native plugin failures. These must stay specific: the generic line below
+  // hid "plugin not implemented", a denied mic, and an audio-engine failure
+  // behind the same "Didn't catch that".
+  if (error.startsWith('native:')) return nativeDictateProblem(error.slice('native:'.length))
   if (!o.online) return 'Dictation needs a connection.'
   return 'Didn’t catch that. Try again.'
+}
+
+const NATIVE_PROBLEM: Record<string, string> = {
+  unavailable: 'Dictation isn’t available in this app.',
+  'permission-denied': 'Allow the microphone and speech recognition in Settings > SquatchFlow.',
+  'mic-denied': 'Allow the microphone in Settings > SquatchFlow.',
+  'speech-denied': 'Allow speech recognition in Settings > SquatchFlow.',
+  'permission-prompt': 'Allow the microphone and speech recognition to dictate.',
+  'service-not-allowed': 'Speech recognition isn’t available right now.',
+  'audio-engine': 'The microphone couldn’t start. Try again.',
+  'audio-session': 'The microphone couldn’t start. Try again.',
+}
+
+function nativeDictateProblem(code: string): string {
+  return NATIVE_PROBLEM[code] ?? 'Dictation couldn’t finish. Try again.'
+}
+
+/** Short code appended on the native shell so a phone failure is identifiable. */
+export function nativeProblemNote(error?: string): string {
+  if (!error?.startsWith('native:')) return ''
+  return ` (native: ${error.slice('native:'.length)})`
 }
