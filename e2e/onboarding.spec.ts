@@ -77,7 +77,7 @@ async function journey(page: Page) {
   await expect(page).toHaveURL('/')
   const card = page.getByTestId('getting-started')
   await expect(card).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByTestId('gs-count')).toHaveText('1 of 3') // company info is done
+  await expect(page.getByTestId('gs-count')).toHaveText(/^1 of [34]$/) // company info is done; total is 4 when Stripe Connect is on
 }
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -104,7 +104,7 @@ test('setting a price completes a milestone; dismissing stays gone after reload'
   await page.locator('.money-in input').first().fill('250')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.goto('/')
-  await expect(page.getByTestId('gs-count')).toHaveText('2 of 3')
+  await expect(page.getByTestId('gs-count')).toHaveText(/^2 of [34]$/)
   await page.getByTestId('gs-dismiss').click()
   await expect(page.getByTestId('getting-started')).toHaveCount(0)
   await page.reload()
