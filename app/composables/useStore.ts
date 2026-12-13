@@ -244,8 +244,13 @@ async function doInit(m: Membership) {
   const db = useSupabaseClient()
   const sameUser = currentUser === m.userId
   if (state && currentOrg === m.orgId && sameUser && m.role === 'tech' && currentRole !== 'tech') {
-    sanitizeTechState(state)
-    sync?.persist()
+    // Park unsynced owner records first: sanitizing drops invoices and zeroes
+    // job prices, which would lose them or upload $0 lines (#110).
+    // If storage is full the park fails: leave the state as it is.
+    if (!sync || sync.parkOwnerState()) {
+      sanitizeTechState(state)
+      sync?.persist()
+    }
   } else if (state && holding && !sameUser) {
     // Another person is signing in. Save the previous person's lists and
     // outbox under their own key first, so nothing they did offline is lost
