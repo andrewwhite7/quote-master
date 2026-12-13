@@ -87,7 +87,7 @@ function confirmRemove() {
         <label class="field"><span>Brand</span><UInput v-model="e.brand" size="xl" class="w-full" placeholder="e.g. Clopay, LiftMaster" /></label>
         <label class="field"><span>Model</span><UInput v-model="e.model" size="xl" class="w-full" placeholder="Model or series" /></label>
         <label v-if="e.kind === 'door'" class="field"><span>Door size</span><UInput v-model="e.size" size="xl" class="w-full" placeholder="e.g. 16x7" /></label>
-        <label class="field"><span>Installed</span><DateField :id="`install-${e.id}`" v-model="e.installDate" /></label>
+        <div class="field"><label :for="`install-${e.id}`">Installed</label><DateField :id="`install-${e.id}`" v-model="e.installDate" /></div>
       </div>
 
       <template v-if="e.kind === 'door'">
@@ -111,7 +111,7 @@ function confirmRemove() {
         <label class="field"><span>Tier / coverage</span><UInput v-model="e.warranty!.tier" size="xl" class="w-full" placeholder="e.g. Lifetime spring, 5-year parts" /></label>
         <label class="field"><span>Parts (months)</span><UInput v-model.number="e.warranty!.partsMonths" size="xl" class="w-full" type="number" inputmode="numeric" min="0" placeholder="e.g. 60" /></label>
         <label class="field"><span>Labor (months)</span><UInput v-model.number="e.warranty!.laborMonths" size="xl" class="w-full" type="number" inputmode="numeric" min="0" placeholder="e.g. 12" /></label>
-        <label class="field"><span>Expires</span><DateField :id="`warranty-${e.id}`" v-model="e.warranty!.expiresAt" /></label>
+        <div class="field"><label :for="`warranty-${e.id}`">Expires</label><DateField :id="`warranty-${e.id}`" v-model="e.warranty!.expiresAt" /></div>
         <label class="field" style="grid-column:1/-1"><span>Warranty notes</span><UTextarea v-model="e.warranty!.notes" class="w-full" :rows="2" placeholder="What’s covered, exclusions, claim process…" /></label>
       </div>
 

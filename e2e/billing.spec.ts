@@ -89,6 +89,9 @@ test.describe('a company without a subscription', () => {
         page.getByRole('button', { name: 'Manage billing' }).click(),
       ])
       expect(portalRequest.postDataJSON()).toMatchObject({ orgId: org.id, returnTo: 'billing' })
+      // The click sends the page to the mocked portal URL. Let that navigation
+      // finish first, or the next goto() aborts it (net::ERR_ABORTED).
+      await page.waitForURL(/\/billing\?portal=1/)
       await page.unroute('**/api/billing/create-portal-session')
       await page.goto('/billing')
       await expect(page.getByText('Ask your owner to renew.')).toHaveCount(0)

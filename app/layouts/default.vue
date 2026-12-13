@@ -108,7 +108,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   border-top: 1px solid var(--line);
 }
 .tab {
-  flex: 0 1 120px; min-width: 0; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  flex: 0 1 120px; min-width: max-content; white-space: nowrap; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font-size: var(--qm-text-xs); font-weight: 600; color: var(--ink-3); border-radius: var(--qm-radius-md);
 }
 .tab-ico { width: 25px; height: 25px; }

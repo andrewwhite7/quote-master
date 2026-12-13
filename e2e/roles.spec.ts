@@ -37,13 +37,20 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   const qid = await savedQuote(page, team.orgId, `Tech Locked ${rand()}`)
   await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.status).toBe('sent')
+  // A new quote takes its prices from the shared springs template, and the
+  // company is shared per worker: catalog-push.spec reprices that template
+  // (pair line to $700, then a catalog push to $801). Don't assume the seed
+  // price — read the price this quote actually carries and check the tech
+  // sees exactly that, locked.
+  const officePrice = (await dbQuote(team.orgId, qid))!.data.options[0].items[0].price as number
+  const asMoney = (n: number) => `$${n.toLocaleString('en-US')}`
   const { page: tp, ctx } = await techPage(browser, team, info)
   await tp.goto(`/q/${qid}`)
-  await expect(tp.locator('.opt-ed .total').first()).toHaveText('$799')
+  await expect(tp.locator('.opt-ed .total').first()).toHaveText(asMoney(officePrice))
   await expect(tp.getByRole('button', { name: 'Mark approved', exact: true })).toHaveCount(0)
   await tp.locator('.opt-ed .summary').first().click()
   const opt = tp.locator('.opt-ed').first()
-  await expect(opt.getByTestId('locked-price').first()).toHaveText('$799')
+  await expect(opt.getByTestId('locked-price').first()).toHaveText(asMoney(officePrice))
   await expect(opt.getByRole('textbox', { name: 'Price', exact: true })).toHaveCount(0)
   await expect(opt.locator('.money-in input')).toHaveCount(0)
   // Office lines and options can't be removed or cut down.
@@ -61,7 +68,7 @@ test('techs: no mark-approved, no price editing, no custom-priced lines, no back
   await officeQty.fill('2.5') // whole numbers only, rounded up
   await officeQty.blur()
   await expect(officeQty).toHaveValue('3')
-  await expect(tp.locator('.opt-ed .total').first()).toHaveText('$2,397')
+  await expect(tp.locator('.opt-ed .total').first()).toHaveText(asMoney(officePrice * 3))
   await opt.getByRole('button', { name: 'Add line item' }).click()
   await expect(tp.getByRole('button', { name: /Custom item/ })).toHaveCount(0)
   // What the tech adds, they can take back off.
@@ -100,15 +107,20 @@ test('server keeps tech uploads at office prices and refuses tech approvals with
   const upsert = (data: unknown, id = qid, number = safe.number) =>
     client.rpc('tech_upsert_quote', { p_org_id: team.orgId, p_id: id, p_number: number, p_data: data })
   // 1. Lowering an existing line's price (and a half quantity) doesn't stick.
+  // The office prices are whatever this quote carries (the shared template
+  // may have been repriced by another spec on this worker — see the first
+  // test), so expectations come from the quote itself, not the seed values.
+  const office0 = safe.data.options[0].items[0].price as number
+  const office1 = safe.data.options[1].items[0].price as number
   const edited = structuredClone(safe.data)
-  edited.options[0].items[0].price = 749
+  edited.options[0].items[0].price = office0 - 50
   edited.options[0].items[0].qty = 0.5
   edited.addOns[0].price = 1
   edited.note = 'tech edit'
   expect((await upsert(edited)).error).toBeNull()
   let saved = (await dbQuote(team.orgId, qid))!.data
   expect(saved.note).toBe('tech edit')
-  expect(saved.options[0].items[0]).toMatchObject({ price: 799, qty: 1 })
+  expect(saved.options[0].items[0]).toMatchObject({ price: office0, qty: 1 })
   expect(saved.addOns[0].price).toBe(safe.data.addOns[0].price)
   expect(JSON.stringify(saved)).toContain('"cost"') // private costs still kept
   // 2. A duplicated option (new line ids, same office prices) is fine.
@@ -116,7 +128,7 @@ test('server keeps tech uploads at office prices and refuses tech approvals with
   dup.options.push({ ...structuredClone(dup.options[1]), id: `dup-${rand()}`, items: dup.options[1].items.map((i: object) => ({ ...i, id: `dupi-${rand()}` })) })
   expect((await upsert(dup)).error).toBeNull()
   saved = (await dbQuote(team.orgId, qid))!.data
-  expect(saved.options.at(-1).items[0].price).toBe(1149)
+  expect(saved.options.at(-1).items[0].price).toBe(office1)
   // 3. A new freeform line with a made-up price is refused.
   const custom = structuredClone(saved)
   custom.options[0].items.push({ id: `c-${rand()}`, name: `Made up ${rand()}`, qty: 1, price: -200 })
@@ -127,7 +139,7 @@ test('server keeps tech uploads at office prices and refuses tech approvals with
   fromBook.options[0].items.push({ ...structuredClone(saved.options[1].items[0]), id: `pb-${rand()}`, price: 5 })
   expect((await upsert(fromBook)).error).toBeNull()
   saved = (await dbQuote(team.orgId, qid))!.data
-  expect(saved.options[0].items.at(-1).price).toBe(1149)
+  expect(saved.options[0].items.at(-1).price).toBe(office1)
   // 6. Never reduce a total: office lines, options and extras can't be removed
   // or cut down. What the tech added themselves, they can.
   const up = structuredClone(saved)

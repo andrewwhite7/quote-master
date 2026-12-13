@@ -6,6 +6,12 @@ import type { Browser, Page } from '@playwright/test'
 import { test, expect, admin, customerPhone, confirmClosedDay, holds } from './fixtures'
 
 const STRIPE = 'http://localhost:3457'
+
+// These tests cover the legacy path (the platform Stripe account), so the
+// worker's company gets the explicit legacy flag. Only the service role can set it.
+test.beforeEach(async ({ team }) => {
+  await admin.from('organizations').update({ stripe_use_platform_account: true }).eq('id', team.orgId)
+})
 const rand = () => Math.random().toString(36).slice(2, 8)
 const money = (s: string) => Number(s.replace(/[^\d.-]/g, ''))
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -134,6 +140,25 @@ test('card 4242 pays: webhook marks invoice and job Paid, and Paid this month go
   expect((await again.request.post(`/api/public/pay/${token}/checkout`)).status()).toBe(409)
 })
 
+
+test('a declined card leaves the invoice Unpaid and records no payment', async ({ page, browser, team }, info) => {
+  const { invoiceId } = await invoiced(page, 180)
+  const url = await payLink(page)
+  const c = await customer(browser, info)
+  await c.goto(url)
+  await c.getByRole('button', { name: 'Pay $180' }).click()
+  await enterCard(c, '4000000000009995')
+  await expect(c.getByText(/insufficient funds/i)).toBeVisible({ timeout: 15_000 })
+  await expect(c.getByRole('heading', { name: 'Paid in full' })).toHaveCount(0)
+  // Nothing was recorded on the server, and the money total did not move.
+  const row = (await dbRow('invoices', team.orgId, invoiceId))!
+  expect(row.data.status).not.toBe('paid')
+  expect(row.data.payment).toBeUndefined()
+  expect(row.data.payments ?? []).toHaveLength(0)
+  expect(await dbPaidThisMonth(team.orgId)).toBe(0)
+  await page.reload()
+  await expect(page.getByText(/Unpaid/).first()).toBeVisible()
+})
 
 test('the same webhook event delivered again doesn’t double-count; forged events are refused', async ({ page, browser, team }, info) => {
   const { invoiceId } = await invoiced(page, 300)

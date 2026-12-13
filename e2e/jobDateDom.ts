@@ -1,5 +1,6 @@
 // Create-job date input must not add or remove a node in .job-form.
-// iPhone Safari closes the native picker when that happens (#221).
+// A childList change used to dismiss the iPhone date picker (#221) and still
+// shifts the calendar while it is open.
 import type { Page } from '@playwright/test'
 import { expect } from '@playwright/test'
 
@@ -22,7 +23,7 @@ export async function expectCreateDateInputKeepsFormNodes(page: Page) {
   await expect(page.locator('.job-form')).toBeVisible()
   await expect.poll(() => page.getByLabel('Assigned to').locator('option').count()).toBeGreaterThan(1)
 
-  const result = await page.locator('.native-picker').evaluate(async (el: HTMLInputElement, dates: { thursday: string, sunday: string }) => {
+  const result = await page.locator('#job-date').evaluate(async (el: HTMLInputElement, dates: { thursday: string, sunday: string }) => {
     const form = el.closest('.job-form')!
     let added = 0
     let removed = 0

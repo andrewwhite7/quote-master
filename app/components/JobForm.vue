@@ -51,7 +51,7 @@ const assignee = computed({
 const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) => m.userId === j.assigneeId) ? j.assigneeName || 'Former team member' : '')
 
 // ---- schedule
-// A text date plus a native picker (see DateField). Stored as YYYY-MM-DD.
+// A text date plus the shared calendar (see DateField). Stored as YYYY-MM-DD.
 const dateInvalid = ref(false)
 const dateField = ref<{ commit: () => boolean }>()
 const closedDay = computed(() => isClosedDay(j.scheduledDate, closedDaysOf(state.settings)))
@@ -132,7 +132,7 @@ function pickAnotherDay() {
     <div class="section-title">Schedule</div>
     <div class="card pad sched">
       <div class="grid2">
-        <label class="field"><span>Date</span><DateField id="job-date" ref="dateField" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></label>
+        <div class="field"><label for="job-date">Date</label><DateField id="job-date" ref="dateField" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></div>
         <label class="field">
           <span>Assigned to</span>
           <select v-model="assignee" class="input">
@@ -163,7 +163,8 @@ function pickAnotherDay() {
     <div style="margin-top:10px"><LineItemsEditor v-model="j.items" /></div>
 
     <!-- Create-only, and mounted for the life of the form. v-if on the date used to
-         remove one node and add one inside job-form on input; that is what closes the picker. -->
+         remove one node and add one inside job-form on input; that dismissed the
+         iPhone picker (#221) and still shifts this calendar. -->
     <label v-if="mode === 'create'" v-show="offerConfirmation" class="confirm-row card pad" :class="{ off: !hasEmail }">
       <input type="checkbox" :checked="hasEmail && sendConfirmation" :disabled="!hasEmail" @change="sendConfirmation = ($event.target as HTMLInputElement).checked">
       <span>

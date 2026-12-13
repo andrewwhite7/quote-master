@@ -4,6 +4,7 @@ import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
 import { cloneOption, customerQuoteTitle, listedOptions, markAddedBy, money, optionTotal, uid } from '~/utils/helpers'
 import { encodeQuote, toShared } from '~/utils/share'
+import { unpricedLinesOnQuote } from '~/utils/starter'
 import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
@@ -26,6 +27,7 @@ const { session, can } = useSession()
 const api = useApi()
 const appToast = useAppToast()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
+const unpriced = computed(() => (q.value ? unpricedLinesOnQuote(q.value.options, state.catalog) : 0))
 const quoteProblem = computed(() => q.value ? quoteContentProblem(q.value) : null)
 const needsResend = computed(() => {
   if (!q.value || q.value.status !== 'sent' || !q.value.lastSentAt) return false
@@ -557,6 +559,9 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 
       <div class="section-title">Options <span class="count">{{ q.options.length }}</span></div>
       <p v-if="quoteProblem" class="warn-box quote-problem" role="alert">{{ quoteProblem }}</p>
+      <p v-if="unpriced" class="warn-box unpriced" role="status" data-testid="unpriced-warning">
+        {{ unpriced }} {{ unpriced === 1 ? 'item still needs' : 'items still need' }} a price. <NuxtLink to="/pricebook" class="link">Set prices</NuxtLink>
+      </p>
       <div class="opts">
         <OptionEditor
           v-for="(o, i) in q.options" :key="o.id" :option="o" :index="i" :count="q.options.length" :start-open="fresh.has(o.id)"

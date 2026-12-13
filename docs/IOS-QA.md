@@ -48,10 +48,11 @@ Signed-in flows (Sandbox login) and native permission prompts such as dictation.
 
 Run on a **physical iPhone** from TestFlight (simulators and desktop browsers can't show mic, camera or permission problems). Use the QA Sandbox company on https://dev.squatchflow.com only. Never real company data, never app.squatchflow.com.
 
-**Mic dictation**
-- [ ] Tap the mic on a notes field. First run asks for microphone and speech permission once.
-- [ ] Speak: the words land in the field. Tap Stop: the mic closes (orange dot gone).
-- [ ] Deny the prompt: tapping the mic shows "Allow the microphone to dictate."
+**Mic dictation** (same Dictate button on a quote’s Note to customer, a warranty note, and Settings → bio)
+- [ ] Open a quote and tap Dictate on Note to customer. First run asks for microphone and speech permission once.
+- [ ] Say a sentence, then tap Stop. Those words appear in the note, and the mic closes (orange dot gone).
+- [ ] Tap Dictate, say nothing, tap Stop. The note is unchanged and no error is shown.
+- [ ] Deny the prompt: tapping Dictate shows a message that points at Settings > SquatchFlow, with a native code.
 - [ ] Settings > SquatchFlow: turn Microphone and Speech Recognition back on. Dictation works again.
 - [ ] Start dictating, then background the app (home or app switcher). The mic closes.
 

@@ -93,6 +93,8 @@ describe('company access gate', () => {
 
   it('keeps sign-in and customer links open, and gates the app', () => {
     expect(isUngatedPath('/login')).toBe(true)
+    expect(isUngatedPath('/signup')).toBe(true)
+    expect(isUngatedPath('/onboarding')).toBe(true)
     expect(isUngatedPath('/confirm')).toBe(true)
     expect(isUngatedPath('/pay/abc')).toBe(true)
     expect(isUngatedPath('/s/abc')).toBe(true)
