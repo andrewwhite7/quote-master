@@ -30,11 +30,11 @@ async function permission(): Promise<MicPermission> {
   return 'unknown'
 }
 
-async function explain(error?: string, detail?: string) {
+async function explain(error?: string, detail?: string, trace?: string) {
   if (native && detail) console.error('Native dictation failed:', detail)
   const next = dictateProblem(error, { requested, permission: await permission(), online: navigator.onLine })
   if (!requested) return
-  problem.value = next ? `${next}${native ? nativeProblemNote(error) : ''}` : ''
+  problem.value = next ? `${next}${native ? nativeProblemNote(error, trace) : ''}` : ''
 }
 
 const session = Rec
@@ -43,8 +43,8 @@ const session = Rec
       onListening: (on) => { listening.value = on },
       // First-time mic prompt still open: don't call it "not responding".
       permissionPending: async () => (await permission()) === 'prompt',
-      onProblem: (kind, error, detail) => {
-        if (kind === 'error') void explain(error, detail)
+      onProblem: (kind, error, detail, trace) => {
+        if (kind === 'error') void explain(error, detail, trace)
         else if (kind === 'start') problem.value = 'Dictation couldn’t start. Try again.'
         else if (kind === 'silent') problem.value = 'Dictation isn’t responding. Use the mic on your keyboard instead.'
         else problem.value = 'Dictation stopped after a minute. Tap the mic to keep going.'

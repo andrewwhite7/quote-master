@@ -16,6 +16,7 @@
 // below sits between them.
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import type {
+  SpeechRecognitionAudioLevelEvent,
   SpeechRecognitionErrorEvent,
   SpeechRecognitionListeningEvent,
   SpeechRecognitionPartialResultEvent,
@@ -31,6 +32,7 @@ export type NativeSpeech = Pick<
   addListener(eventName: 'partialResults', listener: (event: SpeechRecognitionPartialResultEvent) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'listeningState', listener: (event: SpeechRecognitionListeningEvent) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'error', listener: (event: SpeechRecognitionErrorEvent) => void): Promise<PluginListenerHandle>
+  addListener(eventName: 'audioLevel', listener: (event: SpeechRecognitionAudioLevelEvent) => void): Promise<PluginListenerHandle>
 }
 
 /** Plugin stop fallback is 2s; createDictation aborts the recognizer 3s after Stop. */
@@ -41,6 +43,17 @@ let cached: Promise<NativeSpeech> | undefined
 function plugin(): Promise<NativeSpeech> {
   cached ??= import('@capgo/capacitor-speech-recognition').then(m => m.SpeechRecognition as unknown as NativeSpeech)
   return cached
+}
+
+/** Mic level (0..1) at or under this for the whole session counts as "no audio". */
+export const NATIVE_SILENT_LEVEL = 0.02
+
+/** Keep the trace short enough to screenshot. */
+const MAX_TRACE_STATES = 8
+
+/** A plugin code is safe to show; anything else (free text) is dropped. */
+function safeCode(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 40) : ''
 }
 
 export function isNativeDictation(): boolean {
@@ -129,24 +142,70 @@ export function createNativeRecognition(load: () => Promise<NativeSpeech> = plug
     private engineStarted = false
     private released = false
     private last = ''
+    // Diagnostics for one session. Codes and numbers only, never customer words.
+    private startCalled = false
+    private partials = 0
+    private maxLevel = 0
+    private states: string[] = []
+    private lastError = ''
+    private sessionId: number | undefined
     private grace: ReturnType<typeof setTimeout> | undefined
     private handles: PluginListenerHandle[] = []
     private speech?: NativeSpeech
+
+    /** Compact, screenshot-friendly summary of what reached JS. */
+    private trace(): string {
+      const parts = [
+        `audio ${this.maxLevel.toFixed(2)}`,
+        `partials ${this.partials}`,
+        `states ${this.states.join('>') || 'none'}`,
+      ]
+      if (this.lastError) parts.push(`err ${this.lastError}`)
+      return parts.join(', ')
+    }
+
+    /** Events from an older session (re-tap during the Stop grace) are not ours. */
+    private mine(event: object): boolean {
+      if (!this.startCalled) return false
+      const id = (event as { sessionId?: unknown }).sessionId
+      if (typeof id !== 'number') return true
+      this.sessionId ??= id
+      return this.sessionId === id
+    }
 
     private fail(error: string, message?: string) {
       if (this.settled || this.dead) return
       this.settled = true
       clearTimeout(this.grace)
-      this.onerror?.({ error, message })
+      const trace = this.trace()
+      console.error('Native dictation trace:', error, trace, { engine: this.engineStarted, message })
+      this.onerror?.({ error, message, trace, report: true })
       void this.release()
     }
 
-    /** One final result, then end. Empty speech is a quiet end, not an error. */
+    /** Why a session that started produced no words. */
+    private emptyCode(): string {
+      if (this.lastError) {
+        const code = nativeErrorCode({ code: this.lastError, message: this.lastError })
+        if (code !== 'aborted' && code !== 'no-speech') return code
+      }
+      return this.maxLevel <= NATIVE_SILENT_LEVEL ? 'native:no-audio' : 'native:no-transcript'
+    }
+
+    /**
+     * One final result, then end. An empty transcript after the engine was
+     * asked to start is reported, never a silent end. Stopping before the
+     * engine was asked to start is a cancel, and stays quiet.
+     */
     private commit() {
       if (this.settled || this.dead) return
+      const transcript = this.last.trim()
+      if (!transcript && this.startCalled) {
+        this.fail(this.emptyCode(), this.lastError || undefined)
+        return
+      }
       this.settled = true
       clearTimeout(this.grace)
-      const transcript = this.last.trim()
       if (transcript) {
         this.onresult?.({
           resultIndex: 0,
@@ -189,15 +248,25 @@ export function createNativeRecognition(load: () => Promise<NativeSpeech> = plug
     }
 
     private onPartial(event: SpeechRecognitionPartialResultEvent) {
-      if (this.settled || this.dead) return
+      if (this.settled || this.dead || !this.mine(event)) return
+      this.partials++
       this.last = transcriptFromPartial(event, this.last)
     }
 
+    private onLevel(event: SpeechRecognitionAudioLevelEvent) {
+      if (this.settled || this.dead || !this.startCalled) return
+      if (typeof event.level === 'number' && event.level > this.maxLevel) this.maxLevel = event.level
+    }
+
     private onListening(event: SpeechRecognitionListeningEvent) {
-      if (this.settled || this.dead) return
+      if (this.settled || this.dead || !this.mine(event)) return
+      const state = event.state ?? event.status
+      if (state && this.states[this.states.length - 1] !== state && this.states.length < MAX_TRACE_STATES) this.states.push(state)
+      if (event.errorCode) this.lastError = safeCode(event.errorCode)
       if (event.state === 'started' || event.status === 'started') this.markStarted()
       // `stoppingListening` is not the end: the final hypothesis arrives after it.
       if (event.state === 'stopped' || event.status === 'stopped') {
+        // After Stop the error is kept for commit(), which reports it if no words came.
         if (!this.stopRequested && event.errorCode) {
           this.fail(nativeErrorCode({ code: event.errorCode, message: event.errorCode }), event.errorCode)
           return
@@ -207,8 +276,11 @@ export function createNativeRecognition(load: () => Promise<NativeSpeech> = plug
     }
 
     private onPluginError(event: SpeechRecognitionErrorEvent) {
-      // A Stop tap is not a failure, even if the recognizer then reports no speech.
-      if (this.settled || this.dead || this.stopRequested) return
+      if (this.settled || this.dead || !this.mine(event)) return
+      this.lastError = safeCode(event.code) || safeCode(event.message) || 'error'
+      // After Stop, keep the error: words that arrived still win, otherwise
+      // commit() reports it instead of ending quietly.
+      if (this.stopRequested) return
       const message = event.message || event.code || 'Speech recognition error'
       this.fail(nativeErrorCode(event), message)
     }
@@ -228,6 +300,10 @@ export function createNativeRecognition(load: () => Promise<NativeSpeech> = plug
       await this.track(await p.addListener('listeningState', e => this.onListening(e)))
       if (this.dead || this.released) return
       await this.track(await p.addListener('error', e => this.onPluginError(e)))
+      if (this.dead || this.released) return
+      try {
+        await this.track(await p.addListener('audioLevel', e => this.onLevel(e)))
+      } catch { /* diagnostics only: never block dictation on the meter */ }
     }
 
     private async release() {
@@ -276,6 +352,7 @@ export function createNativeRecognition(load: () => Promise<NativeSpeech> = plug
         this.engineStarted = true
         // Stop landed before the engine was asked to start: nothing was heard.
         if (this.stopRequested) return this.commit()
+        this.startCalled = true
         try {
           // partialResults makes start() resolve immediately. The transcript
           // arrives on the listener, including the final one after stop().
@@ -286,7 +363,9 @@ export function createNativeRecognition(load: () => Promise<NativeSpeech> = plug
             addPunctuation: true,
           })
         } catch (e) {
-          if (this.settled || this.dead || this.stopRequested) return
+          if (this.settled || this.dead) return
+          // Stop rejected the pending start(): finish now, not after the grace.
+          if (this.stopRequested) { this.commit(); return }
           this.fail(nativeErrorCode(e), nativeErrorText(e))
           return
         }

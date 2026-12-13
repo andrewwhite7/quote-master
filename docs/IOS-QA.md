@@ -51,7 +51,11 @@ Run on a **physical iPhone** from TestFlight (simulators and desktop browsers ca
 **Mic dictation** (same Dictate button on a quote’s Note to customer, a warranty note, and Settings → bio)
 - [ ] Open a quote and tap Dictate on Note to customer. First run asks for microphone and speech permission once.
 - [ ] Say a sentence, then tap Stop. Those words appear in the note, and the mic closes (orange dot gone).
-- [ ] Tap Dictate, say nothing, tap Stop. The note is unchanged and no error is shown.
+- [ ] Tap Dictate, say nothing, tap Stop. The note is unchanged and a message says why. Expect one of:
+  - "The microphone isn't picking up sound. Close other apps using the mic (or screen recording) and try again." `(native: no-audio, ...)`
+  - "Didn't catch that. Try again." `(native: no-transcript, ...)`
+  - a specific message for a plugin error, with its code.
+- [ ] If words do not appear, screenshot the red message. It ends with a trace like `(native: no-transcript, audio 0.00, partials 0, states started>stopped)`. Post the screenshot on the issue with the build number. `audio` is the loudest mic level seen (0 to 1), `partials` is how many recognizer results arrived, `states` is the plugin's listening-state order, and `err` (when present) is the last plugin error code. The same line is in the Xcode console as "Native dictation trace".
 - [ ] Deny the prompt: tapping Dictate shows a message that points at Settings > SquatchFlow, with a native code.
 - [ ] Settings > SquatchFlow: turn Microphone and Speech Recognition back on. Dictation works again.
 - [ ] Start dictating, then background the app (home or app switcher). The mic closes.

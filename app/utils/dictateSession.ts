@@ -20,7 +20,8 @@ export interface Recognition {
   onspeechstart?: (() => void) | null
   onresult: ((e: DictateEvent) => void) | null
   onend: (() => void) | null
-  onerror: ((e: { error?: string, message?: string }) => void) | null
+  /** `report` forces the error through even after Stop (native: no words, so say why). */
+  onerror: ((e: { error?: string, message?: string, trace?: string, report?: boolean }) => void) | null
 }
 export type RecognitionCtor = new () => Recognition
 
@@ -47,7 +48,7 @@ export interface DictateHooks {
   /** Listening started (true) or ended for any reason (false). */
   onListening: (on: boolean) => void
   /** The session ended without working. `error` is the recognizer's code. */
-  onProblem: (kind: 'start' | 'silent' | 'toolong' | 'error', error?: string, detail?: string) => void
+  onProblem: (kind: 'start' | 'silent' | 'toolong' | 'error', error?: string, detail?: string, trace?: string) => void
   /**
    * Asked when the watchdog fires with nothing heard. True means the mic or
    * Speech Recognition permission prompt is probably still open, so the
@@ -135,7 +136,7 @@ export function createDictation(Rec: RecognitionCtor, hooks: DictateHooks, limit
       finish()
       // After a deliberate Stop (or the max length) a trailing no-speech or
       // aborted is expected. 'aborted' is us or the browser; not worth a message.
-      if (!quiet && e.error !== 'aborted') hooks.onProblem('error', e.error, e.message)
+      if ((!quiet || e.report) && e.error !== 'aborted') hooks.onProblem('error', e.error, e.message, e.trace)
     }
     r.onend = () => { if (rec === r) finish() }
     setListening(true)

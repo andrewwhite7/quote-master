@@ -38,6 +38,8 @@ const NATIVE_PROBLEM: Record<string, string> = {
   'service-not-allowed': 'Speech recognition isn’t available right now.',
   'audio-engine': 'The microphone couldn’t start. Try again.',
   'audio-session': 'The microphone couldn’t start. Try again.',
+  'no-audio': 'The microphone isn’t picking up sound. Close other apps using the mic (or screen recording) and try again.',
+  'no-transcript': 'Didn’t catch that. Try again.',
 }
 
 function nativeDictateProblem(code: string): string {
@@ -45,7 +47,7 @@ function nativeDictateProblem(code: string): string {
 }
 
 /** Short code appended on the native shell so a phone failure is identifiable. */
-export function nativeProblemNote(error?: string): string {
+export function nativeProblemNote(error?: string, trace?: string): string {
   if (!error?.startsWith('native:')) return ''
-  return ` (native: ${error.slice('native:'.length)})`
+  return ` (native: ${[error.slice('native:'.length), trace].filter(Boolean).join(', ')})`
 }

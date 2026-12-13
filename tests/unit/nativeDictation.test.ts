@@ -35,6 +35,7 @@ function iosPlugin(over: {
     partialResults: new Set(),
     listeningState: new Set(),
     error: new Set(),
+    audioLevel: new Set(),
   }
   const removed: string[] = []
   let last = ''
@@ -102,9 +103,11 @@ function iosPlugin(over: {
       emit('partialResults', event)
     },
     emitStopped(extra: Record<string, unknown> = {}) { end(extra) },
-    emitError(code: string, message: string) {
-      emit('error', { code, message, sessionId: 1 })
+    emitError(code: string, message: string, sessionId = 1) {
+      emit('error', { code, message, sessionId })
     },
+    emitLevel(level: number) { emit('audioLevel', { level }) },
+    emitFor(event: string, payload: Record<string, unknown>) { emit(event, payload) },
   }
   return plugin
 }
@@ -112,13 +115,14 @@ function iosPlugin(over: {
 const flush = () => new Promise(r => setTimeout(r, 0))
 
 function run(p: NativeSpeech) {
-  const log = { text: [] as string[], listening: [] as boolean[], problems: [] as string[], details: [] as Array<string | undefined> }
+  const log = { text: [] as string[], listening: [] as boolean[], problems: [] as string[], details: [] as Array<string | undefined>, traces: [] as Array<string | undefined> }
   const d = createDictation(createNativeRecognition(async () => p), {
     onText: t => log.text.push(t),
     onListening: on => log.listening.push(on),
-    onProblem: (k, e, detail) => {
+    onProblem: (k, e, detail, trace) => {
       log.problems.push(e ? `${k}:${e}` : k)
       log.details.push(detail)
+      log.traces.push(trace)
     },
   })
   return { d, log }
@@ -155,7 +159,7 @@ describe('native dictation', () => {
     expect(log.text).toEqual(['The spring is broken.'])
     expect(log.problems).toEqual([])
     expect(log.listening).toEqual([true, false])
-    expect(p.removed.sort()).toEqual(['error', 'listeningState', 'partialResults'])
+    expect(p.removed.sort()).toEqual(['audioLevel', 'error', 'listeningState', 'partialResults'])
     expect(p.stop).toHaveBeenCalledOnce()
   })
 
@@ -201,17 +205,152 @@ describe('native dictation', () => {
     expect(log.problems).toEqual([])
   })
 
-  it('says nothing and shows no error when Stop hears no speech', async () => {
+  it('reports no-audio when the mic level stayed at zero and nothing came back', async () => {
     const p = iosPlugin()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { d, log } = run(p)
+    d.start()
+    await flush()
+    p.emitFor('listeningState', { state: 'started', sessionId: 1 })
+    p.emitLevel(0)
+    p.emitLevel(0)
+    d.stop()
+    await flush()
+    expect(log.text).toEqual([])
+    expect(log.problems).toEqual(['error:native:no-audio'])
+    expect(log.traces[0]).toBe('audio 0.00, partials 0, states started>stopped')
+    expect(log.listening).toEqual([true, false])
+    expect(p.removed).toHaveLength(4)
+    expect(err).toHaveBeenCalledWith('Native dictation trace:', 'native:no-audio', log.traces[0], expect.anything())
+    expect(nativeProblemNote('native:no-audio', log.traces[0]))
+      .toBe(' (native: no-audio, audio 0.00, partials 0, states started>stopped)')
+    expect(dictateProblem('native:no-audio', { requested: true, permission: 'granted', online: true }))
+      .toBe('The microphone isn’t picking up sound. Close other apps using the mic (or screen recording) and try again.')
+    err.mockRestore()
+  })
+
+  it('reports no-transcript when audio arrived but no hypothesis did', async () => {
+    const p = iosPlugin()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { d, log } = run(p)
+    d.start()
+    await flush()
+    p.emitLevel(0.05)
+    p.emitLevel(0.31)
+    p.emitLevel(0.1)
+    d.stop()
+    await flush()
+    expect(log.problems).toEqual(['error:native:no-transcript'])
+    expect(log.traces[0]).toMatch(/^audio 0\.31, partials 0, states /)
+    expect(dictateProblem('native:no-transcript', { requested: true, permission: 'granted', online: true }))
+      .toBe('Didn’t catch that. Try again.')
+    err.mockRestore()
+  })
+
+  it('reports the silence end of a natural stop too', async () => {
+    const p = iosPlugin()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { d, log } = run(p)
+    d.start()
+    await flush()
+    p.emitStopped({ reason: 'silence' })
+    await flush()
+    expect(log.problems).toEqual(['error:native:no-audio'])
+    vi.restoreAllMocks()
+  })
+
+  it('stays quiet when Stop lands before the engine was asked to start', async () => {
+    const p = iosPlugin()
+    const { d, log } = run(p)
+    d.start()
+    d.stop()
+    await flush()
+    expect(log.problems).toEqual([])
+    expect(p.start).not.toHaveBeenCalled()
+  })
+
+  it('shows a plugin error that arrives after Stop when there is no transcript', async () => {
+    const p = iosPlugin()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    p.stop.mockImplementation(async () => {
+      p.emitError('kAFAssistantErrorDomain_203', 'Retry')
+      p.emitStopped({ errorCode: 'kAFAssistantErrorDomain_203' })
+    })
+    const { d, log } = run(p)
+    d.start()
+    await flush()
+    p.emitLevel(0.4)
+    d.stop()
+    await flush()
+    expect(log.problems).toEqual(['error:native:kAFAssistantErrorDomain_203'])
+    expect(log.traces[0]).toContain('err kAFAssistantErrorDomain_203')
+    vi.restoreAllMocks()
+  })
+
+  it('prefers words over an error that arrives after Stop', async () => {
+    const p = iosPlugin()
+    p.stop.mockImplementation(async () => {
+      p.emitPartial('the spring is broken')
+      p.emitError('kAFAssistantErrorDomain_203', 'Retry')
+      p.emitStopped()
+    })
     const { d, log } = run(p)
     d.start()
     await flush()
     d.stop()
     await flush()
+    expect(log.text).toEqual(['The spring is broken.'])
+    expect(log.problems).toEqual([])
+  })
+
+  it('ignores events from an older session after a re-tap', async () => {
+    const p = iosPlugin()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { d, log } = run(p)
+    d.start()
+    await flush()
+    p.emitFor('listeningState', { state: 'startingListening', sessionId: 2 })
+    p.emitFor('partialResults', { matches: ['stale words'], sessionId: 1 })
+    p.emitFor('listeningState', { state: 'stopped', sessionId: 1 })
+    p.emitFor('error', { code: 'X', message: 'stale', sessionId: 1 })
+    await flush()
     expect(log.text).toEqual([])
     expect(log.problems).toEqual([])
-    expect(log.listening).toEqual([true, false])
-    expect(p.removed).toHaveLength(3)
+    expect(log.listening).toEqual([true])
+    p.emitFor('partialResults', { matches: ['fresh words'], sessionId: 2 })
+    d.stop()
+    await flush()
+    expect(log.text).toEqual(['Fresh words.'])
+    vi.restoreAllMocks()
+  })
+
+  it('commits as soon as Stop rejects a pending start(), without waiting for the grace', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const p = iosPlugin({ hangStop: true })
+    let rejectStart: ((e: Error) => void) | undefined
+    p.start.mockImplementation(() => new Promise((_resolve, reject) => { rejectStart = reject as (e: Error) => void }))
+    const { d, log } = run(p)
+    d.start()
+    await vi.advanceTimersByTimeAsync(0)
+    d.stop()
+    rejectStart?.(new Error('Recognition stopped before final results were produced.'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(log.problems).toEqual(['error:native:no-audio'])
+    expect(NATIVE_STOP_GRACE_MS).toBeGreaterThan(10)
+    vi.restoreAllMocks()
+  })
+
+  it('removes the audioLevel listener with the others and ignores levels after release', async () => {
+    const p = iosPlugin()
+    const { d } = run(p)
+    d.start()
+    await flush()
+    p.emitPartial('hello')
+    d.stop()
+    await flush()
+    expect(p.removed).toContain('audioLevel')
+    expect(() => p.emitLevel(0.9)).not.toThrow()
   })
 
   it('ignores a no-speech error that arrives because the user tapped Stop', async () => {
@@ -230,7 +369,8 @@ describe('native dictation', () => {
     expect(log.problems).toEqual([])
   })
 
-  it('commits on a natural end, and stays quiet when that end is silence', async () => {
+  it('commits on a natural end, and reports it when that end is silence', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     const heard = iosPlugin()
     const heardRun = run(heard)
     heardRun.d.start()
@@ -248,7 +388,8 @@ describe('native dictation', () => {
     quiet.emitStopped({ reason: 'silence' })
     await flush()
     expect(quietRun.log.text).toEqual([])
-    expect(quietRun.log.problems).toEqual([])
+    expect(quietRun.log.problems).toEqual(['error:native:no-audio'])
+    vi.restoreAllMocks()
   })
 
   it('falls back to the cached partial when Stop never reports a final event', async () => {
@@ -328,7 +469,7 @@ describe('native dictation', () => {
     await flush()
     expect(audioRun.log.problems).toEqual(['error:native:audio-engine'])
     expect(audioRun.log.details).toEqual(['Unable to start audio engine: busy'])
-    expect(audio.removed).toHaveLength(3)
+    expect(audio.removed).toHaveLength(4)
     expect(dictateProblem('native:audio-engine', { requested: true, permission: 'granted', online: false }))
       .toBe('The microphone couldn’t start. Try again.')
     expect(nativeProblemNote('native:audio-engine')).toBe(' (native: audio-engine)')
@@ -340,7 +481,7 @@ describe('native dictation', () => {
     d.start()
     await flush()
     expect(log.problems).toEqual(['error:native:audio-engine'])
-    expect(p.removed.sort()).toEqual(['error', 'listeningState', 'partialResults'])
+    expect(p.removed.sort()).toEqual(['audioLevel', 'error', 'listeningState', 'partialResults'])
   })
 
   it('removes a listener that resolves after abort', async () => {
@@ -383,7 +524,7 @@ describe('native dictation', () => {
     expect(p.stop).toHaveBeenCalled()
     expect(log.text).toEqual([])
     expect(log.listening).toEqual([true, false])
-    expect(p.removed).toHaveLength(3)
+    expect(p.removed).toHaveLength(4)
   })
 
   it('maps plugin errors and permission state', async () => {
