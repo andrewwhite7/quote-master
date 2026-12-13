@@ -249,7 +249,7 @@ async function confirmAgain() {
 .status-card { padding: 16px; margin-top: 4px; }
 .back-btn { padding-left: 4px; }
 .steps { display: flex; gap: 4px; list-style: none; padding: 0; margin: 14px 0; }
-.steps li { flex: 1; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
+.steps li { flex: 1; min-width: min-content; overflow-wrap: normal; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
 .steps li.done { color: var(--green); border-color: var(--green); }
 .steps li.now { color: var(--color-primary); border-color: var(--color-primary); }
 .steps li.now.paid { color: var(--color-success); border-color: var(--color-success); }

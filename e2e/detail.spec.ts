@@ -82,3 +82,50 @@ test('invoice toast sits above Record payment at 375, 768 and 1280', async ({ pa
   await expect(pay).toBeVisible()
   for (const width of [375, 768, 1280]) await assertClear(width)
 })
+
+for (const mode of ['light', 'dark']) {
+  test(`Today, tabs and job progress respect the caption floor in ${mode} mode`, async ({ page }) => {
+    await page.addInitScript(theme => localStorage.setItem('sf-color-mode', theme), mode)
+    await directJob(page, `Captions ${rand()}`, 240)
+
+    for (const path of ['job', 'today']) {
+      if (path === 'today') await page.goto('/')
+      await expect(page.locator('html')).toHaveClass(new RegExp(mode))
+      const labels = page.locator(path === 'job' ? '.steps li' : '.tile .t-l')
+      await expect(labels).toHaveCount(path === 'job' ? 5 : 2)
+      await page.evaluate(() => document.fonts.ready.then(() => true))
+
+      for (const width of [375, 768, 1280]) {
+        await page.setViewportSize({ width, height: 900 })
+        const tabs = page.locator('nav.tabbar .tab > span:last-child')
+        if (path === 'today') {
+          await expect(tabs).toHaveCount(5)
+          if (width < 1024) await expect(tabs.first()).toBeVisible()
+          else await expect(tabs.first()).toBeHidden()
+        }
+        const captions = path === 'today' ? labels.or(tabs) : labels
+        for (const caption of await captions.all()) {
+          const size = await caption.evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+          expect(size).toBeGreaterThanOrEqual(12)
+        }
+        const items = path === 'job' ? labels : tabs
+        if (path === 'today' && width >= 1024) continue
+        for (const item of await items.all()) {
+          await expect(item).toBeVisible()
+          const fits = await item.evaluate(el => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            const box = el.closest('.tab') ?? el
+            const bounds = box.getBoundingClientRect()
+            const lines = [...range.getClientRects()]
+            const maxLines = el.closest('.tab') ? 1 : el.textContent!.trim().split(/\s+/).length
+            return lines.length > 0 && lines.length <= maxLines
+              && lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1
+                && line.left >= 0 && line.right <= innerWidth)
+          })
+          expect(fits, `${await item.innerText()} at ${width}px`).toBe(true)
+        }
+      }
+    }
+  })
+}
