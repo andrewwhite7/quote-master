@@ -75,7 +75,12 @@ describe('checkout code paths only get Stripe through stripeForOrg', () => {
   }
   it('checkout passes the account on create, retrieve and expire', () => {
     const code = src('[token]/checkout.post.ts')
-    expect(code.match(/acct\(onAccount/g)?.length).toBe(3)
+    // create uses the company account; retrieve and expire loop over `places`
+    // (connected account first, then the platform account for legacy sessions).
+    expect(code.match(/sessions\.create\([\s\S]*?acct\(onAccount/g)?.length).toBe(1)
+    expect(code).toMatch(/places = stripeAccount \? \[onAccount, \{\}\] : \[onAccount\]/)
+    expect(code).toMatch(/sessions\.retrieve\([^)]*acct\(where\)\)/)
+    expect(code).toMatch(/sessions\.expire\([^)]*acct\(where\)\)/)
     expect(code.indexOf('stripeForOrg(')).toBeLessThan(code.indexOf('sessions.create('))
   })
 })
