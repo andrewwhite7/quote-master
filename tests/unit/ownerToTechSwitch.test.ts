@@ -32,7 +32,9 @@ const probe = () => new Sync({} as SupabaseClient, 'org', false, { quotes: [], j
 
 const syncedJob = { id: 'j1', status: 'scheduled', assigneeId: 'tech-1', items: [{ id: 'l1', name: 'Spring', qty: 1, price: 120, cost: 40 }] }
 function ownerState() {
-  const job = { ...syncedJob, assigneeId: 'tech-2', items: [...syncedJob.items, { id: 'l2', name: 'New line', qty: 1, price: 75, cost: 20 }] }
+  // Clone the lines: sanitizeTechState zeroes prices in place, and a shared
+  // object would leak $0 into the next test.
+  const job = { ...syncedJob, assigneeId: 'tech-2', items: [...structuredClone(syncedJob.items), { id: 'l2', name: 'New line', qty: 1, price: 75, cost: 20 }] }
   return {
     quotes: [], activity: {}, customers: [], catalog: [], templates: [], equipment: [], photos: [], warranties: [],
     invoices: [{ id: 'i1', number: 1, jobId: 'j1', status: 'sent', payments: [{ id: 'p1', amount: 50 }] }],
