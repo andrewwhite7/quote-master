@@ -8,7 +8,8 @@ export default defineEventHandler(async (event) => {
   return {
     invoice: publicInvoice(row.number, row.data),
     business: { name: org.business, phone: org.settings.phone ?? '', email: org.settings.email ?? '', website: org.settings.website ?? '', ...orgLook(link.org_id, org.settings) },
-    canPayOnline: stripeEnabled(),
+    // Per company: false unless this company has a ready Stripe account (or is the legacy company).
+    canPayOnline: (await orgPaymentRoute(link.org_id)).kind !== 'none',
     testMode: stripeTestMode(),
   }
 })
