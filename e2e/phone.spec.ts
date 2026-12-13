@@ -90,7 +90,7 @@ test('offline: the app reloads from the offline cache and Check for updates says
     await expect(page.getByRole('button', { name: 'Check for updates' })).toBeVisible()
     expect(await page.evaluate(() => navigator.onLine)).toBe(false)
     await page.getByRole('button', { name: 'Check for updates' }).click()
-    await expect(page.getByText('Offline. Try again with signal.')).toBeVisible()
+    await expect(page.getByText('Offline. Try again with signal.', { exact: true })).toBeVisible()
     await expect(page.getByText(/You have the latest version/)).toHaveCount(0)
   } finally {
     await context.setOffline(false)
