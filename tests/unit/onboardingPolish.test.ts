@@ -3,7 +3,7 @@ import { DEFAULT_BRAND, SQUATCHFLOW_BRAND } from '../../app/utils/brand'
 import { starterSettings } from '../../app/utils/starter'
 import { deriveChecklist, checklistHideKey } from '../../app/utils/gettingStarted'
 import { CONNECT_BUTTON, connectDone, parseConnectState } from '../../app/utils/stripeConnect'
-import { connectReturnPath, isRemovedMember } from '../../server/utils/onboarding'
+import { isRemovedMember } from '../../server/utils/onboarding'
 
 describe('default brand', () => {
   it('new companies start Evergreen; the global default stays navy', () => {
@@ -26,12 +26,6 @@ describe('removed members', () => {
 })
 
 describe('Stripe Connect', () => {
-  it('return path comes from an allowlist, never a client URL', () => {
-    expect(connectReturnPath('onboarding')).toBe('/onboarding?step=4')
-    expect(connectReturnPath('settings')).toBe('/settings')
-    expect(connectReturnPath('https://evil.example')).toBe('/settings')
-    expect(connectReturnPath(undefined)).toBe('/settings')
-  })
   it('states and labels', () => {
     expect(parseConnectState({ state: 'ready' })).toBe('ready')
     expect(parseConnectState('weird')).toBe('not_connected')

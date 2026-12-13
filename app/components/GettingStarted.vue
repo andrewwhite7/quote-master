@@ -23,7 +23,7 @@ onMounted(async () => {
   open.value = !(Array.isArray(state.jobs) && state.jobs.length > 0)
   if (stripeConnect) {
     const { data } = await useSupabaseClient().auth.getSession()
-    if (data.session) stripeState.value = await fetchConnectState(data.session.access_token)
+    if (data.session) stripeState.value = await fetchConnectState(data.session.access_token, session.member?.orgId ?? '')
   }
 })
 

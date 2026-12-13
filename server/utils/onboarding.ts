@@ -6,15 +6,6 @@ export function cleanCompanyName(raw: unknown): string {
 
 export const NOT_ON_TEAM_MESSAGE = 'This account is not on a team. Ask your admin to add you back.'
 
-/**
- * Where Stripe Connect onboarding returns, by entry point. Allowlist only: a
- * raw URL from the client is never used (open redirect). For #308's
- * POST /api/stripe/connect/onboard `from` field.
- */
-export function connectReturnPath(from: unknown): string {
-  return from === 'onboarding' ? '/onboarding?step=4' : '/settings'
-}
-
 interface MembersQuery { from: (table: string) => { select: (cols: string) => { eq: (col: string, v: string) => PromiseLike<{ data: unknown }> } } }
 
 /**

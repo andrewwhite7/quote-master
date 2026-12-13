@@ -14,7 +14,10 @@ export default defineEventHandler(async (event) => {
   const recorded = paymentsOf(row.data as never).some((p) => p.stripe?.sessionId === id)
   if (!stripeEnabled()) return { stripePaid: false, recorded }
   try {
-    const s = await stripe().checkout.sessions.retrieve(id)
+    // The session lives on the company's own account (or the platform account
+    // for the legacy company); never look it up with the wrong one.
+    const { client, stripeAccount } = await stripeForOrg(link.org_id)
+    const s = await client.checkout.sessions.retrieve(id, undefined, acct({ stripeAccount }))
     // Only a session made for this invoice counts.
     const ours = s.metadata?.invoiceId === link.invoice_id && s.metadata?.orgId === link.org_id
     return { stripePaid: ours && s.status === 'complete' && s.payment_status === 'paid', recorded }

@@ -52,7 +52,7 @@ function openStore() { store = useStore(); ready.value = true }
 
 async function refreshConnect() {
   const { data } = await supabase.auth.getSession()
-  if (data.session) connectState.value = await fetchConnectState(data.session.access_token)
+  if (data.session) connectState.value = await fetchConnectState(data.session.access_token, session.member?.orgId ?? '')
 }
 
 onMounted(async () => {
@@ -94,7 +94,7 @@ function saveStep(n: number) {
   void store.sync.run()
 }
 
-/** Hand off to Stripe. The server maps `from` to the return page through an allowlist. */
+/** Hand off to Stripe. The server checks `entry` against an allowlist (#308). */
 async function connectStripe() {
   if (connectBusy.value) return
   connectBusy.value = true
@@ -104,7 +104,7 @@ async function connectStripe() {
     const r = await $fetch<{ url?: string }>('/api/stripe/connect/onboard', {
       method: 'POST',
       headers: { Authorization: `Bearer ${data.session?.access_token}` },
-      body: { from: 'onboarding' },
+      body: { orgId: session.member?.orgId, entry: '/onboarding?step=4' },
     })
     if (r.url) location.href = r.url
     else error.value = 'Could not open Stripe. Try again, or set it up in Settings.'

@@ -24,9 +24,9 @@ export function parseConnectState(raw: unknown): ConnectState {
 }
 
 /** Current state, or not_connected when the endpoint is missing or fails. */
-export async function fetchConnectState(token: string): Promise<ConnectState> {
+export async function fetchConnectState(token: string, orgId: string): Promise<ConnectState> {
   try {
-    return parseConnectState(await $fetch('/api/stripe/connect/status', { headers: { Authorization: `Bearer ${token}` } }))
+    return parseConnectState(await $fetch(`/api/stripe/connect/status?orgId=${encodeURIComponent(orgId)}`, { headers: { Authorization: `Bearer ${token}` } }))
   } catch {
     return 'not_connected'
   }
