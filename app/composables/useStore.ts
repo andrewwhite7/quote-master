@@ -4,7 +4,7 @@ import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers
 import { uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
-import { seedCatalog, seedSettings, seedTemplates } from '~/utils/seed'
+import { baseSettings, defaultPricebook } from '~/utils/seedGuard'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import { ensureWarrantyRecord, reconcileWarrantyState } from '~/utils/warranty'
@@ -347,7 +347,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     equipment: read<Equipment[]>(k('equipment')) ?? [],
     photos: read<Photo[]>(k('photos')) ?? [],
     warranties: read<WarrantyRecord[]>(k('warranties')) ?? [],
-    settings: { ...seedSettings(), ...(read<Settings>(k('settings')) ?? {}) },
+    settings: baseSettings(!!m.onboarded, read<Settings>(k('settings')) ?? {}),
   })
   state = s
   storeFailed.value = ''
@@ -373,8 +373,9 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   }
   const toast = useAppToast()
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
-    s.catalog = seedCatalog()
-    s.templates = seedTemplates(s.catalog)
+    const d = defaultPricebook(!!m.onboarded)
+    s.catalog = d.catalog
+    s.templates = d.templates
   }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId)
   bindWrites({
     syncRun: () => sync?.run(),
@@ -1116,8 +1117,9 @@ export function useStore() {
   }
 
   function resetTemplates() {
-    s.catalog = seedCatalog()
-    s.templates = seedTemplates(s.catalog)
+    const d = defaultPricebook(!!lastMembership?.onboarded)
+    s.catalog = d.catalog
+    s.templates = d.templates
   }
 
   return {
