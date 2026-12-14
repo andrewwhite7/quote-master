@@ -34,11 +34,14 @@ async function savedQuote(page: Page, orgId: string, name: string, phone: string
 async function approvedAndCompleted(page: Page, team: Team, name: string, phone: string) {
   const qid = await savedQuote(page, team.orgId, name, phone)
   await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
+  // Let the sent revision reach the server before approval starts another sync.
+  await expect.poll(async () => (await dbQuote(team.orgId, qid))?.status).toBe('sent')
   await page.getByRole('button', { name: 'Mark approved', exact: true }).click()
   const sheet = page.getByRole('alertdialog', { name: /Mark quote #\d+ approved/ })
   await sheet.getByRole('radio', { name: /Lifetime DuraMaster/ }).click()
   await sheet.getByRole('button', { name: /Mark approved/ }).click()
-  await expect.poll(async () => (await jobsFor(team.orgId, qid)).length).toBe(1)
+  await expect(page.getByRole('link', { name: /View job/ })).toBeVisible()
+  await expect.poll(async () => (await jobsFor(team.orgId, qid)).length, { timeout: 20_000 }).toBe(1)
   const [job] = await jobsFor(team.orgId, qid)
   await page.getByRole('link', { name: /View job/ }).click()
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()
@@ -129,7 +132,7 @@ test('an office override re-times a term, and a voided record does not regenerat
 
   // Reloading (which runs the reconcile pass) must not bring it back.
   await page.goto('/warranties')
-  await expect(page.getByText('Voided').first()).toBeVisible()
+  await expect(page.getByRole('link', { name: new RegExp(name) }).getByText('Voided')).toBeVisible()
   const rows = (await admin.from('warranties').select('id').eq('org_id', team.orgId).eq('id', wid)).data!
   expect(rows).toHaveLength(1)
 })
