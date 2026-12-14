@@ -9,6 +9,7 @@
 export const NATIVE_PLAN_GRACE_MS = 3 * 24 * 60 * 60 * 1000
 
 export interface CompanyPlanRow {
+  comp_trial_end?: string | null
   comped: boolean | null
   status: string | null
   past_due_since: string | null
@@ -21,6 +22,7 @@ export type PlanCheck =
 
 export function planCheckFromRow(row: CompanyPlanRow | null, now = Date.now()): 'active' | 'inactive' {
   if (!row) return 'inactive'
+  if (row.comp_trial_end && now < Date.parse(row.comp_trial_end)) return 'active'
   if (row.comped === true) return 'active'
   if (row.status === 'active' || row.status === 'trialing') return 'active'
   if (row.status === 'past_due' && row.past_due_since) {
