@@ -1,20 +1,5 @@
-// Issue #121: the bracket / ORB / rollers items carry True Safe pricing, so a
-// new company must not get them from the built-in seed. Existing companies get
-// them from supabase/migrations/20261211120000_backfill_truesafe_bracket_items.sql.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { seedCatalog } from '../../app/utils/seed'
-
-describe('seed catalog', () => {
-  it('has no True Safe bracket / ORB / rollers add-on items', () => {
-    const catalog = seedCatalog()
-    const names = catalog.map((c) => c.name)
-    for (const id of ['hw-orb', 'hw-bb-l', 'hw-bb-r', 'hw-tb', 'hw-roll-add']) {
-      expect(catalog.some((c) => c.id === id)).toBe(false)
-    }
-    expect(names.some((n) => /Opener Reinforcement Bracket|Bracket Replacement - Single|Rollers - Add-On/.test(n))).toBe(false)
-  })
-})
 
 describe('backfill migration rollers guard', () => {
   const sql = readFileSync('supabase/migrations/20261211120000_backfill_truesafe_bracket_items.sql', 'utf8')

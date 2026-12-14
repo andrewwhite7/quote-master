@@ -47,6 +47,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",
+    "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.65.1",
     "@types/pg": "^8.23.1",
     "@vue/compiler-sfc": "3.5.46",

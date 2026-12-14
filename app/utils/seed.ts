@@ -7,6 +7,7 @@
 // the whole 270 of labour + haul-away cost, so each door option's total cost
 // matches the build sheet's margin table.
 
+import { rollerHardware } from './rollerHardware'
 import type { CatalogItem, Settings, Template } from './types'
 import { uid, lineFromCatalog } from './helpers'
 
@@ -45,7 +46,6 @@ export const seedCatalog = (): CatalogItem[] => [
   { id: 'door-haul', category: 'Doors', name: 'Haul Away - Double Door', price: 300, cost: 0 },
   { id: 'door-8x7', category: 'Doors', name: 'Door Install 8x7', price: 660, cost: 180 },
   { id: 'door-haul-1', category: 'Doors', name: 'Haul Away 8x7', price: 175, cost: 45 },
-  { id: 'rollers', category: 'Doors', name: 'Roller Set Installed', description: 'Full set of quiet nylon rollers installed.', price: 149 },
 
   // Openers
   // Opener prices are the Housecall Pro installed price minus $250 install labor.
@@ -74,6 +74,8 @@ export const seedCatalog = (): CatalogItem[] => [
       { id: 't5', name: 'T5 (Oversize)', price: 265, cost: 114 },
     ],
   },
+
+  ...rollerHardware(),
 
   // Repairs
   { id: 'ot-1', category: 'Repairs', name: 'Door Off Track - Level 1', price: 225, cost: 45 },
@@ -173,7 +175,7 @@ export const seedTemplates = (catalog: CatalogItem[]): Template[] => [
     id: 'tpl-doors',
     name: 'New Garage Door 16x7',
     category: 'Doors',
-    addOnIds: ['rollers'],
+    addOnIds: ['hw-roll-add'],
     options: [
       {
         id: uid(), tier: 'Good', name: 'Non-Insulated Steel', badge: '',

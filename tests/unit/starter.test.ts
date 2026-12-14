@@ -13,8 +13,8 @@ describe('starter data', () => {
     expect(JSON.stringify({ catalog, templates, settings: starterSettings() })).not.toMatch(BANNED)
   })
   it('never invents a price', () => {
-    expect(catalog.every((c) => c.price === 0 && c.starter === true && !c.variants && c.cost === undefined)).toBe(true)
-    expect(unpricedStarterCount(catalog)).toBe(catalog.length)
+    expect(catalog.filter(c => !['Hardware', 'Rollers'].includes(c.category)).every((c) => c.price === 0 && c.starter === true && !c.variants && c.cost === undefined)).toBe(true)
+    expect(unpricedStarterCount(catalog)).toBe(catalog.length - 10)
   })
   it('has valid shapes, unique ids and the required categories', () => {
     expect(new Set(catalog.map((c) => c.id)).size).toBe(catalog.length)
@@ -70,7 +70,7 @@ describe('getting started checklist', () => {
     expect(deriveChecklist({ ...base, stripeConnect: true }).total).toBe(4)
   })
   it('completes from real data', () => {
-    const catalog = starterCatalog().map((c, i) => i === 0 ? { ...c, price: 250 } : c)
+    const catalog = starterCatalog().map((c, i) => i === 0 ? { ...c, starter: undefined, price: 250 } : c)
     const c = deriveChecklist({ ...base, settings: { ...base.settings, businessName: 'Acme', phone: '555' }, catalog, quotes: [{ status: 'sent' }] })
     expect(c.complete).toBe(true)
     expect(c.visible).toBe(false)

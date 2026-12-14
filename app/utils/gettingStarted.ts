@@ -22,7 +22,7 @@ export interface ChecklistInput {
 
 /** An item the company has priced itself: a real price that is no longer a starter placeholder. */
 export const isPriced = (c: Pick<CatalogItem, 'price' | 'starter' | 'variants'>) =>
-  c.price > 0 || !!c.variants?.some((v) => v.price > 0)
+  !c.starter && (c.price > 0 || !!c.variants?.some((v) => v.price > 0))
 
 export function deriveChecklist(i: ChecklistInput): Checklist {
   const items: ChecklistItem[] = [

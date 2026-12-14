@@ -4,9 +4,10 @@
 //
 // Rules (tests/unit/starter.test.ts enforces them):
 // - No True Safe branding, no supplier or product-brand names.
-// - No invented prices: every item is price 0 and `starter: true` until the
+// - No invented prices: except for the approved #223 defaults, each item is price 0 and `starter: true` until the
 //   owner sets a price.
 
+import { rollerHardware } from './rollerHardware'
 import type { CatalogItem, Settings, Template } from './types'
 import { SQUATCHFLOW_BRAND } from './brand'
 import { lineFromCatalog, uid } from './helpers'
@@ -15,8 +16,8 @@ const item = (id: string, category: string, name: string, description?: string):
   id, category, name, price: 0, starter: true, ...(description ? { description } : {}),
 })
 
-/** The ~6 items the wizard's quick-price table asks about. */
-export const HEADLINE_IDS = ['st-spring-pair', 'st-spring-single', 'st-opener-belt', 'st-service-call', 'st-tune-up', 'st-rollers'] as const
+/** The items the wizard's quick-price table asks about. */
+export const HEADLINE_IDS = ['st-spring-pair', 'st-spring-single', 'st-opener-belt', 'st-service-call', 'st-tune-up'] as const
 
 export const starterCatalog = (): CatalogItem[] => [
   // Springs
@@ -24,12 +25,10 @@ export const starterCatalog = (): CatalogItem[] => [
   item('st-spring-single', 'Springs', 'Torsion Spring Replacement - Single', 'One torsion spring replaced, door balanced and safety tested.'),
   item('st-spring-hc-pair', 'Springs', 'High-Cycle Torsion Spring - Pair', 'Longer-life matched pair of torsion springs installed, door balanced and safety tested.'),
   item('st-spring-hc-bundle', 'Springs', 'Lifetime Torsion Spring Package - Pair', 'Longest-life matched pair with new bearings, cables and a full tune-up.'),
-  // Rollers & Hardware
-  item('st-rollers', 'Rollers & Hardware', 'Roller Set Replacement', 'Full set of quiet nylon rollers installed.'),
-  item('st-hinges', 'Rollers & Hardware', 'Hinge Replacement', 'Worn or cracked hinges replaced and torqued.'),
-  item('st-bearings', 'Rollers & Hardware', 'Center Bearing Replacement'),
-  item('st-bracket', 'Rollers & Hardware', 'Bottom Bracket Replacement - Pair'),
-  item('st-weatherseal', 'Rollers & Hardware', 'Bottom Weatherseal Replacement'),
+  ...rollerHardware().map(c => ({ ...c, starter: true })),
+  item('st-hinges', 'Hardware', 'Hinge Replacement', 'Worn or cracked hinges replaced and torqued.'),
+  item('st-bracket', 'Hardware', 'Bottom Bracket Replacement - Pair'),
+  item('st-weatherseal', 'Hardware', 'Bottom Weatherseal Replacement'),
   // Cables
   item('st-cable-pair', 'Cables', 'Lift Cable Replacement - Pair', 'Both lift cables replaced, door balanced and tested.'),
   item('st-cable-single', 'Cables', 'Lift Cable Replacement - Single'),
@@ -51,7 +50,7 @@ export const starterCatalog = (): CatalogItem[] => [
   item('st-after-hours', 'Service', 'After-Hours Service'),
 ]
 
-export const STARTER_CATEGORIES = ['Springs', 'Rollers & Hardware', 'Cables', 'Openers', 'Repairs', 'Service']
+export const STARTER_CATEGORIES = ['Springs', 'Rollers', 'Hardware', 'Cables', 'Openers', 'Repairs', 'Service']
 
 const li = (catalog: CatalogItem[], id: string) => lineFromCatalog(catalog.find((x) => x.id === id)!)
 
@@ -78,7 +77,7 @@ export const starterTemplates = (catalog: CatalogItem[] = starterCatalog()): Tem
         id: uid(), tier: 'Best', name: 'Lifetime Package', badge: '',
         tagline: 'The last springs this door will need.',
         features: ['Longest-life matched pair of springs', 'New bearings and lift cables', 'Full roller set', 'Tune-up and safety test'],
-        items: [li(catalog, 'st-spring-hc-bundle'), li(catalog, 'st-rollers'), li(catalog, 'st-tune-up')],
+        items: [li(catalog, 'st-spring-hc-bundle'), li(catalog, 'hw-roll-add'), li(catalog, 'st-tune-up')],
       },
     ],
   },
