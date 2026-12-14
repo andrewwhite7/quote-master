@@ -3,17 +3,16 @@
 // Google, or Sign in with Apple. The email code here never creates an account
 // (shouldCreateUser is false); new companies start at /signup.
 import { Browser } from '@capacitor/browser'
-import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 import { isNativeApp } from '~/utils/nativeApp'
 import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
-import { afterSignInRoute } from '~/utils/onboardingRoute'
+import { useFinishSignIn } from '~/composables/useFinishSignIn'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
-const { load, session, signOut } = useSession()
+const finishSignIn = useFinishSignIn()
 const route = useRoute()
-const router = useRouter()
 
 const email = ref(String(route.query.email ?? localStorage.getItem('qm.lastEmail') ?? ''))
 const code = ref('')
@@ -37,6 +36,13 @@ const passwordReady = computed(() => validEmail.value && password.value.length >
 const passwordEmailInput = ref<HTMLInputElement>()
 const passwordInput = ref<HTMLInputElement>()
 const showPw = ref(false)
+const missingEmail = ref('')
+watch([email, step], () => {
+  if (missingEmail.value && (step.value !== 'email' || email.value.trim().toLowerCase() !== missingEmail.value)) {
+    missingEmail.value = ''
+    error.value = ''
+  }
+})
 const shownError = computed(() => {
   if (!error.value || step.value !== 'password' || /email code/i.test(error.value)) return error.value
   const base = error.value.replace(/[. ]+$/, '')
@@ -89,13 +95,19 @@ async function sendCode() {
   error.value = ''
   googleError.value = ''
   appleError.value = ''
+  missingEmail.value = ''
   const addr = email.value.trim().toLowerCase()
   const { error: e } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: false } })
   busy.value = false
+  if (addr !== email.value.trim().toLowerCase()) return
   if (e) {
-    error.value = /signups not allowed|not found|otp_disabled/i.test(e.message)
-      ? `${addr} isn't on a team yet. Ask your admin to add you, then try again.`
-      : /rate limit|seconds/i.test(e.message) ? 'Too many tries. Wait a minute and try again.' : e.message
+    if (e.code === 'user_not_found' || /signups not allowed for otp|user not found/i.test(e.message)) {
+      missingEmail.value = addr
+      step.value = 'email'
+      error.value = `No account exists for ${addr}. Sign up to get started.`
+    } else {
+      error.value = /rate limit|seconds/i.test(e.message) ? 'Too many tries. Wait a minute and try again.' : e.message
+    }
     return
   }
   localStorage.setItem('qm.lastEmail', addr)
@@ -135,27 +147,12 @@ async function verify() {
 }
 
 async function finish() {
-  let m: Awaited<ReturnType<typeof load>>
-  try {
-    m = await load()
-  } finally {
-    // The new session is in place (or the lookup failed). Either way a store may start.
-    endSignIn()
-  }
+  const message = await finishSignIn(route.query.next)
   busy.value = false
-  // No team yet: the self-serve setup wizard (never a dead end).
-  if (!m) {
-    if (session.error) {
-      error.value = session.error
-      await signOut()
-      step.value = 'email'
-      return
-    }
-    router.replace('/onboarding')
-    return
+  if (message) {
+    error.value = message
+    step.value = 'email'
   }
-  await initStore(m)
-  router.replace(afterSignInRoute(m, route.query.next))
 }
 
 async function google() {
@@ -310,6 +307,7 @@ watch(code, (v, old) => {
 
       <p v-if="shownError" class="err" role="alert">{{ shownError }}</p>
 
+      <NuxtLink v-if="missingEmail" :to="{ path: '/signup', query: { email: missingEmail } }" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
       <div v-if="step === 'email'" class="or"><span>or</span></div>
       <button v-if="step === 'email'" class="btn block big google" :disabled="busy" @click="google">
         <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
@@ -325,7 +323,7 @@ watch(code, (v, old) => {
         {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
       </p>
       <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
-      <NuxtLink v-if="step === 'email' && !native" to="/signup" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
+      <NuxtLink v-if="step === 'email' && !missingEmail" to="/signup" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
     </div>
   </div>
 </template>

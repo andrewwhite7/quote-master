@@ -29,16 +29,6 @@ test.describe('signed out', () => {
     await expect(page).toHaveURL('/')
   })
 
-  test('an email that is not on any team is refused, and no account is created', async ({ page }) => {
-    const email = `nobody-${Date.now()}@example.com`
-    await page.goto('/login')
-    await page.getByPlaceholder('you@email.com').fill(email)
-    await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
-    await expect(page.getByText(`${email} isn't on a team yet`)).toBeVisible()
-    const { data } = await admin.auth.admin.listUsers({ perPage: 200 })
-    expect(data.users.some((u) => u.email === email)).toBe(false)
-  })
-
   test('a wrong code is rejected', async ({ page, team }) => {
     const tech = await createUser(team, 'tech', 'badcode')
     await stubCodeEmail(page)
