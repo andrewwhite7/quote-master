@@ -68,6 +68,7 @@ test.describe('a company without a subscription', () => {
       await expect(page.getByTestId('paywall')).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Subscription needed' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Subscribe' })).toBeVisible()
+      await expect(page.getByLabel('Have a code?')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Manage billing' })).toHaveCount(0)
 
       await admin.from('company_billing').update({
@@ -103,6 +104,7 @@ test.describe('a company without a subscription', () => {
         const techPage = await ctx.newPage()
         await signInTo(techPage, tech.email, /\/billing/)
         await expect(techPage.getByText('Ask your owner to renew.')).toBeVisible()
+        await expect(techPage.getByLabel('Have a code?')).toHaveCount(0)
         await expect(techPage.getByRole('button', { name: 'Subscribe' })).toHaveCount(0)
         await expect(techPage.getByRole('button', { name: 'Sign out' })).toBeVisible()
       } finally {

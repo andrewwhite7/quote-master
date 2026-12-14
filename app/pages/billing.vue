@@ -142,6 +142,27 @@ onUnmounted(() => {
   removeEventListener('pageshow', onPageShow)
 })
 
+const code = ref('')
+const redeemed = ref(false)
+const redeeming = ref(false)
+
+async function redeem() {
+  const member = session.member
+  if (!member || !manager.value || busy.value || confirming.value || !code.value.trim()) return
+  busy.value = redeeming.value = true
+  error.value = ''
+  try {
+    await api('/api/billing/redeem-code', 'POST', { orgId: member.orgId, code: code.value.trim() })
+    code.value = ''
+    billing.rememberComp(member.orgId)
+    redeemed.value = true
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = redeeming.value = false
+  }
+}
+
 async function subscribe() {
   const member = session.member
   if (!member || subscribeDisabled.value || action.value !== 'subscribe') return
@@ -214,6 +235,13 @@ async function doSignOut() {
       </div>
     </div>
   </div>
+  <div v-else-if="redeemed" class="gate">
+    <div class="box">
+      <h1>Access granted</h1>
+      <p class="lead" role="status">No payment is due.</p>
+      <NuxtLink to="/" class="btn primary block big">Continue</NuxtLink>
+    </div>
+  </div>
   <div v-else class="gate" data-testid="paywall">
     <div class="box" :aria-busy="busy || confirming || summary === 'loading'">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
@@ -234,6 +262,13 @@ async function doSignOut() {
         </template>
       </div>
 
+      <form v-if="manager" class="actions" @submit.prevent="redeem">
+        <label for="comp-code">Have a code?</label>
+        <input id="comp-code" v-model="code" autocomplete="off" maxlength="128" :disabled="busy" required>
+        <button type="submit" class="btn block" :disabled="busy || confirming || !code.trim()">
+          {{ redeeming ? 'Redeeming…' : 'Redeem code' }}
+        </button>
+      </form>
       <p v-if="confirming" class="note" role="status">Confirming your subscription…</p>
       <p v-else-if="awaitingConfirm" class="note" role="status">We haven’t confirmed the subscription yet.</p>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
@@ -245,7 +280,7 @@ async function doSignOut() {
           type="button"
           :disabled="busy || confirming"
           @click="openPortal"
-        >{{ busy ? 'Opening…' : 'Manage billing' }}</button>
+        >{{ busy && !redeeming ? 'Opening…' : 'Manage billing' }}</button>
         <button
           v-else-if="manager && !awaitingConfirm"
           class="btn primary block big"
@@ -253,10 +288,10 @@ async function doSignOut() {
           :disabled="subscribeDisabled"
           @click="subscribe"
         >
-          <span v-if="busy" class="spinner" aria-hidden="true" />
-          {{ busy ? 'Starting…' : 'Subscribe' }}
+          <span v-if="busy && !redeeming" class="spinner" aria-hidden="true" />
+          {{ busy && !redeeming ? 'Starting…' : 'Subscribe' }}
         </button>
-        <button v-if="manager && awaitingConfirm && !confirming" class="btn primary block big" type="button" @click="confirmSubscription">Check again</button>
+        <button v-if="manager && awaitingConfirm && !confirming" :disabled="busy" class="btn primary block big" type="button" @click="confirmSubscription">Check again</button>
         <button class="btn block big" type="button" :disabled="busy" @click="doSignOut">Sign out</button>
       </div>
     </div>
@@ -264,6 +299,7 @@ async function doSignOut() {
 </template>
 
 <style scoped>
+#comp-code { padding: 12px; border: 1px solid #94a3b8; border-radius: 8px; font-size: 16px; width: 100%; }
 .wrap {
   min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
   padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 24px);
