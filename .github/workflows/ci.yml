@@ -216,6 +216,15 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         run: npm run test:e2e -- ${{ matrix.args }}
 
+      - name: Save Sandbox auth screenshots
+        if: success() && matrix.browser == 'chromium' && steps.gate.outputs.skip == 'false' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: sandbox-auth-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/**/auth-*.png
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload Playwright report and traces
         if: failure() && steps.gate.outputs.skip == 'false'
         uses: actions/upload-artifact@v7

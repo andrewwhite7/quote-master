@@ -8,7 +8,7 @@
 // deleted when the run ends. The real /qa-login code path and real rows are
 // used; the shared QA Sandbox company is never read.
 import { createClient } from '@supabase/supabase-js'
-import { test, expect, admin } from './fixtures'
+import { test, expect, admin, stubCodeEmail } from './fixtures'
 
 const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
 test.use({ signedIn: false })
@@ -37,6 +37,51 @@ test('QA passphrase signs in to the QA company in under 10 seconds, no email', a
   await expect(page.getByRole('button', { name: /Add|Invite/ }).first()).toBeVisible()
   // The token used for this was removed from the address bar.
   expect(page.url()).not.toContain('token_hash')
+})
+
+// Capture only the disposable Sandbox screens, never the OTP or callback URL.
+test.describe('email account routing', () => {
+  test.beforeEach(({}, info) => {
+    test.skip(info.project.name !== 'chromium', 'one shared QA owner per run')
+  })
+
+  test('unknown email goes to prefilled signup without creating a user', async ({ page }, info) => {
+    const email = `nobody+${Date.now()}@example.com`
+    await page.goto('/login')
+    await page.getByPlaceholder('you@email.com').fill(email)
+    const otp = page.waitForRequest(r => r.url().includes('/auth/v1/otp') && r.method() === 'POST')
+    await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
+    expect((await otp).postDataJSON().create_user).toBe(false)
+    await expect(page.getByRole('alert')).toContainText(`No account exists for ${email}. Sign up to get started.`)
+    await page.screenshot({ path: info.outputPath('auth-unknown.png') })
+    await page.getByTestId('to-signup').click()
+    await expect(page.getByTestId('signup-email')).toHaveValue(email)
+    await page.screenshot({ path: info.outputPath('auth-prefill.png') })
+  })
+
+  test('signup verifies the existing user and opens their original company', async ({ page }, info) => {
+    const { data: original, error: lookupError } = await admin.from('members')
+      .select('user_id, org_id').eq('email', QA_EMAIL).single()
+    if (lookupError) throw lookupError
+    const { data: org } = await admin.from('organizations').select('qa_sandbox').eq('id', original.org_id).single()
+    expect(org?.qa_sandbox).toBe(true)
+    await stubCodeEmail(page)
+    await page.goto('/signup')
+    await page.getByTestId('signup-email').fill(QA_EMAIL)
+    await page.getByRole('button', { name: 'Email me a code' }).click()
+    const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: QA_EMAIL })
+    if (error) throw error
+    await page.getByTestId('signup-code').pressSequentially(data.properties.email_otp)
+    const verified = page.waitForResponse(r => r.url().includes('/auth/v1/verify') && r.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    const result = await verified
+    expect((await result.json()).user.id).toBe(original.user_id)
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+    const memberships = await admin.from('members').select('user_id, org_id').eq('email', QA_EMAIL)
+    expect(memberships.data).toEqual([original])
+    await page.screenshot({ path: info.outputPath('auth-existing.png') })
+  })
 })
 
 // Both tests share one tech email (QA email + +tech), so they must not overlap
