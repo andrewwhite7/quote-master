@@ -14,6 +14,7 @@ export default defineNuxtConfig({
       title: 'SquatchFlow',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+        { name: 'apple-itunes-app', content: 'app-id=6845286687' },
         // Light-mode shell default. themeColor.client.ts updates this same
         // tag (no custom key) when the resolved color mode changes.
         { name: 'theme-color', content: '#1B3A5C' },

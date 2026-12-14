@@ -43,3 +43,9 @@ describe('pathFromAppOpenUrl', () => {
     expect(pathFromAppOpenUrl('https://example.com/quotes')).toBeNull()
   })
 })
+
+it('opens only the HTTPS handoff path and carries no browser state into the app', () => {
+  expect(pathFromAppOpenUrl('https://open.squatchflow.com/continue?from=web#hash')).toBe('/')
+  expect(pathFromAppOpenUrl('https://open.squatchflow.com/login')).toBeNull()
+  expect(pathFromAppOpenUrl('http://open.squatchflow.com/continue')).toBeNull()
+})

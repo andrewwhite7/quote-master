@@ -18,6 +18,7 @@ definePageMeta({ layout: false })
 const supabase = useSupabaseClient()
 const { load, session, signOut } = useSession()
 const router = useRouter()
+const pendingAppPrompt = useState('pending-app-prompt', () => false)
 const route = useRoute()
 const config = useRuntimeConfig()
 // Native apps are sign-in only: never show Stripe Connect or any purchase UI.
@@ -225,6 +226,7 @@ async function finish() {
   if (session.member) session.member.wizardUnfinished = false
   await store.sync.run()
   await afterWizardFinished(session.member?.orgId ?? '')
+  pendingAppPrompt.value = true
   await router.replace('/')
 }
 
