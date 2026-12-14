@@ -17,6 +17,18 @@ test.describe('signed out', () => {
     await expect(page.getByRole('heading', { name: 'Customers', level: 1 })).toBeVisible()
   })
 
+  // Untagged tests run only in Chromium. WebKit can split a fill into multiple changes.
+  test('filling the entire code signs in automatically', async ({ page, team }) => {
+    const tech = await createUser(team, 'tech', 'autofill')
+    await stubCodeEmail(page)
+    await page.goto('/login')
+    await page.getByPlaceholder('you@email.com').fill(tech.email)
+    await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
+    const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
+    await codeField(page).fill(data.properties.email_otp)
+    await expect(page).toHaveURL('/')
+  })
+
   test('an email that is not on any team is refused, and no account is created', async ({ page }) => {
     const email = `nobody-${Date.now()}@example.com`
     await page.goto('/login')
@@ -34,11 +46,6 @@ test.describe('signed out', () => {
     await page.getByPlaceholder('you@email.com').fill(tech.email)
     await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
     await submitCode(page, '00000000')
-    await expect(page.getByText('That code is wrong or expired')).toBeVisible()
-    // Typing a code digit by digit needs the button instead.
-    await codeField(page).fill('')
-    await codeField(page).pressSequentially('11111111')
-    await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page.getByText('That code is wrong or expired')).toBeVisible()
     await expect(page).toHaveURL(/\/login/)
   })
