@@ -11,9 +11,9 @@
 // The qa-login spec uses its own throwaway QA company and user per run, made
 // in e2e/qa-account.setup.ts. No test uses the shared QA Sandbox company.
 // Never production.
-import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { test as base, expect, type Browser, type BrowserContext, type Page, type WorkerInfo } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { billingTableRequired, isMissingBillingTable, missingBillingTableMessage } from './billingTable'
 
 export const admin: SupabaseClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
@@ -145,51 +145,61 @@ export async function newDevice(browser: Browser, statePath: string, use: Record
 // team and can change the next test's quotes (e.g. linking customers).
 const devices: BrowserContext[] = []
 
+async function provideTeam({ browser }: { browser: Browser }, use: (team: Team) => Promise<void>, info: WorkerInfo) {
+  const { data: org, error } = await admin.from('organizations')
+    .insert({ name: `E2E worker ${info.workerIndex} ${Date.now()}` }).select().single()
+  if (error) throw error
+  await coverCompany(org.id)
+  const team: Team = { orgId: org.id, owner: { id: '', email: '' }, statePath: '', users: [] }
+  team.owner = await createUser(team, 'owner', `owner-w${info.workerIndex}`)
+
+  // Capture a signed-in device for this company.
+  mkdirSync('e2e/.auth', { recursive: true })
+  team.statePath = `e2e/.auth/team-${team.orgId}.json`
+  const { defaultBrowserType: _b, ...contextOptions } = info.project.use as Record<string, unknown>
+  const ctx = await browser.newContext(contextOptions)
+  const page = await ctx.newPage()
+  await signIn(page, team.owner.email)
+  // First sign-in seeds the pricebook; wait until it's uploaded.
+  await expect.poll(async () => (await admin.from('templates').select('id').eq('org_id', team.orgId)).data?.length, { timeout: 20_000 }).toBe(3)
+  // Wait for the app to record that sync finished (Settings shows "All synced").
+  await page.goto('/settings')
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
+  // Saved like a phone going to the background, so the snapshot is complete.
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')))
+  await ctx.storageState({ path: team.statePath })
+  await ctx.close()
+
+  await use(team)
+  rmSync(team.statePath, { force: true })
+
+  // Signed PDFs live in storage, which the database cascade doesn't reach.
+  const { data: pdfs } = await admin.storage.from('agreements').list(team.orgId, { limit: 1000 })
+  if (pdfs?.length) await admin.storage.from('agreements').remove(pdfs.map((f) => `${team.orgId}/${f.name}`))
+  const { data: logos } = await admin.storage.from('logos').list(team.orgId, { limit: 1000 })
+  if (logos?.length) await admin.storage.from('logos').remove(logos.map((f) => `${team.orgId}/${f.name}`))
+  await admin.from('organizations').delete().eq('id', team.orgId) // cascades to all its data
+  for (const id of team.users) await admin.auth.admin.deleteUser(id)
+}
+
 export const test = base.extend<{ team: Team, signedIn: boolean }, { workerTeam: Team }>({
   /** test.use({ signedIn: false }) to start on a fresh, signed-out device. */
   signedIn: [true, { option: true }],
 
-  workerTeam: [async ({ browser }, use, info) => {
-    const { data: org, error } = await admin.from('organizations')
-      .insert({ name: `E2E worker ${info.workerIndex} ${Date.now()}` }).select().single()
-    if (error) throw error
-    await coverCompany(org.id)
-    const team: Team = { orgId: org.id, owner: { id: '', email: '' }, statePath: '', users: [] }
-    team.owner = await createUser(team, 'owner', `owner-w${info.workerIndex}`)
-
-    // Sign in once for the whole worker; tests start already signed in.
-    mkdirSync('e2e/.auth', { recursive: true })
-    team.statePath = `e2e/.auth/worker-${info.workerIndex}-${info.project.name}.json`
-    const { defaultBrowserType: _b, ...contextOptions } = info.project.use as Record<string, unknown>
-    const ctx = await browser.newContext(contextOptions)
-    const page = await ctx.newPage()
-    await signIn(page, team.owner.email)
-    // First sign-in seeds the pricebook; wait until it's uploaded.
-    await expect.poll(async () => (await admin.from('templates').select('id').eq('org_id', team.orgId)).data?.length, { timeout: 20_000 }).toBe(3)
-    // Wait for the app to record that sync finished (Settings shows "All synced").
-    await page.goto('/settings')
-    await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
-    // Saved like a phone going to the background, so the snapshot is complete.
-    await page.evaluate(() => dispatchEvent(new Event('pagehide')))
-    await ctx.storageState({ path: team.statePath })
-    await ctx.close()
-
-    await use(team)
-
-    // Signed PDFs live in storage, which the database cascade doesn't reach.
-    const { data: pdfs } = await admin.storage.from('agreements').list(team.orgId, { limit: 1000 })
-    if (pdfs?.length) await admin.storage.from('agreements').remove(pdfs.map((f) => `${team.orgId}/${f.name}`))
-    const { data: logos } = await admin.storage.from('logos').list(team.orgId, { limit: 1000 })
-    if (logos?.length) await admin.storage.from('logos').remove(logos.map((f) => `${team.orgId}/${f.name}`))
-    await admin.from('organizations').delete().eq('id', team.orgId) // cascades to all its data
-    for (const id of team.users) await admin.auth.admin.deleteUser(id)
-  }, { scope: 'worker', timeout: 60_000 }],
+  workerTeam: [provideTeam, { scope: 'worker', timeout: 60_000 }],
 
   team: async ({ workerTeam }, use) => {
     await use(workerTeam)
     await Promise.all(devices.splice(0).map((d) => d.close().catch(() => {})))
   },
   storageState: async ({ workerTeam, signedIn }, use) => use(signedIn ? workerTeam.statePath : { cookies: [], origins: [] }),
+})
+
+// Warranty generation reconciles every job on the device. Start each case
+// with an empty register and matching credentials, even on a reused worker.
+export const isolatedTest = test.extend({
+  team: [provideTeam, { timeout: 60_000 }],
+  storageState: async ({ team, signedIn }, use) => use(signedIn ? team.statePath : { cookies: [], origins: [] }),
 })
 
 export { expect }
