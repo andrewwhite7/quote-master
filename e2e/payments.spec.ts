@@ -290,3 +290,20 @@ test('deleting a part-paid invoice requires confirmation and removes its payment
   }).toBe(true)
 })
 
+
+test('completing a job creates an invoice, sharing adds a separate Sent event on both pages', async ({ page }) => {
+  const { jobId, invoiceId } = await invoiced(page, 100)
+  const timeline = page.getByTestId('invoice-timeline')
+  for (const path of [`/jobs/${jobId}`, `/invoices/${invoiceId}`]) {
+    await page.goto(path)
+    await expect(timeline.locator('strong')).toHaveText(['Invoiced'])
+    await expect(timeline.locator('time')).toHaveCount(1)
+  }
+  await expect(page.getByTestId('send-status')).toContainText('Not sent yet')
+  await payLink(page)
+  await expect(timeline.locator('strong')).toHaveText(['Invoiced', 'Sent'])
+  await page.goto(`/jobs/${jobId}`)
+  await expect(timeline.locator('strong')).toHaveText(['Invoiced', 'Sent'])
+  await expect(timeline).toContainText('Link share')
+  await expect(timeline.locator('time')).toHaveCount(2)
+})
