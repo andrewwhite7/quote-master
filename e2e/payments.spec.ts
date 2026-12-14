@@ -292,6 +292,7 @@ test('deleting a part-paid invoice requires confirmation and removes its payment
 
 
 test('completing a job creates an invoice, sharing adds a separate Sent event on both pages', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
   const { jobId, invoiceId } = await invoiced(page, 100)
   const timeline = page.getByTestId('invoice-timeline')
   for (const path of [`/jobs/${jobId}`, `/invoices/${invoiceId}`]) {
@@ -301,9 +302,17 @@ test('completing a job creates an invoice, sharing adds a separate Sent event on
   }
   await expect(page.getByTestId('send-status')).toContainText('Not sent yet')
   await payLink(page)
-  await expect(timeline.locator('strong')).toHaveText(['Invoiced', 'Sent'])
-  await page.goto(`/jobs/${jobId}`)
-  await expect(timeline.locator('strong')).toHaveText(['Invoiced', 'Sent'])
-  await expect(timeline).toContainText('Link share')
-  await expect(timeline.locator('time')).toHaveCount(2)
+  await expect(page.getByTestId('send-status')).toContainText('Sent by link')
+  for (const path of [`/invoices/${invoiceId}`, `/jobs/${jobId}`]) {
+    await page.goto(path)
+    await expect(timeline.locator('strong')).toHaveText(['Invoiced', 'Sent by link'])
+    await expect(timeline.locator('time')).toHaveCount(2)
+    await expect(timeline.locator('ol')).toHaveCSS('padding-inline-start', '0px')
+    const lines = await timeline.locator('strong').last().evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getClientRects().length
+    })
+    expect(lines).toBe(1)
+  }
 })
