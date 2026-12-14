@@ -111,21 +111,94 @@ export async function confirmClosedDay(page: Page) {
   if (await closedDay.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) await closedDay.click()
 }
 
-/** Sign in through the real login screen with a real one-time code. */
-export async function signIn(page: Page, email: string) {
-  await stubCodeEmail(page)
+/**
+ * Password for throwaway users created here. Not a real account password.
+ * Setup sign-in uses it so the suite does not spend the dev project's
+ * /auth/v1/verify budget (30 requests per 5 minutes per IP). Email-code and
+ * QA magic-link tests still verify for real.
+ */
+export const E2E_PASSWORD = 'e2e-password-not-real'
+
+function anonKey() {
+  const key = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_KEY
+  if (!key) throw new Error('Missing SUPABASE_ANON_KEY')
+  return key
+}
+
+function rateLimited(message: string) {
+  return /rate limit|too many requests|too many tries/i.test(message)
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function atUrl(current: string, expected: string | RegExp) {
+  if (expected instanceof RegExp) return expected.test(current)
+  const got = new URL(current)
+  const want = new URL(expected, got.origin)
+  return got.pathname === want.pathname && got.search === want.search
+}
+
+/**
+ * A real user session for API calls. Password grant (/token, 150 per 5 minutes)
+ * instead of verifyOtp, which shares the 30-per-5-minutes verify limit with
+ * every browser sign-in from this runner.
+ */
+export async function userClient(email: string) {
+  const db = createClient(process.env.SUPABASE_URL!, anonKey(), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  let last = 'Could not sign in.'
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { error } = await db.auth.signInWithPassword({ email, password: E2E_PASSWORD })
+    if (!error) {
+      const token = (await db.auth.getSession()).data.session?.access_token
+      if (!token) throw new Error('no session')
+      return { db, token }
+    }
+    last = error.message
+    if (!rateLimited(error.message) || attempt === 5) throw error
+    await sleep(2_000 * (attempt + 1) + Math.floor(Math.random() * 400))
+  }
+  throw new Error(last)
+}
+
+/**
+ * Sign in through the login screen and land on `url` (Today, unless a paywall).
+ * Same membership check as an email code (finishSignIn). The password keeps
+ * worker setup off /verify so a later QA or email-code sign-in is not refused
+ * with "Request rate limit reached" and left on /login.
+ */
+export async function signIn(page: Page, email: string, url: string | RegExp = '/') {
+  await skipServiceWorker(page)
   await page.goto('/login')
-  await page.getByPlaceholder('you@email.com').fill(email)
-  await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
-  const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
-  if (error) throw error
-  await submitCode(page, data.properties.email_otp)
-  await expect(page).toHaveURL('/')
+  await page.getByRole('button', { name: 'Have a password?' }).click()
+  await page.getByLabel('Work email').fill(email)
+  await page.getByLabel('Password').fill(E2E_PASSWORD)
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    const deadline = Date.now() + 20_000
+    let limited = false
+    while (Date.now() < deadline) {
+      if (atUrl(page.url(), url)) return
+      // count() does not wait. textContent() would block until an alert exists.
+      const alert = page.getByRole('alert')
+      if (await alert.count()) {
+        const alertText = (await alert.first().textContent()) || ''
+        if (rateLimited(alertText)) { limited = true; break }
+      }
+      await sleep(200)
+    }
+    if (!limited || attempt === 5) break
+    await sleep(2_000 * (attempt + 1) + Math.floor(Math.random() * 400))
+  }
+  await expect(page).toHaveURL(url)
 }
 
 export async function createUser(team: Team, role: 'owner' | 'admin' | 'tech', label: string) {
   const email = `e2e-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`
-  const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true })
+  const { data, error } = await admin.auth.admin.createUser({ email, password: E2E_PASSWORD, email_confirm: true })
   if (error) throw error
   team.users.push(data.user.id)
   if (team.orgId) {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { money, quoteDate } from '~/utils/helpers'
+import { invoiceSends } from '~/utils/invoiceTimeline'
 import { invoiceLabel } from '~/utils/jobs'
 import { balanceOf } from '~/utils/payments'
 import { INVOICE_STATUS } from '~/utils/status'
@@ -35,7 +36,7 @@ const invoices = computed(() => {
         <NuxtLink v-for="i in invoices" :key="i.id" :to="`/invoices/${i.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ i.customer.name || 'No name' }}</strong>
-            <span class="sub" style="display:block">{{ invoiceLabel(i.number) }} · {{ quoteDate(i) }}</span>
+            <span class="sub" style="display:block">{{ invoiceLabel(i.number) }} · {{ quoteDate(i) }} · {{ invoiceSends(i).length ? 'Sent' : 'Not sent yet' }}</span>
             <StatusBadge :status="INVOICE_STATUS[i.status]" class="mt-1" />
           </span>
           <span class="amounts tabular">

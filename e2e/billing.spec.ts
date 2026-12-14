@@ -1,8 +1,7 @@
 // Subscription gate. A company with no subscription sees the paywall. A
 // covered company does not. Throwaway companies on the dev project only.
 // Nothing here starts a real charge.
-import type { Page } from '@playwright/test'
-import { test, expect, admin, createUser, stubCodeEmail, submitCode, type Team } from './fixtures'
+import { test, expect, admin, createUser, signIn, type Team } from './fixtures'
 import { billingTableRequired, isMissingBillingTable, missingBillingTableMessage } from './billingTable'
 
 function skipUnlessBillingTable(error: { code?: string } | null | undefined) {
@@ -10,17 +9,6 @@ function skipUnlessBillingTable(error: { code?: string } | null | undefined) {
   if (!isMissingBillingTable(error)) throw error
   if (billingTableRequired()) throw new Error(missingBillingTableMessage())
   test.skip(true, 'company_billing is not on this database yet')
-}
-
-async function signInTo(page: Page, email: string, url: RegExp) {
-  await stubCodeEmail(page)
-  await page.goto('/login')
-  await page.getByPlaceholder('you@email.com').fill(email)
-  await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
-  const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
-  if (error) throw error
-  await submitCode(page, data.properties.email_otp)
-  await expect(page).toHaveURL(url, { timeout: 20_000 })
 }
 
 test('a covered company is not sent to the paywall', async ({ page }) => {
@@ -64,7 +52,7 @@ test.describe('a company without a subscription', () => {
       const owner = await createUser(team, 'owner', 'bill-owner')
       const tech = await createUser(team, 'tech', 'bill-tech')
 
-      await signInTo(page, owner.email, /\/billing/)
+      await signIn(page, owner.email, /\/billing/)
       await expect(page.getByTestId('paywall')).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Subscription needed' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Subscribe' })).toBeVisible()
@@ -102,7 +90,7 @@ test.describe('a company without a subscription', () => {
       const ctx = await browser.newContext(contextOptions)
       try {
         const techPage = await ctx.newPage()
-        await signInTo(techPage, tech.email, /\/billing/)
+        await signIn(techPage, tech.email, /\/billing/)
         await expect(techPage.getByText('Ask your owner to renew.')).toBeVisible()
         await expect(techPage.getByLabel('Have a code?')).toHaveCount(0)
         await expect(techPage.getByRole('button', { name: 'Subscribe' })).toHaveCount(0)

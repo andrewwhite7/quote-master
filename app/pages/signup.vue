@@ -3,18 +3,18 @@
 // accounts (shouldCreateUser: true); /login never does. After sign-in everyone
 // without a team continues to /onboarding (utils/onboardingRoute).
 import { Browser } from '@capacitor/browser'
-import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
 import { isNativeApp, purchaseUiAllowed } from '~/utils/nativeApp'
-import { afterSignInRoute } from '~/utils/onboardingRoute'
+import { useFinishSignIn } from '~/composables/useFinishSignIn'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
-const { load } = useSession()
-const router = useRouter()
+const finishSignIn = useFinishSignIn()
 
-const email = ref('')
+const initialEmail = useRoute().query.email
+const email = ref(typeof initialEmail === 'string' ? initialEmail.trim() : '')
 const code = ref('')
 const step = ref<'email' | 'code'>('email')
 const busy = ref(false)
@@ -42,6 +42,7 @@ async function sendCode() {
   const addr = email.value.trim().toLowerCase()
   const { error: e } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: true } })
   busy.value = false
+  if (addr !== email.value.trim().toLowerCase()) return
   if (e) {
     error.value = /rate limit|seconds/i.test(e.message) ? 'Too many tries. Wait a minute and try again.'
       : /signups not allowed|not allowed/i.test(e.message) ? 'Sign-ups are not open yet. Ask us to add you.' : e.message
@@ -70,11 +71,7 @@ async function verify() {
     error.value = failure
     return
   }
-  let m: Awaited<ReturnType<typeof load>>
-  try { m = await load() } finally { endSignIn() }
-  busy.value = false
-  if (m) await initStore(m)
-  router.replace(afterSignInRoute(m))
+  await finish()
 }
 
 async function google() {
@@ -136,11 +133,16 @@ async function apple() {
     error.value = /signups not allowed|not allowed for this instance/i.test(failure) ? 'Sign-ups are not open yet. Ask us to add you.' : failure
     return
   }
-  let m: Awaited<ReturnType<typeof load>>
-  try { m = await load() } finally { endSignIn() }
+  await finish()
+}
+
+async function finish() {
+  const message = await finishSignIn()
   busy.value = false
-  if (m) await initStore(m)
-  router.replace(afterSignInRoute(m))
+  if (message) {
+    error.value = message
+    step.value = 'email'
+  }
 }
 
 watch(code, (v, old) => {
@@ -154,7 +156,7 @@ watch(code, (v, old) => {
     <div class="box">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
       <h1>Start your company</h1>
-      <p class="muted sub">Quotes, pricebook and jobs for your garage door business. Ready in about 3 minutes.</p>
+      <p class="muted sub">Quotes, pricebook and jobs for your garage door business. Already have an account? Your code signs you in.</p>
       <p v-if="!online" class="err" role="alert" data-testid="offline">You’re offline. Connect to the internet to sign up.</p>
 
       <form v-if="step === 'email'" @submit.prevent="sendCode">
@@ -162,7 +164,7 @@ watch(code, (v, old) => {
           <span>Work email</span>
           <input v-model="email" class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@email.com" data-testid="signup-email">
         </label>
-        <button class="btn primary block big" :disabled="!validEmail || busy || !online">{{ busy ? 'Sending…' : 'Email me a sign-up code' }}</button>
+        <button class="btn primary block big" :disabled="!validEmail || busy || !online">{{ busy ? 'Sending…' : 'Email me a code' }}</button>
       </form>
 
       <form v-else @submit.prevent="verify">

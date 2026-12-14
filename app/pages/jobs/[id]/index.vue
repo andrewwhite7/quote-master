@@ -136,6 +136,8 @@ async function confirmAgain() {
         <UButton v-if="can.revenue && job.status === 'in_progress'" variant="ghost" block size="lg" class="mt-1.5" @click="setStatus('completed')">Mark completed (invoice later)</UButton>
       </div>
 
+      <InvoiceTimeline v-if="invoice && can.revenue" :invoice="invoice" />
+
       <!-- When and where -->
       <div class="card info">
         <div class="when">
