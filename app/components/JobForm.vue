@@ -4,14 +4,16 @@
 // a date on one shows a warning right away and asks again before saving.
 import type { Job, SavedCustomer } from '~/utils/types'
 import { pickDetails } from '~/utils/customers'
-import { ARRIVAL_WINDOWS, closedDaysOf, dayLabel, isClosedDay, jobTotal, weekdayName } from '~/utils/jobs'
+import { ARRIVAL_WINDOWS, closedDaysOf, dayKey, dayLabel, isClosedDay, jobTotal, weekdayName } from '~/utils/jobs'
 import { money } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { memberLabel } from '~/composables/useTeam'
 
-const props = defineProps<{ job: Job, mode: 'create' | 'edit' }>()
+const props = defineProps<{ job: Job, mode: 'create' | 'edit' | 'quick-bill' }>()
 const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }], cancel: [] }>()
 
+const quick = props.mode === 'quick-bill'
+const completedDay = ref(dayKey())
 const j = reactive<Job>(structuredClone(toRaw(props.job)))
 const { members, refresh } = useTeam()
 const { state, equipmentFor } = useStore()
@@ -95,6 +97,17 @@ function trySave() {
   if (!j.customer.name.trim()) { error.value = 'Add the customer’s name.'; return }
   if (!j.description.trim() && !j.items.length) { error.value = 'Add a description or at least one line item.'; return }
   if (j.items.some((i) => !i.name.trim())) { error.value = 'Every line item needs a name.'; return }
+  if (quick) {
+    if (!can.revenue) return
+    if (!completedDay.value || completedDay.value > dayKey()) { error.value = 'Choose today or an earlier completion date.'; return }
+    const total = jobTotal(j)
+    if (j.items.some(i => !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price))
+      || !Number.isSafeInteger(Math.round(total * 100)) || Math.round(total * 100) <= 0) {
+      error.value = 'Enter a positive quantity and a price for each item. The total must be at least one cent.'
+      return
+    }
+    j.completedAt = completedDay.value === dayKey() ? new Date().toISOString() : new Date(completedDay.value + 'T12:00:00').toISOString()
+  }
   if (closedDay.value && (props.mode === 'create' || dateChanged.value)) { askClosedDay.value = true; return }
   save()
 }
@@ -129,8 +142,12 @@ function pickAnotherDay() {
       </label>
     </div>
 
-    <div class="section-title">Schedule</div>
-    <div class="card pad sched">
+    <label v-if="quick" class="field mt-3">
+      <span>Work completed</span>
+      <input v-model="completedDay" class="input" type="date" :max="dayKey()">
+    </label>
+    <div v-if="!quick" class="section-title">Schedule</div>
+    <div v-if="!quick" class="card pad sched">
       <div class="grid2">
         <div class="field"><label for="job-date">Date</label><DateField id="job-date" ref="dateField" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></div>
         <label class="field">
@@ -157,7 +174,7 @@ function pickAnotherDay() {
     </div>
 
     <div class="section-title">Work</div>
-    <div class="card pad">
+    <div v-if="!quick" class="card pad">
       <label class="field"><span>Description</span><textarea v-model="j.description" class="input" rows="2" placeholder="Broken spring, door won’t open. Diagnose and repair." /></label>
     </div>
     <div style="margin-top:10px"><LineItemsEditor v-model="j.items" /></div>
@@ -178,7 +195,7 @@ function pickAnotherDay() {
       <span v-if="can.revenue" class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
       <span class="spacer" />
       <button type="button" class="btn" @click="emit('cancel')">Cancel</button>
-      <button type="button" class="btn primary big-btn" @click="trySave">{{ mode === 'create' ? 'Create job' : 'Save' }}</button>
+      <button type="button" class="btn primary big-btn" @click="trySave">{{ quick ? 'Create invoice' : mode === 'create' ? 'Create job' : 'Save' }}</button>
     </div>
 
     <div v-if="askClosedDay" class="sheet-backdrop" @click.self="askClosedDay = false">

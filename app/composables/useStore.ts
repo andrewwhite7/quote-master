@@ -949,7 +949,9 @@ export function useStore() {
     return s.jobs[0]!
   }
   /** Make the invoice for a job (once). Marks the job Invoiced. */
-  function invoiceJob(j: Job): Invoice {
+  function invoiceJob(job: Job): Invoice {
+    const j = s.jobs.find(candidate => candidate.id === job.id)
+    if (!j?.id) throw new Error('Save the job before invoicing it.')
     const existing = j.invoiceId ? s.invoices.find((i) => i.id === j.invoiceId) : undefined
     if (existing) { ensureWarrantiesForJob(j); return existing }
     const now = new Date().toISOString()
@@ -1068,6 +1070,7 @@ export function useStore() {
     const before = job && { status: job.status, invoiceId: job.invoiceId }
     if (job) { job.invoiceId = undefined; job.status = 'completed'; job.updatedAt = new Date().toISOString() }
     return () => {
+      if (!job || !s.jobs.includes(job) || job.invoiceId) return
       if (!s.invoices.some((i) => i.id === id)) s.invoices.splice(Math.min(ii, s.invoices.length), 0, inv!)
       if (job && before) Object.assign(job, before)
     }

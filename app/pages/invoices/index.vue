@@ -21,7 +21,10 @@ const invoices = computed(() => {
 
 <template>
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
-    <h1 class="large-title">Invoices</h1>
+    <div class="flex items-center justify-between gap-2">
+      <h1 class="large-title">Invoices</h1>
+      <NuxtLink v-if="can.revenue" class="btn primary" to="/invoices/quick-bill">Quick bill</NuxtLink>
+    </div>
     <template v-if="can.revenue">
       <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search customer or invoice #" class="w-full" />
       <div class="pills" style="margin:12px 0 14px" role="group" aria-label="Show">

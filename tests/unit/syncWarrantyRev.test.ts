@@ -820,3 +820,20 @@ describe('warranty revisions in sync', () => {
     }
   })
 })
+
+it('defers a new invoice until its linked job has uploaded', async () => {
+  const server = new FakeServer()
+  const state = emptyState()
+  const sync = new Sync(server.client(), 'org-1', true, state, 'test-invoice-parent', () => {}, () => {})
+  await sync.run()
+  const job = completedWarrantyJob()
+  state.invoices.push({ id: 'inv', jobId: job.id, number: 1001, payments: [], status: 'unpaid',
+    customer: job.customer, createdAt: job.createdAt, updatedAt: job.updatedAt,
+    serviceAddress: '', description: '', items: [], total: 0 })
+  await sync.run()
+  expect(server.get('invoices', 'inv')).toBeUndefined()
+  state.jobs.push(job)
+  await sync.run()
+  expect(server.get('jobs', job.id)).toBeDefined()
+  expect(server.get('invoices', 'inv')?.data).toMatchObject({ jobId: job.id })
+})

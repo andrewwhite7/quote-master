@@ -271,6 +271,7 @@ export interface SharedQuote {
 export type JobStatus = 'scheduled' | 'in_progress' | 'completed' | 'invoiced' | 'paid' | 'cancelled'
 
 export interface Job {
+  source?: 'quick-bill'
   id: string
   createdAt: string
   updatedAt: string
