@@ -307,7 +307,7 @@ const pct = computed(() => Math.round((step.value / TOTAL) * 100))
             <h1>Your pricebook</h1>
             <label class="check"><input v-model="useStarter" type="checkbox" data-testid="use-starter" @change="useStarter ? null : startEmpty()"> <span>Start with the garage-door starter pricebook</span></label>
             <template v-if="useStarter">
-              <p class="muted">{{ catalog.length }} items in {{ categories.join(', ') }}, plus two Good / Better / Best templates. Prices are blank so nothing is made up. Set your main prices now, or later.</p>
+              <p class="muted">{{ catalog.length }} starter items and two Good / Better / Best templates. Every price is blank so nothing is made up. Set your main prices now, or later.</p>
               <div class="prices">
                 <label v-for="c in headline" :key="c.id" class="prow">
                   <span>{{ c.name }}</span>

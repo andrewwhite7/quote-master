@@ -9,7 +9,7 @@ export function lineFromCatalog(c: CatalogItem, variantId?: string): LineItem {
   const v = c.variants?.find((x) => x.id === variantId)
   return {
     id: uid(),
-    name: v ? `${c.name} - ${v.name}` : c.name,
+    name: c.customerName ?? (v ? `${c.name} - ${v.name}` : c.name),
     description: c.description,
     qty: 1,
     price: v ? v.price : c.price,
@@ -51,7 +51,7 @@ export function refreshLine(li: LineItem, c: CatalogItem) {
   const v = matchedVariant(li, c)
   if (c.variants?.length && !v) return // its variant was deleted: leave it alone
   Object.assign(li, {
-    name: v ? `${c.name} - ${v.name}` : c.name,
+    name: c.customerName ?? (v ? `${c.name} - ${v.name}` : c.name),
     price: v ? v.price : c.price,
     cost: v ? v.cost : c.cost,
     description: c.description,
@@ -61,6 +61,14 @@ export function refreshLine(li: LineItem, c: CatalogItem) {
   // The item's stated term follows it onto the line; an item with no
   // structured term leaves the line's term untouched.
   if (c.warrantyMonths !== undefined) li.warrantyMonths = c.warrantyMonths
+}
+
+/** Short plain-words hint for the common variant names, shown beside them in pickers. */
+export function variantHint(name: string): string {
+  const n = name.trim().toLowerCase().replace(/[^a-z]/g, '')
+  if (n === 'addon') return 'with another repair'
+  if (n === 'standalone') return 'on its own'
+  return ''
 }
 
 /** Price shown for a pricebook entry: a range when it has variants. */

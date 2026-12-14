@@ -1,18 +1,18 @@
-// Issue #121: the bracket / ORB / rollers items carry True Safe pricing, so a
-// new company must not get them from the built-in seed. Existing companies get
-// them from supabase/migrations/20261211120000_backfill_truesafe_bracket_items.sql.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { seedCatalog } from '../../app/utils/seed'
+import { starterCatalog } from '../../app/utils/starter'
 
-describe('seed catalog', () => {
-  it('has no True Safe bracket / ORB / rollers add-on items', () => {
-    const catalog = seedCatalog()
-    const names = catalog.map((c) => c.name)
-    for (const id of ['hw-orb', 'hw-bb-l', 'hw-bb-r', 'hw-tb', 'hw-roll-add']) {
-      expect(catalog.some((c) => c.id === id)).toBe(false)
+// Issue #121: bracket / ORB / rollers prices belong to True Safe. A new
+// self-serve company must not get them from the starter pricebook.
+describe('starter catalog', () => {
+  it('carries no priced roller or hardware items', () => {
+    const catalog = starterCatalog()
+    for (const c of catalog.filter(x => ['Rollers', 'Hardware'].includes(x.category))) {
+      expect(c.price).toBe(0)
+      expect(c.starter).toBe(true)
+      expect(c.variants?.every(v => v.price === 0) ?? true).toBe(true)
     }
-    expect(names.some((n) => /Opener Reinforcement Bracket|Bracket Replacement - Single|Rollers - Add-On/.test(n))).toBe(false)
+    expect(catalog.some(c => c.price > 0 || c.variants?.some(v => v.price > 0))).toBe(false)
   })
 })
 
