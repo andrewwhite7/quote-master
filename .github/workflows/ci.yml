@@ -193,7 +193,15 @@ jobs:
 
       - name: Install browser
         if: success() && steps.gate.outputs.skip == 'false'
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        run: |
+          # Playwright only needs Ubuntu packages. A 403 from the runner's
+          # Microsoft feed can otherwise abort apt update before any tests run.
+          for source in /etc/apt/sources.list.d/*.{list,sources}; do
+            if [[ -f "$source" ]] && grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$RUNNER_TEMP/"
+            fi
+          done
+          npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: End-to-end tests
         if: success() && steps.gate.outputs.skip == 'false'
