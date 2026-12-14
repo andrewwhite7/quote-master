@@ -1,6 +1,6 @@
 {
   "name": "SquatchFlow",
-  "short_name": "Quotes",
+  "short_name": "SquatchFlow",
   "description": "Fast good-better-best quotes for service companies",
   "start_url": "/",
   "scope": "/",
