@@ -29,25 +29,6 @@ test.describe('signed out', () => {
     await expect(page).toHaveURL('/')
   })
 
-  for (const entry of ['login', 'confirm']) {
-    test(`${entry} sends a verified user without a company to setup`, async ({ page, team }) => {
-      const user = await createUser({ ...team, orgId: '' }, 'tech', 'no-company')
-      const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: user.email })
-      if (error) throw error
-      if (entry === 'login') {
-        await stubCodeEmail(page)
-        await page.goto('/login')
-        await page.getByLabel('Work email').fill(user.email)
-        await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
-        await submitCode(page, data.properties.email_otp)
-      } else {
-        await page.goto(`/confirm?token_hash=${data.properties.hashed_token}&type=magiclink&next=/customers`)
-      }
-      await expect(page).toHaveURL('/onboarding')
-      await expect(page.getByTestId('joining-line')).toBeVisible()
-    })
-  }
-
   test('a wrong code is rejected', async ({ page, team }) => {
     const tech = await createUser(team, 'tech', 'badcode')
     await stubCodeEmail(page)

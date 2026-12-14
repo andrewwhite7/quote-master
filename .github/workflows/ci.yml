@@ -217,7 +217,7 @@ jobs:
         run: npm run test:e2e -- ${{ matrix.args }}
 
       - name: Save Sandbox auth screenshots
-        if: success() && matrix.browser == 'chromium' && steps.gate.outputs.skip == 'false' && github.event_name == 'pull_request'
+        if: always() && !cancelled() && matrix.browser == 'chromium' && steps.gate.outputs.skip == 'false' && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: sandbox-auth-${{ github.run_id }}-${{ github.run_attempt }}
