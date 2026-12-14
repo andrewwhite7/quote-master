@@ -20,7 +20,7 @@ const { load, session, signOut } = useSession()
 const router = useRouter()
 const route = useRoute()
 const config = useRuntimeConfig()
-// Native apps are sign-in only: never show Stripe Connect or any purchase UI.
+// Never show Stripe Connect or any purchase UI.
 const stripeConnect = !!config.public.stripeConnect && purchaseUiAllowed()
 const connectState = ref<ConnectState>('not_connected')
 const connectBusy = ref(false)
@@ -78,7 +78,7 @@ onMounted(async () => {
     openStore()
     if (stripeConnect && step.value === TOTAL) await refreshConnect()
   } else if (session.error) {
-    // A removed member (or the native app) is not on a team: say so, never offer a new company.
+    // A removed member is not on a team: say so, never offer a new company.
     const msg = session.error
     await signOut()
     await router.replace({ path: '/login', query: { error: msg } })

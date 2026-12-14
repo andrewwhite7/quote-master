@@ -28,7 +28,7 @@ async function signUp(page: Page) {
   await stubCodeEmail(page)
   await page.goto('/signup')
   await page.getByTestId('signup-email').fill(email)
-  await page.getByRole('button', { name: 'Email me a sign-up code' }).click()
+  await page.getByRole('button', { name: 'Email me a code' }).click()
   const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
   if (error) throw error
   const code = page.getByTestId('signup-code')

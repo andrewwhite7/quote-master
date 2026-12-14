@@ -1,6 +1,6 @@
 # SquatchFlow mobile (Capacitor)
 
-Step-by-step for Muse on a Mac. Wraps the existing Nuxt web app for TestFlight and Play internal testing. **Sign-in only** in the native apps — no Subscribe buttons, no billing checkout, no links out to buy (Apple 3.1.3(c) enterprise / B2B services, purchased by the organization outside the app, and the Play equivalent). Subscriptions stay on the web (Stripe).
+Step-by-step for Muse on a Mac. Wraps the existing Nuxt web app for TestFlight and Play internal testing. **Sign-in and account setup only** in the native apps — no Subscribe buttons, no billing checkout, no links out to buy (Apple 3.1.3(c) enterprise / B2B services, purchased by the organization outside the app, and the Play equivalent). Subscriptions stay on the web (Stripe).
 
 Push notifications (APNs / FCM) are **out of scope** for the Capacitor wrap PR. Treat them as a follow-up issue after TestFlight smoke passes.
 

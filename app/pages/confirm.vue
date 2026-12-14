@@ -10,13 +10,13 @@ const handledTokens = new Set<string>()
 <script setup lang="ts">
 // Google sign-in lands here. The Supabase client finishes the sign-in from the
 // URL on load; we wait for the session, check team membership, and continue.
-import { afterSignInRoute } from '~/utils/onboardingRoute'
-import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { useFinishSignIn } from '~/composables/useFinishSignIn'
+import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
-const { load, session, signOut } = useSession()
+const finishSignIn = useFinishSignIn()
 const route = useRoute()
 const router = useRouter()
 const message = ref('Signing you in…')
@@ -63,22 +63,8 @@ onMounted(async () => {
     }
   }
 
-  let m: Awaited<ReturnType<typeof load>>
-  try {
-    m = await load()
-  } finally {
-    // The new session is in place (or the lookup failed). Either way a store may start.
-    endSignIn()
-  }
-  // No team yet: the self-serve setup wizard (never a dead end).
-  if (!m && session.error) {
-    const msg = session.error
-    await signOut()
-    return fail(msg)
-  }
-  if (!m) return void router.replace('/onboarding')
-  await initStore(m)
-  router.replace(afterSignInRoute(m, route.query.next))
+  const message = await finishSignIn(route.query.next)
+  if (message) return fail(message)
 })
 
 function fail(msg: string) {

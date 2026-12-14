@@ -29,15 +29,54 @@ test.describe('signed out', () => {
     await expect(page).toHaveURL('/')
   })
 
-  test('an email that is not on any team is refused, and no account is created', async ({ page }) => {
-    const email = `nobody-${Date.now()}@example.com`
+  test('unknown email goes to prefilled signup without creating a user', async ({ page }) => {
+    const email = `nobody+${Date.now()}@example.com`
     await page.goto('/login')
     await page.getByPlaceholder('you@email.com').fill(email)
     await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
-    await expect(page.getByText(`${email} isn't on a team yet`)).toBeVisible()
-    const { data } = await admin.auth.admin.listUsers({ perPage: 200 })
+    await expect(page.getByRole('alert')).toContainText(`No account exists for ${email}. Sign up to get started.`)
+    await page.getByTestId('to-signup').click()
+    await expect(page.getByTestId('signup-email')).toHaveValue(email)
+    const { data, error } = await admin.auth.admin.listUsers({ perPage: 200 })
+    if (error) throw error
     expect(data.users.some((u) => u.email === email)).toBe(false)
   })
+
+  test('signup verifies the existing user and opens their original company', async ({ page, team }) => {
+    const tech = await createUser(team, 'tech', 'returning')
+    await stubCodeEmail(page)
+    await page.goto('/signup')
+    await page.getByTestId('signup-email').fill(tech.email)
+    await page.getByRole('button', { name: 'Email me a code' }).click()
+    const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
+    if (error) throw error
+    await page.getByTestId('signup-code').pressSequentially(data.properties.email_otp)
+    const verified = page.waitForResponse(r => r.url().includes('/auth/v1/verify') && r.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    expect((await (await verified).json()).user.id).toBe(tech.id)
+    await expect(page).toHaveURL('/')
+    const memberships = await admin.from('members').select('org_id').eq('user_id', tech.id)
+    expect(memberships.data).toEqual([{ org_id: team.orgId }])
+  })
+
+  for (const entry of ['login', 'confirm']) {
+    test(`${entry} sends a verified user without a company to setup`, async ({ page, team }) => {
+      const user = await createUser({ ...team, orgId: '' }, 'tech', 'no-company')
+      const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: user.email })
+      if (error) throw error
+      if (entry === 'login') {
+        await stubCodeEmail(page)
+        await page.goto('/login')
+        await page.getByLabel('Work email').fill(user.email)
+        await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
+        await submitCode(page, data.properties.email_otp)
+      } else {
+        await page.goto(`/confirm?token_hash=${data.properties.hashed_token}&type=magiclink&next=/customers`)
+      }
+      await expect(page).toHaveURL('/onboarding')
+      await expect(page.getByTestId('joining-line')).toBeVisible()
+    })
+  }
 
   test('a wrong code is rejected', async ({ page, team }) => {
     const tech = await createUser(team, 'tech', 'badcode')
