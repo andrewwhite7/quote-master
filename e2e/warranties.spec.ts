@@ -8,7 +8,7 @@
 // warranties query, by design (the pilot migration is applied on dev only,
 // as a gated step).
 import type { Browser, Page, TestInfo } from '@playwright/test'
-import { test, expect, admin, createUser, newQuote, dbQuote, signIn, type Team } from './fixtures'
+import { isolatedTest as test, expect, admin, createUser, newQuote, dbQuote, signIn, type Team } from './fixtures'
 
 const rand = () => Math.random().toString(36).slice(2, 8)
 
