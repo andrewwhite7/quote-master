@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
 import { PDFDocument } from 'pdf-lib'
-import { test, expect, admin, newQuote, dbQuote, sendLink, customerPhone, signAndApprove, holds } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, sendLink, customerPhone, signAndApprove, holds, userClient } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string, attachments?: Array<{ filename: string, bytes: number, pdfHeader: string }> }
 const OUTBOX = 'e2e/.outbox'
@@ -185,15 +185,7 @@ function pdfText(buf: Buffer): string {
 }
 
 async function ownerToken(email: string) {
-  const { data: authLink, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
-  if (error) throw error
-  const { createClient } = await import('@supabase/supabase-js')
-  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } })
-  const verified = await client.auth.verifyOtp({ token_hash: authLink.properties.hashed_token, type: 'magiclink' })
-  if (verified.error) throw verified.error
-  const token = (await client.auth.getSession()).data.session?.access_token
-  if (!token) throw new Error('no session')
-  return token
+  return (await userClient(email)).token
 }
 
 test('resend keeps the stored signed PDF, and a missing file is rebuilt from the approval snapshot', async ({ page, browser, request, team }, info) => {

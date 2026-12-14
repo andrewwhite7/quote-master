@@ -1,5 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
-import { test, expect, admin, createUser, stubCodeEmail, submitCode, codeField } from './fixtures'
+import { test, expect, admin, createUser, stubCodeEmail, submitCode, codeField, userClient } from './fixtures'
 
 test.describe('signed out', () => {
   test.use({ signedIn: false })
@@ -76,9 +75,7 @@ test.describe('signed out', () => {
 })
 test('a removed team member loses access immediately, even with a valid session', async ({ team }) => {
   const tech = await createUser(team, 'tech', 'removed')
-  const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
-  const asTech = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } })
-  await asTech.auth.verifyOtp({ email: tech.email, token: data.properties.email_otp, type: 'email' })
+  const { db: asTech } = await userClient(tech.email)
   expect((await asTech.from('organizations').select('id')).data).toHaveLength(1)
 
   await admin.from('members').update({ active: false }).eq('org_id', team.orgId).eq('user_id', tech.id)

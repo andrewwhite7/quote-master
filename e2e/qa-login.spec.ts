@@ -7,8 +7,7 @@
 // E2E_QA_EMAIL, which playwright.config.ts also gives the web server. It is
 // deleted when the run ends. The real /qa-login code path and real rows are
 // used; the shared QA Sandbox company is never read.
-import { createClient } from '@supabase/supabase-js'
-import { test, expect, admin, stubCodeEmail } from './fixtures'
+import { test, expect, admin, stubCodeEmail, userClient } from './fixtures'
 
 const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
 test.use({ signedIn: false })
@@ -158,10 +157,7 @@ test('the normal sign-in screen shows nothing about QA', async ({ page }) => {
 })
 
 test('an owner can’t flag their own company as the QA company', async ({ team }) => {
-  const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email: team.owner.email })
-  const owner = createClient(process.env.SUPABASE_URL!, (process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY)!, { auth: { persistSession: false } })
-  const { error: e1 } = await owner.auth.verifyOtp({ token_hash: data.properties!.hashed_token, type: 'magiclink' })
-  expect(e1).toBeNull()
+  const { db: owner } = await userClient(team.owner.email)
   await owner.from('organizations').update({ qa_sandbox: true, name: 'renamed by owner' }).eq('id', team.orgId)
   const { data: org } = await admin.from('organizations').select('name, qa_sandbox').eq('id', team.orgId).single()
   expect(org!.name).toBe('renamed by owner') // the update itself went through…
