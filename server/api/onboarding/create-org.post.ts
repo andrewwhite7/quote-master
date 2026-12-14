@@ -27,7 +27,7 @@ export default defineEventHandler(async (event) => {
   const withStarter = body?.starter !== false
 
   const catalog = withStarter ? starterCatalog() : []
-  const { data, error } = await db.rpc('bootstrap_org', {
+  const { data, error } = await db.rpc('bootstrap_org_with_welcome', {
     p_user: user.id,
     p_email: String(user.email ?? email).trim().toLowerCase(),
     p_name: name,

@@ -222,6 +222,7 @@ async function finish() {
   if (!useStarter.value) startEmpty()
   applyPrices()
   store.state.settings.onboarding = { step: TOTAL, finished: true }
+  store.sync.queueOwnerWelcome()
   if (session.member) session.member.wizardUnfinished = false
   await store.sync.run()
   await afterWizardFinished(session.member?.orgId ?? '')

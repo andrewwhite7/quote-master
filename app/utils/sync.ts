@@ -55,6 +55,7 @@ export interface SyncState {
 }
 
 interface Meta {
+  welcomeRetryAt?: number
   first: boolean
   lastPull: Partial<Record<Table, string>>
   synced: Record<Table, Record<string, string>>
@@ -1529,6 +1530,35 @@ export class Sync {
       }
     }
     this.saveMeta()
+    if (this.meta.welcomeRetryAt !== undefined && this.meta.welcomeRetryAt <= Date.now()
+      && this.s.settings.onboarding?.finished && this.gate()
+      && this.meta.settings === fp(JSON.stringify(this.companySettings()))) {
+      void this.requestOwnerWelcome()
+    }
+  }
+
+  // Persist alongside the finish edit so offline completion survives a reload.
+  queueOwnerWelcome() {
+    this.meta.welcomeRetryAt = 0
+    this.saveMeta()
+  }
+
+  private async requestOwnerWelcome() {
+    this.meta.welcomeRetryAt = Date.now() + 65_000
+    this.saveMeta()
+    try {
+      const { data } = await this.db.auth.getSession()
+      if (!data.session || !this.gate()) return
+      await $fetch('/api/onboarding/welcome', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${data.session.access_token}` },
+        body: { orgId: this.orgId },
+      })
+      delete this.meta.welcomeRetryAt
+      this.saveMeta()
+    } catch {
+      // Retry on a later sync without blocking the owner's work.
+    }
   }
 
   // ------------------------------------------------------------ helpers

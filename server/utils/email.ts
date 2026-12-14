@@ -51,7 +51,8 @@ export function noteQaDelivery(delivery: EmailDelivery, address: string, lists: 
 export async function sendEmail(opts: {
   to: string | string[]
   subject: string
-  html: string
+  html?: string
+  platformWelcome?: boolean
   text: string
   fromName: string
   replyTo?: string
@@ -92,11 +93,13 @@ export async function sendEmail(opts: {
   if (!key) throw createError({ statusCode: 500, statusMessage: 'Email isn’t set up on the server yet' })
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json',
+      ...(opts.platformWelcome ? { 'Idempotency-Key': `welcome/${opts.orgId}` } : {}),
+    },
     signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({
       // Quotes in a display name break some mail apps; strip them.
-      from: `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
+      from: opts.platformWelcome ? 'SquatchFlow <hello@squatchflow.com>' : `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
       to: Array.isArray(opts.to) ? opts.to : [opts.to],
       subject: opts.subject,
       html: opts.html,
