@@ -75,7 +75,7 @@ export const seedCatalog = (): CatalogItem[] => [
     ],
   },
 
-  ...rollerHardware(),
+  ...rollerHardware(true),
 
   // Repairs
   { id: 'ot-1', category: 'Repairs', name: 'Door Off Track - Level 1', price: 225, cost: 45 },

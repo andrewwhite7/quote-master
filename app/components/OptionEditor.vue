@@ -333,8 +333,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .total { font-size: var(--qm-text-lg); color: var(--ink); white-space: nowrap; }
 .w { display: block; font-size: var(--qm-text-sm); font-weight: 500; color: var(--ink-3); margin-top: 2px; }
 .w :deep(svg) { color: var(--color-success); }
-/* One line, truncated: the full text is in the editor below. */
-.summary .w.ellipsis { white-space: nowrap; overflow-wrap: normal; }
+/* Wraps instead of truncating, so a long warranty stays readable at 375px. */
+.summary .w.ellipsis { white-space: normal; overflow-wrap: anywhere; }
 .tier { flex-wrap: wrap; overflow-wrap: anywhere; }
 .summary .ellipsis { white-space: normal; overflow-wrap: anywhere; }
 .ribbon { max-width: 100%; overflow-wrap: anywhere; }

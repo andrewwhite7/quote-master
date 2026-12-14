@@ -79,6 +79,8 @@ export interface CatalogItem {
   name: string
   /** Customer-facing description, carried onto the line item. */
   description?: string
+  /** Plain name the customer sees on quotes. Lines copy it instead of the internal pricebook name. */
+  customerName?: string
   /** Price/cost when the item has no variants. */
   price: number
   cost?: number

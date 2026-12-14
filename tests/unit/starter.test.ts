@@ -13,8 +13,8 @@ describe('starter data', () => {
     expect(JSON.stringify({ catalog, templates, settings: starterSettings() })).not.toMatch(BANNED)
   })
   it('never invents a price', () => {
-    expect(catalog.filter(c => !['Hardware', 'Rollers'].includes(c.category)).every((c) => c.price === 0 && c.starter === true && !c.variants && c.cost === undefined)).toBe(true)
-    expect(unpricedStarterCount(catalog)).toBe(catalog.length - 10)
+    expect(catalog.every((c) => c.price === 0 && c.starter === true && (c.variants ?? []).every((v) => v.price === 0) && c.cost === undefined)).toBe(true)
+    expect(unpricedStarterCount(catalog)).toBe(catalog.length)
   })
   it('has valid shapes, unique ids and the required categories', () => {
     expect(new Set(catalog.map((c) => c.id)).size).toBe(catalog.length)
@@ -70,10 +70,20 @@ describe('getting started checklist', () => {
     expect(deriveChecklist({ ...base, stripeConnect: true }).total).toBe(4)
   })
   it('completes from real data', () => {
-    const catalog = starterCatalog().map((c, i) => i === 0 ? { ...c, starter: undefined, price: 250 } : c)
+    const catalog = starterCatalog().map((c, i) => i === 0 ? { ...c, price: 250 } : c)
     const c = deriveChecklist({ ...base, settings: { ...base.settings, businessName: 'Acme', phone: '555' }, catalog, quotes: [{ status: 'sent' }] })
     expect(c.complete).toBe(true)
     expect(c.visible).toBe(false)
+  })
+  it('completes when an owner prices a starter item or variant from the pricebook', () => {
+    const settings = { ...base.settings, businessName: 'Acme', phone: '555' }
+    const quotes = [{ status: 'sent' as const }]
+    // Starter flag still set, as in a freshly priced row.
+    const spring = starterCatalog().map((c) => c.id === 'st-spring-pair' ? { ...c, price: 250 } : c)
+    expect(deriveChecklist({ ...base, settings, catalog: spring, quotes }).complete).toBe(true)
+    const roller = starterCatalog().map((c) => c.id === 'hw-roll-add' ? { ...c, variants: c.variants!.map((v) => ({ ...v, price: 299 })) } : c)
+    expect(deriveChecklist({ ...base, settings, catalog: roller, quotes }).complete).toBe(true)
+    expect(deriveChecklist({ ...base, settings, catalog: starterCatalog(), quotes }).complete).toBe(false)
   })
   it('a draft is not a sent quote', () => {
     expect(deriveChecklist({ ...base, quotes: [{ status: 'draft' }] }).items.find((i) => i.key === 'quote')!.done).toBe(false)

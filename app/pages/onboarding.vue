@@ -205,8 +205,8 @@ function applyPrices() {
 /** "Start empty instead": soft-delete starter rows nobody has priced. */
 function startEmpty() {
   if (!store) return
-  store.state.catalog = store.state.catalog.filter((c) => !c.starter)
-  store.state.templates = store.state.templates.filter((t) => t.options.some((o) => o.items.some((l) => catalog.value.some(c => c.id === l.catalogId))))
+  store.state.catalog = store.state.catalog.filter((c) => !(c.starter && !(c.price > 0)))
+  store.state.templates = store.state.templates.filter((t) => t.options.some((o) => o.items.some((l) => l.price > 0)))
   useStarter.value = false
 }
 function useStarterAgain() { useStarter.value = true }
@@ -307,7 +307,7 @@ const pct = computed(() => Math.round((step.value / TOTAL) * 100))
             <h1>Your pricebook</h1>
             <label class="check"><input v-model="useStarter" type="checkbox" data-testid="use-starter" @change="useStarter ? null : startEmpty()"> <span>Start with the garage-door starter pricebook</span></label>
             <template v-if="useStarter">
-              <p class="muted">{{ catalog.length }} items in {{ categories.join(', ') }}, plus two Good / Better / Best templates. Rollers and hardware include suggested prices. Other prices start blank. Set your main prices now, or later.</p>
+              <p class="muted">{{ catalog.length }} starter items and two Good / Better / Best templates. Every price is blank so nothing is made up. Set your main prices now, or later.</p>
               <div class="prices">
                 <label v-for="c in headline" :key="c.id" class="prow">
                   <span>{{ c.name }}</span>

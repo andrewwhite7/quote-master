@@ -4,8 +4,8 @@
 //
 // Rules (tests/unit/starter.test.ts enforces them):
 // - No True Safe branding, no supplier or product-brand names.
-// - No invented prices: except for the approved #223 defaults, each item is price 0 and `starter: true` until the
-//   owner sets a price.
+// - No invented prices: every item is price 0 and `starter: true` until the
+//   owner sets a price. No other company's prices ship here (#121).
 
 import { rollerHardware } from './rollerHardware'
 import type { CatalogItem, Settings, Template } from './types'
@@ -25,10 +25,8 @@ export const starterCatalog = (): CatalogItem[] => [
   item('st-spring-single', 'Springs', 'Torsion Spring Replacement - Single', 'One torsion spring replaced, door balanced and safety tested.'),
   item('st-spring-hc-pair', 'Springs', 'High-Cycle Torsion Spring - Pair', 'Longer-life matched pair of torsion springs installed, door balanced and safety tested.'),
   item('st-spring-hc-bundle', 'Springs', 'Lifetime Torsion Spring Package - Pair', 'Longest-life matched pair with new bearings, cables and a full tune-up.'),
-  ...rollerHardware().map(c => ({ ...c, starter: true })),
-  item('st-hinges', 'Hardware', 'Hinge Replacement', 'Worn or cracked hinges replaced and torqued.'),
-  item('st-bracket', 'Hardware', 'Bottom Bracket Replacement - Pair'),
-  item('st-weatherseal', 'Hardware', 'Bottom Weatherseal Replacement'),
+  ...rollerHardware(false),
+  item('st-weatherseal', 'Hardware', 'Bottom Weatherseal Replacement', 'Bottom weatherseal replaced to keep out drafts and debris.'),
   // Cables
   item('st-cable-pair', 'Cables', 'Lift Cable Replacement - Pair', 'Both lift cables replaced, door balanced and tested.'),
   item('st-cable-single', 'Cables', 'Lift Cable Replacement - Single'),
@@ -77,7 +75,7 @@ export const starterTemplates = (catalog: CatalogItem[] = starterCatalog()): Tem
         id: uid(), tier: 'Best', name: 'Lifetime Package', badge: '',
         tagline: 'The last springs this door will need.',
         features: ['Longest-life matched pair of springs', 'New bearings and lift cables', 'Full roller set', 'Tune-up and safety test'],
-        items: [li(catalog, 'st-spring-hc-bundle'), li(catalog, 'hw-roll-add'), li(catalog, 'st-tune-up')],
+        items: [li(catalog, 'st-spring-hc-bundle'), li(catalog, 'hw-roll-best'), li(catalog, 'st-tune-up')],
       },
     ],
   },

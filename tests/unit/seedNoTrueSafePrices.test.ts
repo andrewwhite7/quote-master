@@ -1,5 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { starterCatalog } from '../../app/utils/starter'
+
+// Issue #121: bracket / ORB / rollers prices belong to True Safe. A new
+// self-serve company must not get them from the starter pricebook.
+describe('starter catalog', () => {
+  it('carries no priced roller or hardware items', () => {
+    const catalog = starterCatalog()
+    for (const c of catalog.filter(x => ['Rollers', 'Hardware'].includes(x.category))) {
+      expect(c.price).toBe(0)
+      expect(c.starter).toBe(true)
+      expect(c.variants?.every(v => v.price === 0) ?? true).toBe(true)
+    }
+    expect(catalog.some(c => c.price > 0 || c.variants?.some(v => v.price > 0))).toBe(false)
+  })
+})
 
 describe('backfill migration rollers guard', () => {
   const sql = readFileSync('supabase/migrations/20261211120000_backfill_truesafe_bracket_items.sql', 'utf8')
