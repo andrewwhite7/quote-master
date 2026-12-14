@@ -14,7 +14,6 @@ export default defineNuxtConfig({
       title: 'SquatchFlow',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
-        { name: 'apple-itunes-app', content: 'app-id=6845286687' },
         // Light-mode shell default. themeColor.client.ts updates this same
         // tag (no custom key) when the resolved color mode changes.
         { name: 'theme-color', content: '#1B3A5C' },
@@ -41,7 +40,7 @@ export default defineNuxtConfig({
 
   // appleSignIn: set NUXT_PUBLIC_APPLE_SIGN_IN=true once the Apple provider is enabled in Supabase.
   // stripeConnect: Stripe Connect UI flag (NUXT_PUBLIC_STRIPE_CONNECT), default off. Shared with #305.
-  runtimeConfig: { public: { appVersion: appVersion(), appleSignIn: false, stripeConnect: false } },
+  runtimeConfig: { public: { appVersion: appVersion(), appleSignIn: false, stripeConnect: false, appHandoffEnabled: false, iosStoreLive: false } },
   // ui.css (Tailwind + Nuxt UI) first. The old tokens/main.css follow: their
   // class rules stay unlayered so old screens look as before, and their
   // element defaults sit in the base layer so Nuxt UI components aren't affected.

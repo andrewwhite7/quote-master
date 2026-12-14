@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { isNativeApp } from '~/utils/nativeApp'
 import { isIOS } from '~/utils/myDay'
+import { appHandoffVisible } from '~/utils/appHandoff'
 
+const config = useRuntimeConfig()
 const pending = useState('pending-app-prompt', () => false)
 const dismissed = 'sf:signup-app-dismissed'
 const visible = ref(false)
 const tried = ref(false)
 if (pending.value) {
   pending.value = false
-  if (!isNativeApp() && (isIOS() || /Android/i.test(navigator.userAgent))) {
+  const allowed = appHandoffVisible(config.public, {
+    native: isNativeApp(),
+    ios: isIOS(),
+    android: /Android/i.test(navigator.userAgent),
+  })
+  if (allowed) {
     visible.value = true
     try {
       visible.value = !sessionStorage.getItem(dismissed)

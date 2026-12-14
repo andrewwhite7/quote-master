@@ -217,7 +217,6 @@ async function doSignOut() {
   <div v-else class="gate" data-testid="paywall">
     <div class="box" :aria-busy="busy || confirming || summary === 'loading'">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
-      <SignupAppPrompt />
       <h1>Subscription needed</h1>
       <p v-if="manager && action === 'portal'" class="lead">Your company’s quotes, jobs, and customers are still saved. Update the payment method to keep using the app.</p>
       <p v-else-if="manager" class="lead">Your company’s quotes, jobs, and customers are still saved.</p>
