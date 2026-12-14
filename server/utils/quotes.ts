@@ -1,7 +1,8 @@
+import type { FinancingSettings } from '../../app/utils/financing'
 import type { H3Event } from 'h3'
 import { expiresAt, isPast } from '../../app/utils/expiry'
 
-export interface OrgSettings {
+export interface OrgSettings extends FinancingSettings {
   businessName?: string
   phone?: string
   email?: string

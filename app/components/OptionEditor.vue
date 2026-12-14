@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { FinancingTerm } from '~/utils/financing'
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, itemsTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 import { restoreLine } from '~/utils/lineUndo'
@@ -6,7 +7,7 @@ import { visibleFeatures } from '~/utils/features'
 import { bulletSuggestions } from '~/utils/bulletSuggestions'
 import { addonChips, nextOptionName, isDuplicateChipTap, type AddonChip, type LastChipAdd } from '~/utils/quickAddons'
 
-const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean }>()
+const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean, previewMonths?: FinancingTerm }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
 // option can be the recommendation.
 const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1], highlight: [] }>()
@@ -190,7 +191,10 @@ function onQty(it: LineItem, e: Event, done: boolean) {
         <span v-if="o.warranty" class="w ellipsis" :title="o.warranty"><UIcon name="i-lucide-shield-check" class="size-3.5 align-[-2px]" /> {{ o.warranty }}</span>
       </span>
       <span v-if="can.manage && state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
-      <strong class="tabular total">{{ money(total) }}</strong>
+      <span class="text-right">
+        <strong class="tabular total">{{ money(total) }}</strong>
+        <FinancingPreview :total="total" :months="previewMonths" />
+      </span>
       <UIcon name="i-lucide-chevron-down" class="chev size-5" :class="{ flip: open }" />
     </button>
 

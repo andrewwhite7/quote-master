@@ -1,3 +1,4 @@
+import { previewMonths } from './financing'
 import { publicCustomerQuote } from './estimatePresent'
 import type { Quote, Settings, SharedQuote } from './types'
 
@@ -54,7 +55,7 @@ export function toShared(q: Quote, b: Settings): SharedQuote {
 export async function encodeQuote(q: Quote, b: Settings) {
   // /view carries the quote in the hash. With the breakdown off, that hash
   // must not include per-line prices. The option total stays.
-  const json = new TextEncoder().encode(JSON.stringify(publicCustomerQuote(toShared(q, b))))
+  const json = new TextEncoder().encode(JSON.stringify(publicCustomerQuote({ ...toShared(q, b), previewMonths: previewMonths(b) })))
   return toB64Url(await pipe(json, new CompressionStream('deflate-raw')))
 }
 

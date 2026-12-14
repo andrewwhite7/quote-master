@@ -21,6 +21,8 @@ export const seedSettings = (): Settings => ({
   rating: '5.0',
   reviewCount: '87',
   validDays: 30,
+  showFinancing: false,
+  financingTerm: 36,
   presentOrder: 'high-low',
   terms: 'Prices include parts, labor and cleanup. Payment is due when the work is complete. Warranty terms are as listed for each option.',
   nextNumber: 1001,

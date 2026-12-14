@@ -1,3 +1,4 @@
+import type { FinancingSettings, FinancingTerm } from './financing'
 export interface LineItem {
   id: string
   name: string
@@ -198,7 +199,7 @@ export interface Quote {
   approval?: Approval
 }
 
-export interface Settings {
+export interface Settings extends FinancingSettings {
   businessName: string
   phone: string
   email: string
@@ -249,6 +250,7 @@ export interface Settings {
 
 /** What a shared link carries. Costs and internal fields are stripped. */
 export interface SharedQuote {
+  previewMonths?: FinancingTerm
   v: 1
   n: number
   d: string
