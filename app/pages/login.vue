@@ -325,7 +325,7 @@ watch(code, (v, old) => {
         {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
       </p>
       <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
-      <NuxtLink v-if="step === 'email' && !native" to="/signup" class="pw-link" data-testid="to-signup">New here? Start your company</NuxtLink>
+      <NuxtLink v-if="step === 'email' && !native" to="/signup" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
     </div>
   </div>
 </template>
@@ -372,5 +372,9 @@ form { display: grid; gap: 14px; }
   min-width: 44px; min-height: 44px; padding: 0 12px; flex: 0 0 auto;
   border: 1px solid var(--line); border-radius: var(--qm-radius-md); background: transparent;
   color: var(--ink-2); font-size: var(--qm-text-sm); font-weight: 600;
+}
+@media (max-height: 620px) {
+  .login:has(.signup) .logo { width: 44px; height: 44px; margin-bottom: 6px; }
+  .login:has(.signup) .or { margin: 10px 0; }
 }
 </style>
