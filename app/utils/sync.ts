@@ -886,6 +886,8 @@ export class Sync {
   private probeDespiteOffline = false
   /** True once this run has entered push. noteOnline does not abort an upload. */
   private inPush = false
+  /** True once job rows were sent to the server. The store reads and clears it to decide whether to deliver assignment emails. */
+  jobsPushed = false
   private onOnline = () => { void this.noteOnline() }
   private onlineListening = false
   /**
@@ -1204,6 +1206,7 @@ export class Sync {
       ])]
 
       if (dirty.length) {
+        if (table === 'jobs') this.jobsPushed = true
         // Snapshot exactly what we send, so edits made during the upload aren't
         // mistaken for uploaded.
         const rows = dirty.map((x) => ({

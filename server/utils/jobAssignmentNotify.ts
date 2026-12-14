@@ -107,7 +107,28 @@ export function assignmentEmail(o: { business: string, jobId: string, job: JobDa
   }
 }
 
-export interface NotifyResult { status: 'sent' | 'skipped', reason?: string, delivery?: string }
+export interface NotifyResult { status: 'sent' | 'redirected' | 'skipped', reason?: string }
+
+/** Map what sendEmail reported to the status stored on the alert row. */
+export function resultForDelivery(delivery: 'sent' | 'skipped' | 'redirected'): NotifyResult {
+  if (delivery === 'sent') return { status: 'sent' }
+  if (delivery === 'redirected') return { status: 'redirected', reason: 'qa-redirected' }
+  return { status: 'skipped', reason: 'qa-sandbox-no-redirect' }
+}
+
+/**
+ * A short label for why a send failed. Only fixed words and numbers: never a
+ * key, an address, or text from the provider's message.
+ */
+export function failureReason(e: unknown): string {
+  const x = e as { name?: string, statusCode?: number, message?: string, data?: { resendStatus?: number, resendName?: string } } | null
+  if (x?.data?.resendStatus) return `resend-${x.data.resendStatus}${x.data.resendName ? `-${x.data.resendName}` : ''}`
+  if (x?.name === 'TimeoutError' || x?.name === 'AbortError') return 'resend-timeout'
+  if (x?.statusCode === 500 && /isn.t set up/.test(x.message ?? '')) return 'email-not-configured'
+  if (x?.statusCode === 404) return 'company-not-found'
+  const name = String(x?.name ?? 'Error').replace(/[^A-Za-z]/g, '').slice(0, 30) || 'Error'
+  return `error-${name}${x?.statusCode ? `-${x.statusCode}` : ''}`.slice(0, 60)
+}
 
 /**
  * Load the saved job and the people involved, apply the rules, deliver.
@@ -144,5 +165,5 @@ export async function notifyAssignee(o: { orgId: string, jobId: string, assignee
     replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
     ...mail,
   })
-  return { status: 'sent', delivery: sent.delivery }
+  return resultForDelivery(sent.delivery)
 }

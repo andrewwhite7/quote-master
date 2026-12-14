@@ -15,20 +15,27 @@ export default defineEventHandler(async (event) => {
   if (error) throw createError({ statusCode: 500, statusMessage: 'Couldn’t check for job alerts' })
   const rows = (claimed ?? []) as Array<{ job_id: string, job_rev: number, assignee_id: string, assigned_by: string | null, attempts: number }>
   const origin = appOrigin(event)
-  const out = { sent: 0, skipped: 0, failed: 0 }
+  const out = { sent: 0, redirected: 0, skipped: 0, failed: 0 }
 
   for (const r of rows) {
     const key = { org_id: orgId, job_id: r.job_id, job_rev: r.job_rev }
     try {
       const res = await notifyAssignee({ orgId, jobId: r.job_id, assigneeId: r.assignee_id, assignedBy: r.assigned_by, origin })
-      await db.from('job_assignment_alerts').update({ status: res.status, sent_at: res.status === 'sent' ? new Date().toISOString() : null }).match(key)
-      out[res.status === 'sent' ? 'sent' : 'skipped']++
-      if (res.status === 'skipped') console.info('[jobs] assignment alert skipped', { orgId, jobId: r.job_id, reason: res.reason })
+      // 'sent' means an email went to the assignee. A QA redirect or skip is recorded as such.
+      await db.from('job_assignment_alerts').update({
+        status: res.status,
+        outcome: res.reason ?? null,
+        last_error: null,
+        sent_at: res.status === 'sent' ? new Date().toISOString() : null,
+      }).match(key)
+      out[res.status]++
+      if (res.status !== 'sent') console.info('[jobs] assignment alert not delivered to assignee', { orgId, jobId: r.job_id, status: res.status, reason: res.reason })
     } catch (e) {
       // Back to pending until the attempts run out (the claim stops at 3).
-      await db.from('job_assignment_alerts').update({ status: r.attempts >= 3 ? 'failed' : 'pending' }).match(key)
+      const reason = failureReason(e)
+      await db.from('job_assignment_alerts').update({ status: r.attempts >= 3 ? 'failed' : 'pending', last_error: reason }).match(key)
       out.failed++
-      console.error('[jobs] assignment alert failed', { orgId, jobId: r.job_id, attempt: r.attempts, error: (e as Error).message })
+      console.error('[jobs] assignment alert failed', { orgId, jobId: r.job_id, attempt: r.attempts, reason, error: (e as Error).message })
     }
   }
   return out

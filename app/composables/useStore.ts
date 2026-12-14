@@ -388,8 +388,11 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     void retryFailedPhotos()
     confirmed.value = true
     localStorage.setItem(k('syncedFor'), who)
-    // Owners and admins deliver any job-assignment emails now waiting.
-    if (canManage) void sendAssignmentAlerts(db, m.orgId)
+    // Owners and admins deliver any job-assignment emails now waiting, but
+    // only after a sync that uploaded a job, not on ordinary loads and pulls.
+    const uploadedJobs = syncer.jobsPushed
+    syncer.jobsPushed = false
+    if (canManage && uploadedJobs) void sendAssignmentAlerts(db, m.orgId)
   }))
 
   for (const c of COLLECTIONS) {

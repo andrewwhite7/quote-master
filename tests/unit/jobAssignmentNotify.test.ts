@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assignmentEmail, decideAssignmentAlert, type AssignmentFacts } from '../../server/utils/jobAssignmentNotify'
+import { assignmentEmail, decideAssignmentAlert, failureReason, resultForDelivery, type AssignmentFacts } from '../../server/utils/jobAssignmentNotify'
 
 const base: AssignmentFacts = {
   currentAssigneeId: 'tech-1', alertAssigneeId: 'tech-1', assignedBy: 'admin-1',
@@ -65,5 +65,22 @@ describe('assignmentEmail', () => {
   })
   it('leaves the date out of the subject when unscheduled', () => {
     expect(assignmentEmail({ business: 'A', jobId: 'j', job: { customer: { name: 'Pat' } }, origin }).subject).toBe('New job assigned to you: Pat')
+  })
+})
+
+describe('resultForDelivery', () => {
+  it('only a real send is recorded as sent', () => {
+    expect(resultForDelivery('sent').status).toBe('sent')
+    expect(resultForDelivery('redirected').status).toBe('redirected')
+    expect(resultForDelivery('skipped').status).toBe('skipped')
+  })
+})
+
+describe('failureReason', () => {
+  it('keeps only fixed labels', () => {
+    expect(failureReason({ statusCode: 502, data: { resendStatus: 403, resendName: 'validation_error' } })).toBe('resend-403-validation_error')
+    expect(failureReason({ name: 'TimeoutError' })).toBe('resend-timeout')
+    expect(failureReason({ statusCode: 500, message: 'Email isn’t set up on the server yet' })).toBe('email-not-configured')
+    expect(failureReason(new Error('boom to a@b.com key re_123'))).toBe('error-Error')
   })
 })
