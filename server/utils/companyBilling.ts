@@ -1,3 +1,4 @@
+import { notifyOwnerPayment } from './ownerPayment'
 import { readBillingRow } from '../../app/utils/readBillingRow'
 import type Stripe from 'stripe'
 import type { H3Event } from 'h3'
@@ -342,6 +343,11 @@ export async function dispatchCompanyBillingEvent(evt: Stripe.Event): Promise<{ 
     // The event body is not the source of truth. Re-read the subscription so
     // two events in one second, or an older one arriving last, store the same live state.
     return settle(evt, orgId, () => applyLiveSubscription(orgId, eventStamp(evt.created), subId, createdAt))
+  }
+
+  if (evt.type === 'invoice.paid') {
+    // Per-company channel claims cover both Stripe retries and distinct event IDs.
+    return { received: true, outcome: await notifyOwnerPayment(evt) }
   }
 
   if (evt.type === 'invoice.payment_failed') {
