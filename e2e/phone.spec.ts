@@ -53,6 +53,9 @@ test('create job: the date input does not add or remove a node in the form', { t
 
 test('offline: the app reloads from the offline cache and Check for updates says it needs signal', { tag: '@iphone' }, async ({ page, context }) => {
   await underOfflineCache(page, '/settings')
+  // A controller can attach before the settings route has finished loading.
+  await expect(page.getByRole('button', { name: 'Check for updates' })).toBeVisible()
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
   await context.setOffline(true)
   try {
     await page.reload()

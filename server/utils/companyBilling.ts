@@ -1,3 +1,4 @@
+import { readBillingRow } from '../../app/utils/readBillingRow'
 import type Stripe from 'stripe'
 import type { H3Event } from 'h3'
 import {
@@ -35,6 +36,7 @@ interface BillingDb {
   trial_end: string | null
   past_due_since: string | null
   cancel_at_period_end: boolean
+  comp_trial_end?: string | null
   comped: boolean
   had_subscription: boolean
   status_event_at: string | null
@@ -44,6 +46,7 @@ interface BillingDb {
 export function billingFromDb(row: BillingDb | null): CompanyBilling | null {
   if (!row) return null
   return {
+    compTrialEnd: row.comp_trial_end,
     comped: row.comped,
     status: row.status,
     currentPeriodEnd: row.current_period_end,
@@ -59,9 +62,9 @@ export function billingFromDb(row: BillingDb | null): CompanyBilling | null {
 const BILLING_COLUMNS = 'org_id, stripe_customer_id, stripe_subscription_id, status, current_period_end, trial_end, past_due_since, cancel_at_period_end, comped, had_subscription, status_event_at, checkout_session_id'
 
 export async function loadBilling(orgId: string): Promise<BillingDb | null> {
-  const { data, error } = await adminClient().from('company_billing').select(BILLING_COLUMNS).eq('org_id', orgId).maybeSingle()
+  const { data, error } = await readBillingRow<BillingDb>(adminClient(), orgId, BILLING_COLUMNS)
   if (error) throw createError({ statusCode: 500, statusMessage: 'Could not read billing' })
-  return data as BillingDb | null
+  return data
 }
 
 export async function requireBillingManager(event: H3Event, orgId: string): Promise<{ user: { id: string, email?: string }, role: Role }> {

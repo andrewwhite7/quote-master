@@ -124,6 +124,8 @@ export const starterSettings = (): Settings => ({
   rating: '',
   reviewCount: '',
   validDays: 30,
+  showFinancing: false,
+  financingTerm: 36,
   presentOrder: 'high-low',
   terms: 'Payment is due when the work is complete.',
   nextNumber: 1001,

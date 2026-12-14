@@ -23,7 +23,7 @@ const mailTo = (addr: string): Mail[] => existsSync('e2e/.outbox')
 const dbRow = async (table: 'jobs' | 'invoices', orgId: string, id: string) =>
   (await admin.from(table).select('*').eq('org_id', orgId).eq('id', id).maybeSingle()).data
 async function dbPaidThisMonth(orgId: string) {
-  const { data } = await admin.from('invoices').select('data').eq('org_id', orgId).eq('deleted', false)
+  const { data } = await admin.from('invoices').select('data').eq('org_id', orgId).eq('deleted', false).throwOnError()
   const now = new Date()
   return Math.round((data ?? []).reduce((t, r) => {
     const p = r.data.payment
@@ -142,6 +142,8 @@ test('card 4242 pays: webhook marks invoice and job Paid, and Paid this month go
 
 
 test('a declined card leaves the invoice Unpaid and records no payment', async ({ page, browser, team }, info) => {
+  // Earlier tests on this worker may already have collected money.
+  const before = await dbPaidThisMonth(team.orgId)
   const { invoiceId } = await invoiced(page, 180)
   const url = await payLink(page)
   const c = await customer(browser, info)
@@ -155,7 +157,7 @@ test('a declined card leaves the invoice Unpaid and records no payment', async (
   expect(row.data.status).not.toBe('paid')
   expect(row.data.payment).toBeUndefined()
   expect(row.data.payments ?? []).toHaveLength(0)
-  expect(await dbPaidThisMonth(team.orgId)).toBe(0)
+  expect(await dbPaidThisMonth(team.orgId)).toBe(before)
   await page.reload()
   await expect(page.getByText(/Unpaid/).first()).toBeVisible()
 })

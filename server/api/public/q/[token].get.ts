@@ -4,6 +4,7 @@
 //
 // Views by signed-in team members, repeat opens from the same device within
 // 30 minutes, and ?preview=1 aren't counted.
+import { previewMonths } from '../../../../app/utils/financing'
 import { depositFactFromInvoice, publicCustomerQuote } from '../../../../app/utils/estimatePresent'
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token') ?? ''
@@ -52,7 +53,8 @@ export default defineEventHandler(async (event) => {
 
   // The company's current logo and color, so a logo added after sending
   // still shows (the snapshot keeps what it had at send time).
-  const look = orgLook(link.org_id, (await getOrg(link.org_id)).settings)
+  const { settings } = await getOrg(link.org_id)
+  const look = orgLook(link.org_id, settings)
   const snap = link.snapshot as { b?: Record<string, unknown> }
   // Deposit lives on the invoice, which already exists in the database.
   // A missing invoice is "nothing requested", not a made-up amount.
@@ -65,7 +67,7 @@ export default defineEventHandler(async (event) => {
     }
   }
   return {
-    quote: publicCustomerQuote({ ...snap, b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } }),
+    quote: publicCustomerQuote({ ...snap, previewMonths: previewMonths(settings), b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } }),
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
     deposit,

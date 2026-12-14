@@ -73,6 +73,7 @@ describe.skipIf(!url)('company billing row on signup', () => {
     // A company that already exists when the migration runs is comped.
     await client.query(`insert into public.organizations (id, name) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Already here')`)
     await client.query(readFileSync(migrationPath, 'utf8'))
+    await client.query(readFileSync(join(dirname(migrationPath), '20261214120000_comp_codes.sql'), 'utf8'))
     // Signup is allowed to create a company. It is not allowed to write billing.
     await client.query(`
       grant usage on schema public to authenticated;
@@ -219,6 +220,66 @@ describe.skipIf(!url)('company billing row on signup', () => {
       )).rejects.toThrow(/permission denied|row-level security/i)
     } finally {
       await client.query('reset role')
+    }
+  })
+
+  async function company() {
+    const { rows } = await client.query("insert into organizations(name) values ('Sandbox') returning id")
+    return rows[0].id as string
+  }
+
+  async function redeem(org: string, code: string, user = org, db = client) {
+    const { rows } = await db.query('select redeem_comp_code($1,$2,$3) as result', [org, user, code])
+    return rows[0].result
+  }
+
+  it('rejects unknown and expired codes without comping the company', async () => {
+    const org = await company()
+    const { rows } = await client.query("insert into comp_codes(note, expires_at) values ('Expired', now()) returning code")
+    expect(await redeem(org, 'unknown-code')).toBe('invalid')
+    expect(await redeem(org, rows[0].code)).toBe('invalid')
+    expect((await client.query('select comped from company_billing where org_id=$1', [org])).rows[0].comped).toBe(false)
+  })
+
+  it('allows one concurrent winner and refuses other-company and same-company reuse even after revocation', async () => {
+    const orgs = [await company(), await company()]
+    const { rows: [{ code }] } = await client.query("insert into comp_codes(note) values ('Race') returning code")
+    const other = new Client({ connectionString: withDatabase(url!, database) })
+    await other.connect()
+    try {
+      const results = await Promise.all([redeem(orgs[0], code), redeem(orgs[1], code.toUpperCase(), orgs[1], other)])
+      expect([...results].sort()).toEqual(['invalid', 'redeemed'])
+      const winner = orgs[results.indexOf('redeemed')]
+      const loser = orgs[results.indexOf('invalid')]
+      expect(await redeem(loser, code)).toBe('invalid')
+      expect(await redeem(winner, code)).toBe('invalid')
+      const enrolled = await client.query('select org_id from company_billing where org_id = any($1) and comped', [orgs])
+      expect(enrolled.rows).toEqual([{ org_id: winner }])
+      const trial = await client.query(`
+        update company_billing set comped=false, had_subscription=true, trial_end=now()-interval '1 day'
+        where org_id=$1 returning extract(epoch from comp_trial_end - now())::int as seconds`, [winner])
+      expect(trial.rows[0].seconds).toBe(14 * 86400)
+      expect(await redeem(winner, code)).toBe('invalid')
+      const spent = await client.query('select redeemed_count, redeemed_org_id from comp_codes where code=$1', [code])
+      expect(spent.rows).toEqual([{ redeemed_count: 1, redeemed_org_id: winner }])
+    } finally {
+      await other.end()
+    }
+  })
+
+  it('limits both the company and the user across companies', async () => {
+    const org = await company()
+    const other = await company()
+    for (let i = 0; i < 5; i++) expect(await redeem(org, 'unknown-code')).toBe('invalid')
+    expect(await redeem(org, 'unknown-code', other)).toBe('limited')
+    expect(await redeem(other, 'unknown-code', org)).toBe('limited')
+  })
+
+  it('keeps codes and redemption private from clients', async () => {
+    for (const role of ['anon', 'authenticated']) {
+      const { rows } = await client.query(`select has_table_privilege($1,'comp_codes','select') as readable,
+        has_function_privilege($1,'redeem_comp_code(uuid,uuid,text)','execute') as callable`, [role])
+      expect(rows[0]).toEqual({ readable: false, callable: false })
     }
   })
 })

@@ -29,7 +29,8 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   await login.close()
   const page = await ctx.newPage()
   await page.goto(`/jobs/${jobId}`)
-  await expect(async () => { await page.reload(); await expect(page.getByTestId('job-status')).toBeVisible({ timeout: 2000 }) }).toPass({ timeout: 20_000 })
+  const status = page.getByTestId('job-status')
+  await expect(status).toHaveText(/Not scheduled/i, { timeout: 20_000 })
 
   // Same pattern as underOfflineCache in phone.spec.ts: the service worker must
   // control the page before going offline, or the offline reload below fails
@@ -55,12 +56,16 @@ test('role switch with unsynced tech edits leaves server prices and assignment a
   // Reload while still offline (the app is precached) so the page that comes
   // back is the one that syncs as an owner. Going online first lets the old
   // page sync, drop the copy and show its toast before the reload wipes it.
-  await page.goto(`/jobs/${jobId}`)
+  await page.reload()
+  // Navigation load precedes store initialization. Prove the new document
+  // has restored the pending tech edit before firing the online event.
+  await expect(status).toContainText(/in progress/i)
   await ctx.setOffline(false)
 
   // The device ends up on the office copy. Wait for that before reading the
   // server, since the server row already has price 500 at the start.
-  await expect(page.getByTestId('job-status')).not.toContainText(/in progress/i, { timeout: 30_000 })
+  await expect(status).toHaveText(/Not scheduled/i, { timeout: 30_000 })
+  await expect(status).not.toContainText(/in progress/i)
 
   // The server row is checked first and does not depend on the toast.
   const after = (await admin.from('jobs').select('data, rev').eq('org_id', team.orgId).eq('id', jobId).single()).data!

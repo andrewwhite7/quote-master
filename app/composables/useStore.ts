@@ -14,6 +14,7 @@ import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen,
 import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
 import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
+import { sendAssignmentAlerts } from '~/utils/assignmentAlerts'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -393,6 +394,11 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     void retryFailedPhotos()
     confirmed.value = true
     localStorage.setItem(k('syncedFor'), who)
+    // Owners and admins deliver any job-assignment emails now waiting, but
+    // only after a sync that uploaded a job, not on ordinary loads and pulls.
+    const uploadedJobs = syncer.jobsPushed
+    syncer.jobsPushed = false
+    if (canManage && uploadedJobs) void sendAssignmentAlerts(db, m.orgId)
   }))
 
   for (const c of COLLECTIONS) {
@@ -1104,7 +1110,7 @@ export function useStore() {
   /** Restore a backup. Adds/replaces by id; never removes what's already there. */
   function importAll(json: string) {
     const d = JSON.parse(json)
-    if (d.app !== 'quote-master') throw new Error('Not a Quote Master backup file')
+    if (d.app !== 'quote-master') throw new Error('Not a SquatchFlow backup file')
     const mergeIn = <T extends { id: string }>(list: T[], incoming: T[] = []) => {
       for (const x of incoming) {
         const i = list.findIndex((y) => y.id === x.id)

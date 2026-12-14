@@ -6,6 +6,7 @@
 | Stripe | test keys now, live keys at go-live | test keys only |
 | Resend | production key, real recipients | dev key + `EMAIL_REDIRECT_TO` (all mail goes to one test inbox) |
 | Google Maps | shared key | shared key |
+| Dictation (OpenAI) | `OPENAI_API_KEY`, server only | `OPENAI_API_KEY`, server only |
 | QA login | on, own passphrase, only the company in `QA_LOGIN_ORG_ID` | on, own passphrase, QA Sandbox company |
 | Dev quick login | off — `/dev-login` returns 404 | `/dev-login`, and only when its env vars are set ([docs/DEV-QUICK-LOGIN.md](docs/DEV-QUICK-LOGIN.md)) |
 
@@ -16,6 +17,13 @@ Production `/qa-login` requires `QA_LOGIN_ORG_ID`. That is the one QA company's 
 A `qa_sandbox` company does not email the customer. When `EMAIL_REDIRECT_TO` is set, the message goes there and the history records redirected. When it is not set, the send is skipped and the history records skipped, not emailed or notified. The flag comes from the company row the server already loaded.
 
 A `qa_sandbox` company cannot start a card checkout when the Stripe secret key is a live key (`sk_live` or `rk_live`). Test keys are allowed. The server reads the company from the database.
+
+## Dictation
+
+`POST /api/transcribe` sends the recorded audio to OpenAI. Env vars (server only, never `NUXT_PUBLIC_*`, never in the repo or chat):
+- `OPENAI_API_KEY` set in Vercel (Preview and Production). Without it the endpoint returns 503 "Dictation isn’t configured" and the Dictate button shows that message.
+- `TRANSCRIBE_MODEL` optional. Default `gpt-4o-transcribe`; `whisper-1` is the documented alternative.
+- Audio and transcripts are not stored or logged. Rate limit: 20 recordings per user (60 per company) per 10 minutes, in `transcribe_usage` (migration `20261213150000_transcribe_rate_limit.sql`).
 
 ## Rules
 - Schema changes: `npm run db:push:dev`, test on Preview/local, then `npm run db:push:prod` (asks before applying). Both build a **direct** connection from `POSTGRES_HOST` and refuse to run unless it matches the project ref.

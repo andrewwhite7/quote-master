@@ -310,3 +310,13 @@ describe('webhook status mapping', () => {
     expect(isCompanySubscriptionCheckout({ mode: 'payment', metadata: { kind: 'company_subscription' } })).toBe(false)
   })
 })
+
+it('grants access until the exact comp trial deadline without another checkout trial', () => {
+  const deadline = Date.now() + 86400000
+  const billing = row({ status: 'canceled', hadSubscription: true, compTrialEnd: new Date(deadline).toISOString() })
+  expect(billingStatusLabel(billing)).toBe('Free trial')
+  expect(companyHasAccess(billing, deadline - 1)).toBe(true)
+  expect(companyHasAccess(billing, deadline)).toBe(false)
+  expect(shouldGrantTrial(row({ compTrialEnd: billing.compTrialEnd }), 14)).toBeNull()
+  expect(companyHasAccess({ ...billing, status: 'active' }, deadline)).toBe(true)
+})

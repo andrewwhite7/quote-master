@@ -83,6 +83,9 @@ const q = computed(() => {
 })
 
 const presented = computed(() => presentOptions(q.value.o, q.value.b.presentOrder))
+const financingNote = computed(() => q.value.previewMonths && presented.value.some(o => o.total > 0)
+  ? 'Monthly figure is an estimate only. Financing is offered through Wisetack via Housecall Pro; actual terms are set by prequalification and approval.'
+  : '')
 
 // One option is already the customer's choice. More than one waits for a tap.
 const selectedId = ref<string | undefined>(startingOptionId(props.approved?.optionId, presented.value.map((o) => o.id)))
@@ -365,6 +368,7 @@ function confirm() {
             <h2 class="big-name">{{ o.name }}</h2>
             <p v-if="o.tagline" class="big-tag">{{ o.tagline }}</p>
             <div class="big-price tabular"><sup>$</sup>{{ dollars(o.total) }}</div>
+            <FinancingPreview :total="o.total" :months="q.previewMonths" />
             <div v-if="o.warranty" class="warranty big-w"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
             </div>
             <div class="big-detail">
@@ -390,6 +394,8 @@ function confirm() {
           </article>
         </div>
       </div>
+
+      <p v-if="financingNote" class="wrap muted mt-3 text-sm">{{ financingNote }}</p>
 
       <div class="wrap walk-nav no-print">
         <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)"><UIcon name="i-lucide-chevron-left" class="size-5" />Back</button>
@@ -465,6 +471,7 @@ function confirm() {
           <h3>{{ o.name }}</h3>
           <p v-if="o.tagline" class="tagline">{{ o.tagline }}</p>
           <div class="price tabular" data-testid="option-price"><sup>$</sup>{{ dollars(o.total) }}</div>
+          <FinancingPreview :total="o.total" :months="q.previewMonths" />
           <div v-if="o.warranty" class="warranty"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
           <ul v-if="o.benefits.length" class="features">
             <li v-for="(f, i) in o.benefits" :key="i">
@@ -489,6 +496,8 @@ function confirm() {
           <div v-else-if="o.id === approved?.optionId" class="pick approved-pick"><UIcon name="i-lucide-circle-check" class="size-5" />Approved</div>
         </article>
       </div>
+
+      <p v-if="financingNote" class="muted mt-3 text-sm">{{ financingNote }}</p>
 
       <section v-if="addOns.length" class="addons">
         <h2 class="step"><span>{{ presented.length > 1 ? '2' : '1' }}</span>Add anything else?</h2>

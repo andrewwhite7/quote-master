@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { financingTerms } from '~/utils/financing'
 import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
 import { clearDeviceAccountData } from '~/utils/accountCache'
@@ -399,6 +400,21 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
           <UFormField label="Google rating"><UInput v-model="s.rating" size="xl" class="w-full" inputmode="decimal" placeholder="5.0" /></UFormField>
           <UFormField label="Number of reviews"><UInput v-model="s.reviewCount" size="xl" class="w-full" inputmode="numeric" placeholder="87" /></UFormField>
         </div>
+      </UCard>
+
+      <h2 class="sec">Quote Financing</h2>
+      <UCard>
+        <USwitch v-model="s.showFinancing" label="Show financing monthly previews" :ui="{ root: 'min-h-11 items-center' }" />
+        <UFormField label="Preview term (months)" class="mt-3">
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Preview term (months)">
+            <UButton
+              v-for="term in financingTerms" :key="term" size="xl" class="min-w-14 justify-center"
+              :aria-pressed="(s.financingTerm ?? 36) === term"
+              :variant="(s.financingTerm ?? 36) === term ? 'solid' : 'outline'"
+              @click="s.financingTerm = term"
+            >{{ term }}</UButton>
+          </div>
+        </UFormField>
       </UCard>
 
       <h2 class="sec">Quote Fine Print</h2>
