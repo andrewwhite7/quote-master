@@ -5,7 +5,7 @@
 // data only), never real company data.
 import { randomBytes } from 'node:crypto'
 import type { Browser, Page, TestInfo } from '@playwright/test'
-import { test, expect, admin, createUser, signIn, customerPhone, type Team } from './fixtures'
+import { test, expect, admin, createUser, signIn, customerPhone, userClient, type Team } from './fixtures'
 
 const STRIPE = 'http://localhost:3457'
 const rand = () => Math.random().toString(36).slice(2, 8)
@@ -152,11 +152,7 @@ test('techs do not see the card and get 403 from the endpoints', async ({ browse
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
   await expect(page.getByTestId('stripe-card')).toHaveCount(0)
   // Real tech session token, same approach as links.spec.ts (the app keeps its session in cookies, not localStorage).
-  const { data: link } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
-  const { createClient } = await import('@supabase/supabase-js')
-  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
-  expect((await client.auth.verifyOtp({ token_hash: link!.properties.hashed_token, type: 'magiclink' })).error).toBeNull()
-  const access = (await client.auth.getSession()).data.session!.access_token
+  const { token: access } = await userClient(tech.email)
   const headers = { Authorization: `Bearer ${access}` }
   expect((await page.request.post('/api/stripe/connect/onboard', { headers, data: { orgId: team.orgId } })).status()).toBe(403)
   expect((await page.request.get(`/api/stripe/connect/status?orgId=${team.orgId}`, { headers })).status()).toBe(403)
@@ -167,10 +163,7 @@ test('techs do not see the card and get 403 from the endpoints', async ({ browse
 test('an owner updating stripe_* columns through the Supabase client changes nothing', async ({ team }) => {
   const before = await orgRow(team.orgId)
   // Use a real owner session against the REST API.
-  const { createClient } = await import('@supabase/supabase-js')
-  const { data: link } = await admin.auth.admin.generateLink({ type: 'magiclink', email: team.owner.email })
-  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
-  expect((await client.auth.verifyOtp({ token_hash: link!.properties.hashed_token, type: 'magiclink' })).error).toBeNull()
+  const { db: client } = await userClient(team.owner.email)
   const { error } = await client.from('organizations').update({
     stripe_account_id: 'acct_x', stripe_use_platform_account: true, stripe_charges_enabled: true, stripe_payouts_enabled: true,
     stripe_details_submitted: true, stripe_onboarding_complete: true, stripe_livemode: false, stripe_connected_at: new Date().toISOString(),

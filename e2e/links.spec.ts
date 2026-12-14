@@ -1,5 +1,5 @@
 // Customer links: send → customer views → customer signs → it comes back.
-import { test, expect, admin, newQuote, dbQuote, pull, sendLink, customerPhone, signAndApprove } from './fixtures'
+import { test, expect, admin, newQuote, dbQuote, pull, sendLink, customerPhone, signAndApprove, userClient } from './fixtures'
 
 const linkRow = async (token: string) => (await admin.from('quote_links').select('*').eq('token', token).single()).data
 const SIGNATURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP8z8Dwn4EIwDiqEAACqAABL2dWJwAAAABJRU5ErkJggg=='
@@ -93,11 +93,7 @@ test('concurrent signatures save one approval, one event, and one job', async ({
 test('server rejects an empty option snapshot even if the editor is bypassed', async ({ page, team }) => {
   const id = await newQuote(page)
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.id).toBe(id)
-  const { data: authLink } = await admin.auth.admin.generateLink({ type: 'magiclink', email: team.owner.email })
-  const { createClient } = await import('@supabase/supabase-js')
-  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
-  await client.auth.verifyOtp({ token_hash: authLink.properties.hashed_token, type: 'magiclink' })
-  const token = (await client.auth.getSession()).data.session!.access_token
+  const { token } = await userClient(team.owner.email)
   const response = await page.request.post('/api/links', { headers: { Authorization: `Bearer ${token}` }, data: {
     orgId: team.orgId,
     quoteId: id,
