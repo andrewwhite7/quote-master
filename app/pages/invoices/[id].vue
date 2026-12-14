@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Invoice made from a job. "Record payment" takes the full amount (partial
 // payments are v2) and marks the invoice and its job Paid.
-import { invoiceSends, recordInvoiceSend } from '~/utils/invoiceTimeline'
+import { SENT_VIA, invoiceEventTime, invoiceSends, recordInvoiceSend } from '~/utils/invoiceTimeline'
 import type { PaymentMethod } from '~/utils/types'
 import { invoiceLabel, methodLabel, PAYMENT_METHODS } from '~/utils/jobs'
 import { INVOICE_STATUS } from '~/utils/status'
@@ -118,14 +118,10 @@ function markSent(via: 'email' | 'shared') {
   recordInvoiceSend(inv.value!, via)
   void sync.run()
 }
-const SENT_VIA = { email: { label: 'Sent by email', icon: 'i-lucide-mail-check' }, shared: { label: 'Link shared', icon: 'i-lucide-share-2' } } as const
 const sentInfo = computed(() => {
   const send = inv.value && invoiceSends(inv.value).at(-1)
   if (!send) return null
-  const d = new Date(send.at)
-  const sameYear = d.getFullYear() === new Date().getFullYear()
-  const when = d.toLocaleString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' })
-  return { ...SENT_VIA[send.via], when }
+  return { ...SENT_VIA[send.via], when: invoiceEventTime(send.at) }
 })
 async function copyPayLink() {
   linkBusy.value = true
@@ -249,7 +245,7 @@ function pay() {
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
           <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'A page where the customer can view this invoice, no account' }}</div></span>
         </button>
-        <div class="list-row send-status" data-testid="send-status">
+        <div v-if="inv.status !== 'paid'" class="list-row send-status" data-testid="send-status">
           <span class="ico"><UIcon :name="sentInfo ? sentInfo.icon : 'i-lucide-circle-dashed'" class="size-5" /></span>
           <span class="grow"><strong>{{ sentInfo ? `${sentInfo.label} · ${sentInfo.when}` : 'Not sent yet' }}</strong></span>
           <span class="inv-state"><UIcon :name="INVOICE_STATUS[inv.status].icon" class="size-4" /> {{ inv.status === 'unpaid' ? 'Due' : INVOICE_STATUS[inv.status].label }}</span>

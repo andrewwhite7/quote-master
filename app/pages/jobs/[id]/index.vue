@@ -136,8 +136,6 @@ async function confirmAgain() {
         <UButton v-if="can.revenue && job.status === 'in_progress'" variant="ghost" block size="lg" class="mt-1.5" @click="setStatus('completed')">Mark completed (invoice later)</UButton>
       </div>
 
-      <InvoiceTimeline v-if="invoice && can.revenue" :invoice="invoice" />
-
       <!-- When and where -->
       <div class="card info">
         <div class="when">
@@ -157,6 +155,8 @@ async function confirmAgain() {
           <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
       </div>
+
+      <InvoiceTimeline v-if="invoice && can.revenue" :invoice="invoice" />
 
       <template v-if="warrantyRecord || existingCoverage.length">
         <div class="section-title">Warranty</div>
