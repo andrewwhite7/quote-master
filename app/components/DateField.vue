@@ -28,7 +28,10 @@ const props = withDefaults(defineProps<{
   invalid?: boolean
   /** Id of the parent's error text, when this field has no error of its own. */
   describedBy?: string
+  /** Show the date as MM/DD/YYYY, the way it is typed, instead of the stored YYYY-MM-DD. */
+  us?: boolean
 }>(), {
+  us: false,
   id: 'date',
   placeholder: 'MM/DD/YYYY',
   max: '',
@@ -37,7 +40,11 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{ invalid: [boolean] }>()
 
-const text = ref(model.value)
+const shown = (iso: string) => {
+  const m = props.us ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) : null
+  return m ? `${m[2]}/${m[3]}/${m[1]}` : iso
+}
+const text = ref(shown(model.value))
 const root = ref<HTMLElement>()
 const dateInput = ref<HTMLInputElement>()
 const calBtn = ref<HTMLButtonElement>()
@@ -49,7 +56,7 @@ const lockTyping = ref(false)
 const calId = computed(() => `${props.id}-cal`)
 
 // Outside changes show up here; what you're typing stays as typed until you leave the field.
-watch(model, (v) => { if (v !== text.value && v !== parseDate(text.value)) text.value = v })
+watch(model, (v) => { if (v !== text.value && v !== parseDate(text.value)) text.value = shown(v) })
 
 function editing() {
   return document.activeElement === dateInput.value && !lockTyping.value
@@ -71,12 +78,12 @@ function normalize(): boolean {
   error.value = ''
   emit('invalid', false)
   model.value = iso
-  text.value = iso
+  text.value = shown(iso)
   return true
 }
 function setDate(iso: string) {
   model.value = iso
-  text.value = iso
+  text.value = shown(iso)
   error.value = ''
   emit('invalid', false)
 }

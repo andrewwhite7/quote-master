@@ -153,7 +153,7 @@ export function attentionCards(opts: { office: boolean, unscheduled: number, wai
       title: unscheduled === 1 ? '1 job needs scheduling' : `${unscheduled} jobs need scheduling`,
       detail: 'Add a date so the work doesn’t fall through the cracks.',
       action: 'Schedule',
-      to: '/jobs#unscheduled',
+      to: '/jobs?filter=unscheduled',
     })
   }
   if (waiting > 0) {
