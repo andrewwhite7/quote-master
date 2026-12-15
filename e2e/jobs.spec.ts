@@ -200,3 +200,48 @@ test('techs don’t see delete for jobs or invoices', async ({ page, browser, te
   await expect(tp.getByRole('button', { name: /Delete job/ })).toHaveCount(0)
   await ctx.close()
 })
+
+test('Quick bill creates one completed job and its normal unpaid invoice', async ({ page, team }) => {
+  const name = `Quick bill ${rand()}`
+  await page.goto('/invoices')
+  await expect(page.getByText(/Quick bill is for work you.ve already done/)).toBeVisible()
+  await page.locator('.row').getByRole('link', { name: 'Quick bill' }).click()
+  await expect(page.getByRole('heading', { name: 'Work completed' })).toBeVisible()
+  await expect(page.getByText(/Bill for work you.ve already done/)).toBeVisible()
+  const create = page.getByRole('button', { name: 'Create invoice', exact: true })
+  await create.click()
+  const customer = page.getByPlaceholder('Jane Smith')
+  await expect(customer).toHaveAttribute('aria-invalid', 'true')
+  await expect(customer).toBeFocused()
+  await customer.fill(name)
+  // 2025-11-09 is a Sunday. The closed-day warning has to show for the completion date.
+  await page.getByLabel('Work completed').fill('2025-11-09')
+  await expect(page.getByRole('alert').filter({ hasText: 'closed on Sundays' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Item name' }).fill('Repair')
+  await create.click()
+  await expect(page.getByText(/at least one cent/)).toBeVisible()
+  await expect(page.getByRole('spinbutton', { name: 'Price' })).toHaveAttribute('aria-invalid', 'true')
+  await page.getByRole('spinbutton', { name: 'Quantity' }).fill('2')
+  await page.getByRole('spinbutton', { name: 'Price' }).fill('99.99')
+  await create.click()
+  const anyway = page.getByRole('alertdialog').getByRole('button', { name: 'Create invoice anyway' })
+  await anyway.evaluate(button => { button.click(); button.click() })
+  await expect(page).toHaveURL(/\/invoices\/(?!quick-bill)[^/?]+$/)
+  await expect(page.getByRole('button', { name: 'Record payment' })).toBeVisible()
+  await expect(page.locator('.list-row', { hasText: 'Repair' })).toHaveCount(1)
+  await expect(page.locator('.head')).toContainText('Nov 9, 2025')
+  const id = page.url().split('/invoices/')[1]!
+  await expect.poll(async () => (await dbRow('invoices', team.orgId, id))?.data.total).toBe(199.98)
+  const invoice = (await dbRow('invoices', team.orgId, id)).data
+  expect(invoice.status).toBe('unpaid')
+  expect(invoice.customerId).toBeTruthy()
+  expect(invoice.createdAt).toContain('2025-11-09')
+  expect(invoice.description ?? '').not.toContain('Repair')
+  const job = (await dbRow('jobs', team.orgId, invoice.jobId)).data
+  expect(job).toMatchObject({ source: 'quick-bill', status: 'invoiced', invoiceId: id, customerId: invoice.customerId })
+  expect(job.completedAt).toContain('2025-11-09')
+  for (const table of ['jobs', 'invoices']) {
+    const { data } = await admin.from(table).select('id').eq('org_id', team.orgId).eq('data->customer->>name', name)
+    expect(data).toHaveLength(1)
+  }
+})
