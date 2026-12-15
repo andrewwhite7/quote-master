@@ -79,8 +79,7 @@ async function addFeature(after = o.value.features.length - 1) {
 function featureBackspace(i: number, e: KeyboardEvent) {
   if (o.value.features[i] === '') {
     e.preventDefault()
-    o.value.features.splice(i, 1)
-    nextTick(() => featureEls.value[Math.max(0, i - 1)]?.focus())
+    removeFeature(i)
   }
 }
 function toggleRecommend(on: boolean) {
@@ -145,8 +144,9 @@ const warranties = computed(() => {
 const customTier = ref(!!o.value.tier && !TIERS.includes(o.value.tier))
 const customWarranty = ref(!!o.value.warranty && !warranties.value.includes(o.value.warranty))
 const num = (v: string) => (v === '' || v === '-' ? 0 : Number(v))
-// The editor shows every bullet. A line visibleFeatures() will leave off the
-// customer page (and the signed PDF) stays here, with a note and a remove.
+// The editor shows every bullet, and every row can be removed. A line
+// visibleFeatures() will leave off the customer page (and the signed PDF)
+// stays here with a note.
 function hiddenFromCustomer(f: string) {
   if (!f.trim()) return false
   return !visibleFeatures({ warranty: o.value.warranty, features: [f] }).includes(f)
@@ -162,8 +162,22 @@ function tapBullet(text: string) {
   announceBullet.value = `Added ${text}`
 }
 function removeFeature(i: number) {
+  const text = o.value.features[i]
+  if (text === undefined) return
   o.value.features.splice(i, 1)
   nextTick(() => featureEls.value[Math.max(0, i - 1)]?.focus())
+  // A blank row is an empty slot. Only a bullet that had text can be undone.
+  if (!text.trim()) return
+  const saved = text
+  let undone = false
+  undoToast = appToast.show('Bullet removed', {
+    label: 'Undo',
+    run: () => {
+      if (undone) return
+      undone = true
+      o.value.features.splice(Math.min(i, o.value.features.length), 0, saved)
+    },
+  }, 5_000)
 }
 // Techs: whole quantities, and never below what the office put on the quote.
 const officeQty = new Map(o.value.items.map((i) => [i.id, i.qty]))
@@ -282,7 +296,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
               v-model="o.features[i]" class="input bare" aria-label="Feature bullet" placeholder="e.g. Full safety inspection"
               @keydown.enter.prevent="addFeature(i)" @keydown.backspace="featureBackspace(i, $event)"
             >
-            <button v-if="hiddenFromCustomer(f)" type="button" class="feat-x" aria-label="Remove bullet" @click="removeFeature(i)">
+            <button type="button" class="feat-x" aria-label="Remove bullet" @click="removeFeature(i)">
               <UIcon name="i-lucide-x" class="size-4" />
             </button>
           </div>
@@ -393,13 +407,14 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
 /* qty x price, only when it differs from the price */
 .line-total { flex: 0 0 auto; min-height: 44px; display: flex; align-items: center; margin-left: auto; font-weight: 700; color: var(--ink); white-space: nowrap; }
-.feats { display: grid; gap: 2px; }
-.feat-row { display: grid; }
-.feat { display: flex; align-items: center; gap: 6px; }
-.feat .bare { flex: 1; min-width: 0; width: auto; }
+.feats { display: grid; gap: 2px; min-width: 0; }
+.feat-row { display: grid; min-width: 0; }
+.feat { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+/* flex-basis 0 so the input yields to the 44px X instead of overflowing the row. */
+.feat .bare { flex: 1 1 0%; min-width: 0; width: auto; }
 .dot { color: var(--color-success); flex: 0 0 18px; }
 .feat-x {
-  flex: 0 0 44px; width: 44px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md);
+  flex: 0 0 44px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; border: 0; border-radius: var(--qm-radius-md);
   background: transparent; color: var(--ink-3); display: grid; place-items: center;
 }
 .feat-x:active { background: var(--bg); }
