@@ -54,7 +54,13 @@ a.action {
   border-radius: 12px; background: var(--header); color: var(--on-header);
   font-weight: 700; text-decoration: none;
 }
+@media (prefers-color-scheme: dark) {
+  a.action { background: #e8eef7; color: #0a101e; }
+}
 dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+@media (max-width: 719px) {
+  dl div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 @media (min-width: 720px) {
   dl { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); }
 }
@@ -86,6 +92,14 @@ td, th { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-alig
 thead th { background: var(--header); color: var(--on-header); font-weight: 650; white-space: nowrap; }
 .name, .email { white-space: normal; min-width: 8rem; }
 .name span, .email span { display: block; max-width: 16rem; overflow-wrap: break-word; }
+@media (max-width: 639px) {
+  table { min-width: 0; }
+  .name { box-sizing: border-box; width: 140px; max-width: 140px; min-width: 0; }
+  .name span {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; overflow-wrap: normal;
+  }
+}
 @media (max-width: 1199px) {
   .scroll { mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent); }
 }
@@ -145,9 +159,14 @@ function statusLabel(status: string) {
 }
 
 function statusClass(status: string) {
-  if (status === 'active') return 'ok'
-  if (status === 'trialing') return 'info'
-  if (status === 'past_due' || status === 'unpaid' || status === 'paused') return 'warn'
+  if (status === 'active') return ' ok'
+  if (status === 'trialing') return ' info'
+  if (status === 'past_due' || status === 'unpaid' || status === 'paused') return ' warn'
+  return ''
+}
+
+function trialClass(trial: string) {
+  if (trial === 'Active') return ' ok'
   return ''
 }
 
@@ -228,12 +247,15 @@ export function dashboardHtml(data: Snapshot) {
     <th scope="row" class="name" title="${escapeText(company.name)}"><span>${escapeText(company.name)}</span></th>
     <td class="email" title="${escapeText(owners)}"><span>${withBreaks(owners)}</span></td>
     <td class="when">${formatDate(company.joined)}</td>
-    <td class="trial">${escapeText(company.trial)}</td>
+    <td class="trial"><span class="badge${trialClass(company.trial)}">${escapeText(company.trial)}</span></td>
     <td class="when">${formatDate(company.trialEnd)}</td>
-    <td class="sub"><span class="badge ${statusClass(company.subscription)}">${escapeText(label)}</span>${company.comped ? ' <span class="comped">· Comped</span>' : ''}</td>
+    <td class="sub"><span class="badge${statusClass(company.subscription)}">${escapeText(label)}</span>${company.comped ? ' <span class="comped">· Comped</span>' : ''}</td>
   </tr>`
   }).join('')
   const bodyRows = rows || '<tr><td class="empty" colspan="6">No companies yet.</td></tr>'
+  const cue = rows
+    ? '<p class="cue" id="col-cue">Scroll sideways to see every column. The company name stays visible.</p>'
+    : ''
   return documentPage('Platform overview · SquatchFlow', `<h1>Platform overview</h1>
 <dl>${metric('Companies', data.total)}${metric('New · 7 days', data.new7)}
 ${metric('New · 30 days', data.new30)}${metric('Active trials', data.trials)}
@@ -242,8 +264,8 @@ ${metric('Paying companies', data.paying)}</dl>
 ${revenueBlock(data)}
 <h2>Companies</h2>
 <section class="sheet" aria-label="Company list">
-<p class="cue" id="col-cue">Scroll sideways to see every column. The company name stays visible.</p>
-<div class="scroll" tabindex="0" aria-describedby="col-cue"><table><thead><tr>
+${cue}
+<div class="scroll" tabindex="0"${rows ? ' aria-describedby="col-cue"' : ''}><table><thead><tr>
 <th class="name">Company</th><th>Owner email</th><th>Joined (UTC)</th><th>Trial</th><th>Trial end (UTC)</th><th>Subscription</th>
 </tr></thead><tbody>${bodyRows}</tbody></table></div>
 </section>`)

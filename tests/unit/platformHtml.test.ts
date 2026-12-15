@@ -49,6 +49,10 @@ it('fits the company table, formats money and dates, and styles failures', () =>
   expect(html).toContain('#f5f7fa')
   expect(html).toContain('Inter,')
   expect(html).toContain('repeat(2, minmax(0, 1fr))')
+  expect(html).toContain('text-overflow: ellipsis')
+  expect(html).toContain('grid-column: 1 / -1')
+  expect(html).toContain('class="badge">Ended</span>')
+  expect(html).toContain('#e8eef7')
   expect(html).toContain('&lt;b&gt;')
   expect(html).toContain('&quot;quoted&quot;')
   expect(html).not.toMatch(/<script/i)
@@ -58,6 +62,7 @@ it('fits the company table, formats money and dates, and styles failures', () =>
 it('shows empty companies and empty subscription revenue', () => {
   const html = page({ money: { failed: 0, amounts: [] } })
   expect(html).toContain('No companies yet.')
+  expect(html).not.toContain('Scroll sideways')
   expect(html).toContain('No subscription revenue recorded.')
   expect(html).toContain('Failed payments needing attention · 0')
   expect(html).not.toContain('attention hot')
