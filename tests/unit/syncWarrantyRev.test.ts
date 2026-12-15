@@ -820,3 +820,44 @@ describe('warranty revisions in sync', () => {
     }
   })
 })
+
+it('defers a new invoice only while its job is on this device and has not uploaded', async () => {
+  const server = new FakeServer()
+  const state = emptyState()
+  const sync = new Sync(server.client(), 'org-1', true, state, 'test-invoice-held', () => {}, () => {})
+  await sync.run()
+  const first = completedWarrantyJob()
+  first.id = 'job-first'
+  const late = completedWarrantyJob()
+  late.id = 'job-late'
+  state.jobs.push(first)
+  state.invoices.push({ id: 'inv', jobId: late.id, number: 1001, payments: [], status: 'unpaid',
+    customer: late.customer, createdAt: late.createdAt, updatedAt: late.updatedAt,
+    serviceAddress: '', description: '', items: [], total: 0 })
+  // The late job lands after this push has already snapshotted jobs.
+  server.beforeUpsert = () => { state.jobs.push(late) }
+  await sync.run()
+  expect(server.get('jobs', 'job-first')).toBeDefined()
+  expect(server.get('jobs', 'job-late')).toBeUndefined()
+  expect(server.get('invoices', 'inv')).toBeUndefined()
+  await sync.run()
+  expect(server.get('jobs', 'job-late')).toBeDefined()
+  expect(server.get('invoices', 'inv')?.data).toMatchObject({ jobId: 'job-late' })
+})
+
+it('uploads a new invoice when its job is not on this device', async () => {
+  const server = new FakeServer()
+  const state = emptyState()
+  const sync = new Sync(server.client(), 'org-1', true, state, 'test-invoice-orphan', () => {}, () => {})
+  await sync.run()
+  const customer = { name: 'Pat Example', phone: '', email: '', address: '' }
+  const base = { number: 1001, payments: [], status: 'unpaid' as const, customer,
+    createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T15:00:00.000Z',
+    serviceAddress: '', description: '', items: [], total: 0 }
+  state.invoices.push({ ...base, id: 'inv-gone', jobId: 'job-gone' })
+  state.invoices.push({ ...base, id: 'inv-none', jobId: '', number: 1002 })
+  await sync.run()
+  expect(server.get('invoices', 'inv-gone')?.data).toMatchObject({ jobId: 'job-gone' })
+  expect(server.get('invoices', 'inv-none')?.data).toMatchObject({ jobId: '' })
+  expect(server.get('jobs', 'job-gone')).toBeUndefined()
+})

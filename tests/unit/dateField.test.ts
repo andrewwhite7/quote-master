@@ -80,14 +80,15 @@ describe('DateField', () => {
     document.body.innerHTML = ''
   })
 
-  function mount() {
+  function mount(opts: { value?: string, max?: string } = {}) {
     const host = document.createElement('div')
     document.body.appendChild(host)
-    const state = reactive({ value: '' })
+    const state = reactive({ value: opts.value ?? '' })
     const app = createApp({
       setup() {
         return () => h(DateField, {
           id: 'job-date',
+          max: opts.max,
           modelValue: state.value,
           'onUpdate:modelValue': (v: string) => { state.value = v },
         })
@@ -166,6 +167,25 @@ describe('DateField', () => {
     expect(calendar()!.querySelector('.cal-type')).not.toBeNull()
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'mouse' }))
     await nextTick()
+    expect(calendar()).toBeNull()
+  })
+
+  it('will not pick a day after max', async () => {
+    const state = mount({ value: '2026-01-15', max: '2026-01-15' })
+    await nextTick()
+    const btn = document.querySelector('button[aria-label="Open calendar"]') as HTMLButtonElement
+    press(btn, 'pointerdown', 'mouse')
+    btn.click()
+    await nextTick()
+    const later = calendar()!.querySelector('.cal-day[data-date="2026-01-16"]') as HTMLButtonElement
+    const same = calendar()!.querySelector('.cal-day[data-date="2026-01-15"]') as HTMLButtonElement
+    expect(later.disabled).toBe(true)
+    later.click()
+    expect(state.value).toBe('2026-01-15')
+    expect(calendar()).not.toBeNull()
+    same.click()
+    await nextTick()
+    expect(state.value).toBe('2026-01-15')
     expect(calendar()).toBeNull()
   })
 
