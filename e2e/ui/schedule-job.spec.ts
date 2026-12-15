@@ -90,9 +90,15 @@ test('Schedule job on the approved Present screen attempts the confirmation emai
   await page.getByTestId('sched-confirm').check()
   await page.getByTestId('sched-save').click()
   await expect(sheet).toHaveCount(0)
-  // Offline in this mock, so the send is refused with the job page's message: proof it was attempted.
-  // The toast also renders a hidden screen-reader announcer, so match the visible title only.
-  await expect(page.locator('[data-slot="title"]', { hasText: /No signal/ })).toBeVisible()
+  // Offline in this mock, so the request is queued on the job and sent after the next sync:
+  // proof the box was honoured. The toast also renders a hidden screen-reader announcer,
+  // so match the visible title only.
+  await expect(page.locator('[data-slot="title"]', { hasText: 'confirmation will send when the job has synced' })).toBeVisible()
+  const requested = await page.evaluate(({ m }) => {
+    const jobs = JSON.parse(localStorage.getItem(`qm.${m.orgId}.${m.userId}.jobs`) || '[]') as Array<{ quoteId?: string, confirmRequested?: string }>
+    return jobs.some((j) => j.quoteId === 'q-ui' && !!j.confirmRequested)
+  }, { m: membership })
+  expect(requested).toBe(true)
 })
 
 test('Jobs shows an Unscheduled (1) pill, a tab badge, and the Today deep link selects it', async ({ page }) => {

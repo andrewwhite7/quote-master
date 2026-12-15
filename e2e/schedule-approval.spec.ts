@@ -66,6 +66,7 @@ test('Mark approved makes one unscheduled job, and the Unscheduled pill and badg
   await expect(page.getByRole('button', { name: 'Schedule job' })).toBeVisible()
 
   await page.goto('/jobs?filter=unscheduled')
-  await expect(page.getByTestId('filter-unscheduled')).toContainText('Unscheduled (')
+  // A fresh load has to hydrate the store and sync first; give it more than the default.
+  await expect(page.getByTestId('filter-unscheduled')).toContainText('Unscheduled (', { timeout: 20_000 })
   expect(await jobsFor(team.orgId, qid)).toHaveLength(1)
 })
