@@ -18,6 +18,21 @@ export function adminClient() {
 
 export type Role = 'owner' | 'admin' | 'tech'
 
+async function verifiedUser(db: SupabaseClient, token: string) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // Supabase can return an auth error or reject the request on a network failure.
+    const { data, error } = await db.auth.getUser(token).catch((error: unknown) => ({ data: null, error }))
+    if (!error && data?.user) return data.user
+
+    const { status, code } = (error ?? {}) as { status?: number, code?: string }
+    if (!error || status === 400 || status === 401 || status === 403
+      || code === 'bad_jwt' || code === 'session_not_found' || code === 'session_expired' || code === 'user_not_found') {
+      throw createError({ statusCode: 401, statusMessage: 'Your session expired. Sign in again.' })
+    }
+  }
+  throw createError({ statusCode: 503, statusMessage: 'Could not verify your session. Please try again.' })
+}
+
 /**
  * The signed-in caller (from the Authorization: Bearer <access token> header)
  * and their active membership in the given company.
@@ -26,8 +41,7 @@ export async function caller(event: H3Event, orgId: string) {
   const token = getHeader(event, 'authorization')?.replace(/^Bearer\s+/i, '')
   if (!token) throw createError({ statusCode: 401, statusMessage: 'Sign in first' })
   const db = adminClient()
-  const { data: { user }, error } = await db.auth.getUser(token)
-  if (error || !user) throw createError({ statusCode: 401, statusMessage: 'Your session expired. Sign in again.' })
+  const user = await verifiedUser(db, token)
   const { data: me } = await db.from('members').select('role, active')
     .eq('org_id', orgId).eq('user_id', user.id).maybeSingle()
   if (!me?.active) throw createError({ statusCode: 403, statusMessage: 'You are not on this team' })
