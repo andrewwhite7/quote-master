@@ -59,7 +59,7 @@ function tap() {
 </script>
 
 <template>
-  <div v-if="chip" ref="row" class="sync-chip-row no-print">
+  <div v-if="chip" ref="row" class="sync-chip-row no-print" :class="{ 'quick-bill': route.name === 'invoices-quick-bill' }">
     <button type="button" class="sync-chip" :class="chip.kind" @click="tap">
       <UIcon :name="chip.icon" class="size-4 shrink-0" aria-hidden="true" />
       <span>{{ chip.label }}</span>
@@ -83,6 +83,11 @@ function tap() {
   padding-right: max(12px, env(safe-area-inset-right));
   pointer-events: none;
   box-sizing: border-box;
+}
+/* Keep the chip above the Quick bill form so it cannot cover a field. */
+.sync-chip-row.quick-bill {
+  position: static;
+  padding-top: calc(var(--safe-top) + 8px);
 }
 .sync-chip {
   display: inline-flex; align-items: center; gap: 7px;

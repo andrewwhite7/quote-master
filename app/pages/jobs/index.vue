@@ -2,18 +2,22 @@
 import { dayKey, groupJobs, jobTotal, showJobStatus } from '~/utils/jobs'
 import { jobStatus } from '~/utils/status'
 import { money } from '~/utils/helpers'
+import { unscheduledJobs } from '~/utils/todayHome'
 
 const { state } = useStore()
 const { can } = useSession()
-const show = ref<'open' | 'all'>('open')
+const route = useRoute()
+// ?filter=unscheduled is the Today alert's deep link; #unscheduled is the older form of it.
+const show = ref<'open' | 'all' | 'unscheduled'>(route.query.filter === 'unscheduled' || route.hash === '#unscheduled' ? 'unscheduled' : 'open')
+watch(() => route.query.filter, (f) => { if (f === 'unscheduled') show.value = 'unscheduled' })
 const search = ref('')
 const today = dayKey()
-const unscheduledCount = computed(() => state.jobs.filter((j) => !j.scheduledDate && !['paid', 'cancelled'].includes(j.status)).length)
+const unscheduledCount = computed(() => unscheduledJobs(state.jobs).length)
 
 const groups = computed(() => {
   const s = search.value.trim().toLowerCase()
   const list = state.jobs.filter((j) =>
-    (show.value === 'all' || (j.status !== 'paid' && j.status !== 'cancelled'))
+    (show.value === 'unscheduled' ? unscheduledJobs([j]).length > 0 : show.value === 'all' || (j.status !== 'paid' && j.status !== 'cancelled'))
     && (!s || [j.customer.name, j.serviceAddress, j.description, j.assigneeName].some((x) => (x ?? '').toLowerCase().includes(s))))
   return groupJobs(list, today)
 })
@@ -29,8 +33,9 @@ const groups = computed(() => {
     <div class="pills" style="margin:12px 0 4px" role="group" aria-label="Show">
       <button :class="{ on: show === 'open' }" :aria-pressed="show === 'open'" @click="show = 'open'">Open</button>
       <button :class="{ on: show === 'all' }" :aria-pressed="show === 'all'" @click="show = 'all'">All</button>
+      <button v-if="unscheduledCount || show === 'unscheduled'" :class="{ on: show === 'unscheduled' }" :aria-pressed="show === 'unscheduled'" data-testid="filter-unscheduled" @click="show = 'unscheduled'">Unscheduled ({{ unscheduledCount }})</button>
     </div>
-    <div v-if="unscheduledCount" class="warn-box unscheduled-alert" role="status">
+    <div v-if="unscheduledCount && show !== 'unscheduled'" class="warn-box unscheduled-alert" role="status">
       <UIcon name="i-lucide-calendar-x" class="size-5 shrink-0" />
       <span><strong>{{ unscheduledCount }} job{{ unscheduledCount === 1 ? '' : 's' }} need{{ unscheduledCount === 1 ? 's' : '' }} scheduling</strong><br><span class="alert-sub">Add a date and assignee before dispatch.</span></span>
     </div>

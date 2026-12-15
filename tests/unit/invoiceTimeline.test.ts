@@ -10,7 +10,10 @@ it('ignores old clipboard actions and retains distinct email, share and payment 
     serviceAddress: '', description: '', items: [], total: 100, status: 'unpaid',
     lastSentAt: createdAt, lastSentVia: 'copied',
   }
-  expect(invoiceTimeline(invoice)).toEqual([{ at: createdAt, label: 'Invoiced' }])
+  expect(invoiceTimeline(invoice)).toEqual([{ at: createdAt, label: 'Invoiced', dateOnly: false }])
+  const quick = invoiceTimeline(invoice, true)[0]!
+  expect(quick.dateOnly).toBe(true)
+  expect(invoiceEventTime(quick.at, quick.dateOnly)).not.toMatch(/AM|PM/)
   recordInvoiceSend(invoice, 'email')
   const emailAt = invoice.lastSentAt
   expect(emailAt).toBeTruthy()
@@ -19,8 +22,9 @@ it('ignores old clipboard actions and retains distinct email, share and payment 
   recordInvoiceSend(invoice, 'shared')
   invoice.status = 'paid'
   invoice.payment = { at: '2099-01-01T12:00:00Z', amount: 100, method: 'cash', by: 'tester' }
+  expect(invoiceTimeline(invoice, true).slice(1)).toEqual(invoiceTimeline(invoice).slice(1))
   expect(invoiceTimeline(invoice)).toEqual([
-    { at: createdAt, label: 'Invoiced' },
+    { at: createdAt, label: 'Invoiced', dateOnly: false },
     { at: emailAt, label: 'Sent by email' },
     { at: invoice.lastSentAt, label: 'Sent by link' },
     { at: invoice.payment.at, label: 'Payment received' },
