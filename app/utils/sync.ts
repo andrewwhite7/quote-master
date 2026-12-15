@@ -144,6 +144,7 @@ const ORDER: Table[] = ['catalog_items', 'templates', 'customers', 'equipment', 
 export interface SyncStatus {
   state: 'idle' | 'syncing' | 'offline' | 'error'
   lastSynced: string | null
+  settingsPending?: boolean
   pending: number
   error: string
   /**
@@ -669,6 +670,7 @@ export class Sync {
   /** Dirty rows (id + content) and pending deletes, as one string. */
   private dirtySig(): string {
     const parts: string[] = []
+    if (this.settingsDirty()) parts.push('settings:' + fp(JSON.stringify(this.companySettings())))
     for (const table of ALL) {
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
@@ -1896,7 +1898,8 @@ export class Sync {
 
   /** Set pending, and how many of those the server refused (#196). */
   private refreshPending() {
-    this.status.pending = this.countDirty()
+    this.status.settingsPending = this.settingsDirty()
+    this.status.pending = this.countDirty() + Number(this.status.settingsPending)
     this.pruneRefused()
     this.status.refused = this.countRefused()
   }
@@ -1968,6 +1971,11 @@ export class Sync {
       n += Object.keys(this.meta.synced[table]).filter((id) => !ids.has(id)).length
     }
     return n
+  }
+
+  private settingsDirty() {
+    // Before the initial pull there is no baseline to compare defaults against.
+    return this.canManage && (!!this.meta.settings || !!this.s.settings.logo) && fp(JSON.stringify(this.companySettings())) !== this.meta.settings
   }
 
   private companySettings() {

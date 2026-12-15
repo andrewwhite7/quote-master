@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Sync, changedKeys, withoutKeys, withoutKept, type SyncState } from '../../app/utils/sync'
 
@@ -49,7 +49,7 @@ function query(result: () => { data: unknown, error: null }, onRun?: () => void)
   return b
 }
 
-function setup(canManage: boolean) {
+function setup(canManage: boolean, editDuringPull = true) {
   store.clear()
   const metaKey = `qm.settings.${canManage}`
   const state = {
@@ -65,7 +65,7 @@ function setup(canManage: boolean) {
           // The edit lands while the org request is in flight.
           select: () => query(
             () => ({ data: { settings: { businessName: 'Remote', brandColor: '#999999' }, next_quote_number: 1, next_invoice_number: 1 }, error: null }),
-            () => { (state.settings as unknown as Record<string, unknown>).brandColor = '#abcdef'; (state.settings as unknown as Record<string, unknown>).logo = 'data:logo' },
+            () => { if (!editDuringPull) return; (state.settings as unknown as Record<string, unknown>).brandColor = '#abcdef'; (state.settings as unknown as Record<string, unknown>).logo = 'data:logo' },
           ),
           update: (v: { settings: Record<string, unknown> }) => { pushed.push(v.settings); return query(() => ({ data: null, error: null })) },
         }
@@ -101,4 +101,23 @@ describe('first-sync pull keeps settings edited in flight', () => {
       expect(pushed).toEqual([])
     } finally { sync.stop() }
   })
+})
+
+it('schedules a logo-only edit without another dirty row', async () => {
+  vi.useFakeTimers()
+  const { sync, state, pushed } = setup(true, false)
+  try {
+    await sync.run()
+    expect(sync.status.pending).toBe(0)
+    state.settings.logo = 'https://example.test/qa.png'
+    sync.changed()
+    expect(sync.status.settingsPending).toBe(true)
+    expect(sync.status.pending).toBe(1)
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(pushed.at(-1)?.logo).toBe(state.settings.logo)
+    expect(sync.status.settingsPending).toBe(false)
+  } finally {
+    sync.stop()
+    vi.useRealTimers()
+  }
 })
