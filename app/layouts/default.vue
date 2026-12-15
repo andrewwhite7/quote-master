@@ -8,11 +8,24 @@
 import { navItems } from '~/utils/nav'
 import { homeLabel } from '~/utils/homeLabel'
 import { unscheduledJobs } from '~/utils/todayHome'
+import { confirmationDue } from '~/utils/jobs'
 import { companyLabel, QA_SANDBOX_LABEL } from '~/utils/companyLabel'
 
 const route = useRoute()
 const { can, session } = useSession()
-const { state } = useStore()
+const { state, sync } = useStore()
+const toast = useAppToast()
+const { flushConfirmations } = useJobs()
+
+// A confirmation email asked for while offline (or before the job had saved)
+// goes out after the next sync, once: sending clears the request on the job.
+watch(() => sync.status.lastSynced, async (at) => {
+  if (!at || !state.jobs.some(confirmationDue)) return
+  for (const { outcome } of await flushConfirmations()) {
+    if (outcome.status === 'sent') toast.show(`Confirmation emailed to ${outcome.to}`)
+    else if (outcome.status === 'failed') toast.show(outcome.message)
+  }
+})
 
 // Same screen for every role. Techs see it as My Day in the tab bar and the sidebar.
 const title = computed(() => homeLabel(session.member?.role))

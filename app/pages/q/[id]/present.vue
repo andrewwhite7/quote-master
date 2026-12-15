@@ -16,7 +16,7 @@ definePageMeta({ layout: false })
 const route = useRoute()
 const { state, ensureJobForApproval, jobForQuote } = useStore()
 const toast = useAppToast()
-const { sendConfirmation } = useJobs()
+const { requestConfirmation, deliverRequested } = useJobs()
 const agreement = useAgreement()
 const expired = computed(() => !!q.value && isExpired(q.value.createdAt, state.settings.validDays))
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
@@ -45,7 +45,11 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   toast.show(`Scheduled · ${scheduledLabel(j)}`)
   // Same as the job page: the sheet promised an email, so send it.
   if (opts.sendConfirmation) {
-    try { toast.show(`Scheduled · confirmation emailed to ${await sendConfirmation(j.id)}`) } catch (e) { toast.show(`Scheduled · ${(e as Error).message}`) }
+    requestConfirmation(j.id)
+    const r = await deliverRequested(j.id)
+    if (r.status === 'sent') toast.show(`Scheduled · confirmation emailed to ${r.to}`)
+    else if (r.status === 'queued') toast.show('Scheduled · confirmation will send when the job has synced')
+    else if (r.status === 'failed') toast.show(`Scheduled · ${r.message}`)
   }
 }
 

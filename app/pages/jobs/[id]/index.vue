@@ -16,7 +16,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, invoiceJob, deleteJob, ensureWarrantiesForJob } = useStore()
 const { can } = useSession()
-const { sendConfirmation } = useJobs()
+const { sendConfirmation, requestConfirmation, deliverRequested } = useJobs()
 const toast = useAppToast()
 
 const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
@@ -41,7 +41,12 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   reconcile(j as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>)
   toast.show(`Scheduled · ${scheduledLabel(j)}`)
   if (opts.sendConfirmation) {
-    try { toast.show(`Scheduled · confirmation emailed to ${await sendConfirmation(j.id)}`) } catch (e) { toast.show(`Scheduled · ${(e as Error).message}`) }
+    // Recorded on the job first: offline or still saving, it goes out after the next sync, once.
+    requestConfirmation(j.id)
+    const r = await deliverRequested(j.id)
+    if (r.status === 'sent') toast.show(`Scheduled · confirmation emailed to ${r.to}`)
+    else if (r.status === 'queued') toast.show('Scheduled · confirmation will send when the job has synced')
+    else if (r.status === 'failed') toast.show(`Scheduled · ${r.message}`)
   }
 }
 const total = computed(() => job.value ? jobTotal(job.value) : 0)

@@ -68,7 +68,7 @@ function pickAnotherDay() {
     <div class="sheet sched-sheet" role="dialog" aria-labelledby="sched-h" data-testid="schedule-sheet">
       <div class="grab" />
       <div class="sheet-head"><h2 id="sched-h">{{ job.scheduledDate ? 'Reschedule job' : 'Schedule job' }}</h2><UButton variant="ghost" class="min-h-[44px]" @click="emit('close')">Cancel</UButton></div>
-      <label class="field"><span>Date</span><DateField id="sched-date" ref="dateField" v-model="date" @invalid="dateInvalid = $event" /></label>
+      <label class="field"><span>Date</span><DateField id="sched-date" ref="dateField" us v-model="date" @invalid="dateInvalid = $event" /></label>
       <!-- v-show: mounting a node while the date changes closes the iPhone picker (see JobForm). -->
       <p v-show="closedDay" class="warn-box" role="alert" style="margin:12px 0 0"><span aria-hidden="true">⚠️</span><span data-testid="sched-closed">{{ closedNote }}</span></p>
       <div class="field" style="margin-top:14px">
@@ -107,7 +107,12 @@ function pickAnotherDay() {
 </template>
 
 <style scoped>
-.sched-sheet { max-height: 92dvh; overflow-y: auto; }
+/* 375px: nothing may push past the sheet's padding (the field, pills row and select all stay inside it). */
+.sched-sheet { max-height: 92dvh; overflow-y: auto; overflow-x: hidden; box-sizing: border-box; }
+.sched-sheet :deep(.field), .sched-sheet :deep(.date-field), .sched-sheet :deep(.input), .sched-sheet select.input { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.sched-sheet :deep(.date-field .input) { width: 100%; }
+.sched-sheet .pills { max-width: 100%; }
+.sched-sheet .confirm-row > span { min-width: 0; overflow-wrap: anywhere; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; cursor: pointer; min-height: 44px; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }

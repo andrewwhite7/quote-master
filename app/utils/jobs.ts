@@ -139,3 +139,7 @@ export const invoiceLabel = (n: number) => `INV-${n}`
 /** "Fri, Dec 12 · 10 AM–12 PM" for a toast: the date, then the arrival window when there is one. */
 export const scheduledLabel = (j: Pick<Job, 'scheduledDate' | 'arrivalWindow'>) =>
   [dayLabel(j.scheduledDate), j.arrivalWindow].filter(Boolean).join(', ')
+
+/** A confirmation email was asked for at schedule time and has not gone out yet. */
+export const confirmationDue = (j: Pick<Job, 'confirmRequested' | 'confirmation'>) =>
+  !!j.confirmRequested && !(j.confirmation && j.confirmation.at >= j.confirmRequested)

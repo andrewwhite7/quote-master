@@ -3,7 +3,7 @@
 // touches the setting keeps the original behavior. An empty list means no
 // closed days and no warnings anywhere.
 import { describe, expect, it } from 'vitest'
-import { closedDaysOf, isClosedDay, scheduledLabel, weekdayName } from '../../app/utils/jobs'
+import { closedDaysOf, confirmationDue, isClosedDay, scheduledLabel, weekdayName } from '../../app/utils/jobs'
 import { seedSettings } from '../../app/utils/seed'
 
 const SUNDAY = '2026-12-06'
@@ -61,5 +61,23 @@ describe('scheduledLabel', () => {
   })
   it('leaves the window off when there is none', () => {
     expect(scheduledLabel({ scheduledDate: '2020-03-02', arrivalWindow: '' })).toBe('Mon, Mar 2, 2020')
+  })
+})
+
+// "Send confirmation email" on the Schedule sheet is kept on the job until it
+// goes out, so it survives being offline and is never sent twice.
+describe('confirmationDue', () => {
+  const asked = '2026-12-15T19:24:00.000Z'
+  it('is due once asked for and not yet sent', () => {
+    expect(confirmationDue({ confirmRequested: asked })).toBe(true)
+  })
+  it('is not due when nothing was asked for', () => {
+    expect(confirmationDue({})).toBe(false)
+  })
+  it('is not due after it was sent at or after the request', () => {
+    expect(confirmationDue({ confirmRequested: asked, confirmation: { to: 'a@b.co', at: '2026-12-15T19:25:00.000Z' } })).toBe(false)
+  })
+  it('an older send does not answer a newer request (a reschedule)', () => {
+    expect(confirmationDue({ confirmRequested: asked, confirmation: { to: 'a@b.co', at: '2026-12-14T09:00:00.000Z' } })).toBe(true)
   })
 })

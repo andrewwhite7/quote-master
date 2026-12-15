@@ -303,6 +303,8 @@ export interface Job {
   completedAt?: string
   /** Booking confirmation email. */
   confirmation?: { to: string, at: string }
+  /** When the person ticked "Send confirmation email" at schedule time and it hasn't gone out yet. Cleared once sent. */
+  confirmRequested?: string
 }
 
 export type PaymentMethod = 'card' | 'cash' | 'check' | 'zelle' | 'venmo'
