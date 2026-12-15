@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Invoice made from a job. "Record payment" takes the full amount (partial
 // payments are v2) and marks the invoice and its job Paid.
+import { SENT_VIA, invoiceEventTime, invoiceSends, recordInvoiceSend } from '~/utils/invoiceTimeline'
 import type { PaymentMethod } from '~/utils/types'
 import { invoiceLabel, methodLabel, PAYMENT_METHODS } from '~/utils/jobs'
 import { INVOICE_STATUS } from '~/utils/status'
@@ -112,21 +113,15 @@ async function getLink() {
   return r.url
 }
 /** Remember how and when the pay link went out (synced with the invoice). */
-function markSent(via: 'email' | 'shared' | 'copied') {
-  const now = new Date().toISOString()
-  inv.value!.lastSentAt = now
-  inv.value!.lastSentVia = via
-  inv.value!.updatedAt = now
+function markSent(via: 'email' | 'shared') {
+  if (inv.value!.status === 'paid') return // Receipts are separate from invoice delivery.
+  recordInvoiceSend(inv.value!, via)
   void sync.run()
 }
-const SENT_VIA = { email: { label: 'Sent by email', icon: 'i-lucide-mail-check' }, shared: { label: 'Link shared', icon: 'i-lucide-share-2' }, copied: { label: 'Link copied', icon: 'i-lucide-clipboard-check' } } as const
 const sentInfo = computed(() => {
-  const i = inv.value
-  if (!i?.lastSentAt || !i.lastSentVia) return null
-  const d = new Date(i.lastSentAt)
-  const sameYear = d.getFullYear() === new Date().getFullYear()
-  const when = d.toLocaleString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' })
-  return { ...SENT_VIA[i.lastSentVia], when }
+  const send = inv.value && invoiceSends(inv.value).at(-1)
+  if (!send) return null
+  return { ...SENT_VIA[send.via], when: invoiceEventTime(send.at) }
 })
 async function copyPayLink() {
   linkBusy.value = true
@@ -134,7 +129,7 @@ async function copyPayLink() {
     const url = await getLink()
     if (navigator.share) {
       try { await navigator.share({ title: `Invoice ${invoiceLabel(inv.value!.number)}`, url }); markSent('shared') } catch { /* cancelled: not sent */ }
-    } else { await navigator.clipboard.writeText(url); toast.show('Pay link copied'); markSent('copied') }
+    } else { await navigator.clipboard.writeText(url); toast.show('Pay link copied') }
   } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
 }
 async function emailInvoice() {
@@ -220,6 +215,8 @@ function pay() {
         </NuxtLink>
       </div>
 
+      <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" :invoice="inv" />
+
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list">
         <div v-if="inv.deposit" class="list-row">
@@ -248,7 +245,7 @@ function pay() {
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
           <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'A page where the customer can view this invoice, no account' }}</div></span>
         </button>
-        <div class="list-row send-status" data-testid="send-status">
+        <div v-if="inv.status !== 'paid'" class="list-row send-status" data-testid="send-status">
           <span class="ico"><UIcon :name="sentInfo ? sentInfo.icon : 'i-lucide-circle-dashed'" class="size-5" /></span>
           <span class="grow"><strong>{{ sentInfo ? `${sentInfo.label} · ${sentInfo.when}` : 'Not sent yet' }}</strong></span>
           <span class="inv-state"><UIcon :name="INVOICE_STATUS[inv.status].icon" class="size-4" /> {{ inv.status === 'unpaid' ? 'Due' : INVOICE_STATUS[inv.status].label }}</span>

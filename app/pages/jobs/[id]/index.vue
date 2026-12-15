@@ -156,6 +156,8 @@ async function confirmAgain() {
         </div>
       </div>
 
+      <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" v-if="invoice && can.revenue" :invoice="invoice" />
+
       <template v-if="warrantyRecord || existingCoverage.length">
         <div class="section-title">Warranty</div>
         <div class="list">

@@ -19,9 +19,21 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fieldGesture, parseDate, placeCalendar } from '~/utils/dateField'
 
 const model = defineModel<string>({ default: '' })
-const props = withDefaults(defineProps<{ id?: string, placeholder?: string }>(), {
+const props = withDefaults(defineProps<{
+  id?: string
+  placeholder?: string
+  /** YYYY-MM-DD. Later days stay in the calendar but cannot be chosen. */
+  max?: string
+  /** The parent rejected the current value, for example a future completion date. */
+  invalid?: boolean
+  /** Id of the parent's error text, when this field has no error of its own. */
+  describedBy?: string
+}>(), {
   id: 'date',
   placeholder: 'MM/DD/YYYY',
+  max: '',
+  invalid: false,
+  describedBy: '',
 })
 const emit = defineEmits<{ invalid: [boolean] }>()
 
@@ -174,11 +186,16 @@ function closeCal(refocus = false) {
   openedByTouch.value = false
   if (refocus) calBtn.value?.focus()
 }
+function blocked(iso: string) {
+  return !!props.max && iso > props.max
+}
 function pick(iso: string) {
+  if (blocked(iso)) return
   const refocus = !openedByTouch.value
   setDate(iso)
   closeCal(refocus)
 }
+function focus() { dateInput.value?.focus() }
 function moveDays(n: number) {
   const d = dateOf(focusDay.value)
   d.setDate(d.getDate() + n)
@@ -253,7 +270,7 @@ onBeforeUnmount(() => {
   detachCalListeners()
 })
 
-defineExpose({ commit: normalize })
+defineExpose({ commit: normalize, focus })
 </script>
 
 <template>
@@ -261,6 +278,8 @@ defineExpose({ commit: normalize })
     <input
       :id="id" ref="dateInput" v-model="text" class="input" type="text" inputmode="numeric"
       :placeholder="placeholder" :readonly="lockTyping" autocomplete="off"
+      :aria-invalid="error || invalid ? 'true' : undefined"
+      :aria-describedby="error ? `${id}-err` : (invalid && describedBy ? describedBy : undefined)"
       @input="onInput" @blur="normalize" @keydown.enter.prevent="normalize"
       @pointerdown="onPointerDown" @pointerup="clearTouchOpen" @pointercancel="clearTouchOpen"
     >
@@ -288,13 +307,14 @@ defineExpose({ commit: normalize })
             v-for="c in cells" :key="c.iso" type="button" class="cal-day"
             :class="{ out: !c.inMonth, sun: c.sunday, today: c.iso === todayIso, sel: c.iso === model }"
             :data-date="c.iso" :aria-label="c.label" :aria-pressed="c.iso === model" :tabindex="c.iso === focusDay ? 0 : -1"
+            :disabled="blocked(c.iso)"
             @click="pick(c.iso)"
           >{{ c.day }}</button>
         </span>
         <button v-if="openedByTouch" type="button" class="cal-type" @click="allowTyping">Type the date</button>
       </span>
     </Teleport>
-    <span v-if="error" class="date-err" role="alert">{{ error }}</span>
+    <span v-if="error" :id="`${id}-err`" class="date-err" role="alert">{{ error }}</span>
   </span>
 </template>
 
@@ -330,6 +350,8 @@ defineExpose({ commit: normalize })
 .cal-wd.sun { color: var(--color-text-muted); }
 .cal-day.today { box-shadow: inset 0 0 0 1.5px var(--color-primary); }
 .cal-day.sel { background: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
+.cal-day:disabled { opacity: .35; cursor: default; }
+.cal-day:disabled:hover { background: transparent; }
 .cal.touch .cal-nav { width: 44px; min-height: 44px; height: 44px; font-size: 16px; }
 .cal.touch .cal-day { width: 100%; min-height: 44px; height: 44px; font-size: 16px; }
 .cal-type {

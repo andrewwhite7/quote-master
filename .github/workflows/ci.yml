@@ -1,10 +1,19 @@
-# Typecheck, unit tests, production build, and Playwright on every pull request
-# into dev (opened, synchronize, and reopened), on every push to dev, and when
-# a coordinator runs this workflow by hand (workflow_dispatch).
+# Typecheck, unit tests, production build, and Chromium Playwright on every
+# pull request into dev (opened, synchronize, and reopened), on every push to
+# dev, and when a coordinator runs this workflow by hand (workflow_dispatch).
 #
-# Chromium runs the happy-path suite and is merge-blocking. WebKit runs a
-# smaller iPhone and iPad subset and is report-only: a WebKit failure does
-# not fail this workflow. Chromium stays required.
+# Chromium runs the happy-path suite and is merge-blocking.
+#
+# WebKit (job name "Playwright (webkit)", projects iPhone and iPad) does not
+# run on pull_request or push. It runs nightly at 08:00 UTC via schedule, and
+# on workflow_dispatch. WebKit stays report-only: continue-on-error, so a
+# WebKit failure does not fail this workflow. GitHub only schedules workflows
+# that are on the default branch, and this repo's default branch is main, so
+# the scheduled job checks out ref dev and tests that branch. On pull_request
+# and push the WebKit job is skipped on purpose: a skipped job still reports
+# the check name. If branch protection lists "Playwright (webkit)" as a
+# required status check, remove it. The skip only keeps open pull requests
+# from hanging until that setting is updated.
 #
 # This workflow does not listen for issue comments, reviews, or issue events.
 # It does not post comments. Playwright reads the dev Supabase keys from
@@ -23,8 +32,12 @@ on:
     types: [opened, synchronize, reopened]
   push:
     branches: [dev]
-  # Actions tab → CI → Run workflow. Runs the checks for the branch you pick.
+  # Actions tab → CI → Run workflow. Runs the checks for the branch you pick,
+  # including WebKit. The nightly run below runs WebKit only.
   workflow_dispatch:
+  schedule:
+    # 08:00 UTC. Quiet relative to US work hours. The WebKit job checks out dev.
+    - cron: '0 8 * * *'
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -36,6 +49,9 @@ permissions:
 jobs:
   install:
     name: Install
+    # Nightly cron is WebKit only. Pull requests, pushes to dev, and
+    # workflow_dispatch are unchanged.
+    if: github.event_name != 'schedule'
     # The other jobs install in parallel with the same npm cache. They do not
     # wait on this one, so a warm cache shortens every job instead of adding a step.
     runs-on: ubuntu-24.04
@@ -51,6 +67,7 @@ jobs:
 
   typecheck:
     name: Typecheck
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -66,6 +83,7 @@ jobs:
 
   unit:
     name: Unit tests
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
@@ -97,6 +115,7 @@ jobs:
 
   build:
     name: Build
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -113,24 +132,22 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
 
   e2e:
-    # Job names stay "Playwright (chromium)" and "Playwright (webkit)", the
-    # same check names branch protection already requires. WebKit is
-    # report-only: a WebKit failure does not fail the workflow. Chromium does.
+    # Job name stays "Playwright (chromium)", the check name branch protection
+    # already requires. Chromium is merge-blocking. WebKit is a separate job.
     name: Playwright (${{ matrix.browser }})
-    # Chromium on ubuntu-24.04: playwright install --with-deps fails on 26.04 (missing font pkgs). WebKit on ubuntu-latest: 24.04 lacks libicudata.so.78. Unpin chromium once Playwright supports 26.04.
-    runs-on: ${{ matrix.os }}
+    # Nightly cron is WebKit only. Chromium stays on pull requests, pushes
+    # to dev, and workflow_dispatch.
+    if: github.event_name != 'schedule'
+    # Avoid missing font packages on 26.04. Browser archives depend on
+    # the Ubuntu release even when their Playwright revision is identical.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    continue-on-error: ${{ matrix.browser == 'webkit' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - browser: chromium
-            os: ubuntu-24.04
             args: --project=chromium --project=chromium-iphone
-          - browser: webkit
-            os: ubuntu-latest
-            args: --project=iPhone --project=iPad
     steps:
       - uses: actions/checkout@v7
 
@@ -189,12 +206,20 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: pw-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: pw-${{ matrix.browser }}-
+          key: pw-ubuntu-24.04-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: pw-ubuntu-24.04-${{ matrix.browser }}-
 
       - name: Install browser
         if: success() && steps.gate.outputs.skip == 'false'
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        run: |
+          # Playwright only needs Ubuntu packages. A 403 from the runner's
+          # Microsoft feed can otherwise abort apt update before any tests run.
+          for source in /etc/apt/sources.list.d/*.{list,sources}; do
+            if [[ -f "$source" ]] && grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$RUNNER_TEMP/"
+            fi
+          done
+          npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: End-to-end tests
         if: success() && steps.gate.outputs.skip == 'false'
@@ -209,11 +234,130 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         run: npm run test:e2e -- ${{ matrix.args }}
 
+      - name: Save Sandbox auth screenshots
+        if: always() && !cancelled() && matrix.browser == 'chromium' && steps.gate.outputs.skip == 'false' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: sandbox-auth-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/**/auth-*.png
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload Playwright report and traces
         if: failure() && steps.gate.outputs.skip == 'false'
         uses: actions/upload-artifact@v7
         with:
           name: playwright-${{ matrix.browser }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-webkit:
+    # Check name stays "Playwright (webkit)". On pull_request and push this
+    # job is skipped so the name still reports. It runs for real only on the
+    # nightly schedule and on workflow_dispatch. Report-only.
+    name: Playwright (webkit)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # schedule runs the workflow file from the default branch (main).
+          # Test dev. workflow_dispatch checks out the branch you picked.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+
+      - name: Check dev Supabase secrets
+        id: gate
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "${SUPABASE_URL}" ] || missing+=(SUPABASE_URL)
+          [ -n "${SUPABASE_ANON_KEY}" ] || missing+=(SUPABASE_ANON_KEY)
+          [ -n "${SUPABASE_PUBLISHABLE_KEY}" ] || missing+=(SUPABASE_PUBLISHABLE_KEY)
+          [ -n "${SUPABASE_SECRET_KEY}" ] || missing+=(SUPABASE_SECRET_KEY)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Playwright skipped::Missing Actions secrets: ${missing[*]}. The browser suite did not run. Names and where to copy each value are in docs/COORDINATION.md."
+            {
+              echo "### Playwright skipped"
+              echo "Missing Actions secrets: \`${missing[*]}\`."
+              echo "The browser suite did not run. Copy the dev project values as described in docs/COORDINATION.md, then re-run this workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$SUPABASE_URL" in
+            *jsmzrhfyskidhjndpmzv*)
+              echo "::error title=Refusing production::SUPABASE_URL points at the production Supabase project. Playwright only runs against the dev project."
+              exit 1
+              ;;
+            *cotooydvktvngmtwahmg*)
+              echo "Dev project ref confirmed."
+              ;;
+            *)
+              echo "::error title=Wrong Supabase project::SUPABASE_URL is not the dev project. Playwright only runs against quote-master-dev."
+              exit 1
+              ;;
+          esac
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        if: success() && steps.gate.outputs.skip == 'false'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: npm ci
+        if: success() && steps.gate.outputs.skip == 'false'
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        if: success() && steps.gate.outputs.skip == 'false'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-ubuntu-24.04-webkit-${{ hashFiles('package-lock.json') }}
+          restore-keys: pw-ubuntu-24.04-webkit-
+
+      - name: Install browser
+        if: success() && steps.gate.outputs.skip == 'false'
+        run: |
+          # Playwright only needs Ubuntu packages. A 403 from the runner's
+          # Microsoft feed can otherwise abort apt update before any tests run.
+          for source in /etc/apt/sources.list.d/*.{list,sources}; do
+            if [[ -f "$source" ]] && grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$RUNNER_TEMP/"
+            fi
+          done
+          npx playwright install --with-deps webkit
+
+      - name: End-to-end tests
+        if: success() && steps.gate.outputs.skip == 'false'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          # The Nuxt module reads this name first, then the publishable key.
+          SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PROJECT_REF: cotooydvktvngmtwahmg
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run test:e2e -- --project=iPhone --project=iPad
+
+      - name: Upload Playwright report and traces
+        if: failure() && steps.gate.outputs.skip == 'false'
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-webkit-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             playwright-report/
             test-results/

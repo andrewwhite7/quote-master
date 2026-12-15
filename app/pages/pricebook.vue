@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CatalogItem, QuoteOption } from '~/utils/types'
-import { money, optionTotal, catalogPrice, uid, listedOptions } from '~/utils/helpers'
+import { money, optionTotal, catalogPrice, variantHint, uid, listedOptions } from '~/utils/helpers'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -96,7 +96,7 @@ function newTemplate() {
               <span class="grow">
                 <strong>{{ c.name }}</strong>
                 <div class="sub">
-                  <template v-if="c.variants?.length">{{ c.variants.length }} options · {{ c.variants.map(v => v.name).join(', ') }}</template>
+                  <template v-if="c.variants?.length">{{ c.variants.length }} options · {{ c.variants.map(v => variantHint(v.name) ? `${v.name} (${variantHint(v.name)})` : v.name).join(', ') }}</template>
                   <template v-else-if="c.description">{{ c.description }}</template>
                   <template v-else>{{ c.unit || 'No description' }}</template>
                 </div>

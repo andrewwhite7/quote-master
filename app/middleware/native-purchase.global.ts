@@ -1,7 +1,7 @@
 import { purchaseUiAllowed } from '~/utils/nativeApp'
 
 /**
- * Apple 3.1.3(c): native shells are sign-in only. Enterprise / B2B services
+ * Apple 3.1.3(c): native shells exclude purchases. Enterprise / B2B services
  * are purchased by the organization outside the app. No purchase links in-app.
  *
  * - `/billing` stays on `/billing`. The page shows a status-only message when

@@ -97,3 +97,11 @@ describe('auto name after remove then undo', () => {
     expect(typed).toBe('Spring special')
   })
 })
+
+describe('addonChips with tiered rollers', () => {
+  const tier = (id: string, name: string): CatalogItem => ({ id, category: 'Rollers', name, price: 1, variants: [{ id: 'add-on', name: 'Add-On', price: 1 }, { id: 'standalone', name: 'Standalone', price: 2 }] })
+  it('makes one Rollers chip, not one per tier and variant', () => {
+    const chips = addonChips([tier('g', 'Rollers - Good'), tier('b', 'Rollers - Better'), tier('x', 'Rollers - Best')])
+    expect(chips.map((c) => [c.item.id, c.variantId])).toEqual([['g', 'add-on']])
+  })
+})

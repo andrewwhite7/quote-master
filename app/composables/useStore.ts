@@ -949,13 +949,18 @@ export function useStore() {
     return s.jobs[0]!
   }
   /** Make the invoice for a job (once). Marks the job Invoiced. */
-  function invoiceJob(j: Job): Invoice {
+  function invoiceJob(job: Job): Invoice {
+    const j = s.jobs.find(candidate => candidate.id === job.id)
+    if (!j?.id) throw new Error('Save the job before invoicing it.')
     const existing = j.invoiceId ? s.invoices.find((i) => i.id === j.invoiceId) : undefined
     if (existing) { ensureWarrantiesForJob(j); return existing }
     const now = new Date().toISOString()
+    // Quick bill's invoice date is the day the work was done, not the moment
+    // the invoice was typed. Other invoices keep the creation time.
+    const createdAt = j.source === 'quick-bill' && j.completedAt ? j.completedAt : now
     const items = j.items.map((i) => ({ ...structuredClone(toRaw(i)), id: uid() }))
     const inv: Invoice = {
-      id: uid(), number: s.settings.nextInvoiceNumber++, createdAt: now, updatedAt: now, status: 'unpaid',
+      id: uid(), number: s.settings.nextInvoiceNumber++, createdAt, updatedAt: now, status: 'unpaid',
       jobId: j.id, quoteId: j.quoteId, equipmentId: j.equipmentId, customer: { ...toRaw(j.customer) }, customerId: j.customerId,
       serviceAddress: j.serviceAddress, description: j.description, items,
       total: Math.round(items.reduce((t, i) => t + (Number(i.qty) || 0) * (Number(i.price) || 0), 0) * 100) / 100,
@@ -1068,6 +1073,9 @@ export function useStore() {
     const before = job && { status: job.status, invoiceId: job.invoiceId }
     if (job) { job.invoiceId = undefined; job.status = 'completed'; job.updatedAt = new Date().toISOString() }
     return () => {
+      // A missing job used to skip the whole undo, so the invoice never came back.
+      // Only skip when the job is still around and cannot take the invoice again.
+      if (job && (!s.jobs.includes(job) || job.invoiceId)) return
       if (!s.invoices.some((i) => i.id === id)) s.invoices.splice(Math.min(ii, s.invoices.length), 0, inv!)
       if (job && before) Object.assign(job, before)
     }

@@ -76,9 +76,8 @@ export default defineNuxtConfig({
     types: false,
     // The e2e server is http://localhost. WebKit drops Secure cookies there, so
     // the sign-in session never sticks and the browser stays on /login.
-    // Chromium keeps Secure cookies on localhost. Production builds leave this
-    // on; only `npm run test:e2e` sets E2E_HTTP.
-    cookieOptions: { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: process.env.E2E_HTTP !== '1' },
+    // Keep Secure on Vercel even if the local e2e flag is set.
+    cookieOptions: { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: !(process.env.E2E_HTTP === '1' && !process.env.VERCEL) },
   },
 
   nitro: {

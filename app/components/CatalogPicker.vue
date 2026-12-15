@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CatalogItem } from '~/utils/types'
-import { money, catalogPrice } from '~/utils/helpers'
+import { money, catalogPrice, variantHint } from '~/utils/helpers'
 
 // allowCustom: false hides "Custom item" (techs can't set their own prices on quotes).
 const props = withDefaults(defineProps<{ title?: string, showPrices?: boolean, allowCustom?: boolean }>(), { showPrices: true, allowCustom: true })
@@ -78,7 +78,7 @@ function tapRecent(c: CatalogItem) {
             </button>
             <div v-if="openRecent === c.id" class="variants">
               <button v-for="v in c.variants" :key="v.id" class="variant" @click="pickItem(c, v.id)">
-                <span>{{ v.name }}</span>
+                <span>{{ v.name }}<small v-if="variantHint(v.name)" class="muted"> · {{ variantHint(v.name) }}</small></span>
                 <span v-if="showPrices" class="tabular">{{ money(v.price) }}</span>
               </button>
             </div>
@@ -102,7 +102,7 @@ function tapRecent(c: CatalogItem) {
           </button>
           <div v-if="open === c.id" class="variants">
             <button v-for="v in c.variants" :key="v.id" class="variant" @click="pickItem(c, v.id)">
-              <span>{{ v.name }}</span>
+              <span>{{ v.name }}<small v-if="variantHint(v.name)" class="muted"> · {{ variantHint(v.name) }}</small></span>
               <span v-if="showPrices" class="tabular">{{ money(v.price) }}</span>
             </button>
           </div>

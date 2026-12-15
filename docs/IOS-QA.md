@@ -69,7 +69,7 @@ Run on a **physical iPhone** from TestFlight (simulators and desktop browsers ca
 
 **Account and payments**
 - [ ] Sign in with Apple works and lands in the right company.
-- [ ] No Subscribe or billing buttons appear in the native app (sign-in only).
+- [ ] No Subscribe or billing buttons appear in the native app (account setup is allowed).
 - [ ] Customer payment (card or link) flow works in the sandbox.
 
 Record the build number, the iPhone model and iOS version, and any failures on the issue.

@@ -7,6 +7,7 @@ import {
   needsNewSubscription,
   nextBillLabel,
   shouldGrantTrial,
+  inCompTrial,
   trialEndsLabel,
   type CompanyBilling,
 } from '~/utils/billingAccess'
@@ -29,7 +30,7 @@ const trialLine = computed(() => trialEndsLabel(row.value))
 const billLine = computed(() => nextBillLabel(row.value))
 const cancelsLine = computed(() => cancelsOnLabel(row.value))
 const badgeColor = computed(() => {
-  if (row.value?.comped || row.value?.status === 'active' || row.value?.status === 'trialing') return 'success' as const
+  if (inCompTrial(row.value) || row.value?.comped || row.value?.status === 'active' || row.value?.status === 'trialing') return 'success' as const
   if (row.value?.status === 'past_due' || row.value?.status === 'unpaid' || row.value?.status === 'paused') return 'warning' as const
   return 'neutral' as const
 })

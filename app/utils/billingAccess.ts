@@ -16,6 +16,7 @@ export const DEFAULT_TRIAL_DAYS = 14
 const MAX_TRIAL_DAYS = 730
 
 export interface CompanyBilling {
+  compTrialEnd?: string | null
   comped: boolean
   status: string | null
   currentPeriodEnd: string | null
@@ -30,6 +31,7 @@ export interface CompanyBilling {
 export function emptyBilling(): CompanyBilling {
   return {
     comped: false,
+    compTrialEnd: null,
     status: null,
     currentPeriodEnd: null,
     trialEnd: null,
@@ -48,9 +50,9 @@ export function emptyBilling(): CompanyBilling {
  * `active` in Stripe until the period actually ends, so access continues
  * until then.
  */
-export function companyHasAccess(row: Pick<CompanyBilling, 'comped' | 'status' | 'pastDueSince'> | null, now = Date.now()): boolean {
+export function companyHasAccess(row: Pick<CompanyBilling, 'comped' | 'compTrialEnd' | 'status' | 'pastDueSince'> | null, now = Date.now()): boolean {
   if (!row) return false
-  if (row.comped) return true
+  if (row.comped || inCompTrial(row, now)) return true
   if (row.status === 'active' || row.status === 'trialing') return true
   if (row.status === 'past_due' && row.pastDueSince) {
     const since = Date.parse(row.pastDueSince)
@@ -114,12 +116,12 @@ export function trialDaysFromEnv(raw: string | undefined | null): number {
  * Checkout before the trial starts does not use it up.
  */
 export function shouldGrantTrial(
-  row: Pick<CompanyBilling, 'hadSubscription' | 'status'> | null,
+  row: Pick<CompanyBilling, 'hadSubscription' | 'status' | 'compTrialEnd'> | null,
   configuredDays: number,
 ): number | null {
   if (!Number.isInteger(configuredDays) || configuredDays <= 0) return null
   if (row?.status === 'canceled') return null
-  if (row?.hadSubscription) return null
+  if (row?.compTrialEnd || row?.hadSubscription) return null
   return configuredDays
 }
 
@@ -166,8 +168,13 @@ export function checkoutIdempotencyKey(orgId: string, previousSessionId: string 
   return `company-sub:${orgId}:${previousSessionId ?? 'first'}`
 }
 
+export function inCompTrial(row: Pick<CompanyBilling, 'comped' | 'compTrialEnd'> | null, now = Date.now()): boolean {
+  return !!row?.compTrialEnd && !row.comped && now < Date.parse(row.compTrialEnd)
+}
+
 export function billingStatusLabel(row: CompanyBilling | null): string {
   if (!row || row.comped) return row?.comped ? 'Active' : 'Not subscribed'
+  if (inCompTrial(row)) return 'Free trial'
   switch (row.status) {
     case 'active': return 'Active'
     case 'trialing': return 'Free trial'
@@ -189,8 +196,10 @@ export function formatBillingDate(iso: string, timeZone?: string): string {
 
 /** "Trial ends Mar 1, 2027", or null when this company is not in a trial. */
 export function trialEndsLabel(row: CompanyBilling | null, timeZone?: string): string | null {
-  if (!row || row.comped || row.status !== 'trialing') return null
-  const iso = row.trialEnd || row.currentPeriodEnd
+  if (!row || row.comped) return null
+  const local = inCompTrial(row)
+  if (!local && row.status !== 'trialing') return null
+  const iso = local ? row.compTrialEnd : row.trialEnd || row.currentPeriodEnd
   if (!iso) return 'Trial ends soon'
   const date = formatBillingDate(iso, timeZone)
   return date ? `Trial ends ${date}` : null
@@ -275,6 +284,7 @@ export function billingFromCache(raw: string | null, now = Date.now()): CompanyB
     return {
       ...emptyBilling(),
       comped: v.comped,
+      compTrialEnd: v.compTrialEnd ?? null,
       hadSubscription: v.hadSubscription === true,
       stripeCustomerId: v.stripeCustomerId ?? null,
       stripeSubscriptionId: v.stripeSubscriptionId ?? null,

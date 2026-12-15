@@ -79,6 +79,8 @@ export interface CatalogItem {
   name: string
   /** Customer-facing description, carried onto the line item. */
   description?: string
+  /** Plain name the customer sees on quotes. Lines copy it instead of the internal pricebook name. */
+  customerName?: string
   /** Price/cost when the item has no variants. */
   price: number
   cost?: number
@@ -269,6 +271,7 @@ export interface SharedQuote {
 export type JobStatus = 'scheduled' | 'in_progress' | 'completed' | 'invoiced' | 'paid' | 'cancelled'
 
 export interface Job {
+  source?: 'quick-bill'
   id: string
   createdAt: string
   updatedAt: string
@@ -325,6 +328,8 @@ export interface Deposit {
   requestedAt: string
 }
 
+export interface InvoiceSend { at: string, via: 'email' | 'shared' }
+
 export interface Invoice {
   id: string
   /** Proposed by the device; the server keeps it if free or gives the next one. */
@@ -352,7 +357,8 @@ export interface Invoice {
   stripe?: { sessionId: string, paymentIntentId: string | null, eventId: string }
   /** Card payments that came in after it was already paid (refund one in Stripe). */
   stripeDuplicates?: Array<{ sessionId: string, paymentIntentId: string | null, amount: number, at: string }>
-  /** When the pay link was last emailed, shared or copied, and how. Stored in the invoice data, so no migration. */
+  sends?: InvoiceSend[]
+  /** Latest send for older clients. Legacy copies are not sends. */
   lastSentAt?: string
   lastSentVia?: 'email' | 'shared' | 'copied'
 }

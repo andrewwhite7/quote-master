@@ -1,3 +1,4 @@
+import { readBillingRow } from '~/utils/readBillingRow'
 import {
   billingCacheKey,
   billingFromCache,
@@ -25,6 +26,7 @@ const FRESH_MS = 30_000
 type BillingRead = { ok: true, row: CompanyBilling | null } | { ok: false }
 
 function mapRow(data: {
+  comp_trial_end: string | null
   comped: boolean
   status: string | null
   current_period_end: string | null
@@ -36,6 +38,7 @@ function mapRow(data: {
   stripe_subscription_id: string | null
 }): CompanyBilling {
   return {
+    compTrialEnd: data.comp_trial_end,
     comped: data.comped === true,
     status: data.status ?? null,
     currentPeriodEnd: data.current_period_end ?? null,
@@ -60,6 +63,7 @@ export function useCompanyBilling() {
   }
 
   function remember(orgId: string, row: CompanyBilling | null) {
+    memory = { orgId, at: Date.now(), row }
     try {
       // A confirmed "no row" is stored as an empty record so a later failed
       // read does not open the app. The first read, with nothing saved, still
@@ -79,21 +83,20 @@ export function useCompanyBilling() {
       return { ok: true, row: memory.row }
     }
     try {
-      const { data, error } = await supabase
-        .from('company_billing')
-        .select('comped, status, current_period_end, trial_end, past_due_since, had_subscription, cancel_at_period_end, stripe_customer_id, stripe_subscription_id')
-        .eq('org_id', orgId)
-        .abortSignal(AbortSignal.timeout(5000))
-        .maybeSingle()
+      const { data, error } = await readBillingRow<Parameters<typeof mapRow>[0]>(supabase, orgId, 'comped, status, current_period_end, trial_end, past_due_since, had_subscription, cancel_at_period_end, stripe_customer_id, stripe_subscription_id')
       if (error) return { ok: false }
-      const row = data ? mapRow(data as Parameters<typeof mapRow>[0]) : null
+      const row = data ? mapRow(data) : null
       remember(orgId, row)
-      memory = { orgId, at: Date.now(), row }
       return { ok: true, row }
     } catch {
       return { ok: false }
     }
   }
 
-  return { read, cached }
+  // The server confirmed redemption. Don't depend on a second network round trip.
+  function rememberComp(orgId: string) {
+    remember(orgId, { ...(cached(orgId) ?? emptyBilling()), comped: true })
+  }
+
+  return { read, cached, rememberComp }
 }

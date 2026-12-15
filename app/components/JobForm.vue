@@ -4,15 +4,28 @@
 // a date on one shows a warning right away and asks again before saving.
 import type { Job, SavedCustomer } from '~/utils/types'
 import { pickDetails } from '~/utils/customers'
-import { ARRIVAL_WINDOWS, closedDaysOf, dayLabel, isClosedDay, jobTotal, weekdayName } from '~/utils/jobs'
+import { ARRIVAL_WINDOWS, closedDaysOf, dayKey, dayLabel, isClosedDay, jobTotal, weekdayName } from '~/utils/jobs'
 import { money } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { memberLabel } from '~/composables/useTeam'
 
-const props = defineProps<{ job: Job, mode: 'create' | 'edit' }>()
+const props = defineProps<{ job: Job, mode: 'create' | 'edit' | 'quick-bill' }>()
 const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }], cancel: [] }>()
 
+const quick = props.mode === 'quick-bill'
+const foot = ref<HTMLElement>()
+// Keep the sync chip and toasts above the docked Create invoice bar.
+if (quick) useBarHeight(foot, '--actionbar-h')
+const completedDay = ref(dayKey())
 const j = reactive<Job>(structuredClone(toRaw(props.job)))
+const nameInput = ref<HTMLInputElement>()
+const completedField = ref<{ commit: () => boolean, focus: () => void }>()
+const itemsEditor = ref<{ focusProblem: (kind: 'name' | 'money') => void }>()
+const nameInvalid = ref(false)
+const nameMessage = ref('')
+const completedMessage = ref('')
+const itemProblem = ref<'' | 'name' | 'money'>('')
+const itemMessage = ref('')
 const { members, refresh } = useTeam()
 const { state, equipmentFor } = useStore()
 const { can } = useSession()
@@ -54,8 +67,10 @@ const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) =
 // A text date plus the shared calendar (see DateField). Stored as YYYY-MM-DD.
 const dateInvalid = ref(false)
 const dateField = ref<{ commit: () => boolean }>()
-const closedDay = computed(() => isClosedDay(j.scheduledDate, closedDaysOf(state.settings)))
-const dayName = computed(() => weekdayName(j.scheduledDate))
+// Quick bill warns on the completion date. A normal job warns on the schedule date.
+const dated = computed(() => quick ? completedDay.value : j.scheduledDate)
+const closedDay = computed(() => isClosedDay(dated.value, closedDaysOf(state.settings)))
+const dayName = computed(() => weekdayName(dated.value))
 /** Closed-day texts, in the company's own name (settings), never a hard-coded one. */
 const closedNote = computed(() => {
   const name = state.settings.businessName
@@ -69,14 +84,15 @@ const closedHeading = computed(() => {
 // textContent and adds/removes a text node; that childList change closes the
 // iPhone picker. Write the sentence onto the node this span already has.
 const closedText = ref<HTMLElement>()
+const closedTextQuick = ref<HTMLElement>()
 function paintClosedNote() {
   if (!closedDay.value) return
-  const node = closedText.value?.firstChild
+  const node = (quick ? closedTextQuick.value : closedText.value)?.firstChild
   if (!node) return
-  const msg = `${dayLabel(j.scheduledDate)} is a ${dayName.value}. ${closedNote.value}`
+  const msg = `${dayLabel(dated.value)} is a ${dayName.value}. ${closedNote.value}`
   if (node.nodeValue !== msg) node.nodeValue = msg
 }
-watch(() => (closedDay.value ? `${j.scheduledDate}|${closedNote.value}` : ''), paintClosedNote, { flush: 'post' })
+watch(() => (closedDay.value ? `${dated.value}|${closedNote.value}` : ''), paintClosedNote, { flush: 'post' })
 onMounted(paintClosedNote)
 const dateChanged = computed(() => j.scheduledDate !== props.job.scheduledDate || j.arrivalWindow !== props.job.arrivalWindow)
 
@@ -88,14 +104,60 @@ const offerConfirmation = computed(() => props.mode === 'create' && !!j.schedule
 // ---- save
 const error = ref('')
 const askClosedDay = ref(false)
+function clearQuickErrors() {
+  nameInvalid.value = false
+  nameMessage.value = ''
+  completedMessage.value = ''
+  itemProblem.value = ''
+  itemMessage.value = ''
+}
+watch(() => j.customer.name, (name) => { if (name.trim()) { nameInvalid.value = false; nameMessage.value = '' } })
+watch(() => j.items.map((i) => `${i.name}|${i.qty}|${i.price}`).join(';'), () => { itemProblem.value = ''; itemMessage.value = '' })
 function trySave() {
   error.value = ''
-  if (dateField.value && !dateField.value.commit()) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
-  if (dateInvalid.value) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
-  if (!j.customer.name.trim()) { error.value = 'Add the customer’s name.'; return }
+  clearQuickErrors()
+  if (!quick) {
+    if (dateField.value && !dateField.value.commit()) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
+    if (dateInvalid.value) { error.value = 'Enter a date like 12/31/2026 or 2026-12-31.'; return }
+  } else if (completedField.value && !completedField.value.commit()) {
+    completedField.value.focus()
+    return
+  }
+  if (quick && (!completedDay.value || completedDay.value > dayKey())) {
+    completedMessage.value = 'Choose today or an earlier completion date.'
+    completedField.value?.focus()
+    return
+  }
+  if (!j.customer.name.trim()) {
+    if (quick) {
+      nameInvalid.value = true
+      nameMessage.value = 'Add the customer’s name.'
+      nextTick(() => nameInput.value?.focus())
+    } else error.value = 'Add the customer’s name.'
+    return
+  }
   if (!j.description.trim() && !j.items.length) { error.value = 'Add a description or at least one line item.'; return }
-  if (j.items.some((i) => !i.name.trim())) { error.value = 'Every line item needs a name.'; return }
-  if (closedDay.value && (props.mode === 'create' || dateChanged.value)) { askClosedDay.value = true; return }
+  if (j.items.some((i) => !i.name.trim())) {
+    if (quick) {
+      itemProblem.value = 'name'
+      itemMessage.value = 'Every line item needs a name.'
+      nextTick(() => itemsEditor.value?.focusProblem('name'))
+    } else error.value = 'Every line item needs a name.'
+    return
+  }
+  if (quick) {
+    if (!can.revenue) return
+    const total = jobTotal(j)
+    if (j.items.some(i => !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price))
+      || !Number.isSafeInteger(Math.round(total * 100)) || Math.round(total * 100) <= 0) {
+      itemProblem.value = 'money'
+      itemMessage.value = 'Enter a positive quantity and a price for each item. The total must be at least one cent.'
+      nextTick(() => itemsEditor.value?.focusProblem('money'))
+      return
+    }
+    j.completedAt = completedDay.value === dayKey() ? new Date().toISOString() : new Date(completedDay.value + 'T12:00:00').toISOString()
+  }
+  if (closedDay.value && (quick || props.mode === 'create' || dateChanged.value)) { askClosedDay.value = true; return }
   save()
 }
 function save() {
@@ -105,23 +167,23 @@ function save() {
 }
 function pickAnotherDay() {
   askClosedDay.value = false
-  nextTick(() => document.querySelector<HTMLInputElement>('#job-date')?.focus())
+  nextTick(() => quick ? completedField.value?.focus() : document.querySelector<HTMLInputElement>('#job-date')?.focus())
 }
 </script>
 
 <template>
-  <div class="job-form">
+  <div class="job-form" :class="{ quick }">
     <div class="section-title">
       Customer
       <span class="spacer" />
       <button type="button" class="btn ghost sm" style="text-transform:none;letter-spacing:0" @click="picking = true">{{ j.customerId ? 'Change' : 'Choose saved' }}</button>
     </div>
     <div class="card pad grid2">
-      <label class="field"><span>Name</span><input v-model="j.customer.name" class="input" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith"><small v-if="j.customer.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ j.customer.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small></label>
+      <label class="field"><span>Name</span><input ref="nameInput" v-model="j.customer.name" class="input" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith" :aria-invalid="nameInvalid ? 'true' : undefined" :aria-describedby="nameInvalid ? 'customer-name-err' : undefined"><small v-if="nameInvalid" id="customer-name-err" class="field-err" role="alert">{{ nameMessage }}</small><small v-if="j.customer.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ j.customer.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small></label>
       <label class="field"><span>Mobile</span><input v-model="j.customer.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
       <label class="field"><span>Email</span><input v-model="j.customer.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
       <label class="field"><span>Service address</span><AddressInput v-model="j.serviceAddress" @update:model-value="touchAddr" /></label>
-      <label class="field"><span>Equipment</span>
+      <label v-if="!quick" class="field"><span>Equipment</span>
         <select v-model="j.equipmentId" class="input">
           <option value="">Not specified</option>
           <option v-for="e in customerEquipment" :key="e.id" :value="e.id">{{ e.kind === 'door' ? 'Door' : 'Opener' }} · {{ [e.brand, e.model, e.size].filter(Boolean).join(' ') || 'Unnamed' }}</option>
@@ -129,8 +191,22 @@ function pickAnotherDay() {
       </label>
     </div>
 
-    <div class="section-title">Schedule</div>
-    <div class="card pad sched">
+    <template v-if="quick">
+      <h2 class="section-title">Work completed</h2>
+      <div class="card pad">
+        <div class="field">
+          <label for="work-completed" class="sr-only">Work completed</label>
+          <DateField id="work-completed" ref="completedField" v-model="completedDay" :max="dayKey()" :invalid="!!completedMessage" described-by="work-completed-range" @invalid="completedMessage = ''" />
+          <small v-if="completedMessage" id="work-completed-range" class="field-err" role="alert">{{ completedMessage }}</small>
+        </div>
+        <p v-show="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">
+          <span aria-hidden="true">⚠️</span>
+          <span ref="closedTextQuick">Closed</span>
+        </p>
+      </div>
+    </template>
+    <div v-if="!quick" class="section-title">Schedule</div>
+    <div v-if="!quick" class="card pad sched">
       <div class="grid2">
         <div class="field"><label for="job-date">Date</label><DateField id="job-date" ref="dateField" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></div>
         <label class="field">
@@ -157,10 +233,10 @@ function pickAnotherDay() {
     </div>
 
     <div class="section-title">Work</div>
-    <div class="card pad">
+    <div v-if="!quick" class="card pad">
       <label class="field"><span>Description</span><textarea v-model="j.description" class="input" rows="2" placeholder="Broken spring, door won’t open. Diagnose and repair." /></label>
     </div>
-    <div style="margin-top:10px"><LineItemsEditor v-model="j.items" /></div>
+    <div style="margin-top:10px"><LineItemsEditor ref="itemsEditor" v-model="j.items" :problem="itemProblem" :problem-message="itemMessage" /></div>
 
     <!-- Create-only, and mounted for the life of the form. v-if on the date used to
          remove one node and add one inside job-form on input; that dismissed the
@@ -174,20 +250,21 @@ function pickAnotherDay() {
     </label>
 
     <p v-if="error" class="err" role="alert">{{ error }}</p>
-    <div class="form-foot">
+    <div ref="foot" class="form-foot" :class="{ dock: quick }">
       <span v-if="can.revenue" class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
       <span class="spacer" />
       <button type="button" class="btn" @click="emit('cancel')">Cancel</button>
-      <button type="button" class="btn primary big-btn" @click="trySave">{{ mode === 'create' ? 'Create job' : 'Save' }}</button>
+      <button type="button" class="btn primary big-btn" @click="trySave">{{ quick ? 'Create invoice' : mode === 'create' ? 'Create job' : 'Save' }}</button>
     </div>
 
     <div v-if="askClosedDay" class="sheet-backdrop" @click.self="askClosedDay = false">
       <div class="sheet sunday" role="alertdialog" aria-labelledby="sunday-h">
         <div class="grab" />
         <h2 id="sunday-h">{{ closedHeading }}</h2>
-        <p>{{ dayLabel(j.scheduledDate) }} is a {{ dayName }}. Schedule this job on a {{ dayName }} anyway?</p>
+        <p v-if="quick">{{ dayLabel(completedDay) }} is a {{ dayName }}. Create this invoice for a {{ dayName }} anyway?</p>
+        <p v-else>{{ dayLabel(j.scheduledDate) }} is a {{ dayName }}. Schedule this job on a {{ dayName }} anyway?</p>
         <button type="button" class="btn primary block big-btn" @click="pickAnotherDay">Pick another day</button>
-        <button type="button" class="btn block" style="margin-top:8px" @click="save">Schedule on {{ dayName }} anyway</button>
+        <button type="button" class="btn block" style="margin-top:8px" @click="save">{{ quick ? 'Create invoice anyway' : `Schedule on ${dayName} anyway` }}</button>
       </div>
     </div>
     <CustomerPicker v-if="picking" @pick="chooseCustomer" @new="newCustomer" @close="picking = false" />
@@ -202,8 +279,23 @@ select.input { appearance: auto; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }
 .confirm-row .sub { display: block; font-size: var(--text-md); margin-top: 2px; }
 .confirm-row.off { opacity: .6; }
-.err { color: var(--red); font-weight: 600; margin: 14px 4px 0; }
+.err, .field-err { color: var(--red); font-weight: 600; }
+.err { margin: 14px 4px 0; }
+.field-err { display: block; margin: 6px 2px 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .form-foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
+.form-foot.dock {
+  position: sticky; bottom: var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))); z-index: 24;
+  flex-wrap: wrap; gap: 6px; margin: 22px calc(-1 * var(--space-4)) 0;
+  padding: 8px var(--space-4);
+  background: var(--color-surface); border-top: 1px solid var(--line);
+}
+.dock .muted strong { display: block; }
+.form-foot.dock .btn { padding-inline: 10px; }
+.form-foot.dock .big-btn { flex: 1 1 auto; max-width: 240px; min-height: 46px; font-size: var(--text-body); }
+@media (min-width: 1024px) {
+  .form-foot.dock { bottom: 0; padding-bottom: calc(var(--safe-bottom) + 8px); }
+}
 .big-btn { min-height: 54px; font-size: var(--qm-text-lg); padding: 0 24px; border-radius: var(--qm-radius-lg); }
 .sunday h2 { font-size: var(--qm-text-2xl); margin: 4px 0 8px; }
 .sunday p { margin: 0 0 18px; font-size: var(--text-body); color: var(--ink-2); }

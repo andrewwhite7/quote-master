@@ -11,9 +11,9 @@ import { notifyPayment } from '../../utils/stripeNotify'
 // payment_status "paid"). The customer's return to the pay page proves
 // nothing. Company subscriptions act on checkout.session.completed (mode
 // "subscription"), customer.subscription.created/updated/deleted, and
-// invoice.payment_failed for a subscription invoice.
+// invoice.payment_failed. invoice.paid only drives the first-payment alert.
 //
-// Safe to receive twice: both paths remember the event id and skip a replay.
+// Safe to receive twice: billing uses event IDs and owner alerts use per-company claims.
 export default defineEventHandler(async (event) => {
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim()
   if (!secret || !stripeEnabled()) throw createError({ statusCode: 503, statusMessage: 'Stripe is not set up' })

@@ -40,24 +40,17 @@ const APPEARANCE = [
   { value: 'system', label: 'Match device', icon: 'i-lucide-smartphone' },
 ] as const
 const brandKey = computed(() => s.brand ?? DEFAULT_BRAND)
-const logoBusy = ref(false)
-const logoMsg = ref('')
-async function pickLogo(e: Event) {
+const logoInput = ref<HTMLInputElement | null>(null)
+const { busy: logoBusy, message: logoMsg, pending: logoPending, start: startLogo, retry: retryLogo } = useLogoUpload(
+  `qm.logoUpload.${me.orgId}.${me.userId}`, s, sync,
+  file => uploadLogo(supabase, me.orgId, file),
+  url => void removeLogo(supabase, url),
+)
+function pickLogo(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
-  logoBusy.value = true
-  logoMsg.value = ''
-  try {
-    const old = s.logo
-    s.logo = await uploadLogo(supabase, me.orgId, file)
-    void removeLogo(supabase, old)
-  } catch (err) {
-    logoMsg.value = (err as Error).message
-  } finally {
-    logoBusy.value = false
-  }
+  if (file) void startLogo(file)
 }
 function clearLogo() {
   const old = s.logo
@@ -382,13 +375,23 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
               <UIcon v-else name="i-lucide-image" class="size-7" />
             </div>
             <div class="flex min-w-56 flex-1 flex-wrap items-center gap-2">
-              <label class="cursor-pointer">
-                <UButton as="span" size="xl" class="tap-44" :loading="logoBusy" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
-                <input type="file" :accept="LOGO_TYPES.join(',')" class="sr-only" aria-label="Upload logo" :disabled="logoBusy" @change="pickLogo">
+              <label :class="logoBusy || logoPending ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'">
+                <UButton as="span" :class="{ 'pointer-events-none': logoBusy || logoPending }" size="xl" class="tap-44" :loading="logoBusy" :disabled="logoPending" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
+                <input ref="logoInput" type="file" :accept="LOGO_TYPES.join(',')" class="sr-only" aria-label="Upload logo" :disabled="logoBusy || logoPending" @change="pickLogo">
               </label>
-              <UButton v-if="s.logo" size="xl" color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="clearLogo">Remove</UButton>
+              <UButton v-if="s.logo" :disabled="logoBusy || logoPending" size="xl" color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="clearLogo">Remove</UButton>
               <p class="basis-full text-sm text-muted">PNG, JPEG or WebP. A square or wide logo on a transparent or white background looks best.</p>
-              <p v-if="logoMsg" class="basis-full text-sm font-semibold text-error" role="alert">{{ logoMsg }}</p>
+              <div class="basis-full text-sm">
+                <p role="status" class="text-muted">
+                  <template v-if="logoBusy">Uploading logo…</template>
+                  <template v-else-if="logoPending && sync.status.state !== 'error'">Logo uploaded. Waiting to sync your changes.</template>
+                </p>
+                <p role="alert" class="font-semibold text-error">
+                  <template v-if="logoMsg">{{ logoMsg }}</template>
+                  <template v-else-if="logoPending && sync.status.state === 'error'">Logo uploaded, but we couldn’t sync your changes.</template>
+                </p>
+              </div>
+              <UButton v-if="logoMsg || (logoPending && sync.status.state !== 'syncing')" size="xl" class="tap-44" color="neutral" variant="outline" @click="retryLogo(logoInput)">Retry</UButton>
             </div>
           </div>
         </UCard>
@@ -490,6 +493,8 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
         <UButton v-if="!nativeApp" size="xl" color="neutral" variant="outline" icon="i-lucide-download" @click="checkUpdate">Check for updates</UButton>
       </div>
     </UCard>
+
+    <HcpCustomerImport v-if="me.role === 'owner'" />
 
     <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
     <template v-if="can.manage">

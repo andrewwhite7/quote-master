@@ -1,0 +1,70 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { effectScope, nextTick, reactive } from 'vue'
+import { useLogoUpload } from '../../app/composables/useLogoUpload'
+import type { Sync } from '../../app/utils/sync'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+function setup() {
+  vi.useFakeTimers()
+  const data = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key),
+    setItem: (key: string, value: string) => data.set(key, value),
+    removeItem: (key: string) => data.delete(key),
+  })
+  const status = reactive({ settingsPending: false, lastSynced: 'yesterday' })
+  const sync = { status, changed() { status.settingsPending = true }, run: vi.fn() } as unknown as Sync
+  const settings = { logo: 'old' }
+  const remove = vi.fn()
+  const upload = vi.fn<() => Promise<string>>().mockResolvedValue('new')
+    .mockImplementationOnce(() => new Promise(() => {}))
+  function mount() {
+    const scope = effectScope()
+    return { scope, ...scope.run(() => useLogoUpload('qm.logoUpload.qa', settings, sync, upload, remove))! }
+  }
+  return { mount, remove, settings, status, sync }
+}
+
+it.each([1, 3, 10])('recovers after a reload %is into upload and while waiting for sync', async seconds => {
+  const { mount, remove, settings, status, sync } = setup()
+  const first = mount()
+  void first.start({} as File)
+  await vi.advanceTimersByTimeAsync(seconds * 1000)
+  expect(first.busy.value).toBe(true)
+  first.scope.stop()
+  const second = mount()
+  expect(second.message.value).toContain('interrupted')
+  const click = vi.fn()
+  second.retry({ click } as unknown as HTMLInputElement)
+  expect(click).toHaveBeenCalled()
+  await second.start({} as File)
+  expect(settings.logo).toBe('new')
+  second.scope.stop()
+  const third = mount()
+  expect(third.pending.value).toBe(true)
+  third.retry(null)
+  expect(sync.run).toHaveBeenCalled()
+  expect(remove).not.toHaveBeenCalled()
+  status.settingsPending = false
+  await nextTick()
+  expect(third.pending.value).toBe(false)
+  expect(remove).toHaveBeenCalledWith('old')
+  third.scope.stop()
+})
+
+it('releases a stalled upload and retries with the same file', async () => {
+  const { mount, settings } = setup()
+  const page = mount()
+  void page.start({} as File)
+  await vi.advanceTimersByTimeAsync(45000)
+  expect(page.busy.value).toBe(false)
+  expect(page.message.value).toContain('timed out')
+  page.retry(null)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(settings.logo).toBe('new')
+  page.scope.stop()
+})

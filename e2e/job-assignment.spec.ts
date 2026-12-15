@@ -2,8 +2,7 @@
 // job uploads; POST /api/jobs/assignment-alerts delivers it. Nothing is really
 // sent: the test server writes each email to e2e/.outbox.
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { test, expect, admin, createUser } from './fixtures'
+import { test, expect, admin, createUser, userClient } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string }
 const OUTBOX = 'e2e/.outbox'
@@ -22,17 +21,12 @@ test.beforeAll(async () => {
 const mailTo = (addr: string): Mail[] => existsSync(OUTBOX)
   ? readdirSync(OUTBOX).map((f) => JSON.parse(readFileSync(`${OUTBOX}/${f}`, 'utf8')) as Mail).filter((m) => m.to.includes(addr))
   : []
+// The outbox is shared by the worker. Quote-approval mail to the owner is not an assignment.
+const assignedTo = (addr: string) => mailTo(addr).filter((m) => m.subject.startsWith('New job assigned'))
 
 /** A signed-in client for this user, so the database sees them as auth.uid(). */
-async function signedIn(email: string): Promise<{ db: SupabaseClient, token: string }> {
-  const { data: link, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
-  if (error) throw error
-  const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } })
-  const verified = await db.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: 'magiclink' })
-  if (verified.error) throw verified.error
-  const token = (await db.auth.getSession()).data.session?.access_token
-  if (!token) throw new Error('no session')
-  return { db, token }
+async function signedIn(email: string) {
+  return userClient(email)
 }
 
 const jobData = (id: string, assigneeId: string, extra: Record<string, unknown> = {}) => ({
@@ -52,7 +46,7 @@ test('assigning a job emails the tech once, and saving again sends nothing more'
   expect((await deliver()).status()).toBe(200)
   // Two callers at once: one email.
   await Promise.all([deliver(), deliver()])
-  const [mail, ...more] = mailTo(tech.email)
+  const [mail, ...more] = assignedTo(tech.email)
   expect(more).toHaveLength(0)
   expect(mail!.subject).toMatch(/^New job assigned to you: Assign Test, /)
   expect(mail!.html).toContain(`/jobs/${id}`)
@@ -62,7 +56,7 @@ test('assigning a job emails the tech once, and saving again sends nothing more'
   expect((await save(jobData(id, tech.id))).error).toBeNull()
   expect((await save(jobData(id, tech.id, { notes: 'edited' }))).error).toBeNull()
   await deliver()
-  expect(mailTo(tech.email)).toHaveLength(1)
+  expect(assignedTo(tech.email)).toHaveLength(1)
 })
 
 test('assigning yourself, or an inactive member, sends nothing', async ({ request, team }) => {
@@ -75,8 +69,8 @@ test('assigning yourself, or an inactive member, sends nothing', async ({ reques
   await db.from('jobs').upsert({ org_id: team.orgId, id: b, data: jobData(b, gone.id) }, { onConflict: 'org_id,id' })
   const res = await request.post('/api/jobs/assignment-alerts', { headers: { Authorization: `Bearer ${token}` }, data: { orgId: team.orgId } })
   expect(res.status()).toBe(200)
-  expect(mailTo(team.owner.email)).toHaveLength(0)
-  expect(mailTo(gone.email)).toHaveLength(0)
+  expect(assignedTo(team.owner.email)).toHaveLength(0)
+  expect(assignedTo(gone.email)).toHaveLength(0)
 })
 
 test('a tech cannot call the endpoint', async ({ request, team }) => {
@@ -94,7 +88,7 @@ test('an assignment saved earlier (as an offline one would be) sends when it is 
   const id = `job-late-${Date.now()}`
   await db.from('jobs').upsert({ org_id: team.orgId, id, data: jobData(id, tech.id) }, { onConflict: 'org_id,id' })
   // Nobody called the endpoint at save time. The row waits.
-  expect(mailTo(tech.email)).toHaveLength(0)
+  expect(assignedTo(tech.email)).toHaveLength(0)
   await request.post('/api/jobs/assignment-alerts', { headers: { Authorization: `Bearer ${token}` }, data: { orgId: team.orgId } })
-  expect(mailTo(tech.email)).toHaveLength(1)
+  expect(assignedTo(tech.email)).toHaveLength(1)
 })

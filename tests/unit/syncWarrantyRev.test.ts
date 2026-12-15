@@ -26,6 +26,7 @@ interface Row { id: string, data: unknown, deleted: boolean, updated_at: string,
 
 class FakeServer {
   tables = new Map<string, Map<string, Row>>()
+  techJobRows: Row[] = []
   skipped = 0
   upserts = 0
   /** New warranty inserts come back 42501, the way a permanent server refusal does. */
@@ -182,7 +183,7 @@ class FakeServer {
       rpc: (name: string, args?: Record<string, unknown>) => {
         const payload = name === 'tech_upsert_warranty' && args
           ? server.applyTechWarrantyUpsert(args)
-          : { data: [] as unknown[], error: null as null }
+          : { data: name === 'tech_job_rows' ? structuredClone(server.techJobRows) : [], error: null as null }
         const result = Promise.resolve(payload)
         return Object.assign(result, { abortSignal: () => result })
       },
@@ -231,6 +232,18 @@ const emptyState = (): SyncState => ({
   equipment: [], photos: [], warranties: [],
   settings: { nextNumber: 1001, nextInvoiceNumber: 1001 } as Settings,
 })
+
+function completedWarrantyJob(): Job {
+  return {
+    id: 'job-1', createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T16:00:00.000Z',
+    status: 'completed',
+    customer: { name: 'Test Person', phone: '', email: '', address: '1 Main St' },
+    serviceAddress: '1 Main St', description: '',
+    items: [{ id: 'li-springs', name: 'Springs', qty: 1, price: 0, warrantyMonths: 24 }],
+    scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+    completedAt: '2026-12-04T16:00:00.000Z',
+  }
+}
 
 describe('warranty revisions in sync', () => {
   it('a stale-based upload is refused, rebased onto the newer copy, and saved — both edits survive', async () => {
@@ -491,21 +504,54 @@ describe('warranty revisions in sync', () => {
     expect(server.warrantyPulls.filter((p) => p === 'full')).toEqual(['full'])
   })
 
+  it('a normal office deletion pull prevents tech backfill and upload across syncs (#200)', async () => {
+    const server = new FakeServer()
+    const job = completedWarrantyJob()
+    const now = '2026-12-04T17:00:00.000Z'
+    const warranty = ensureWarrantyRecord([], job, undefined, [], now).records[0]!
+    server.techJobRows = [{ id: job.id, data: job, deleted: false, rev: 1, updated_at: job.updatedAt }]
+    server.put('warranties', warranty.id, warranty, 1)
+    const state = emptyState()
+    const device = () => new Sync(server.client(), 'org-1', false, state, 'test-meta-office-delete', () => {})
+    const sync = device()
+    await sync.run()
+    expect(state.warranties.map(w => w.id)).toEqual([warranty.id])
+    const uploads = vi.spyOn(server, 'applyTechWarrantyUpsert')
+
+    server.put('warranties', warranty.id, warranty, 2)
+    server.get('warranties', warranty.id)!.deleted = true
+    await sync.run()
+    expect(server.warrantyPulls).toEqual(['full', 'since'])
+    expect(state.warranties).toEqual([])
+    const reconcile = (engine: Sync) => {
+      const plan = planWarrantyBackfill(state.jobs, state.warranties, () => undefined, [], now, engine.refusedWarrantyIds())
+      state.warranties = plan.records
+      return plan.created
+    }
+    // The completed job alone would still generate a warranty.
+    expect(planWarrantyBackfill(state.jobs, [], () => undefined, [], now).created).toHaveLength(1)
+    expect(reconcile(sync)).toEqual([])
+
+    // Reload without another tombstone to prove the saved mark prevents a fresh insert.
+    server.tables.get('warranties')!.delete(warranty.id)
+    const updatedAt = '2026-12-05T00:00:00.000Z'
+    server.techJobRows = [{ id: job.id, data: { ...job, updatedAt }, deleted: false, rev: 2, updated_at: updatedAt }]
+    const next = device()
+    await next.run()
+    expect(next.status.state).toBe('idle')
+    expect(state.jobs[0]?.updatedAt).toBe(updatedAt)
+    expect(reconcile(next)).toEqual([])
+    expect(state.warranties).toEqual([])
+    expect(uploads).not.toHaveBeenCalled()
+  })
+
   it('does not rebuild or re-upload a new warranty the server keeps refusing', async () => {
     const server = new FakeServer()
     server.refuseInserts = true
     server.put('warranties', 'w_other', record('already there'), 0)
     const notices: string[] = []
     const state = emptyState()
-    const job: Job = {
-      id: 'job-1', createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T16:00:00.000Z',
-      status: 'completed',
-      customer: { name: 'Test Person', phone: '', email: '', address: '1 Main St' },
-      serviceAddress: '1 Main St', description: '',
-      items: [{ id: 'li-springs', name: 'Springs', qty: 1, price: 0, warrantyMonths: 24 }],
-      scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
-      completedAt: '2026-12-04T16:00:00.000Z',
-    }
+    const job = completedWarrantyJob()
     state.jobs = [job]
     const built = ensureWarrantyRecord([], job, undefined, [], '2026-12-04T17:00:00.000Z')
     expect(built.created).toBe(true)
@@ -773,4 +819,45 @@ describe('warranty revisions in sync', () => {
       vi.useRealTimers()
     }
   })
+})
+
+it('defers a new invoice only while its job is on this device and has not uploaded', async () => {
+  const server = new FakeServer()
+  const state = emptyState()
+  const sync = new Sync(server.client(), 'org-1', true, state, 'test-invoice-held', () => {}, () => {})
+  await sync.run()
+  const first = completedWarrantyJob()
+  first.id = 'job-first'
+  const late = completedWarrantyJob()
+  late.id = 'job-late'
+  state.jobs.push(first)
+  state.invoices.push({ id: 'inv', jobId: late.id, number: 1001, payments: [], status: 'unpaid',
+    customer: late.customer, createdAt: late.createdAt, updatedAt: late.updatedAt,
+    serviceAddress: '', description: '', items: [], total: 0 })
+  // The late job lands after this push has already snapshotted jobs.
+  server.beforeUpsert = () => { state.jobs.push(late) }
+  await sync.run()
+  expect(server.get('jobs', 'job-first')).toBeDefined()
+  expect(server.get('jobs', 'job-late')).toBeUndefined()
+  expect(server.get('invoices', 'inv')).toBeUndefined()
+  await sync.run()
+  expect(server.get('jobs', 'job-late')).toBeDefined()
+  expect(server.get('invoices', 'inv')?.data).toMatchObject({ jobId: 'job-late' })
+})
+
+it('uploads a new invoice when its job is not on this device', async () => {
+  const server = new FakeServer()
+  const state = emptyState()
+  const sync = new Sync(server.client(), 'org-1', true, state, 'test-invoice-orphan', () => {}, () => {})
+  await sync.run()
+  const customer = { name: 'Pat Example', phone: '', email: '', address: '' }
+  const base = { number: 1001, payments: [], status: 'unpaid' as const, customer,
+    createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T15:00:00.000Z',
+    serviceAddress: '', description: '', items: [], total: 0 }
+  state.invoices.push({ ...base, id: 'inv-gone', jobId: 'job-gone' })
+  state.invoices.push({ ...base, id: 'inv-none', jobId: '', number: 1002 })
+  await sync.run()
+  expect(server.get('invoices', 'inv-gone')?.data).toMatchObject({ jobId: 'job-gone' })
+  expect(server.get('invoices', 'inv-none')?.data).toMatchObject({ jobId: '' })
+  expect(server.get('jobs', 'job-gone')).toBeUndefined()
 })
