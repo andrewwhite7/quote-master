@@ -4,6 +4,7 @@
 // stubbed and the real code read from Supabase's admin API, and deletes the
 // company and user afterward. No real company data.
 import { test, expect, admin, stubCodeEmail, submitCode } from './fixtures'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 
 test.use({ signedIn: false })
@@ -103,6 +104,20 @@ for (const scheme of ['light', 'dark'] as const) {
     await journey(page)
   })
 }
+
+test('completion and a replay produce one owner welcome', async ({ page }, testInfo) => {
+  const request = page.waitForRequest('**/api/onboarding/welcome')
+  await journey(page)
+  const original = await request
+  expect((await original.response())?.ok()).toBe(true)
+  expect((await page.request.fetch(original)).ok()).toBe(true)
+  const dir = 'e2e/.outbox'
+  const messages = existsSync(dir) ? readdirSync(dir)
+    .map(file => JSON.parse(readFileSync(`${dir}/${file}`, 'utf8')))
+    .filter(mail => mail.to.includes(email) && mail.subject === 'Welcome to SquatchFlow') : []
+  expect(messages).toHaveLength(1)
+  await testInfo.attach('Owner welcome', { body: messages[0].text, contentType: 'text/plain' })
+})
 
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0 Safari/537.36' })

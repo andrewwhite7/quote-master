@@ -5,6 +5,12 @@ import { createError } from 'h3'
 // verified truesafegaragedoors.com domain. RESEND_API_KEY is set in Vercel.
 const FROM_ADDRESS = 'quotes@truesafegaragedoors.com'
 
+/** Welcome sender. Set WELCOME_EMAIL_FROM to an address on a domain verified in Resend; otherwise the verified FROM_ADDRESS is used. */
+export function welcomeFrom(): string {
+  const address = process.env.WELCOME_EMAIL_FROM?.trim().replace(/[\s"<>]/g, '') || FROM_ADDRESS
+  return `SquatchFlow <${address}>`
+}
+
 export interface EmailAttachment { filename: string, content: Buffer | Uint8Array }
 
 export type OutboundPlan =
@@ -51,7 +57,8 @@ export function noteQaDelivery(delivery: EmailDelivery, address: string, lists: 
 export async function sendEmail(opts: {
   to: string | string[]
   subject: string
-  html: string
+  html?: string
+  platformWelcome?: boolean
   text: string
   fromName: string
   replyTo?: string
@@ -92,11 +99,13 @@ export async function sendEmail(opts: {
   if (!key) throw createError({ statusCode: 500, statusMessage: 'Email isn’t set up on the server yet' })
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json',
+      ...(opts.platformWelcome ? { 'Idempotency-Key': `welcome/${opts.orgId}` } : {}),
+    },
     signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({
       // Quotes in a display name break some mail apps; strip them.
-      from: `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
+      from: opts.platformWelcome ? welcomeFrom() : `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
       to: Array.isArray(opts.to) ? opts.to : [opts.to],
       subject: opts.subject,
       html: opts.html,

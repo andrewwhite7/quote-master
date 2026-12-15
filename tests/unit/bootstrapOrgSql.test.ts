@@ -39,7 +39,7 @@ describe.skipIf(!url)('bootstrap_org on Postgres', () => {
     JSON.stringify(catalog), JSON.stringify(starterTemplates(catalog)),
   ]
   const boot = (user: string, name?: string) =>
-    client.query('select public.bootstrap_org($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb) as r', args(user, name)).then((r) => r.rows[0].r as { org_id: string, created: boolean })
+    client.query('select public.bootstrap_org_with_welcome($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb) as r', args(user, name)).then((r) => r.rows[0].r as { org_id: string, created: boolean })
   const count = async (sql: string, p: unknown[] = []) => Number((await client.query(sql, p)).rows[0].n)
 
   beforeAll(async () => {
@@ -47,6 +47,8 @@ describe.skipIf(!url)('bootstrap_org on Postgres', () => {
     await client.query(harness)
     await client.query(readFileSync(join(dir, '20261130120000_init.sql'), 'utf8'))
     await client.query(readFileSync(sqlPath, 'utf8'))
+    await client.query(readFileSync(join(dir, '20261203140000_qa_sandbox.sql'), 'utf8'))
+    await client.query(readFileSync(join(dir, '20261214140000_owner_welcome.sql'), 'utf8'))
     await client.query(`insert into auth.users (id, email) values ($1,'a@example.com'), ($2,'b@example.com')`, [A, B])
   }, 30_000)
   afterAll(async () => { await client.end() })
@@ -103,5 +105,22 @@ describe.skipIf(!url)('bootstrap_org on Postgres', () => {
       await client.query('reset role')
       await client.query(`select set_config('request.jwt.claim.sub', '', false)`)
     }
+  })
+
+  it('only welcomes the creator after completion, once, outside Sandbox', async () => {
+    const { org_id: id } = await boot(A)
+    const claim = async (user: string) => (await client.query(
+      'select public.claim_owner_welcome($1,$2) as ok', [id, user],
+    )).rows[0].ok
+    expect(await claim(A)).toBe(false)
+    await client.query(`update organizations set qa_sandbox=true, settings='{"onboarding":{"finished":true}}' where id=$1`, [id])
+    expect(await claim(A)).toBe(false)
+    await client.query('update organizations set qa_sandbox=false where id=$1', [id])
+    expect(await claim(B)).toBe(false)
+    expect(await claim(A)).toBe(true)
+    expect(await claim(A)).toBe(false)
+    await client.query("update owner_welcomes set last_attempt_at=now()-interval '2 minutes', sent_at=now() where org_id=$1", [id])
+    await boot(A)
+    expect(await claim(A)).toBe(false)
   })
 })
