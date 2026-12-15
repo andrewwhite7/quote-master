@@ -1,18 +1,13 @@
 // #103: server-side checks for the tech role against the real database and its
 // real policies and routes. Nothing here is mocked: RLS, the tech_* functions,
 // storage policies and the Nitro routes are all the ones the app ships.
-import { test, expect, admin, createUser } from './fixtures'
+import { test, expect, admin, createUser, userClient } from './fixtures'
 
 const rand = () => Math.random().toString(36).slice(2, 8)
 
 async function clientFor(email: string) {
-  const { data: link } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
-  const { createClient } = await import('@supabase/supabase-js')
-  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
-  const { error } = await client.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: 'magiclink' })
-  expect(error).toBeNull()
-  const token = (await client.auth.getSession()).data.session!.access_token
-  return { client, token }
+  const { db, token } = await userClient(email)
+  return { client: db, token }
 }
 
 test('a tech cannot read invoices, and the invoice link and email routes answer 403', async ({ page, team }, info) => {

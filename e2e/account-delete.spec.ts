@@ -1,7 +1,7 @@
 // Deletes a throwaway user this test creates on the dev project. The company is
 // marked qa_sandbox and named like the QA setup leftovers. It is not the shared
 // QA Sandbox company, and it is not a real customer company.
-import { test, expect, admin, coverCompany, signIn } from './fixtures'
+import { test, expect, admin, coverCompany, signIn, E2E_PASSWORD } from './fixtures'
 
 test.use({ signedIn: false })
 
@@ -18,7 +18,7 @@ test('the last member can delete their account and the company', async ({ page }
     if (orgError) throw orgError
     orgId = org.id
     await coverCompany(orgId)
-    const { data: created, error: userError } = await admin.auth.admin.createUser({ email, email_confirm: true })
+    const { data: created, error: userError } = await admin.auth.admin.createUser({ email, password: E2E_PASSWORD, email_confirm: true })
     if (userError || !created.user) throw userError ?? new Error('no user')
     userId = created.user.id
     const { error: memberError } = await admin.from('members').insert({

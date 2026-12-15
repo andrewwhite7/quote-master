@@ -20,7 +20,7 @@ const { load, session, signOut } = useSession()
 const router = useRouter()
 const route = useRoute()
 const config = useRuntimeConfig()
-// Native apps are sign-in only: never show Stripe Connect or any purchase UI.
+// Never show Stripe Connect or any purchase UI.
 const stripeConnect = !!config.public.stripeConnect && purchaseUiAllowed()
 const connectState = ref<ConnectState>('not_connected')
 const connectBusy = ref(false)
@@ -78,7 +78,7 @@ onMounted(async () => {
     openStore()
     if (stripeConnect && step.value === TOTAL) await refreshConnect()
   } else if (session.error) {
-    // A removed member (or the native app) is not on a team: say so, never offer a new company.
+    // A removed member is not on a team: say so, never offer a new company.
     const msg = session.error
     await signOut()
     await router.replace({ path: '/login', query: { error: msg } })
@@ -236,8 +236,8 @@ const pct = computed(() => Math.round((step.value / TOTAL) * 100))
   <div class="wiz">
     <header class="top">
       <img src="/icon.svg" alt="" width="36" height="36">
-      <strong>Set up your company</strong>
-      <button v-if="!ready" class="out" data-testid="sign-out" @click="leave">Sign out</button>
+      <strong>{{ step === 0 ? 'SquatchFlow' : 'Set up your company' }}</strong>
+      <button v-if="!ready && step !== 1" class="out" data-testid="sign-out" @click="leave">Sign out</button>
     </header>
 
     <main class="card">
@@ -252,7 +252,6 @@ const pct = computed(() => Math.round((step.value / TOTAL) * 100))
           <p class="joining" data-testid="joining-line">
             Joining a team? Ask your owner or admin to invite the email you signed in with<template v-if="basics.email">: <strong>{{ basics.email }}</strong></template>.
           </p>
-          <button type="button" class="btn ghost block" data-testid="choice-sign-out" @click="leave">Sign out</button>
         </section>
 
         <template v-else>
