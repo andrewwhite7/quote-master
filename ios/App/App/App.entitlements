@@ -9,6 +9,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:app.squatchflow.com</string>
+		<string>applinks:open.squatchflow.com</string>
 	</array>
 </dict>
 </plist>

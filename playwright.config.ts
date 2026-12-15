@@ -107,6 +107,9 @@ export default defineConfig({
         STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
         STRIPE_CONNECT_WEBHOOK_SECRET: STRIPE_CONNECT_WEBHOOK_SECRET,
         NUXT_PUBLIC_STRIPE_CONNECT: 'true',
+        // Handoff card is off by default in production. The onboarding test covers it with both flags on.
+        NUXT_PUBLIC_APP_HANDOFF_ENABLED: 'true',
+        NUXT_PUBLIC_IOS_STORE_LIVE: 'true',
         STRIPE_API_BASE: `http://localhost:${STRIPE_PORT}`,
         // QA sign-in route on, with a passphrase that only exists here.
         QA_LOGIN_ENABLED: 'true',

@@ -29,6 +29,7 @@ export function pathFromAppOpenUrl(raw: string): string | null {
       const rest = url.pathname === '/' ? '' : url.pathname
       return `/confirm${rest}${url.search}${url.hash}`
     }
+    if (url.origin === 'https://open.squatchflow.com') return url.pathname === '/continue' ? '/' : null
     if (!APP_HOSTS.has(url.hostname)) return null
     if (isCustomerDeepLinkPath(url.pathname)) return null
     return `${url.pathname}${url.search}${url.hash}` || '/'
