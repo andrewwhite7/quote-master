@@ -24,7 +24,7 @@ const invoices = computed(() => {
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <div class="row">
       <h1 class="large-title" style="flex:1">Invoices</h1>
-      <UButton v-if="can.revenue" to="/invoices/quick-bill" size="xl" icon="i-lucide-plus" class="new">Quick bill</UButton>
+      <UButton v-if="can.revenue" to="/invoices/quick-bill" variant="outline" size="lg" icon="i-lucide-plus" class="new">Quick bill</UButton>
     </div>
     <template v-if="can.revenue">
       <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search customer or invoice #" class="w-full" />
@@ -33,7 +33,7 @@ const invoices = computed(() => {
       </div>
       <EmptyState v-if="!state.invoices.length" icon="i-lucide-receipt" title="No invoices yet">
         Invoices show up here when a job is completed. Quick bill is for work you’ve already done.
-        <template #action><UButton to="/invoices/quick-bill" size="xl" icon="i-lucide-plus">Quick bill</UButton></template>
+        <template #action><UButton to="/invoices/quick-bill" variant="outline" size="lg" icon="i-lucide-plus">Quick bill</UButton></template>
       </EmptyState>
       <p v-else-if="!invoices.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No invoices match.</p>
       <div v-else class="list">

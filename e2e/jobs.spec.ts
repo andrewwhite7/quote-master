@@ -214,6 +214,14 @@ test('Quick bill creates one completed job and its normal unpaid invoice', async
   await expect(customer).toHaveAttribute('aria-invalid', 'true')
   await expect(customer).toBeFocused()
   await customer.fill(name)
+  const completion = page.getByLabel('Work completed')
+  await completion.fill('2099-12-31')
+  await create.click()
+  await expect(page.locator('#work-completed-range')).toBeVisible()
+  await completion.fill('2025-02-30')
+  await completion.blur()
+  await expect(page.locator('#work-completed-range')).toHaveCount(0)
+  await expect(page.locator('#work-completed-err')).toHaveText(/Enter a date/)
   // 2025-11-09 is a Sunday. The closed-day warning has to show for the completion date.
   await page.getByLabel('Work completed').fill('2025-11-09')
   await expect(page.getByRole('alert').filter({ hasText: 'closed on Sundays' })).toBeVisible()
@@ -229,6 +237,7 @@ test('Quick bill creates one completed job and its normal unpaid invoice', async
   await expect(page).toHaveURL(/\/invoices\/(?!quick-bill)[^/?]+$/)
   await expect(page.getByRole('button', { name: 'Record payment' })).toBeVisible()
   await expect(page.locator('.list-row', { hasText: 'Repair' })).toHaveCount(1)
+  await expect(page.getByTestId('invoice-timeline').locator('time')).toHaveText(/^Nov 9(, 2025)?$/)
   await expect(page.locator('.head')).toContainText('Nov 9, 2025')
   const id = page.url().split('/invoices/')[1]!
   await expect.poll(async () => (await dbRow('invoices', team.orgId, id))?.data.total).toBe(199.98)

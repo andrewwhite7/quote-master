@@ -215,7 +215,7 @@ function pay() {
         </NuxtLink>
       </div>
 
-      <InvoiceTimeline :invoice="inv" />
+      <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" :invoice="inv" />
 
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list">

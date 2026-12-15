@@ -23,7 +23,6 @@ const completedField = ref<{ commit: () => boolean, focus: () => void }>()
 const itemsEditor = ref<{ focusProblem: (kind: 'name' | 'money') => void }>()
 const nameInvalid = ref(false)
 const nameMessage = ref('')
-const completedInvalid = ref(false)
 const completedMessage = ref('')
 const itemProblem = ref<'' | 'name' | 'money'>('')
 const itemMessage = ref('')
@@ -108,12 +107,10 @@ const askClosedDay = ref(false)
 function clearQuickErrors() {
   nameInvalid.value = false
   nameMessage.value = ''
-  completedInvalid.value = false
   completedMessage.value = ''
   itemProblem.value = ''
   itemMessage.value = ''
 }
-watch(completedDay, (day) => { if (day && day <= dayKey()) { completedInvalid.value = false; completedMessage.value = '' } })
 watch(() => j.customer.name, (name) => { if (name.trim()) { nameInvalid.value = false; nameMessage.value = '' } })
 watch(() => j.items.map((i) => `${i.name}|${i.qty}|${i.price}`).join(';'), () => { itemProblem.value = ''; itemMessage.value = '' })
 function trySave() {
@@ -127,7 +124,6 @@ function trySave() {
     return
   }
   if (quick && (!completedDay.value || completedDay.value > dayKey())) {
-    completedInvalid.value = true
     completedMessage.value = 'Choose today or an earlier completion date.'
     completedField.value?.focus()
     return
@@ -200,8 +196,8 @@ function pickAnotherDay() {
       <div class="card pad">
         <div class="field">
           <label for="work-completed" class="sr-only">Work completed</label>
-          <DateField id="work-completed" ref="completedField" v-model="completedDay" :max="dayKey()" :invalid="completedInvalid" described-by="work-completed-err" />
-          <small v-if="completedMessage" id="work-completed-err" class="field-err" role="alert">{{ completedMessage }}</small>
+          <DateField id="work-completed" ref="completedField" v-model="completedDay" :max="dayKey()" :invalid="!!completedMessage" described-by="work-completed-range" @invalid="completedMessage = ''" />
+          <small v-if="completedMessage" id="work-completed-range" class="field-err" role="alert">{{ completedMessage }}</small>
         </div>
         <p v-show="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">
           <span aria-hidden="true">⚠️</span>
@@ -290,13 +286,15 @@ select.input { appearance: auto; }
 .form-foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
 .form-foot.dock {
   position: sticky; bottom: var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))); z-index: 24;
-  flex-wrap: wrap; margin: 22px calc(-1 * var(--space-4)) 0;
-  padding: 10px var(--space-4) calc(var(--safe-bottom) + 10px);
+  flex-wrap: wrap; gap: 6px; margin: 22px calc(-1 * var(--space-4)) 0;
+  padding: 8px var(--space-4);
   background: var(--color-surface); border-top: 1px solid var(--line);
 }
-.form-foot.dock .big-btn { flex: 1 1 160px; }
+.dock .muted strong { display: block; }
+.form-foot.dock .btn { padding-inline: 10px; }
+.form-foot.dock .big-btn { flex: 1 1 auto; max-width: 240px; min-height: 46px; font-size: var(--text-body); }
 @media (min-width: 1024px) {
-  .form-foot.dock { bottom: 0; }
+  .form-foot.dock { bottom: 0; padding-bottom: calc(var(--safe-bottom) + 8px); }
 }
 .big-btn { min-height: 54px; font-size: var(--qm-text-lg); padding: 0 24px; border-radius: var(--qm-radius-lg); }
 .sunday h2 { font-size: var(--qm-text-2xl); margin: 4px 0 8px; }
