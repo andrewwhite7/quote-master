@@ -40,7 +40,7 @@ export default defineNuxtConfig({
 
   // appleSignIn: set NUXT_PUBLIC_APPLE_SIGN_IN=true once the Apple provider is enabled in Supabase.
   // stripeConnect: Stripe Connect UI flag (NUXT_PUBLIC_STRIPE_CONNECT), default off. Shared with #305.
-  runtimeConfig: { public: { appVersion: appVersion(), appleSignIn: false, stripeConnect: false } },
+  runtimeConfig: { public: { appVersion: appVersion(), appleSignIn: false, stripeConnect: false, appHandoffEnabled: false, iosStoreLive: false } },
   // ui.css (Tailwind + Nuxt UI) first. The old tokens/main.css follow: their
   // class rules stay unlayered so old screens look as before, and their
   // element defaults sit in the base layer so Nuxt UI components aren't affected.

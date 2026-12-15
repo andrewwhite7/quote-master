@@ -60,7 +60,7 @@ const display = computed(() => stripeDisplay(status.value))
 <template>
   <div v-if="enabled">
     <h2 class="sec">Online Payments (Stripe) · Owners and Admins Only</h2>
-    <UCard data-testid="stripe-card">
+    <UCard id="stripe" data-testid="stripe-card">
       <div class="grid min-h-40 content-start gap-3">
         <div v-if="loading && !status" class="grid gap-3" role="status" aria-label="Loading Stripe status" data-testid="stripe-loading">
           <div class="h-6 w-28 animate-pulse rounded bg-elevated" />

@@ -18,6 +18,7 @@ definePageMeta({ layout: false })
 const supabase = useSupabaseClient()
 const { load, session, signOut } = useSession()
 const router = useRouter()
+const pendingAppPrompt = useState('pending-app-prompt', () => false)
 const route = useRoute()
 const config = useRuntimeConfig()
 // Never show Stripe Connect or any purchase UI.
@@ -222,9 +223,11 @@ async function finish() {
   if (!useStarter.value) startEmpty()
   applyPrices()
   store.state.settings.onboarding = { step: TOTAL, finished: true }
+  store.sync.queueOwnerWelcome()
   if (session.member) session.member.wizardUnfinished = false
   await store.sync.run()
   await afterWizardFinished(session.member?.orgId ?? '')
+  pendingAppPrompt.value = true
   await router.replace('/')
 }
 

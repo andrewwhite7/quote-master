@@ -125,6 +125,7 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
         <p class="hello">{{ greeting }}</p>
       </div>
     </header>
+    <SignupAppPrompt />
 
     <!-- Techs: Next up is the first thing under the title, so it is on screen at 375 without scrolling. -->
     <div v-if="isTech && nextUp" class="next" data-testid="next-up">

@@ -4,6 +4,7 @@
 // stubbed and the real code read from Supabase's admin API, and deletes the
 // company and user afterward. No real company data.
 import { test, expect, admin, stubCodeEmail, submitCode } from './fixtures'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 
 test.use({ signedIn: false })
@@ -71,7 +72,7 @@ async function compOrg() {
   if (billingErr) throw billingErr
 }
 
-async function journey(page: Page) {
+async function journey(page: Page, mobile = true) {
   await startWizard(page, 'signup')
   await expect(page.getByTestId('step-1')).toBeVisible()
   await step1(page)
@@ -86,6 +87,12 @@ async function journey(page: Page) {
   await expect(page.getByTestId('connect-stripe').or(page.getByTestId('payments-later'))).toBeVisible()
   await page.getByTestId('finish').click()
   await expect(page).toHaveURL('/')
+  const openApp = page.getByRole('link', { name: 'Open the app' })
+  if (mobile) {
+    await expect(openApp).toHaveAttribute('href', 'https://open.squatchflow.com/continue')
+    await page.getByRole('button', { name: 'Not now', exact: true }).click()
+  }
+  await expect(openApp).toHaveCount(0)
   const card = page.getByTestId('getting-started')
   await expect(card).toBeVisible({ timeout: 20_000 })
   await expect(page.getByTestId('gs-count')).toHaveText(/^1 of [34]$/) // company info is done; total is 4 when Stripe Connect is on
@@ -98,10 +105,24 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
+test('completion and a replay produce one owner welcome', async ({ page }, testInfo) => {
+  const request = page.waitForRequest('**/api/onboarding/welcome')
+  await journey(page)
+  const original = await request
+  expect((await original.response())?.ok()).toBe(true)
+  expect((await page.request.fetch(original)).ok()).toBe(true)
+  const dir = 'e2e/.outbox'
+  const messages = existsSync(dir) ? readdirSync(dir)
+    .map(file => JSON.parse(readFileSync(`${dir}/${file}`, 'utf8')))
+    .filter(mail => mail.to.includes(email) && mail.subject === 'Welcome to SquatchFlow') : []
+  expect(messages).toHaveLength(1)
+  await testInfo.attach('Owner welcome', { body: messages[0].text, contentType: 'text/plain' })
+})
+
 test.describe('desktop', () => {
-  test.use({ viewport: { width: 1280, height: 800 } })
+  test.use({ viewport: { width: 1280, height: 800 }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0 Safari/537.36' })
   test('signup to Today checklist', async ({ page }) => {
-    await journey(page)
+    await journey(page, false)
   })
 })
 
