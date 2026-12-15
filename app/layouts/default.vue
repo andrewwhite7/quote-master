@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmationMessage } from '~/composables/useJobs'
 // The app shell for top-level screens (docs/DESIGN-SYSTEM.md §5):
 // phones and iPad portrait get a bottom tab bar; iPad landscape and desktop
 // (≥1024px) get a sidebar. Job and invoice detail also use this layout so the
@@ -22,7 +23,7 @@ const { flushConfirmations } = useJobs()
 watch(() => sync.status.lastSynced, async (at) => {
   if (!at || !state.jobs.some(confirmationDue)) return
   for (const { outcome } of await flushConfirmations()) {
-    if (outcome.status === 'sent') toast.show(`Confirmation emailed to ${outcome.to}`)
+    if (outcome.status === 'sent' || outcome.status === 'redirected' || outcome.status === 'skipped') toast.show(confirmationMessage(outcome))
     else if (outcome.status === 'failed') toast.show(outcome.message)
   }
 })

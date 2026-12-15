@@ -11,7 +11,7 @@ const job = {
   description: 'Spring replacement', items: [{ id: 'i1', name: 'Springs', qty: 1, price: 400, cost: 0 }],
   scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
 }
-const WIDTHS = [375, 768, 1280]
+const WIDTHS = [320, 375, 768, 1280]
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 function nextWeekday(weekday: number) {
   const d = new Date()
@@ -47,6 +47,13 @@ for (const scheme of ['light', 'dark'] as const) {
       await schedule.click()
       const sheet = page.getByTestId('schedule-sheet')
       await expect(sheet).toBeVisible()
+      await expect.poll(() => sheet.evaluate(el => {
+        const bounds = el.getBoundingClientRect()
+        return [...el.querySelectorAll("#sched-date, .date-picker-btn, .pills button")].every(control => {
+          const rect = control.getBoundingClientRect()
+          return rect.left >= 0 && rect.right <= Math.min(innerWidth, bounds.right - parseFloat(getComputedStyle(el).paddingRight))
+        })
+      })).toBe(true)
       // A Sunday warns, and asks again before saving.
       await sheet.locator('#sched-date').fill(day(nextWeekday(0)))
       await expect(page.getByTestId('sched-closed')).toBeVisible()

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { confirmationDetail, confirmationLabel } from '~/utils/jobs'
+import { confirmationMessage } from '~/composables/useJobs'
 // The job screen. Made for a driveway: the next step is one big button.
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
@@ -44,7 +46,7 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
     // Recorded on the job first: offline or still saving, it goes out after the next sync, once.
     requestConfirmation(j.id)
     const r = await deliverRequested(j.id)
-    if (r.status === 'sent') toast.show(`Scheduled · confirmation emailed to ${r.to}`)
+    if (r.status === 'sent' || r.status === 'redirected' || r.status === 'skipped') toast.show(`Scheduled · ${confirmationMessage(r)}`)
     else if (r.status === 'queued') toast.show('Scheduled · confirmation will send when the job has synced')
     else if (r.status === 'failed') toast.show(`Scheduled · ${r.message}`)
   }
@@ -135,7 +137,7 @@ function doRemove() {
 async function confirmAgain() {
   more.value = false
   sending.value = true
-  try { toast.show(`Confirmation emailed to ${await sendConfirmation(job.value!.id)}`) } catch (e) { toast.show((e as Error).message) } finally { sending.value = false }
+  try { toast.show(confirmationMessage(await sendConfirmation(job.value!.id))) } catch (e) { toast.show((e as Error).message) } finally { sending.value = false }
 }
 </script>
 
@@ -231,7 +233,7 @@ async function confirmAgain() {
           <span class="grow"><strong>Invoice {{ invoiceLabel(invoice.number) }}</strong><div class="sub">{{ money(invoice.total) }}</div></span>
           <StatusBadge :status="INVOICE_STATUS[invoice.status]" />
         </NuxtLink>
-        <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>Confirmation emailed</strong><div class="sub">{{ job.confirmation.to }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
+        <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
         <div v-if="!quote && !invoice && !job.confirmation" class="list-row muted">Nothing linked yet</div>
       </div>
     </div>

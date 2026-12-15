@@ -64,6 +64,7 @@ function pickAnotherDay() {
 </script>
 
 <template>
+  <Teleport to="body">
   <div class="sheet-backdrop" @click.self="emit('close')">
     <div class="sheet sched-sheet" role="dialog" aria-labelledby="sched-h" data-testid="schedule-sheet">
       <div class="grab" />
@@ -104,14 +105,16 @@ function pickAnotherDay() {
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
 /* 375px: nothing may push past the sheet's padding (the field, pills row and select all stay inside it). */
-.sched-sheet { max-height: 92dvh; overflow-y: auto; overflow-x: hidden; box-sizing: border-box; }
+.sched-sheet { max-height: 92dvh; overflow-y: auto; min-width: 0; box-sizing: border-box; }
 .sched-sheet :deep(.field), .sched-sheet :deep(.date-field), .sched-sheet :deep(.input), .sched-sheet select.input { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .sched-sheet :deep(.date-field .input) { width: 100%; }
-.sched-sheet .pills { max-width: 100%; }
+.sched-sheet :deep(.date-field) { margin: 0; width: 100%; }
+.sched-sheet .pills { flex-wrap: wrap; overflow: visible; }
 .sched-sheet .confirm-row > span { min-width: 0; overflow-wrap: anywhere; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; cursor: pointer; min-height: 44px; }
