@@ -58,7 +58,8 @@ test('Mark approved makes one unscheduled job, and the Unscheduled pill and badg
   await page.getByRole('button', { name: /Mark approved/ }).click()
   await page.locator('[role=alertdialog] [role=radio], [role=alertdialog] input[type=radio]').first().click().catch(() => {})
   await page.getByRole('button', { name: /^Mark approved · / }).click()
-  await expect(page.getByText('Approved · job created')).toBeVisible()
+  // Scope to the visible toast title; the toast library also renders a hidden aria-live copy.
+  await expect(page.locator('[data-slot="title"]', { hasText: 'Approved · job created' })).toBeVisible()
   await expect.poll(async () => (await jobsFor(team.orgId, qid)).length).toBe(1)
   await page.getByRole('button', { name: 'View job' }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
