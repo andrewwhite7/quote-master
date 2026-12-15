@@ -3,21 +3,30 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type Stripe from 'stripe'
 import { stripe } from './stripe'
 
+type Billing = {
+  status: string | null
+  trial_end: string | null
+  comp_trial_end: string | null
+  comped: boolean
+}
+
 type Organization = {
   name: string
   created_at: string
   members: { email: string }[]
-  company_billing: {
-    status: string | null
-    trial_end: string | null
-    comp_trial_end: string | null
-    comped: boolean
-  } | null
+  // PostgREST returns this to-one embed as an object when org_id is unique,
+  // and as an array when it is not. An array used to leave every row as "None".
+  company_billing: Billing | Billing[] | null
+}
+
+function billingOf(value: Organization['company_billing']): Billing | null {
+  if (Array.isArray(value)) return value[0] ?? null
+  return value
 }
 
 export function companySummary(rows: Organization[], now: number) {
   const companies = rows.map(row => {
-    const billing = row.company_billing
+    const billing = billingOf(row.company_billing)
     const status = billing?.status
     const free = !billing?.comped && Date.parse(billing?.comp_trial_end ?? '') > now
     const subscribed = status === 'active'
@@ -48,8 +57,19 @@ export function companySummary(rows: Organization[], now: number) {
   }
 }
 
-// Only SquatchFlow subscriptions. Contractor invoice payments also use Stripe.
-export async function stripeSummary(client: Stripe, date: Date) {
+// Objects read from Stripe on one visit (subscriptions, their items, and their
+// invoices). A longer history is withheld. A partial total is never shown.
+export const STRIPE_HISTORY_CAP = 2000
+
+export class StripeHistoryCapError extends Error {
+  constructor() {
+    super('Stripe history exceeds the read cap')
+  }
+}
+
+// Only SquatchFlow subscriptions. Contractor invoice payments also use Stripe,
+// so invoices are read per company subscription instead of the whole account.
+export async function stripeSummary(client: Stripe, date: Date, cap = STRIPE_HISTORY_CAP) {
   const month = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000
   const currencies = new Map<string, { currency: string, mrr: number, month: number, all: number }>()
   function totals(currency: string) {
@@ -57,33 +77,43 @@ export async function stripeSummary(client: Stripe, date: Date) {
     currencies.set(currency, row)
     return row
   }
+  const seen = { n: 0 }
+  async function eachCapped<T>(source: AsyncIterable<T> | Iterable<T>, visit: (item: T) => void | Promise<void>) {
+    for await (const item of source) {
+      seen.n += 1
+      if (seen.n > cap) throw new StripeHistoryCapError()
+      await visit(item)
+    }
+  }
   const subscriptions = new Set<string>()
-  for await (const sub of client.subscriptions.list({ status: 'all', limit: 100 })) {
-    if (sub.metadata.kind !== 'company_subscription') continue
+  await eachCapped(client.subscriptions.list({ status: 'all', limit: 100 }), async sub => {
+    if (sub.metadata.kind !== 'company_subscription') return
     subscriptions.add(sub.id)
-    if (sub.status !== 'active') continue
+    if (sub.status !== 'active') return
     const items = sub.items.has_more
       ? client.subscriptionItems.list({ subscription: sub.id, limit: 100 })
       : sub.items.data
-    for await (const { price, quantity } of items) {
+    await eachCapped(items, ({ price, quantity }) => {
       const recurring = price.recurring
-      if (!recurring || recurring.usage_type === 'metered') continue
+      if (!recurring || recurring.usage_type === 'metered') return
       if (price.unit_amount === null) throw Error('Unsupported subscription price')
       const factors: Record<string, number> = { day: 365 / 12, week: 52 / 12, month: 1, year: 1 / 12 }
       const factor = factors[recurring.interval]
       if (!factor) throw Error('Unsupported subscription interval')
       totals(price.currency).mrr += price.unit_amount * (quantity ?? 1) * factor / recurring.interval_count
-    }
-  }
+    })
+  })
   let failed = 0
-  for await (const invoice of client.invoices.list({ limit: 100 })) {
-    const sub = invoice.parent?.subscription_details?.subscription
-    if (!sub || !subscriptions.has(typeof sub === 'string' ? sub : sub.id)) continue
-    if (invoice.status === 'open' && invoice.attempt_count > 0 && invoice.amount_remaining > 0) failed++
-    if (invoice.status !== 'paid') continue
-    const row = totals(invoice.currency)
-    row.all += invoice.amount_paid
-    if ((invoice.status_transitions.paid_at ?? 0) >= month) row.month += invoice.amount_paid
+  for (const id of subscriptions) {
+    await eachCapped(client.invoices.list({ subscription: id, limit: 100 }), invoice => {
+      const sub = invoice.parent?.subscription_details?.subscription
+      if (!sub || (typeof sub === 'string' ? sub : sub.id) !== id) return
+      if (invoice.status === 'open' && invoice.attempt_count > 0 && invoice.amount_remaining > 0) failed++
+      if (invoice.status !== 'paid') return
+      const row = totals(invoice.currency)
+      row.all += invoice.amount_paid
+      if ((invoice.status_transitions.paid_at ?? 0) >= month) row.month += invoice.amount_paid
+    })
   }
   return { failed, amounts: Array.from(currencies.values(), row => ({ ...row, mrr: Math.round(row.mrr) })) }
 }
@@ -103,10 +133,13 @@ export async function platformOverview(db: SupabaseClient) {
     if (data.length < 500) break
   }
   let money = null
+  let stripeStatus: 'ready' | 'unavailable' | 'capped' = 'ready'
   try {
     money = await stripeSummary(stripe(), now)
-  } catch {
-    // Never report an unavailable or partially paginated Stripe result as zero.
+  } catch (error) {
+    // Never report an unavailable or capped Stripe result as zero.
+    money = null
+    stripeStatus = error instanceof StripeHistoryCapError ? 'capped' : 'unavailable'
   }
-  return { ...companySummary(rows, now.getTime()), money }
+  return { ...companySummary(rows, now.getTime()), money, stripeStatus }
 }

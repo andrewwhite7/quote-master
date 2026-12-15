@@ -1,6 +1,6 @@
 import dashboard from '../../server/api/platform/dashboard.get'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, toNodeListener } from 'h3'
+import { createApp, createError, toNodeListener } from 'h3'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import overview from '../../server/api/platform/overview.get'
@@ -64,6 +64,53 @@ it('checks the session cookie on both surfaces, including after revocation', asy
       expect((await fetch(url)).status).toBe(403)
     }
     expect(query).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+    server.close()
+  }
+})
+
+it('returns a styled page for browser denials and keeps JSON for other clients', async () => {
+  vi.stubEnv('PLATFORM_ADMIN_USER_IDS', owner)
+  vi.stubGlobal('useRuntimeConfig', () => ({
+    public: { supabase: { url: 'http://localhost:54321' } }, supabase: { secretKey: 'fixture' },
+  }))
+  const server = createServer(toNodeListener(createApp().use('/dashboard', dashboard).use('/overview', overview)))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error('Missing test port')
+    const base = `http://127.0.0.1:${address.port}`
+    getUser.mockResolvedValue({ data: { user: null }, error: { message: 'missing' } })
+    for (const path of ['dashboard', 'overview']) {
+      const html = await fetch(`${base}/${path}`, { headers: { accept: 'text/html' } })
+      expect(html.status).toBe(401)
+      expect(html.headers.get('content-type')).toContain('text/html')
+      expect(html.headers.get('content-security-policy')).toContain("default-src 'none'")
+      expect(html.headers.get('cache-control')).toContain('no-store')
+      const page = await html.text()
+      expect(page).toContain('Sign in to view this page')
+      expect(page).toContain('href="/login"')
+      expect(page).toContain('<style')
+      expect(page).not.toMatch(/<script/i)
+      expect(page).not.toContain('__NUXT__')
+      const json = await fetch(`${base}/${path}`)
+      expect(json.status).toBe(401)
+      expect(await json.text()).not.toContain('Sign in to view this page')
+    }
+    getUser.mockResolvedValue({ data: { user: { id: other } }, error: null })
+    const denied = await fetch(`${base}/dashboard`, { headers: { accept: 'text/html' } })
+    expect(denied.status).toBe(403)
+    expect(await denied.text()).toContain("You don't have access")
+    expect(query).not.toHaveBeenCalled()
+    getUser.mockResolvedValue({ data: { user: { id: owner } }, error: null })
+    query.mockRejectedValue(createError({ statusCode: 502, statusMessage: 'Company data unavailable' }))
+    const down = await fetch(`${base}/dashboard`, { headers: { accept: 'text/html' } })
+    expect(down.status).toBe(502)
+    const downPage = await down.text()
+    expect(downPage).toContain('Company data unavailable')
+    expect(downPage).not.toMatch(/<script/i)
   } finally {
     vi.unstubAllGlobals()
     server.close()
