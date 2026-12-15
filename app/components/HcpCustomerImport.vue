@@ -40,8 +40,12 @@ async function upload(event: Event) {
   }
   busy.value = true
   try {
-    parsed.value = parseHcpCustomers(await file.text())
-    if (!parsed.value.customers.length) error.value = 'No customers found. Check your CSV headers.'
+    const preview = parseHcpCustomers(await file.text())
+    if (!preview.customers.length) {
+      error.value = 'No customers found. Check your CSV headers.'
+      return
+    }
+    parsed.value = preview
     await sync.run()
     if (sync.status.pending) {
       error.value = 'Sync your pending changes before importing. Then choose the file again.'
@@ -72,7 +76,7 @@ async function confirmImport() {
 
 <template>
   <h2 class="sec">Import from Housecall Pro</h2>
-  <UCard>
+  <UCard class="overflow-visible">
     <div class="space-y-3 text-sm">
       <h3 class="font-semibold">Customers</h3>
       <p>In Housecall Pro, choose Customers → Actions → Export. Upload the CSV from your email to preview it.</p>
@@ -87,15 +91,28 @@ async function confirmImport() {
         <template v-else-if="summary">
           <p class="font-semibold">{{ summary.added }} new · {{ summary.matched }} matched · {{ summary.skipped }} skipped</p>
           <template v-if="summary.batch">
-            <p class="break-all">Import complete. Keep this batch ID for undo through support — {{ summary.batch }}</p>
+            <p v-if="summary.added" class="break-all">Import complete. Keep this batch ID for undo through support — {{ summary.batch }}</p>
+            <p v-else>No new customers were added.</p>
             <UButton to="/customers" class="mt-3">View customers</UButton>
           </template>
           <template v-else>
             <p>We match by HCP customer ID, then by normalized phone or email, including repeats in this file. Matches stay unchanged. Rows without an ID, phone or email are skipped.</p>
-            <UButton class="mt-3" :disabled="!parsed?.customers.length" @click="confirmImport">Confirm import</UButton>
           </template>
         </template>
+      </div>
+      <div v-if="summary && !summary.batch && !busy" class="confirm-footer bg-default py-2">
+        <UButton @click="confirmImport">Confirm import</UButton>
       </div>
     </div>
   </UCard>
 </template>
+
+<style scoped>
+@media (max-width: 1023px) {
+  .confirm-footer {
+    position: sticky;
+    bottom: var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar)));
+    z-index: 24;
+  }
+}
+</style>
