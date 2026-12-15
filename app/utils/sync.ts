@@ -1549,11 +1549,13 @@ export class Sync {
     try {
       const { data } = await this.db.auth.getSession()
       if (!data.session || !this.gate()) return
-      await $fetch('/api/onboarding/welcome', {
+      const res = await $fetch<{ done?: boolean } | undefined>('/api/onboarding/welcome', {
         method: 'POST',
         headers: { Authorization: `Bearer ${data.session.access_token}` },
         body: { orgId: this.orgId },
       })
+      // Keep the retry timer unless the server says the welcome is finished.
+      if (res?.done === false) return
       delete this.meta.welcomeRetryAt
       this.saveMeta()
     } catch {

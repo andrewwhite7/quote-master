@@ -5,6 +5,12 @@ import { createError } from 'h3'
 // verified truesafegaragedoors.com domain. RESEND_API_KEY is set in Vercel.
 const FROM_ADDRESS = 'quotes@truesafegaragedoors.com'
 
+/** Welcome sender. Set WELCOME_EMAIL_FROM to an address on a domain verified in Resend; otherwise the verified FROM_ADDRESS is used. */
+export function welcomeFrom(): string {
+  const address = process.env.WELCOME_EMAIL_FROM?.trim().replace(/[\s"<>]/g, '') || FROM_ADDRESS
+  return `SquatchFlow <${address}>`
+}
+
 export interface EmailAttachment { filename: string, content: Buffer | Uint8Array }
 
 export type OutboundPlan =
@@ -99,7 +105,7 @@ export async function sendEmail(opts: {
     signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({
       // Quotes in a display name break some mail apps; strip them.
-      from: opts.platformWelcome ? 'SquatchFlow <hello@squatchflow.com>' : `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
+      from: opts.platformWelcome ? welcomeFrom() : `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
       to: Array.isArray(opts.to) ? opts.to : [opts.to],
       subject: opts.subject,
       html: opts.html,
