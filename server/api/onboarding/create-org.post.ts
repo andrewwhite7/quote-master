@@ -1,3 +1,4 @@
+import { sendOwnerAlert } from '../../utils/ownerAlerts'
 import { starterCatalog, starterSettings, starterTemplates } from '../../../app/utils/starter'
 import { NOT_ON_TEAM_MESSAGE, cleanCompanyName, isRemovedMember } from '../../utils/onboarding'
 
@@ -37,5 +38,9 @@ export default defineEventHandler(async (event) => {
   })
   if (error) throw createError({ statusCode: 500, statusMessage: 'Could not create your company. Try again.' })
   const r = data as { org_id: string, created: boolean }
+  if (r.created) {
+    await sendOwnerAlert(r.org_id, { kind: 'signup', email: user.email || email })
+      .catch(() => console.warn('[owner-alert] signup delivery incomplete', r.org_id))
+  }
   return { orgId: r.org_id, created: r.created }
 })
