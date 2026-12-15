@@ -27,10 +27,10 @@ async function load(): Promise<StripeStatus | null> {
   offline.value = false
   try {
     status.value = await api<StripeStatus>(`/api/stripe/connect/status?orgId=${encodeURIComponent(orgId)}`, 'GET')
-  } catch (err) {
+  } catch {
     // Offline is not a fault: a muted note below, not the red error.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) offline.value = true
-    else error.value = (err as Error).message
+    else error.value = 'Could not load Stripe status. Please try again.'
   } finally {
     loading.value = false
   }
