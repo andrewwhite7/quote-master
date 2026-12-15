@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Invoice } from '~/utils/types'
-import { invoiceTimeline } from '~/utils/invoiceTimeline'
+import { invoiceEventTime, invoiceTimeline } from '~/utils/invoiceTimeline'
 
 defineProps<{ invoice: Invoice }>()
 </script>
@@ -10,9 +10,14 @@ defineProps<{ invoice: Invoice }>()
     <div class="section-title">Invoice timeline</div>
     <ol class="card">
       <li v-for="(event, index) in invoiceTimeline(invoice)" :key="index" class="list-row flex-wrap">
-        <span class="grow"><strong>{{ event.label }}</strong><span v-if="event.channel"> · {{ event.channel }}</span></span>
-        <time class="muted tabular" :datetime="event.at">{{ new Date(event.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</time>
+        <strong>{{ event.label }}</strong>
+        <time class="muted tabular" :datetime="event.at">{{ invoiceEventTime(event.at) }}</time>
       </li>
     </ol>
   </section>
 </template>
+
+<style scoped>
+ol.card { list-style: none; padding: 0; margin: 0; }
+time { margin-left: auto; }
+</style>
