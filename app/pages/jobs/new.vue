@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmationMessage } from '~/composables/useJobs'
 // New job: from a quote (?quote=<id>), for a saved customer (?customer=<id>),
 // or blank (service calls and diagnostics). A quote fills in the customer,
 // address, the chosen option's line items and its total.
@@ -64,8 +65,8 @@ async function save(j: Job, opts: { sendConfirmation: boolean }) {
   await router.replace(`/jobs/${added.id}`)
   if (!opts.sendConfirmation) { toast.show('Job created'); return }
   try {
-    const to = await sendConfirmation(added.id)
-    toast.show(`Job created · confirmation emailed to ${to}`)
+    const result = await sendConfirmation(added.id)
+    toast.show(`Job created · ${confirmationMessage(result)}`)
   } catch (e) {
     toast.show(`Job created. Confirmation not sent: ${(e as Error).message}`)
   }

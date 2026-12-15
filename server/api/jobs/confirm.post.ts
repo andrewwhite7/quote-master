@@ -1,10 +1,11 @@
+import type { ConfirmationResult } from '../../../app/utils/types'
 import { callUrl } from '../../../app/utils/phone'
 
 // Booking confirmation email: date, arrival window and service address.
 // Reads the job from the database (the app uploads it first), so what the
 // customer gets is what's saved.
 //
-// Body: { orgId, jobId }  →  { to }
+// Body: { orgId, jobId }  →  ConfirmationResult
 interface JobData {
   status?: string
   customer?: { name?: string, email?: string }
@@ -32,7 +33,9 @@ export default defineEventHandler(async (event) => {
   if (!row || row.deleted) throw createError({ statusCode: 409, statusMessage: 'This job hasn’t finished saving yet. Try again in a moment.' })
   const job = row.data as JobData
   const to = String(job.customer?.email ?? '').trim()
-  if (!isEmail(to)) throw createError({ statusCode: 400, statusMessage: 'Add the customer’s email to the job first' })
+  if (!isEmail(to)) {
+    return { status: 'skipped', reason: to ? 'Invalid customer email' : 'No customer email' } satisfies ConfirmationResult
+  }
   const date = longDate(job.scheduledDate ?? '')
   if (!date) throw createError({ statusCode: 400, statusMessage: 'Pick a date for the job first' })
   if (job.status === 'cancelled') throw createError({ statusCode: 400, statusMessage: 'This job is cancelled' })
@@ -62,5 +65,8 @@ export default defineEventHandler(async (event) => {
       <p style="margin:0;color:#475467">Thanks,<br>${esc(org.business)}</p>` }),
   })
   console.info(`[jobs] confirmation ${mailed.delivery}`, { orgId, jobId, by: user.id })
-  return { to }
+  if (mailed.delivery === 'skipped') {
+    return { status: 'skipped', reason: 'QA Sandbox has no email redirect configured' } satisfies ConfirmationResult
+  }
+  return { status: mailed.delivery, to } satisfies ConfirmationResult
 })

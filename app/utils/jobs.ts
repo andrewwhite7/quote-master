@@ -1,4 +1,4 @@
-import type { Invoice, Job, JobStatus, PaymentMethod } from './types'
+import type { ConfirmationResult, Invoice, Job, JobStatus, PaymentMethod } from './types'
 import { itemsTotal } from './helpers'
 
 /** The normal flow, in order. Cancelled is separate. */
@@ -143,3 +143,18 @@ export const scheduledLabel = (j: Pick<Job, 'scheduledDate' | 'arrivalWindow'>) 
 /** A confirmation email was asked for at schedule time and has not gone out yet. */
 export const confirmationDue = (j: Pick<Job, 'confirmRequested' | 'confirmation'>) =>
   !!j.confirmRequested && !(j.confirmation && j.confirmation.at >= j.confirmRequested)
+
+export function confirmationLabel(result: ConfirmationResult | NonNullable<Job['confirmation']>) {
+  switch (result.status) {
+    case 'sent': return 'Confirmation emailed'
+    case 'redirected': return 'Confirmation redirected (test)'
+    case 'skipped': return 'Confirmation skipped'
+    default: return 'Confirmation requested'
+  }
+}
+
+export function confirmationDetail(result: NonNullable<Job['confirmation']>) {
+  if (result.status === 'skipped') return result.reason
+  if (result.status === 'redirected') return 'Customer was not emailed'
+  return result.to
+}

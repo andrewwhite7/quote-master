@@ -1,5 +1,6 @@
 // Job actions that need the server (the booking confirmation email).
-import { confirmationDue } from '~/utils/jobs'
+import type { ConfirmationResult } from '~/utils/types'
+import { confirmationDue, confirmationLabel } from '~/utils/jobs'
 
 /** Jobs whose confirmation is being sent right now (module-wide: one send per job). */
 const sending = new Set<string>()
@@ -7,10 +8,16 @@ const SYNC_WAIT_MS = 20_000
 const RETRYABLE = /No signal|Still saving|hasn’t finished saving/
 
 export type ConfirmOutcome =
-  | { status: 'sent', to: string }
+  | ConfirmationResult
   | { status: 'queued', message: string }
   | { status: 'failed', message: string }
   | { status: 'none' }
+
+export function confirmationMessage(result: ConfirmationResult) {
+  const label = confirmationLabel(result)
+  if (result.status === 'skipped') return `${label} · ${result.reason}`
+  return result.status === 'sent' ? `${label} to ${result.to}` : label
+}
 
 export function useJobs() {
   const { state, sync } = useStore()
@@ -30,11 +37,11 @@ export function useJobs() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Still saving. The confirmation will send once the job has saved.')), SYNC_WAIT_MS) })
     try { await Promise.race([sync.run(), timedOut]) } finally { clearTimeout(timer) }
-    const r = await api<{ to: string }>('/api/jobs/confirm', 'POST', { orgId: session.member.orgId, jobId })
-    job.confirmation = { to: r.to, at: new Date().toISOString() }
+    const r = await api<ConfirmationResult>('/api/jobs/confirm', 'POST', { orgId: session.member.orgId, jobId })
+    job.confirmation = { ...r, at: new Date().toISOString() }
     delete job.confirmRequested // answered: this request is never sent again
     job.updatedAt = job.confirmation.at // so the record uploads
-    return r.to
+    return r
   }
 
   /** Ask for a confirmation once the schedule is saved. Kept on the job, so it survives offline and reloads. */
@@ -55,7 +62,7 @@ export function useJobs() {
     if (!job || !confirmationDue(job) || sending.has(jobId)) return { status: 'none' }
     sending.add(jobId)
     try {
-      return { status: 'sent', to: await sendConfirmation(jobId) }
+      return await sendConfirmation(jobId)
     } catch (e) {
       const message = (e as Error).message || 'Couldn’t send the confirmation'
       if (RETRYABLE.test(message) || !navigator.onLine) return { status: 'queued', message }

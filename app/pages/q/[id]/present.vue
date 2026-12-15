@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmationMessage } from '~/composables/useJobs'
 // Hand-the-iPad-over view. Approval and signature save straight onto the quote.
 import { previewMonths } from '~/utils/financing'
 import { toShared } from '~/utils/share'
@@ -47,7 +48,7 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   if (opts.sendConfirmation) {
     requestConfirmation(j.id)
     const r = await deliverRequested(j.id)
-    if (r.status === 'sent') toast.show(`Scheduled · confirmation emailed to ${r.to}`)
+    if (r.status === 'sent' || r.status === 'redirected' || r.status === 'skipped') toast.show(`Scheduled · ${confirmationMessage(r)}`)
     else if (r.status === 'queued') toast.show('Scheduled · confirmation will send when the job has synced')
     else if (r.status === 'failed') toast.show(`Scheduled · ${r.message}`)
   }
