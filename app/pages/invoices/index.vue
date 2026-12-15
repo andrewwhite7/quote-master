@@ -22,9 +22,9 @@ const invoices = computed(() => {
 
 <template>
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
-    <div class="flex items-center justify-between gap-2">
-      <h1 class="large-title">Invoices</h1>
-      <NuxtLink v-if="can.revenue" class="btn primary" to="/invoices/quick-bill">Quick bill</NuxtLink>
+    <div class="row">
+      <h1 class="large-title" style="flex:1">Invoices</h1>
+      <UButton v-if="can.revenue" to="/invoices/quick-bill" size="xl" icon="i-lucide-plus" class="new">Quick bill</UButton>
     </div>
     <template v-if="can.revenue">
       <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search customer or invoice #" class="w-full" />
@@ -32,7 +32,8 @@ const invoices = computed(() => {
         <button v-for="(label, f) in filters" :key="f" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">{{ label }}</button>
       </div>
       <EmptyState v-if="!state.invoices.length" icon="i-lucide-receipt" title="No invoices yet">
-        Invoices appear here when a job is completed.
+        Invoices show up here when a job is completed. Quick bill is for work you’ve already done.
+        <template #action><UButton to="/invoices/quick-bill" size="xl" icon="i-lucide-plus">Quick bill</UButton></template>
       </EmptyState>
       <p v-else-if="!invoices.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No invoices match.</p>
       <div v-else class="list">
@@ -54,6 +55,7 @@ const invoices = computed(() => {
 </template>
 
 <style scoped>
+.new { flex: 0 0 auto; }
 .no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; margin: 0; }
 .amounts { flex: 0 1 auto; min-width: 0; display: grid; justify-items: end; text-align: right; overflow-wrap: anywhere; }
 .amounts span { color: var(--ink-3); font-size: var(--text-md); }

@@ -1299,10 +1299,12 @@ export class Sync {
       const dirty = list.filter((x) => {
         if (!this.isDirty(table, x) || this.rowRefused(table, x)) return false
         // A bill can be created mid-push, after jobs were snapshotted.
-        // Defer new invoices until their job has reached the server.
+        // Hold a new invoice only while that job is still on this device and
+        // has not uploaded. A job that is gone locally, or an invoice with no
+        // job id, uploads as before so it cannot stay dirty forever.
         if (table === 'invoices' && !synced[x.id]) {
-          const { jobId } = x as Invoice
-          return !!jobId && Object.hasOwn(this.meta.synced.jobs, jobId) && this.s.jobs.some(j => j.id === jobId)
+          const jobId = (x as Invoice).jobId
+          if (jobId && this.s.jobs.some(j => j.id === jobId) && !Object.hasOwn(this.meta.synced.jobs, jobId)) return false
         }
         return true
       })
