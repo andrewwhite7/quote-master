@@ -62,6 +62,7 @@ dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
   dl div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (min-width: 720px) {
+  .overview { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   dl { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); }
 }
 dl div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
@@ -94,10 +95,11 @@ thead th { background: var(--header); color: var(--on-header); font-weight: 650;
 .name span, .email span { display: block; max-width: 16rem; overflow-wrap: break-word; }
 @media (max-width: 639px) {
   table { min-width: 0; }
-  .name { box-sizing: border-box; width: 140px; max-width: 140px; min-width: 0; }
-  .name span {
-    max-width: 100%; overflow: hidden; text-overflow: ellipsis;
-    white-space: nowrap; overflow-wrap: normal;
+  .name, .email { min-width: 0; padding-inline: 10px; }
+  /* Reserve space for page gutters, cell padding and the scroll fade. */
+  .name span, .email span {
+    width: calc(50vw - 54px);
+    overflow-wrap: anywhere;
   }
 }
 @media (max-width: 1199px) {
@@ -257,7 +259,7 @@ export function dashboardHtml(data: Snapshot) {
     ? '<p class="cue" id="col-cue">Scroll sideways to see every column. The company name stays visible.</p>'
     : ''
   return documentPage('Platform overview · SquatchFlow', `<h1>Platform overview</h1>
-<dl>${metric('Companies', data.total)}${metric('New · 7 days', data.new7)}
+<dl class="overview">${metric('Companies', data.total)}${metric('New · 7 days', data.new7)}
 ${metric('New · 30 days', data.new30)}${metric('Active trials', data.trials)}
 ${metric('Paying companies', data.paying)}</dl>
 <h2>Subscription revenue</h2>
