@@ -3,17 +3,16 @@
 // Google, or Sign in with Apple. The email code here never creates an account
 // (shouldCreateUser is false); new companies start at /signup.
 import { Browser } from '@capacitor/browser'
-import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 import { isNativeApp } from '~/utils/nativeApp'
 import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
-import { afterSignInRoute } from '~/utils/onboardingRoute'
+import { useFinishSignIn } from '~/composables/useFinishSignIn'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
-const { load, session, signOut } = useSession()
+const finishSignIn = useFinishSignIn()
 const route = useRoute()
-const router = useRouter()
 
 const email = ref(String(route.query.email ?? localStorage.getItem('qm.lastEmail') ?? ''))
 const code = ref('')
@@ -37,6 +36,13 @@ const passwordReady = computed(() => validEmail.value && password.value.length >
 const passwordEmailInput = ref<HTMLInputElement>()
 const passwordInput = ref<HTMLInputElement>()
 const showPw = ref(false)
+const missingEmail = ref('')
+watch([email, step], () => {
+  if (missingEmail.value && (step.value !== 'email' || email.value.trim().toLowerCase() !== missingEmail.value)) {
+    missingEmail.value = ''
+    error.value = ''
+  }
+})
 const shownError = computed(() => {
   if (!error.value || step.value !== 'password' || /email code/i.test(error.value)) return error.value
   const base = error.value.replace(/[. ]+$/, '')
@@ -44,6 +50,13 @@ const shownError = computed(() => {
   if (/try again/i.test(base)) return `${base}, or use an email code.`
   return `${base}. Try again or use an email code.`
 })
+const emailDescribedBy = computed(() => {
+  if (missingEmail.value) return 'login-missing'
+  if (step.value === 'email' && shownError.value) return 'login-error'
+  return undefined
+})
+const codeDescribedBy = computed(() => (step.value === 'code' && shownError.value ? 'login-error' : undefined))
+const passwordDescribedBy = computed(() => (step.value === 'password' && shownError.value ? 'login-error' : undefined))
 
 function showPassword() {
   error.value = ''
@@ -89,13 +102,19 @@ async function sendCode() {
   error.value = ''
   googleError.value = ''
   appleError.value = ''
+  missingEmail.value = ''
   const addr = email.value.trim().toLowerCase()
   const { error: e } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: false } })
   busy.value = false
+  if (addr !== email.value.trim().toLowerCase()) return
   if (e) {
-    error.value = /signups not allowed|not found|otp_disabled/i.test(e.message)
-      ? `${addr} isn't on a team yet. Ask your admin to add you, then try again.`
-      : /rate limit|seconds/i.test(e.message) ? 'Too many tries. Wait a minute and try again.' : e.message
+    if (e.code === 'user_not_found' || /signups not allowed for otp|user not found/i.test(e.message)) {
+      missingEmail.value = addr
+      step.value = 'email'
+      error.value = `No account exists for ${addr}. Sign up to get started.`
+    } else {
+      error.value = /rate limit|seconds/i.test(e.message) ? 'Too many tries. Wait a minute and try again.' : e.message
+    }
     return
   }
   localStorage.setItem('qm.lastEmail', addr)
@@ -135,27 +154,12 @@ async function verify() {
 }
 
 async function finish() {
-  let m: Awaited<ReturnType<typeof load>>
-  try {
-    m = await load()
-  } finally {
-    // The new session is in place (or the lookup failed). Either way a store may start.
-    endSignIn()
-  }
+  const message = await finishSignIn(route.query.next)
   busy.value = false
-  // No team yet: the self-serve setup wizard (never a dead end).
-  if (!m) {
-    if (session.error) {
-      error.value = session.error
-      await signOut()
-      step.value = 'email'
-      return
-    }
-    router.replace('/onboarding')
-    return
+  if (message) {
+    error.value = message
+    step.value = 'email'
   }
-  await initStore(m)
-  router.replace(afterSignInRoute(m, route.query.next))
 }
 
 async function google() {
@@ -274,16 +278,19 @@ watch(code, (v, old) => {
       <form v-if="step === 'email'" @submit.prevent="sendCode">
         <label class="field">
           <span>Work email</span>
-          <input v-model="email" class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@email.com" autofocus>
+          <input id="login-email" v-model="email" class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@email.com" autofocus :aria-invalid="emailDescribedBy === 'login-error' ? 'true' : undefined" :aria-describedby="emailDescribedBy">
         </label>
-        <button class="btn primary block big" :disabled="!validEmail || busy">{{ busy ? 'Sending…' : 'Email me a sign-in code' }}</button>
+        <p v-if="missingEmail" id="login-missing" class="note" role="status">No account exists for {{ missingEmail }}. Sign up to get started.</p>
+        <p v-if="missingEmail" class="note-sub">Joining a team? Ask your admin to invite this email.</p>
+        <NuxtLink v-if="missingEmail" :to="{ path: '/signup', query: { email: missingEmail } }" class="btn primary block big signup" data-testid="to-signup">Sign up</NuxtLink>
+        <button class="btn block big" :class="missingEmail ? 'ghost' : 'primary'" :disabled="!validEmail || busy || !!missingEmail">{{ busy ? 'Sending…' : 'Email me a sign-in code' }}</button>
       </form>
 
       <form v-else-if="step === 'code'" @submit.prevent="verify">
         <p class="sent">We emailed a sign-in code to <strong>{{ email }}</strong>. It can take a minute; check spam if it doesn't show up.</p>
         <label class="field">
           <span>Code</span>
-          <input ref="codeInput" v-model="code" class="input code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••••••">
+          <input id="login-code" ref="codeInput" v-model="code" class="input code" size="1" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••••••" :aria-invalid="codeDescribedBy ? 'true' : undefined" :aria-describedby="codeDescribedBy">
         </label>
         <button class="btn primary block big" :disabled="!codeOk || busy">{{ busy ? 'Checking…' : 'Sign in' }}</button>
         <div class="row" style="justify-content:space-between;margin-top:6px">
@@ -300,7 +307,7 @@ watch(code, (v, old) => {
         <div class="field">
           <label for="account-password">Password</label>
           <div class="pw-row">
-            <input id="account-password" ref="passwordInput" v-model="password" class="input" :type="showPw ? 'text' : 'password'" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <input id="account-password" ref="passwordInput" v-model="password" class="input" :type="showPw ? 'text' : 'password'" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" :aria-invalid="passwordDescribedBy ? 'true' : undefined" :aria-describedby="passwordDescribedBy">
             <button type="button" class="pw-toggle" :aria-pressed="showPw" :aria-label="showPw ? 'Hide' : 'Show'" @click="showPw = !showPw">{{ showPw ? 'Hide' : 'Show' }}</button>
           </div>
         </div>
@@ -308,8 +315,7 @@ watch(code, (v, old) => {
         <button type="button" class="btn ghost sm" @click="step = 'email'; password = ''; error = ''; googleError = ''">Use an email code</button>
       </form>
 
-      <p v-if="shownError" class="err" role="alert">{{ shownError }}</p>
-
+      <p v-if="shownError && !missingEmail" id="login-error" class="err" role="alert">{{ shownError }}</p>
       <div v-if="step === 'email'" class="or"><span>or</span></div>
       <button v-if="step === 'email'" class="btn block big google" :disabled="busy" @click="google">
         <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
@@ -325,28 +331,33 @@ watch(code, (v, old) => {
         {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
       </p>
       <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
-      <NuxtLink v-if="step === 'email' && !native" to="/signup" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
+      <NuxtLink v-if="step === 'email' && !missingEmail" to="/signup" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
     </div>
   </div>
 </template>
 
 <style scoped>
 .login {
-  min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+  min-height: 100vh; min-height: 100dvh; display: grid; align-items: center; justify-items: stretch;
   padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 24px);
   background:
     repeating-linear-gradient(180deg, transparent 0 46px, rgba(255, 255, 255, .035) 46px 48px),
     linear-gradient(165deg, var(--navy) 0%, var(--navy-ink) 100%);
 }
-.box { width: 100%; max-width: 400px; background: var(--color-surface); border-radius: 24px; padding: 32px 24px 24px; box-shadow: var(--qm-shadow-lg); }
+.box { width: min(100%, 400px); min-width: 0; margin-inline: auto; background: var(--color-surface); border-radius: 24px; padding: 32px 24px 24px; box-shadow: var(--qm-shadow-lg); }
 .logo { display: block; margin: 0 auto 14px; border-radius: var(--qm-radius-lg); }
 h1 { text-align: center; font-size: var(--qm-text-3xl); font-weight: 800; }
 .sub { text-align: center; margin: 4px 0 24px; }
-form { display: grid; gap: 14px; }
+form { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.row { width: 100%; min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.field { display: block; width: 100%; max-width: 100%; min-width: 0; }
+.sent, .sent strong { max-width: 100%; overflow-wrap: anywhere; }
 .big { min-height: 52px; font-size: var(--qm-text-lg); border-radius: var(--qm-radius-lg); }
-.code { font-size: var(--qm-text-3xl); letter-spacing: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.code { width: 100%; min-width: 0; max-width: 100%; font-size: var(--qm-text-2xl); letter-spacing: 0.08em; text-align: center; font-variant-numeric: tabular-nums; }
 .sent { margin: 0; color: var(--ink-2); line-height: 1.45; }
 .err { margin: 14px 0 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; font-size: var(--text-md); line-height: 1.4; }
+.note { margin: 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--info-soft); color: var(--info); font-weight: 600; font-size: var(--text-md); line-height: 1.4; }
+.note-sub { margin: 0; color: var(--ink-2); font-size: var(--qm-text-sm); line-height: 1.45; }
 .or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--ink-3); font-size: var(--qm-text-sm); }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .google { gap: 10px; }

@@ -174,6 +174,29 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
  * Make `target` equal to `source` while keeping every object and array that
  * still exists the same instance (array items are matched by `id`).
  */
+/** Keys whose value differs between two settings snapshots. */
+export function changedKeys(before: Partial<Settings>, now: Partial<Settings>): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(now)])
+  return [...keys].filter((k) => !sameJson((before as Record<string, never>)[k], (now as Record<string, never>)[k]))
+}
+
+/** Copy of `o` without the given keys. */
+export function withoutKeys<T extends object>(o: T, keys: string[]): Partial<T> {
+  const c = { ...o } as Record<string, unknown>
+  for (const k of keys) delete c[k]
+  return c as Partial<T>
+}
+
+/** `now` with the kept keys put back to their `before` values (or removed if absent then). */
+export function withoutKept(now: Partial<Settings>, before: Partial<Settings>, kept: string[]): Partial<Settings> {
+  const c = { ...now } as Record<string, unknown>
+  for (const k of kept) {
+    if (k in before) c[k] = (before as Record<string, unknown>)[k]
+    else delete c[k]
+  }
+  return c as Partial<Settings>
+}
+
 export function reconcile(target: Record<string, unknown>, source: Record<string, unknown>) {
   for (const k of Object.keys(target)) if (!(k in source)) delete target[k]
   for (const [k, v] of Object.entries(source)) {
@@ -1053,7 +1076,9 @@ export class Sync {
   private async pull() {
     const first = this.meta.first
 
-    // Company settings + quote counter
+    // Company settings + quote counter. Snapshot first: a brand color or logo
+    // set while the request is in flight must survive the merge below.
+    const before = this.canManage ? JSON.parse(JSON.stringify(this.companySettings())) as Partial<Settings> : null
     const { data: org, error: orgErr } = await this.db.from('organizations')
       .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(this.limit()).single()
     if (orgErr) throw orgErr
@@ -1064,8 +1089,11 @@ export class Sync {
     const hasRemote = Object.keys(remote).length > 0
     const localDirty = fp(JSON.stringify(this.companySettings())) !== this.meta.settings
     if (hasRemote && (first || !localDirty)) {
-      Object.assign(this.s.settings, remote)
-      this.meta.settings = fp(JSON.stringify(this.companySettings()))
+      const kept = before ? changedKeys(before, this.companySettings()) : []
+      Object.assign(this.s.settings, withoutKeys(remote, kept))
+      // As if only the remote had been applied, so kept local edits stay dirty
+      // and push on this same sync.
+      this.meta.settings = fp(JSON.stringify(before ? withoutKept(this.companySettings(), before, kept) : this.companySettings()))
     }
 
     let emptyPricebook = true
@@ -1296,7 +1324,18 @@ export class Sync {
       if (this.meta.refresh?.includes(table)) continue
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
-      const dirty = list.filter((x) => this.isDirty(table, x) && !this.rowRefused(table, x))
+      const dirty = list.filter((x) => {
+        if (!this.isDirty(table, x) || this.rowRefused(table, x)) return false
+        // A bill can be created mid-push, after jobs were snapshotted.
+        // Hold a new invoice only while that job is still on this device and
+        // has not uploaded. A job that is gone locally, or an invoice with no
+        // job id, uploads as before so it cannot stay dirty forever.
+        if (table === 'invoices' && !synced[x.id]) {
+          const jobId = (x as Invoice).jobId
+          if (jobId && this.s.jobs.some(j => j.id === jobId) && !Object.hasOwn(this.meta.synced.jobs, jobId)) return false
+        }
+        return true
+      })
       const ids = new Set(list.map((x) => x.id))
       const removed = [...new Set([
         ...this.tombs(table).filter((id) => !ids.has(id)),
