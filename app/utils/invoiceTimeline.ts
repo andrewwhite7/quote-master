@@ -3,10 +3,11 @@ import { paymentsOf } from './payments'
 
 export const SENT_VIA = { email: { label: 'Sent by email', icon: 'i-lucide-mail-check' }, shared: { label: 'Sent by link', icon: 'i-lucide-share-2' } } as const
 
-export function invoiceEventTime(iso: string) {
+export function invoiceEventTime(iso: string, dateOnly = false) {
   const date = new Date(iso)
   const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
   const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year })
+  if (dateOnly) return day
   const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   return day + (year ? ' at ' : ', ') + time
 }
@@ -28,8 +29,11 @@ export function recordInvoiceSend(invoice: Invoice, via: InvoiceSend['via']) {
   invoice.updatedAt = at
 }
 
-export function invoiceTimeline(invoice: Invoice) {
-  const events = [{ at: invoice.createdAt, label: 'Invoiced' }]
+export function invoiceTimeline(invoice: Invoice, quickBill = false) {
+  // Quick bill collects a completion day only. Sends and payments have real timestamps.
+  const events: { at: string, label: string, dateOnly?: boolean }[] = [
+    { at: invoice.createdAt, label: 'Invoiced', dateOnly: quickBill },
+  ]
   for (const { at, via } of invoiceSends(invoice))
     events.push({ at, label: SENT_VIA[via].label })
   for (const { at } of paymentsOf(invoice))
