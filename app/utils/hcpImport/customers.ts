@@ -38,6 +38,7 @@ export interface HcpImportWarning {
 
 export interface HcpCustomersResult {
   customers: HcpCustomer[]
+  unknownColumns?: string[]
   warnings: HcpImportWarning[]
 }
 
@@ -182,5 +183,8 @@ export function parseHcpCustomers(text: string): HcpCustomersResult {
     }
     customers.push(c)
   }
-  return { customers, warnings }
+  const known = new Set(['firstname', 'lastname', 'mobilenumber', 'mobile', 'phone', 'worknumber',
+    'email', 'id', 'notes', 'company', 'jobtitle', 'tags'])
+  const unknownColumns = [...plain.keys()].filter(k => !known.has(k)).map(k => rows[0]![plain.get(k)!]!)
+  return unknownColumns.length ? { customers, warnings, unknownColumns } : { customers, warnings }
 }

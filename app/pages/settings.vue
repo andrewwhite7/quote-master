@@ -489,6 +489,8 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
       </div>
     </UCard>
 
+    <HcpCustomerImport v-if="me.role === 'owner'" />
+
     <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
     <template v-if="can.manage">
       <h2 class="sec">Backup</h2>
