@@ -3,18 +3,18 @@
 // accounts (shouldCreateUser: true); /login never does. After sign-in everyone
 // without a team continues to /onboarding (utils/onboardingRoute).
 import { Browser } from '@capacitor/browser'
-import { endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
 import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
 import { isNativeApp, purchaseUiAllowed } from '~/utils/nativeApp'
-import { afterSignInRoute } from '~/utils/onboardingRoute'
+import { useFinishSignIn } from '~/composables/useFinishSignIn'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
 const supabase = useSupabaseClient()
-const { load } = useSession()
-const router = useRouter()
+const finishSignIn = useFinishSignIn()
 
-const email = ref('')
+const initialEmail = useRoute().query.email
+const email = ref(typeof initialEmail === 'string' ? initialEmail.trim() : '')
 const code = ref('')
 const step = ref<'email' | 'code'>('email')
 const busy = ref(false)
@@ -42,6 +42,7 @@ async function sendCode() {
   const addr = email.value.trim().toLowerCase()
   const { error: e } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: true } })
   busy.value = false
+  if (addr !== email.value.trim().toLowerCase()) return
   if (e) {
     error.value = /rate limit|seconds/i.test(e.message) ? 'Too many tries. Wait a minute and try again.'
       : /signups not allowed|not allowed/i.test(e.message) ? 'Sign-ups are not open yet. Ask us to add you.' : e.message
@@ -70,11 +71,7 @@ async function verify() {
     error.value = failure
     return
   }
-  let m: Awaited<ReturnType<typeof load>>
-  try { m = await load() } finally { endSignIn() }
-  busy.value = false
-  if (m) await initStore(m)
-  router.replace(afterSignInRoute(m))
+  await finish()
 }
 
 async function google() {
@@ -136,11 +133,16 @@ async function apple() {
     error.value = /signups not allowed|not allowed for this instance/i.test(failure) ? 'Sign-ups are not open yet. Ask us to add you.' : failure
     return
   }
-  let m: Awaited<ReturnType<typeof load>>
-  try { m = await load() } finally { endSignIn() }
+  await finish()
+}
+
+async function finish() {
+  const message = await finishSignIn()
   busy.value = false
-  if (m) await initStore(m)
-  router.replace(afterSignInRoute(m))
+  if (message) {
+    error.value = message
+    step.value = 'email'
+  }
 }
 
 watch(code, (v, old) => {
@@ -154,22 +156,22 @@ watch(code, (v, old) => {
     <div class="box">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
       <h1>Start your company</h1>
-      <p class="muted sub">Quotes, pricebook and jobs for your garage door business. Ready in about 3 minutes.</p>
+      <p class="muted sub">Quotes, pricebook and jobs for your garage door business, ready in about 3 minutes.</p>
       <p v-if="!online" class="err" role="alert" data-testid="offline">You’re offline. Connect to the internet to sign up.</p>
 
       <form v-if="step === 'email'" @submit.prevent="sendCode">
         <label class="field">
           <span>Work email</span>
-          <input v-model="email" class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@email.com" data-testid="signup-email">
+          <input id="signup-email" v-model="email" class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@email.com" data-testid="signup-email" :aria-invalid="step === 'email' && error ? 'true' : undefined" :aria-describedby="step === 'email' && error ? 'signup-error' : undefined">
         </label>
-        <button class="btn primary block big" :disabled="!validEmail || busy || !online">{{ busy ? 'Sending…' : 'Email me a sign-up code' }}</button>
+        <button class="btn primary block big" :disabled="!validEmail || busy || !online">{{ busy ? 'Sending…' : 'Email me a code' }}</button>
       </form>
 
       <form v-else @submit.prevent="verify">
         <p class="sent">We emailed a code to <strong>{{ email }}</strong>. It can take a minute; check spam if it doesn't show up.</p>
         <label class="field">
           <span>Code</span>
-          <input ref="codeInput" v-model="code" class="input code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••••••" data-testid="signup-code">
+          <input id="signup-code" ref="codeInput" v-model="code" class="input code" size="1" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••••••" data-testid="signup-code" :aria-invalid="step === 'code' && error ? 'true' : undefined" :aria-describedby="step === 'code' && error ? 'signup-error' : undefined">
         </label>
         <button class="btn primary block big" :disabled="!codeOk || busy">{{ busy ? 'Checking…' : 'Continue' }}</button>
         <div class="row" style="justify-content:space-between;margin-top:6px">
@@ -178,7 +180,7 @@ watch(code, (v, old) => {
         </div>
       </form>
 
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
+      <p v-if="error" id="signup-error" class="err" role="alert">{{ error }}</p>
 
       <template v-if="step === 'email'">
         <div class="or"><span>or</span></div>
@@ -202,19 +204,22 @@ watch(code, (v, old) => {
 
 <style scoped>
 .login {
-  min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+  min-height: 100vh; min-height: 100dvh; display: grid; align-items: center; justify-items: stretch;
   padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 24px);
   background:
     repeating-linear-gradient(180deg, transparent 0 46px, rgba(255, 255, 255, .035) 46px 48px),
     linear-gradient(165deg, var(--navy) 0%, var(--navy-ink) 100%);
 }
-.box { width: 100%; max-width: 400px; background: var(--color-surface); border-radius: 24px; padding: 32px 24px 24px; box-shadow: var(--qm-shadow-lg); }
+.box { width: min(100%, 400px); min-width: 0; margin-inline: auto; background: var(--color-surface); border-radius: 24px; padding: 32px 24px 24px; box-shadow: var(--qm-shadow-lg); }
 .logo { display: block; margin: 0 auto 14px; border-radius: var(--qm-radius-lg); }
 h1 { text-align: center; font-size: var(--qm-text-2xl); font-weight: 800; }
 .sub { text-align: center; margin: 4px 0 24px; }
-form { display: grid; gap: 14px; }
+form { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.row { width: 100%; min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.field { display: block; width: 100%; max-width: 100%; min-width: 0; }
+.sent, .sent strong { max-width: 100%; overflow-wrap: anywhere; }
 .big { min-height: 52px; font-size: var(--qm-text-lg); border-radius: var(--qm-radius-lg); }
-.code { font-size: var(--qm-text-3xl); letter-spacing: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.code { width: 100%; min-width: 0; max-width: 100%; font-size: var(--qm-text-2xl); letter-spacing: 0.08em; text-align: center; font-variant-numeric: tabular-nums; }
 .sent { margin: 0; color: var(--ink-2); line-height: 1.45; }
 .err { margin: 14px 0 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; font-size: var(--text-md); line-height: 1.4; }
 .or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--ink-3); font-size: var(--qm-text-sm); }

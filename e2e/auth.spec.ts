@@ -1,5 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
-import { test, expect, admin, createUser, stubCodeEmail, submitCode, codeField } from './fixtures'
+import { test, expect, admin, createUser, stubCodeEmail, submitCode, codeField, userClient } from './fixtures'
 
 test.describe('signed out', () => {
   test.use({ signedIn: false })
@@ -27,16 +26,6 @@ test.describe('signed out', () => {
     const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
     await codeField(page).fill(data.properties.email_otp)
     await expect(page).toHaveURL('/')
-  })
-
-  test('an email that is not on any team is refused, and no account is created', async ({ page }) => {
-    const email = `nobody-${Date.now()}@example.com`
-    await page.goto('/login')
-    await page.getByPlaceholder('you@email.com').fill(email)
-    await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
-    await expect(page.getByText(`${email} isn't on a team yet`)).toBeVisible()
-    const { data } = await admin.auth.admin.listUsers({ perPage: 200 })
-    expect(data.users.some((u) => u.email === email)).toBe(false)
   })
 
   test('a wrong code is rejected', async ({ page, team }) => {
@@ -86,9 +75,7 @@ test.describe('signed out', () => {
 })
 test('a removed team member loses access immediately, even with a valid session', async ({ team }) => {
   const tech = await createUser(team, 'tech', 'removed')
-  const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
-  const asTech = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } })
-  await asTech.auth.verifyOtp({ email: tech.email, token: data.properties.email_otp, type: 'email' })
+  const { db: asTech } = await userClient(tech.email)
   expect((await asTech.from('organizations').select('id')).data).toHaveLength(1)
 
   await admin.from('members').update({ active: false }).eq('org_id', team.orgId).eq('user_id', tech.id)

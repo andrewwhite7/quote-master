@@ -1,5 +1,4 @@
 import { reactive } from 'vue'
-import { isNativeApp } from '~/utils/nativeApp'
 import { clearBillingCache } from '~/composables/useCompanyBilling'
 
 // Who is signed in and which company they work for.
@@ -36,21 +35,24 @@ export function useSession() {
   const supabase = useSupabaseClient()
 
   /** Load (or refresh) the signed-in user's membership. */
-  async function load(): Promise<Membership | null> {
+  async function load({ afterSignIn = false } = {}): Promise<Membership | null> {
     const cached = readCache()
     // A garage with no signal must open immediately, even if the auth token
     // expired while the phone was asleep. The cached membership is already
     // the offline authority (RLS still protects every request); the normal
     // refresh below runs as soon as there is a connection.
-    if (typeof navigator !== 'undefined' && navigator.onLine === false && cached) {
+    if (!afterSignIn && typeof navigator !== 'undefined' && navigator.onLine === false && cached) {
       session.member = cached
       return cached
     }
     const { data: { session: s } } = await supabase.auth.getSession()
+    session.error = ''
     if (!s) {
+      if (afterSignIn) session.error = 'Your session expired. Sign in again.'
       session.member = null
       return null
     }
+    let checkingRemoval = false
     try {
       const { data, error } = await supabase
         .from('members')
@@ -66,17 +68,11 @@ export function useSession() {
         // Signed in but on no active team. A removed member (inactive row) gets a
         // message; anyone with no row at all goes to /onboarding.
         session.member = null
-        // The native apps are sign-in only: no wizard, so the same message as a removed member.
-        let removed = isNativeApp()
-        if (!removed) {
-          // RLS hides inactive rows from the user, so the server checks (service client).
-          try {
-            const r = await $fetch<{ removed: boolean }>('/api/onboarding/status', { headers: { Authorization: `Bearer ${s.access_token}` } })
-            removed = !!r.removed
-          } catch { removed = false }
-        }
-        session.error = removed ? NOT_ON_TEAM : ''
+        // RLS hides inactive rows. Only offer setup after confirming there are none.
+        checkingRemoval = true
         localStorage.removeItem(CACHE)
+        const { removed } = await $fetch<{ removed: boolean }>('/api/onboarding/status', { headers: { Authorization: `Bearer ${s.access_token}` } })
+        session.error = removed ? NOT_ON_TEAM : ''
         return null
       }
       const orgSettings = row.organizations?.settings
@@ -93,6 +89,12 @@ export function useSession() {
       }
       localStorage.setItem(CACHE, JSON.stringify(session.member))
     } catch {
+      // A failed lookup is not evidence that the verified user needs a company.
+      if (afterSignIn || checkingRemoval) {
+        session.member = null
+        session.error = 'We couldn’t check your company. Check your connection and sign in again.'
+        return null
+      }
       // Offline or a network blip: fall back to the last known membership.
       session.member = cached?.userId === s.user.id ? cached : null
     }
