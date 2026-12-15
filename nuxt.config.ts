@@ -21,7 +21,7 @@ export default defineNuxtConfig({
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
         { name: 'mobile-web-app-capable', content: 'yes' },
         { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' },
-        { name: 'apple-mobile-web-app-title', content: 'Quotes' },
+        { name: 'apple-mobile-web-app-title', content: 'SquatchFlow' },
       ],
       link: [
         { rel: 'manifest', href: '/manifest.webmanifest' },
@@ -38,8 +38,9 @@ export default defineNuxtConfig({
     },
   },
 
+  // appleSignIn: set NUXT_PUBLIC_APPLE_SIGN_IN=true once the Apple provider is enabled in Supabase.
   // stripeConnect: Stripe Connect UI flag (NUXT_PUBLIC_STRIPE_CONNECT), default off. Shared with #305.
-  runtimeConfig: { public: { appVersion: appVersion(), stripeConnect: false } },
+  runtimeConfig: { public: { appVersion: appVersion(), appleSignIn: false, stripeConnect: false } },
   // ui.css (Tailwind + Nuxt UI) first. The old tokens/main.css follow: their
   // class rules stay unlayered so old screens look as before, and their
   // element defaults sit in the base layer so Nuxt UI components aren't affected.
@@ -75,9 +76,8 @@ export default defineNuxtConfig({
     types: false,
     // The e2e server is http://localhost. WebKit drops Secure cookies there, so
     // the sign-in session never sticks and the browser stays on /login.
-    // Chromium keeps Secure cookies on localhost. Production builds leave this
-    // on; only `npm run test:e2e` sets E2E_HTTP.
-    cookieOptions: { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: process.env.E2E_HTTP !== '1' },
+    // Keep Secure on Vercel even if the local e2e flag is set.
+    cookieOptions: { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: !(process.env.E2E_HTTP === '1' && !process.env.VERCEL) },
   },
 
   nitro: {

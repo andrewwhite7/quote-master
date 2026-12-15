@@ -232,7 +232,7 @@ if (isNew) {
             <option value="housecall">Backfill · Housecall era</option>
           </select>
         </label>
-        <label class="field"><span>Installed / coverage starts</span><DateField id="w-create-start" v-model="cStart" /></label>
+        <div class="field"><label for="w-create-start">Installed / coverage starts</label><DateField id="w-create-start" v-model="cStart" /></div>
         <label class="field"><span>Service address</span><input v-model="cAddress" class="input" placeholder="Where the door is"></label>
         <label v-if="customerEquipment.length" class="field"><span>Equipment</span>
           <select v-model="cEquipmentId" class="input">
@@ -380,7 +380,7 @@ if (isNew) {
         <div class="grab" />
         <div class="sheet-head"><h2>Edit warranty</h2><button class="btn ghost sm" @click="editing = false">Cancel</button></div>
         <div class="card pad grid2" style="margin-bottom:14px">
-          <label class="field"><span>Start date</span><DateField id="w-edit-start" v-model="editStart" /></label>
+          <div class="field"><label for="w-edit-start">Start date</label><DateField id="w-edit-start" v-model="editStart" /></div>
           <label class="field"><span>Package / option name</span><input v-model="editOptionName" class="input"></label>
           <label class="field" style="grid-column:1/-1"><span>Notes</span><textarea v-model="editNotes" class="input" rows="2" /></label>
         </div>

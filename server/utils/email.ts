@@ -108,7 +108,9 @@ export async function sendEmail(opts: {
   if (!res.ok) {
     const detail = await res.text().catch(() => '')
     console.error('[email] Resend refused:', res.status, detail.slice(0, 300))
-    throw createError({ statusCode: 502, statusMessage: 'The email couldn’t be sent. Try again in a minute.' })
+    // Resend's error name (e.g. validation_error) is a fixed label, safe to keep.
+    const resendName = (/"name"\s*:\s*"([a-z_]{1,40})"/.exec(detail)?.[1]) ?? ''
+    throw createError({ statusCode: 502, statusMessage: 'The email couldn’t be sent. Try again in a minute.', data: { resendStatus: res.status, resendName } })
   }
   const body = (await res.json()) as { id: string }
   if (plan.action === 'redirect' && opts.qaSandbox) {

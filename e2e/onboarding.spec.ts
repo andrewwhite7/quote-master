@@ -3,7 +3,7 @@
 // throwaway user (no team), signs up through /signup with the sign-in email
 // stubbed and the real code read from Supabase's admin API, and deletes the
 // company and user afterward. No real company data.
-import { test, expect, admin, stubCodeEmail } from './fixtures'
+import { test, expect, admin, stubCodeEmail, submitCode } from './fixtures'
 import type { Page } from '@playwright/test'
 
 test.use({ signedIn: false })
@@ -24,17 +24,28 @@ test.afterEach(async () => {
   await admin.auth.admin.deleteUser(userId)
 })
 
-async function signUp(page: Page) {
+// Exercise each entry point with the wizard's existing disposable accounts.
+// Reuse these verifications to stay within the dev project's OTP rate limit.
+async function startWizard(page: Page, entry: 'signup' | 'login' | 'confirm') {
   await stubCodeEmail(page)
-  await page.goto('/signup')
-  await page.getByTestId('signup-email').fill(email)
-  await page.getByRole('button', { name: 'Email me a sign-up code' }).click()
   const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
   if (error) throw error
-  const code = page.getByTestId('signup-code')
-  await expect(code).toBeVisible({ timeout: 15_000 })
-  await code.pressSequentially(data.properties.email_otp)
-  await page.getByRole('button', { name: 'Continue' }).click()
+  if (entry === 'confirm') {
+    await page.goto(`/confirm?token_hash=${data.properties.hashed_token}&type=magiclink&next=/customers`)
+  } else if (entry === 'login') {
+    await page.goto('/login')
+    await page.getByLabel('Work email').fill(email)
+    await page.getByRole('button', { name: 'Email me a sign-in code' }).click()
+    await submitCode(page, data.properties.email_otp)
+  } else {
+    await page.goto('/signup')
+    await page.getByTestId('signup-email').fill(email)
+    await page.getByRole('button', { name: 'Email me a code' }).click()
+    const code = page.getByTestId('signup-code')
+    await expect(code).toBeVisible({ timeout: 15_000 })
+    await code.pressSequentially(data.properties.email_otp)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  }
   await expect(page).toHaveURL(/\/onboarding/)
   // Choice screen first: nothing is created until they choose to set up a company.
   await expect(page.getByTestId('joining-line')).toBeVisible({ timeout: 15_000 })
@@ -61,7 +72,7 @@ async function compOrg() {
 }
 
 async function journey(page: Page) {
-  await signUp(page)
+  await startWizard(page, 'signup')
   await expect(page.getByTestId('step-1')).toBeVisible()
   await step1(page)
   await page.getByTestId('next').click() // 2 -> 3
@@ -112,8 +123,8 @@ test('setting a price completes a milestone; dismissing stays gone after reload'
   await expect(page.getByTestId('getting-started')).toHaveCount(0)
 })
 
-test('refreshing mid-wizard resumes on the same step', async ({ page }) => {
-  await signUp(page)
+test('/confirm opens setup without a company and refreshing resumes the same step', async ({ page }) => {
+  await startWizard(page, 'confirm')
   await step1(page)
   await page.getByTestId('next').click()
   await expect(page.getByTestId('step-3')).toBeVisible()
@@ -127,8 +138,8 @@ test('refreshing mid-wizard resumes on the same step', async ({ page }) => {
   await expect(page.getByTestId('step-3')).toBeVisible({ timeout: 20_000 })
 })
 
-test('double-submitting step 1 creates one company', async ({ page }) => {
-  await signUp(page)
+test('login opens setup without a company and double-submitting creates one company', async ({ page }) => {
+  await startWizard(page, 'login')
   await page.getByTestId('biz-name').fill('Double Tap Doors')
   await page.getByTestId('step1-next').dblclick()
   await expect(page.getByTestId('step-2')).toBeVisible({ timeout: 20_000 })
@@ -136,7 +147,7 @@ test('double-submitting step 1 creates one company', async ({ page }) => {
   expect(data).toHaveLength(1)
 })
 
-test('a signed-out visitor cannot open the wizard, and /login still refuses unknown emails', async ({ page }) => {
+test('a signed-out visitor is sent from the wizard to signup', async ({ page }) => {
   await page.goto('/onboarding')
   await expect(page).toHaveURL(/\/signup/)
 })

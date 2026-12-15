@@ -60,3 +60,9 @@ describe('planScreenAfterCheck', () => {
     expect(planScreenAfterCheck({ state: 'unknown' }, true)).toBe('inactive')
   })
 })
+
+it('ends local access at the revocation trial deadline on native', () => {
+  const row = { comped: false, status: null, past_due_since: null, comp_trial_end: new Date(NOW).toISOString() }
+  expect(planCheckFromRow(row, NOW - 1)).toBe('active')
+  expect(planCheckFromRow(row, NOW)).toBe('inactive')
+})

@@ -23,7 +23,7 @@ const mailTo = (addr: string): Mail[] => existsSync('e2e/.outbox')
 const dbRow = async (table: 'jobs' | 'invoices', orgId: string, id: string) =>
   (await admin.from(table).select('*').eq('org_id', orgId).eq('id', id).maybeSingle()).data
 async function dbPaidThisMonth(orgId: string) {
-  const { data } = await admin.from('invoices').select('data').eq('org_id', orgId).eq('deleted', false)
+  const { data } = await admin.from('invoices').select('data').eq('org_id', orgId).eq('deleted', false).throwOnError()
   const now = new Date()
   return Math.round((data ?? []).reduce((t, r) => {
     const p = r.data.payment
@@ -140,6 +140,27 @@ test('card 4242 pays: webhook marks invoice and job Paid, and Paid this month go
   expect((await again.request.post(`/api/public/pay/${token}/checkout`)).status()).toBe(409)
 })
 
+
+test('a declined card leaves the invoice Unpaid and records no payment', async ({ page, browser, team }, info) => {
+  // Earlier tests on this worker may already have collected money.
+  const before = await dbPaidThisMonth(team.orgId)
+  const { invoiceId } = await invoiced(page, 180)
+  const url = await payLink(page)
+  const c = await customer(browser, info)
+  await c.goto(url)
+  await c.getByRole('button', { name: 'Pay $180' }).click()
+  await enterCard(c, '4000000000009995')
+  await expect(c.getByText(/insufficient funds/i)).toBeVisible({ timeout: 15_000 })
+  await expect(c.getByRole('heading', { name: 'Paid in full' })).toHaveCount(0)
+  // Nothing was recorded on the server, and the money total did not move.
+  const row = (await dbRow('invoices', team.orgId, invoiceId))!
+  expect(row.data.status).not.toBe('paid')
+  expect(row.data.payment).toBeUndefined()
+  expect(row.data.payments ?? []).toHaveLength(0)
+  expect(await dbPaidThisMonth(team.orgId)).toBe(before)
+  await page.reload()
+  await expect(page.getByText(/Unpaid/).first()).toBeVisible()
+})
 
 test('the same webhook event delivered again doesn’t double-count; forged events are refused', async ({ page, browser, team }, info) => {
   const { invoiceId } = await invoiced(page, 300)
@@ -269,3 +290,29 @@ test('deleting a part-paid invoice requires confirmation and removes its payment
   }).toBe(true)
 })
 
+
+test('completing a job creates an invoice, sharing adds a separate Sent event on both pages', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  const { jobId, invoiceId } = await invoiced(page, 100)
+  const timeline = page.getByTestId('invoice-timeline')
+  for (const path of [`/jobs/${jobId}`, `/invoices/${invoiceId}`]) {
+    await page.goto(path)
+    await expect(timeline.locator('strong')).toHaveText(['Invoiced'])
+    await expect(timeline.locator('time')).toHaveCount(1)
+  }
+  await expect(page.getByTestId('send-status')).toContainText('Not sent yet')
+  await payLink(page)
+  await expect(page.getByTestId('send-status')).toContainText('Sent by link')
+  for (const path of [`/invoices/${invoiceId}`, `/jobs/${jobId}`]) {
+    await page.goto(path)
+    await expect(timeline.locator('strong')).toHaveText(['Invoiced', 'Sent by link'])
+    await expect(timeline.locator('time')).toHaveCount(2)
+    await expect(timeline.locator('ol')).toHaveCSS('padding-inline-start', '0px')
+    const lines = await timeline.locator('strong').last().evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getClientRects().length
+    })
+    expect(lines).toBe(1)
+  }
+})

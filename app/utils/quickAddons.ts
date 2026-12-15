@@ -25,6 +25,7 @@ export const PRESETS: Preset[] = [
 ]
 
 const WARRANTY = /warrant/i
+const ADD_ON = /add.?on/i
 
 export interface AddonChip {
   key: string
@@ -44,13 +45,20 @@ export function addonChips(catalog: CatalogItem[]): AddonChip[] {
   const out: AddonChip[] = []
   for (const preset of PRESETS) {
     const items = catalog.filter((c) => presetFor(c.name) === preset)
+    // Tiered items with an Add-On / Standalone choice (rollers) get one chip:
+    // the first such item's Add-On. The rest stay a tap away in the picker.
+    const tiered = (c: CatalogItem) => !!c.variants?.some((v) => ADD_ON.test(v.name))
+    const firstTiered = items.find(tiered)
     for (const warranty of [false, true]) {
       for (const item of items.filter((c) => WARRANTY.test(c.name) === warranty)) {
-        const variants = item.variants?.length ? item.variants : [undefined]
+        if (tiered(item) && item !== firstTiered) continue
+        const variants = tiered(item)
+          ? [item.variants!.find((v) => ADD_ON.test(v.name))]
+          : item.variants?.length ? item.variants : [undefined]
         for (const v of variants) {
           out.push({
             key: `${item.id}:${v?.id ?? ''}`,
-            label: v ? `${item.name} - ${v.name}` : item.name,
+            label: v && !ADD_ON.test(v.name) ? `${item.name} - ${v.name}` : item.name,
             item,
             variantId: v?.id,
             warranty,

@@ -48,13 +48,16 @@ Signed-in flows (Sandbox login) and native permission prompts such as dictation.
 
 Run on a **physical iPhone** from TestFlight (simulators and desktop browsers can't show mic, camera or permission problems). Use the QA Sandbox company on https://dev.squatchflow.com only. Never real company data, never app.squatchflow.com.
 
-**Mic dictation** (same Dictate button on a quote’s Note to customer, a warranty note, and Settings → bio)
-- [ ] Open a quote and tap Dictate on Note to customer. First run asks for microphone and speech permission once.
-- [ ] Say a sentence, then tap Stop. Those words appear in the note, and the mic closes (orange dot gone).
-- [ ] Tap Dictate, say nothing, tap Stop. The note is unchanged and no error is shown.
-- [ ] Deny the prompt: tapping Dictate shows a message that points at Settings > SquatchFlow, with a native code.
-- [ ] Settings > SquatchFlow: turn Microphone and Speech Recognition back on. Dictation works again.
-- [ ] Start dictating, then background the app (home or app switcher). The mic closes.
+**Mic dictation** (same Dictate button on a quote’s Note to customer, a warranty note, and Settings → bio). The app records audio and the server turns it into text (issues #281, #323). Needs `OPENAI_API_KEY` set on the environment being tested; without it the button shows "Dictation isn’t configured".
+- [ ] Open a quote and tap Dictate on Note to customer. First run shows the iOS microphone prompt once. Allow it.
+- [ ] While recording the button is a red stop square and shows "Recording 0:05" counting up.
+- [ ] Say a sentence, tap Stop. "Transcribing..." shows, then the words are added after what was already in the note. The orange mic dot is gone.
+- [ ] Tap Dictate, say nothing for a few seconds, tap Stop. "Didn’t hear anything. Try again." shows.
+- [ ] Deny the prompt (or turn Microphone off in Settings > SquatchFlow): tapping Dictate shows "Allow the microphone in Settings > SquatchFlow." Turn it back on and dictation works again.
+- [ ] Airplane mode on, record, Stop: "Couldn’t transcribe. Check your connection and try again." The note is unchanged.
+- [ ] Start recording, then background the app (home or app switcher). The mic closes, nothing is uploaded, and no text is added.
+- [ ] Record for two minutes: it stops by itself with "Stopped at two minutes." and still transcribes.
+- [ ] If tapping Dictate never shows the iOS mic prompt or errors straight away, report it: the in-app web view recording (`getUserMedia`) is the one thing a desktop test can’t prove, and a Capacitor recorder plugin plus a new TestFlight build would be the fallback.
 
 **Camera and photos**
 - [ ] Take a photo and attach it to a job. First run shows the camera prompt.
@@ -66,7 +69,7 @@ Run on a **physical iPhone** from TestFlight (simulators and desktop browsers ca
 
 **Account and payments**
 - [ ] Sign in with Apple works and lands in the right company.
-- [ ] No Subscribe or billing buttons appear in the native app (sign-in only).
+- [ ] No Subscribe or billing buttons appear in the native app (account setup is allowed).
 - [ ] Customer payment (card or link) flow works in the sandbox.
 
 Record the build number, the iPhone model and iOS version, and any failures on the issue.

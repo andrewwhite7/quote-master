@@ -73,11 +73,18 @@ export default defineConfig({
   // Chromium runs the happy paths once, at iPad size (the size they were written
   // for: tab bar, not the desktop sidebar). It does not also run the iPhone copy.
   // @iphone and @ipad tests are the smaller device subset, WebKit in CI.
+  // @date-touch also runs in Chromium at iPhone size. WebKit is report-only
+  // (#73), so the date picker has to pass in the Chromium job too.
   projects: [
     {
       name: 'chromium',
       grepInvert: /@iphone|@ipad/,
       use: { ...ipad, browserName: 'chromium', defaultBrowserType: 'chromium' },
+    },
+    {
+      name: 'chromium-iphone',
+      grep: /@date-touch/,
+      use: { ...iphone, browserName: 'chromium', defaultBrowserType: 'chromium' },
     },
     { name: 'iPhone', grep: /@iphone/, use: { ...iphone, ...deviceBrowser } },
     { name: 'iPad', grep: /@ipad/, use: { ...ipad, ...deviceBrowser } },

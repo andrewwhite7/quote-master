@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Hand-the-iPad-over view. Approval and signature save straight onto the quote.
+import { previewMonths } from '~/utils/financing'
 import { toShared } from '~/utils/share'
 import { hashOf } from '~/utils/esign'
 import { isExpired } from '~/utils/expiry'
@@ -20,7 +21,7 @@ const agreement = useAgreement()
 const expired = computed(() => !!q.value && isExpired(q.value.createdAt, state.settings.validDays))
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 const problem = computed(() => q.value ? quoteContentProblem(q.value) : null)
-const shared = computed(() => q.value && toShared(q.value, state.settings))
+const shared = computed(() => q.value && { ...toShared(q.value, state.settings), previewMonths: previewMonths(state.settings) })
 const deposit = computed(() => {
   const id = q.value?.id
   const invoices = state.invoices

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-// iOS silently blocks mic, speech, camera and photo access when a usage
+// iOS silently blocks mic, camera and photo access when a usage
 // string is missing, and desktop browser QA can't see it. Guard the plist.
 const xml = readFileSync(new URL('../../ios/App/App/Info.plist', import.meta.url), 'utf8')
 
@@ -14,7 +14,6 @@ function topLevel(key: string): string | boolean | undefined {
 describe('ios Info.plist', () => {
   it.each([
     'NSMicrophoneUsageDescription',
-    'NSSpeechRecognitionUsageDescription',
     'NSCameraUsageDescription',
     'NSPhotoLibraryUsageDescription',
   ])('has a non-empty %s', (key) => {

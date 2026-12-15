@@ -34,7 +34,7 @@
     "@capacitor/core": "^9.1.1",
     "@capacitor/ios": "^9.1.1",
     "@capacitor/status-bar": "^9.0.2",
-    "@capgo/capacitor-speech-recognition": "^9.0.0",
+    "@capgo/capacitor-social-login": "^9.0.2",
     "@iconify-json/lucide": "^1.2.163",
     "@nuxt/ui": "^4.13.1",
     "@nuxtjs/supabase": "^2.1.0",
@@ -47,6 +47,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",
+    "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.65.1",
     "@types/pg": "^8.23.1",
     "@vue/compiler-sfc": "3.5.46",

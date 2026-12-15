@@ -1,6 +1,6 @@
 # SquatchFlow mobile (Capacitor)
 
-Step-by-step for Muse on a Mac. Wraps the existing Nuxt web app for TestFlight and Play internal testing. **Sign-in only** in the native apps — no Subscribe buttons, no billing checkout, no links out to buy (Apple 3.1.3(c) enterprise / B2B services, purchased by the organization outside the app, and the Play equivalent). Subscriptions stay on the web (Stripe).
+Step-by-step for Muse on a Mac. Wraps the existing Nuxt web app for TestFlight and Play internal testing. **Sign-in and account setup only** in the native apps — no Subscribe buttons, no billing checkout, no links out to buy (Apple 3.1.3(c) enterprise / B2B services, purchased by the organization outside the app, and the Play equivalent). Subscriptions stay on the web (Stripe).
 
 Push notifications (APNs / FCM) are **out of scope** for the Capacitor wrap PR. Treat them as a follow-up issue after TestFlight smoke passes.
 
@@ -81,6 +81,19 @@ That custom scheme is registered in iOS `Info.plist` and Android `AndroidManifes
 - `com.squatchflow.app://confirm/**`
 
 Do not paste secrets. Email sign-in codes work without this step.
+
+## Sign in with Apple (App Store Guideline 4.8)
+
+**Continue with Apple** sits next to Google on the login screen. Web uses Supabase's Apple OAuth redirect to `/confirm`. Native iOS uses `@capgo/capacitor-social-login` for the system sheet, then `supabase.auth.signInWithIdToken({ provider: 'apple', token, nonce })`. The plugin gets the SHA-256 of the nonce; Supabase gets the raw nonce (`app/utils/appleSignIn.ts`). The `com.apple.developer.applesignin` entitlement is in `App.entitlements`.
+
+After pulling this change run `npm run cap:sync:dev` so Capacitor adds the plugin to `CapApp-SPM/Package.swift`.
+
+**Feature flag:** the button is hidden unless `NUXT_PUBLIC_APPLE_SIGN_IN=true` (`runtimeConfig.public.appleSignIn`, off by default). Set it per environment (Vercel env, and in the shell before the native build, since the native bundle bakes it in) only after the Apple provider is enabled in Supabase for that environment.
+
+**Manual (dashboards only, never in the repo):**
+
+- Apple Developer: enable Sign in with Apple on the App ID; create the Services ID (web) and the Sign in with Apple key.
+- Supabase (dev first, then prod): Authentication → Providers → Apple. Add the Services ID and the iOS bundle ID `com.squatchflow.app` as authorized client IDs, and the generated secret.
 
 ## iOS — signing, archive, TestFlight
 

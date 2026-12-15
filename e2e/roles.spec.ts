@@ -2,7 +2,7 @@
 // the job; techs quote at pricebook prices and don't get backups or the
 // approve override.
 import type { Browser, Page, TestInfo } from '@playwright/test'
-import { test, expect, admin, createUser, newQuote, dbQuote, signIn, type Team } from './fixtures'
+import { test, expect, admin, createUser, newQuote, dbQuote, signIn, userClient, E2E_PASSWORD, type Team } from './fixtures'
 
 const rand = () => Math.random().toString(36).slice(2, 8)
 const jobsFor = async (orgId: string, quoteId: string) =>
@@ -18,12 +18,7 @@ async function techPage(browser: Browser, team: Team, info: TestInfo) {
   return { tech, page, ctx }
 }
 async function techClientFor(email: string) {
-  const { data: link } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
-  const { createClient } = await import('@supabase/supabase-js')
-  const client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
-  const { error } = await client.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: 'magiclink' })
-  expect(error).toBeNull()
-  return client
+  return (await userClient(email)).db
 }
 async function savedQuote(page: Page, orgId: string, name: string) {
   const id = await newQuote(page)
@@ -183,7 +178,7 @@ test('people outside the company — never on it, or a removed tech — can’t 
   const qid = await savedQuote(page, team.orgId, name)
   const before = (await dbQuote(team.orgId, qid))!
   // A signed-in account on no team at all (no members row anywhere).
-  const { data: made, error: e } = await admin.auth.admin.createUser({ email: `e2e-outsider-${info.workerIndex}-${rand()}@example.com`, email_confirm: true })
+  const { data: made, error: e } = await admin.auth.admin.createUser({ email: `e2e-outsider-${info.workerIndex}-${rand()}@example.com`, password: E2E_PASSWORD, email_confirm: true })
   if (e) throw e
   team.users.push(made.user.id)
   // A tech who was on the team and has been switched off.
