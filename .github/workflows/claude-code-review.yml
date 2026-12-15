@@ -12,11 +12,15 @@ on:
 
 jobs:
   claude-review:
-    # Optional: Filter by PR author
-    # if: |
-    #   github.event.pull_request.user.login == 'external-contributor' ||
-    #   github.event.pull_request.user.login == 'new-developer' ||
-    #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
+    # Skip bot authors and agent branches. Most agent pull requests are opened
+    # under the owner's login, so the head-branch prefix is the reliable
+    # signal. A skipped job still reports and does not fail the pull request.
+    if: |
+      github.event.pull_request.user.type != 'Bot' &&
+      !endsWith(github.event.pull_request.user.login, '[bot]') &&
+      !startsWith(github.event.pull_request.head.ref, 'codex/') &&
+      !startsWith(github.event.pull_request.head.ref, 'cursor/') &&
+      !startsWith(github.event.pull_request.head.ref, 'claude/')
 
     runs-on: ubuntu-latest
     permissions:
