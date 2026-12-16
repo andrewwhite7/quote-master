@@ -1,0 +1,136 @@
+// Needs follow-up (#436). Fake customers in this worker's throwaway company.
+// The follow-up email button opens the preview and is cancelled. Nothing is sent.
+import { readdirSync, readFileSync, existsSync } from 'node:fs'
+import { test, expect, admin, newQuote, dbQuote } from './fixtures'
+
+const rand = () => Math.random().toString(36).slice(2, 8)
+const DAY = 24 * 60 * 60 * 1000
+const OUTBOX = 'e2e/.outbox'
+const mailTo = (addr: string) => existsSync(OUTBOX)
+  ? readdirSync(OUTBOX).map((f) => JSON.parse(readFileSync(`${OUTBOX}/${f}`, 'utf8')) as { to: string[] }).filter((m) => m.to.includes(addr.toLowerCase()) || m.to.includes(addr))
+  : []
+
+test('needs follow-up lists opened and never-opened quotes, and the email stays a preview', async ({ page, team }) => {
+  test.setTimeout(90_000)
+  const email = `follow-${rand()}@example.com`
+  const phone = '469-555-0199'
+  const openedName = `Opened ${rand()}`
+  const neverName = `Never ${rand()}`
+  const lostName = `Lost ${rand()}`
+  const sent = new Date(Date.now() - 3 * DAY).toISOString()
+
+  const openedId = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill(openedName)
+  await page.getByPlaceholder('jane@email.com').fill(email)
+  await page.getByPlaceholder('469-555-0100').fill(phone)
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  // Wait until this device has finished uploading the send. A later upload
+  // would put today's send time back and the quote would not be due yet.
+  await expect.poll(async () => {
+    const first = (await dbQuote(team.orgId, openedId))?.data?.lastSentAt
+    if (typeof first !== 'string' || !first) return ''
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    const second = (await dbQuote(team.orgId, openedId))?.data?.lastSentAt
+    return first === second ? first : ''
+  }, { timeout: 20_000 }).not.toBe('')
+
+  const saved = await dbQuote(team.orgId, openedId)
+  const base = { ...(saved!.data as Record<string, unknown>) }
+  async function insertAged(name: string, views: number) {
+    const id = `fu-${rand()}`
+    const data = {
+      ...base,
+      id,
+      status: 'sent',
+      lastSentAt: sent,
+      customer: { ...(base.customer as object), name, phone, email },
+      followedUpAt: null,
+      snoozeUntil: null,
+      lostAt: null,
+    }
+    const { error } = await admin.from('quotes').insert({
+      org_id: team.orgId,
+      id,
+      data,
+      view_count: views,
+      last_viewed_at: views ? sent : null,
+    })
+    expect(error).toBeNull()
+    return id
+  }
+  const neverId = await insertAged(neverName, 0)
+  const lostId = await insertAged(lostName, 0)
+
+  const { error: ageError } = await admin.from('quotes').update({
+    data: { ...base, status: 'sent', lastSentAt: sent, followedUpAt: null, snoozeUntil: null, lostAt: null },
+    view_count: 2,
+    last_viewed_at: sent,
+  }).eq('org_id', team.orgId).eq('id', openedId)
+  expect(ageError).toBeNull()
+
+  await page.goto('/')
+  await expect(page.getByTestId('attention-needs-follow-up')).toContainText(/quote needs follow-up|quotes need follow-up/, { timeout: 20_000 })
+  await page.getByTestId('attention-needs-follow-up').getByRole('link', { name: 'Review' }).click()
+  await expect(page).toHaveURL(/followUp=needs/)
+  await expect(page.getByTestId('follow-up-opened')).toContainText(openedName, { timeout: 20_000 })
+  await expect(page.getByTestId('follow-up-never')).toContainText(neverName)
+  await expect(page.getByTestId('follow-up-never')).toContainText(lostName)
+  await expect(page.getByTestId('follow-up-opened')).not.toContainText(neverName)
+
+  const opened = page.getByTestId('follow-up-row').filter({ hasText: openedName })
+  await expect(opened.getByRole('link', { name: `Call ${openedName}` })).toHaveAttribute('href', 'tel:+14695550199')
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
+  await opened.getByRole('button', { name: 'Copy link' }).click()
+  await expect(page.getByText('Link copied')).toBeVisible()
+  await expect.poll(async () => page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/s\/[A-Za-z0-9_-]+/)
+
+  await opened.getByRole('button', { name: 'Send follow-up email' }).click()
+  const preview = page.getByTestId('follow-up-email-preview')
+  await expect(preview).toBeVisible()
+  await expect(preview).toContainText(email)
+  await expect(preview).toContainText('Nothing sends until you tap Send follow-up')
+  await expect(preview.getByRole('button', { name: 'Send follow-up' })).toBeVisible()
+  await preview.getByRole('button', { name: 'Cancel' }).click()
+  await expect(preview).toHaveCount(0)
+  expect(mailTo(email)).toHaveLength(0)
+
+  await opened.getByRole('button', { name: 'Mark followed up' }).click()
+  await expect(page.getByText('Marked followed up')).toBeVisible()
+  await expect(page.getByTestId('follow-up-opened')).not.toContainText(openedName)
+  await expect.poll(async () => {
+    const row = await dbQuote(team.orgId, openedId)
+    return (row?.data as { followedUpAt?: string } | undefined)?.followedUpAt ?? ''
+  }).not.toBe('')
+
+  const quiet = page.getByTestId('follow-up-row').filter({ hasText: neverName })
+  await quiet.getByRole('button', { name: 'Snooze' }).click()
+  await page.getByRole('button', { name: 'Snooze 7 days' }).click()
+  await expect(page.getByText('Snoozed for 7 days')).toBeVisible()
+  await expect.poll(async () => (await dbQuote(team.orgId, neverId))?.data?.snoozeUntil ?? '').not.toBe('')
+
+  const lost = page.getByTestId('follow-up-row').filter({ hasText: lostName })
+  await lost.getByRole('button', { name: 'Mark lost' }).click()
+  await page.getByTestId('follow-up-lost-confirm').click()
+  await expect(page.getByText('Marked lost')).toBeVisible()
+  await expect.poll(async () => {
+    const data = (await dbQuote(team.orgId, lostId))?.data as { lostAt?: string, status?: string } | undefined
+    return data?.status === 'sent' && typeof data.lostAt === 'string' && data.lostAt.length > 0
+  }).toBe(true)
+
+  await page.goto('/settings')
+  const sw = page.getByTestId('quote-follow-up-switch')
+  await expect(sw).toHaveAttribute('aria-checked', 'true')
+  await sw.click()
+  await expect(sw).toHaveAttribute('aria-checked', 'false')
+  await expect.poll(async () => {
+    const { data } = await admin.from('organizations').select('settings').eq('id', team.orgId).single()
+    return (data?.settings as { quoteFollowUp?: boolean } | null)?.quoteFollowUp
+  }, { timeout: 15_000 }).toBe(false)
+  await page.goto('/')
+  await expect(page.getByTestId('attention-needs-follow-up')).toHaveCount(0)
+  await page.goto('/quotes?followUp=needs')
+  await expect(page.getByTestId('follow-up-off')).toBeVisible()
+  expect(mailTo(email)).toHaveLength(0)
+})

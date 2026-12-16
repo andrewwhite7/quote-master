@@ -13,6 +13,7 @@ import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 import { textUrl } from '~/utils/phone'
+import { releaseChase } from '~/utils/quoteFollowUp'
 import { MAX_RECIPIENTS, looksLikeEmail, normalizeRecipients } from '~/utils/recipients'
 
 // Detail screen: own bottom action bar instead of the tab bar.
@@ -163,6 +164,7 @@ const markSent = () => {
   if (q.value!.declinedAt) q.value!.declinedAt = null
   q.value!.lastSentAt = now
   q.value!.updatedAt = now
+  releaseChase(q.value!)
   void sync.run()
 }
 const greeting = () => `Hi${firstName() ? ' ' + firstName() : ''}`
@@ -511,6 +513,9 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <UIcon name="i-lucide-eye" class="size-5 shrink-0" aria-hidden="true" />
         <span>Viewed <strong>{{ activity.views }}×</strong><template v-if="activity.lastViewed"> · last {{ ago(activity.lastViewed) }}</template></span>
       </div>
+      <p v-if="q.followedUpAt" class="viewed" data-testid="followed-up-on">Followed up {{ ago(q.followedUpAt) }}</p>
+      <p v-if="q.lostAt" class="viewed" data-testid="quote-marked-lost">Marked lost {{ ago(q.lostAt) }}. It stays off the follow-up list.</p>
+      <p v-else-if="q.snoozeUntil && Date.parse(q.snoozeUntil) > Date.now()" class="viewed" data-testid="quote-snoozed">Snoozed until {{ new Date(q.snoozeUntil).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</p>
 
       <UButton v-if="signed" block size="lg" color="neutral" variant="soft" icon="i-lucide-file-text" class="mt-2" :loading="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : 'Signed copy (PDF)' }}</UButton>
 

@@ -1,6 +1,7 @@
 import type { FinancingSettings } from '../../app/utils/financing'
 import type { H3Event } from 'h3'
 import { expiresAt, isPast } from '../../app/utils/expiry'
+import { withSentStamp } from '../../app/utils/quoteFollowUp'
 
 export interface OrgSettings extends FinancingSettings {
   businessName?: string
@@ -82,7 +83,7 @@ export async function upsertLink(event: H3Event, orgId: string, quoteId: string,
   if (error) throw createError({ statusCode: 500, statusMessage: error.message })
   const quoteData = quote.data as Record<string, unknown> & { approval?: unknown }
   if (!quoteData.approval) {
-    const { error: quoteError } = await db.from('quotes').update({ data: { ...quoteData, status: 'sent', declinedAt: null, lastSentAt: sentAt, updatedAt: sentAt } }).eq('org_id', orgId).eq('id', quoteId)
+    const { error: quoteError } = await db.from('quotes').update({ data: withSentStamp(quoteData, sentAt) }).eq('org_id', orgId).eq('id', quoteId)
     if (quoteError) throw createError({ statusCode: 500, statusMessage: quoteError.message })
   }
   // quote_updated_at is the server-owned revision boundary. Capture the
