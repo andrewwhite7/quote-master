@@ -4,6 +4,7 @@ export function isCustomerDeepLinkPath(pathname: string): boolean {
     || pathname.startsWith('/view/')
     || pathname.startsWith('/s/')
     || pathname.startsWith('/pay/')
+    || pathname.startsWith('/c/')
     || pathname === '/sms-privacy'
     || pathname.startsWith('/sms-privacy/')
     || pathname === '/privacy'

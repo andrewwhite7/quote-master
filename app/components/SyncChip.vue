@@ -19,7 +19,7 @@ const router = useRouter()
 // the public pages) or where the status already lives (Settings, sign-in).
 const hidden = computed(() => {
   const p = route.path
-  return p.startsWith('/s/') || p.startsWith('/pay/') || p.endsWith('/present')
+  return p.startsWith('/s/') || p.startsWith('/pay/') || p.startsWith('/c/') || p.endsWith('/present')
     || p === '/view' || p === '/login' || p === '/sms-privacy' || p === '/privacy' || p === '/confirm'
     || p === '/settings'
 })

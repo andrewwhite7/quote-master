@@ -4,7 +4,7 @@
 // /signup is public. /onboarding needs a Supabase session but NOT a team
 // membership (the page itself sends members to Today; see utils/onboardingRoute).
 
-const PUBLIC = ['/view', '/s', '/pay', '/sms-privacy', '/privacy', '/login', '/confirm', '/signup']
+const PUBLIC = ['/view', '/s', '/pay', '/c', '/sms-privacy', '/privacy', '/login', '/confirm', '/signup']
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const { session } = useSession()

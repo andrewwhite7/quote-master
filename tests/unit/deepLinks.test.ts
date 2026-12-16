@@ -6,6 +6,8 @@ describe('isCustomerDeepLinkPath', () => {
     expect(isCustomerDeepLinkPath('/pay/abc')).toBe(true)
     expect(isCustomerDeepLinkPath('/view')).toBe(true)
     expect(isCustomerDeepLinkPath('/s/token')).toBe(true)
+    expect(isCustomerDeepLinkPath('/c/token')).toBe(true)
+    expect(isCustomerDeepLinkPath('/customers')).toBe(false)
     expect(isCustomerDeepLinkPath('/sms-privacy')).toBe(true)
     expect(isCustomerDeepLinkPath('/privacy')).toBe(true)
   })
@@ -36,6 +38,7 @@ describe('pathFromAppOpenUrl', () => {
 
   it('ignores customer https deep links', () => {
     expect(pathFromAppOpenUrl('https://app.squatchflow.com/pay/tok')).toBeNull()
+    expect(pathFromAppOpenUrl('https://app.squatchflow.com/c/tok')).toBeNull()
     expect(pathFromAppOpenUrl('https://app.squatchflow.com/view')).toBeNull()
   })
 

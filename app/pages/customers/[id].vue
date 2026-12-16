@@ -15,7 +15,8 @@ definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, sync, newQuote, deleteCustomer, equipmentFor } = useStore()
-const { can } = useSession()
+const { can, session } = useSession()
+const api = useApi()
 const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
@@ -92,6 +93,64 @@ async function saveNow() {
 }
 onBeforeUnmount(() => clearTimeout(savedT))
 const won = computed(() => quotes.value.filter((q) => q.status === 'approved').reduce((s, q) => s + (q.approval?.total ?? 0), 0))
+
+const portalBusy = ref(false)
+const portalUrl = ref('')
+const portalNote = ref('')
+function portalWhen(iso?: string) {
+  const t = iso ? new Date(iso).getTime() : NaN
+  return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''
+}
+function selectPortal(event: FocusEvent) {
+  const el = event.target
+  if (el instanceof HTMLInputElement) el.select()
+}
+async function copyPortalUrl(url: string) {
+  portalUrl.value = url
+  try {
+    await navigator.clipboard.writeText(url)
+    return true
+  } catch {
+    return false
+  }
+}
+async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
+  const customer = c.value
+  if (!customer || !session.member || portalBusy.value) return
+  if (action === 'revoke' && !confirm('Turn off this customer’s link? The link they already have will stop opening.')) return
+  if (action === 'regenerate' && !confirm('Create a new link? The previous link will stop opening.')) return
+  portalBusy.value = true
+  portalNote.value = ''
+  try {
+    await sync.run()
+    const r = await api<{ url?: string, expiresAt?: string, sent?: boolean, to?: string, revoked?: boolean }>('/api/customers/portal', 'POST', {
+      orgId: session.member.orgId, customerId: customer.id, action,
+    })
+    if (action === 'revoke') {
+      portalUrl.value = ''
+      portalNote.value = 'Link turned off. The old link no longer opens.'
+      return
+    }
+    const until = portalWhen(r.expiresAt)
+    if (action === 'send' && r.sent && r.to) {
+      portalUrl.value = r.url || ''
+      portalNote.value = until ? `Emailed to ${r.to}. It works until ${until}.` : `Emailed to ${r.to}.`
+      return
+    }
+    if (!r.url) return
+    const copied = await copyPortalUrl(r.url)
+    const fresh = action === 'regenerate'
+      ? 'New link copied. The previous link no longer opens.'
+      : action === 'send'
+        ? 'No email went out. Link copied instead.'
+        : 'Link copied.'
+    portalNote.value = `${fresh}${until ? ` It works until ${until}.` : ''}${copied ? '' : ' Press and hold the link to copy it.'}`
+  } catch (e) {
+    show((e as Error).message)
+  } finally {
+    portalBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -108,6 +167,21 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
         <a v-if="tel" :href="textUrl(c.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
         <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><UIcon name="i-lucide-mail" class="size-5" />Email</a>
         <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
+      </div>
+
+      <div class="section-title">Customer link</div>
+      <div class="card pad portal-card">
+        <p class="portal-lead">One link for this customer’s quotes, invoices, and warranties. It works for 90 days. Costs and team notes stay hidden.</p>
+        <div class="portal-actions">
+          <button type="button" class="btn primary" :disabled="portalBusy" @click="portal('link')">Copy link</button>
+          <button v-if="c.email && c.email.trim()" type="button" class="btn" :disabled="portalBusy" @click="portal('send')">Email link</button>
+        </div>
+        <div v-if="can.manage" class="portal-actions">
+          <button type="button" class="btn" :disabled="portalBusy" @click="portal('regenerate')">New link</button>
+          <button type="button" class="btn danger" :disabled="portalBusy" @click="portal('revoke')">Turn off</button>
+        </div>
+        <input v-if="portalUrl" class="input" readonly :value="portalUrl" aria-label="Customer link" @focus="selectPortal">
+        <p v-if="portalNote" class="portal-note" role="status">{{ portalNote }}</p>
       </div>
 
       <div class="section-title">Details</div>
@@ -253,5 +327,9 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 .claim-flag { font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
 .name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 .list-row:disabled { opacity: .45; }
+.portal-card { display: grid; gap: 12px; min-width: 0; }
+.portal-lead, .portal-note { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.portal-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.portal-actions .btn { flex: 1 1 140px; white-space: normal; text-align: center; }
 .list-row.picked { background: var(--blue-soft); }
 </style>
