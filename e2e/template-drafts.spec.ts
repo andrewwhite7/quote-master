@@ -68,7 +68,7 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   await expect(spring.locator('.lines li', { hasText: '$200' }).first()).toBeVisible()
   await expect(evidence.getByRole('listitem').filter({ hasText: '$12.10' })).toBeVisible()
   await spring.getByLabel('Filter price book').fill('cycle')
-  const picker = spring.getByLabel('Add an item from the price book')
+  const picker = spring.getByLabel('Add an item from the price book').first()
   const optionLabels = await picker.locator('option').allTextContents()
   expect(optionLabels.filter(label => label !== 'Choose an item')[0]).not.toBe('High-Cycle Springs - Single')
   await picker.selectOption({ label: 'High-Cycle Springs - Single' })
