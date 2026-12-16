@@ -1,15 +1,19 @@
-// Draft quote templates from the signed-in company's imported price book.
+// Draft quote templates from the signed-in company's price book and quotes.
 // The company is the caller's membership. Nothing in the body picks a company.
 // Drafts are stored apart from live templates. Prices are copied from the
-// price book. No model call when that company has no imported items.
+// catalog. No model call when that company has no usable items.
+// Quote rows sent onward keep item ids, tiers, and outcomes. The select below
+// does not ask for customer, note, or title.
 import { adminClient, requireOffice } from '../utils/team'
 import { openAiTemplateDrafts, templateDraftsEnabled } from '../utils/templateDraftAi'
+import type { QuoteHistoryRow } from '../utils/templateDraftQuotes'
 import {
   DRAFT_DAILY_LIMIT,
   DRAFT_MONTH_CAP_CENTS,
   DRAFT_RESERVE_CENTS,
   DraftError,
   handleTemplateDrafts,
+  rowsToCatalog,
   rowsToItems,
   rowsToJobs,
   type CatalogRow,
@@ -38,6 +42,34 @@ export default defineEventHandler(async (event) => {
           throw new DraftError(503, 'Could not read the price book. Try again.')
         }
         return rowsToItems((data ?? []) as CatalogRow[])
+      },
+      loadQuotes: async (orgId) => {
+        const { data, error } = await adminClient().from('quotes')
+          .select('id, org_id, status, options:data->options, add_ons:data->addOns, picked:data->approval->>optionId, picked_addons:data->approval->addOnIds')
+          .eq('org_id', orgId)
+          .eq('deleted', false)
+          .in('status', ['sent', 'approved'])
+          .order('updated_at', { ascending: false })
+          .limit(400)
+        if (error) {
+          console.error('[template-drafts] quote read failed', error.code)
+          throw new DraftError(503, 'Could not read quotes. Try again.')
+        }
+        return (data ?? []) as QuoteHistoryRow[]
+      },
+      loadCatalogItems: async (orgId, ids) => {
+        const unique = [...new Set(ids)].slice(0, 80)
+        if (!unique.length) return []
+        const { data, error } = await adminClient().from('catalog_items')
+          .select('id, data, deleted, hcp_external_id')
+          .eq('org_id', orgId)
+          .eq('deleted', false)
+          .in('id', unique)
+        if (error) {
+          console.error('[template-drafts] catalog read failed', error.code)
+          throw new DraftError(503, 'Could not read the price book. Try again.')
+        }
+        return rowsToCatalog((data ?? []) as CatalogRow[])
       },
       loadJobs: async (orgId, items) => {
         const db = adminClient()

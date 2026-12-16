@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { draftEvidenceLines } from '~/utils/draftEvidence'
 import { appendPick, catalogChoices, filterChoices } from '~/utils/draftPick'
-import { money } from '~/utils/helpers'
+import { catalogPrice, money } from '~/utils/helpers'
 
 interface DraftLine {
   id: string
@@ -34,6 +35,12 @@ interface DraftRow {
     note?: string
     items?: { id: string, name: string, price: number }[]
     jobs?: { id: string, itemIds: string[] }[]
+    quotes?: {
+      acceptedTogether?: number
+      sentTogether?: number
+      pickedTier?: string
+      pickedCount?: number
+    }
   }
 }
 
@@ -104,9 +111,16 @@ function toggleMenu(id: string) {
   openMenu.value = openMenu.value === id ? '' : id
 }
 
-function evidencePrice(draft: DraftRow, id: string) {
+function addOnPrice(draft: DraftRow, id: string) {
+  const item = state.catalog.find(item => item.id === id)
+  if (item) return catalogPrice(item)
+
   const found = draft.evidence.items?.find(item => item.id === id)
   return typeof found?.price === 'number' ? money(found.price) : ''
+}
+
+function evidenceLines(draft: DraftRow): string[] {
+  return draftEvidenceLines(draft.evidence)
 }
 
 function payload(draft: DraftRow) {
@@ -223,10 +237,11 @@ onMounted(async () => {
     <p><NuxtLink to="/settings#draft-templates" class="back-link">Settings</NuxtLink></p>
     <h1 class="large-title">Draft templates</h1>
     <p class="lede">
-      These are drafts from your imported price book. Nothing here is a live template until you save it.
+      These are drafts from your imported price book and from quotes this company has sent or had approved.
+      Nothing here is a live template until you save it.
       Each price is copied from the price book.
     </p>
-    <UButton size="xl" class="min-h-11" :disabled="busy" @click="draftFromBook">Draft from imported items</UButton>
+    <UButton size="xl" class="min-h-11" :disabled="busy" @click="draftFromBook">Draft templates</UButton>
     <p v-if="error" role="alert" class="msg bad">{{ error }}</p>
     <p v-if="notice" role="status" class="msg">{{ notice }}</p>
     <p v-for="item in saved" :key="item.id">
@@ -235,7 +250,7 @@ onMounted(async () => {
 
     <p v-if="!loaded || busy" aria-live="polite">{{ busy ? 'Working…' : 'Loading drafts…' }}</p>
     <EmptyState v-else-if="!drafts.length" icon="i-lucide-files" title="No drafts waiting">
-      Import a price book, then draft templates from those items. Live templates are unchanged until you save one.
+      Import a price book, or send a quote that uses price book items, then draft templates. Live templates are unchanged until you save one.
     </EmptyState>
 
     <article v-for="draft in drafts" :key="draft.id" class="card pad draft">
@@ -282,7 +297,7 @@ onMounted(async () => {
           <li v-for="id in draft.template.addOnIds" :key="id">
             <span class="grow">
               <strong>{{ draft.evidence.items?.find(item => item.id === id)?.name || state.catalog.find(item => item.id === id)?.name || 'Price book item' }}</strong>
-              <span v-if="evidencePrice(draft, id)" class="sub">Price {{ evidencePrice(draft, id) }}</span>
+              <span v-if="addOnPrice(draft, id)" class="sub">Price {{ addOnPrice(draft, id) }}</span>
             </span>
             <UButton size="xl" class="min-h-11" color="neutral" variant="outline" @click="draft.template.addOnIds = draft.template.addOnIds.filter(item => item !== id)">Remove add-on</UButton>
           </li>
@@ -304,7 +319,7 @@ onMounted(async () => {
         <ul>
           <li v-for="item in draft.evidence.items ?? []" :key="item.id">{{ item.name }} · {{ money(item.price) }}</li>
         </ul>
-        <p v-if="draft.evidence.jobs?.length">Seen together on {{ draft.evidence.jobs.length }} imported {{ draft.evidence.jobs.length === 1 ? 'job' : 'jobs' }}.</p>
+        <p v-for="line in evidenceLines(draft)" :key="line">{{ line }}</p>
       </section>
 
       <div class="actions">

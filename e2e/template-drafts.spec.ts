@@ -1,5 +1,61 @@
 import { isolatedTest as test, expect, admin, coverCompany, createUser, userClient, type Team } from './fixtures'
 
+function fakeQuote(orgId: string, id: string, number: number, status: string, ids: string[], picked: boolean, customerName: string) {
+  return {
+    org_id: orgId,
+    id,
+    number,
+    deleted: false,
+    data: {
+      id,
+      number,
+      status,
+      createdAt: '2026-02-01T00:00:00.000Z',
+      updatedAt: '2026-02-02T00:00:00.000Z',
+      title: `${customerName} springs`,
+      note: 'Secret note about the dog',
+      showItems: false,
+      customer: { name: customerName, phone: '555-0199', email: 'secret@example.test', address: '9 Secret Lane' },
+      options: [
+        { id: 'opt-g', tier: 'Good', name: `${customerName} standard`, features: [], items: [{ id: `${id}-g`, catalogId: ids[0], name: `${customerName} line`, qty: 1, price: 99999 }] },
+        { id: 'opt-b', tier: 'Better', name: `${customerName} heavy`, features: [], items: [{ id: `${id}-b`, catalogId: ids[1], name: `${customerName} line`, qty: 1, price: 99999 }] },
+        { id: 'opt-t', tier: 'Best', name: `${customerName} premium`, features: [], items: [{ id: `${id}-t`, catalogId: ids[2], name: `${customerName} line`, qty: 1, price: 99999 }] },
+      ],
+      addOns: [{ id: 'ao-r', catalogId: ids[3], name: `${customerName} roller`, price: 99999, selected: true }],
+      ...(picked ? { approval: { optionId: 'opt-b', addOnIds: ['ao-r'], total: 99999, signedName: customerName, at: '2026-02-02T00:00:00.000Z' } } : {}),
+    },
+  }
+}
+
+async function insertFakeQuotes(orgId: string, ids: string[], prefix: string, customerName: string) {
+  const rows = [
+    ...Array.from({ length: 7 }, (_, index) => fakeQuote(orgId, `${prefix}-a-${index}`, 88000 + index, 'approved', ids, true, customerName)),
+    ...Array.from({ length: 2 }, (_, index) => fakeQuote(orgId, `${prefix}-s-${index}`, 88100 + index, 'sent', ids, false, customerName)),
+    fakeQuote(orgId, `${prefix}-draft`, 88200, 'draft', ids, false, customerName),
+    fakeQuote(orgId, `${prefix}-declined`, 88201, 'declined', ids, true, customerName),
+  ]
+  const { error } = await admin.from('quotes').insert(rows)
+  if (error) throw error
+}
+
+async function insertFakeCatalog(orgId: string) {
+  const specs = [
+    { id: 'fake-s1', name: 'Fake Spring Standard', category: 'Springs', price: 100, cost: 10 },
+    { id: 'fake-s2', name: 'Fake Spring Heavy', category: 'Springs', price: 150.5, cost: 20 },
+    { id: 'fake-s3', name: 'Fake Spring Premium', category: 'Springs', price: 200, cost: 30 },
+    { id: 'fake-r1', name: 'Fake Roller', category: 'Hardware', price: 12.1, cost: 4.05 },
+  ]
+  const { error } = await admin.from('catalog_items').insert(specs.map((item, index) => ({
+    org_id: orgId,
+    id: item.id,
+    position: 80 + index,
+    deleted: false,
+    data: { ...item, description: 'Fake only' },
+  })))
+  if (error) throw error
+  return specs.map(item => item.id)
+}
+
 // Obviously fake rows. Real Housecall headers, no real prices or customers.
 const fixture = {
   name: 'fake-pricebook.csv',
@@ -16,7 +72,7 @@ test('settings opens the review screen and an empty import does not call the mod
   await page.goto('/settings')
   await page.getByRole('link', { name: 'Review draft templates' }).click()
   await expect(page.getByRole('heading', { name: 'Draft templates' })).toBeVisible()
-  await page.getByRole('button', { name: 'Draft from imported items' }).click()
+  await page.getByRole('button', { name: 'Draft templates' }).click()
   await expect(page.getByText('Import a price book before drafting templates.')).toBeVisible()
 })
 
@@ -54,6 +110,7 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
     },
   })
   if (jobError) throw jobError
+  await insertFakeQuotes(team.orgId, ids, 'both', 'Secret Person')
 
   await page.getByRole('link', { name: 'Draft templates from this import' }).click()
   const spring = page.locator('article').filter({ hasText: 'Three spring options plus a roller add-on' })
@@ -62,7 +119,12 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   await expect(spring.getByText('Three spring options plus a roller add-on')).toBeVisible()
   await expect(spring.locator('.lines li', { hasText: 'Fake Spring Standard' }).first()).toBeVisible()
   await expect(evidence.getByRole('listitem').filter({ hasText: 'Fake Roller' })).toBeVisible()
-  await expect(spring.getByText('Seen together on 1 imported job')).toBeVisible()
+  await expect(spring.getByText('Seen together on 7 accepted quotes.')).toBeVisible()
+  await expect(spring.getByText('Also seen together on 2 sent quotes.')).toBeVisible()
+  await expect(spring.getByText('Customers picked Better on 7 accepted quotes.')).toBeVisible()
+  await expect(spring.getByText('Seen together on 1 imported job.')).toBeVisible()
+  await expect(page.getByText('Secret Person')).toHaveCount(0)
+  await expect(page.getByText('99999')).toHaveCount(0)
   await expect(spring.locator('.lines li', { hasText: '$100' }).first()).toBeVisible()
   await expect(spring.locator('.lines li', { hasText: '$150.50' }).first()).toBeVisible()
   await expect(spring.locator('.lines li', { hasText: '$200' }).first()).toBeVisible()
@@ -179,5 +241,47 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   } finally {
     if (other?.orgId) await admin.from('organizations').delete().eq('id', other.orgId)
     for (const id of other?.users ?? []) await admin.auth.admin.deleteUser(id)
+  }
+})
+
+test('quotes alone draft templates, and another company’s quotes are not counted', async ({ page, team }) => {
+  test.slow()
+  const ids = await insertFakeCatalog(team.orgId)
+  await insertFakeQuotes(team.orgId, ids, 'quotes', 'Secret Person')
+
+  let otherId = ''
+  try {
+    const { data: org, error } = await admin.from('organizations').insert({ name: `E2E quote drafts other ${Date.now()}` }).select('id').single()
+    if (error) throw error
+    otherId = org.id
+    await coverCompany(org.id)
+    await insertFakeCatalog(otherId)
+    await insertFakeQuotes(otherId, ids, 'other', 'Other Company Secret')
+
+    await page.goto('/template-drafts')
+    await page.getByRole('button', { name: 'Draft templates' }).click()
+    const spring = page.locator('article').filter({ hasText: 'Three spring options plus a roller add-on' })
+    await expect(spring).toBeVisible({ timeout: 20_000 })
+    await expect(spring.getByText('Seen together on 7 accepted quotes.')).toBeVisible()
+    await expect(spring.getByText('Also seen together on 2 sent quotes.')).toBeVisible()
+    await expect(spring.getByText('Customers picked Better on 7 accepted quotes.')).toBeVisible()
+    await expect(spring.getByText('imported job')).toHaveCount(0)
+    await expect(spring.locator('.lines li', { hasText: '$100' }).first()).toBeVisible()
+    await expect(spring.locator('.lines li', { hasText: '$150.50' }).first()).toBeVisible()
+    await expect(spring.locator('.lines li', { hasText: '$200' }).first()).toBeVisible()
+    await expect(spring.locator('.evidence').getByRole('listitem').filter({ hasText: '$12.10' })).toBeVisible()
+    await expect(page.getByText('Secret Person')).toHaveCount(0)
+    await expect(page.getByText('Other Company Secret')).toHaveCount(0)
+    await expect(page.getByText('99999')).toHaveCount(0)
+    await expect(page.getByText('secret@example.test')).toHaveCount(0)
+
+    const { data: live } = await admin.from('templates').select('data').eq('org_id', team.orgId)
+    expect((live ?? []).some(row => row.data.name === 'Fake spring package')).toBe(false)
+    const { data: pending } = await admin.from('template_drafts').select('id, status').eq('org_id', team.orgId).eq('status', 'pending')
+    expect(pending ?? []).not.toHaveLength(0)
+    const { data: theirs } = await admin.from('template_drafts').select('id').eq('org_id', otherId)
+    expect(theirs ?? []).toEqual([])
+  } finally {
+    if (otherId) await admin.from('organizations').delete().eq('id', otherId)
   }
 })
