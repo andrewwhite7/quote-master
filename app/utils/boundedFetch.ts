@@ -1,34 +1,27 @@
 // Supabase auth and REST calls must not hang the first paint when the host
 // is blocked. Storage uploads are left alone: a logo or photo can take longer
 // than this, and the upload flow has its own timeout.
+//
+// A failed call is rethrown as a network error. It is never turned into an
+// HTTP response: supabase-js treats a 400 on token refresh as a real auth
+// failure, removes the session, and fires SIGNED_OUT.
 
 const DEADLINE_MS = 8_000
 
-// Set while a refresh request failed in the browser. The auth client then
-// tries to delete the saved session; the startup plugin ignores that delete
-// so Try again still has the token.
-let holdAuthCookie = false
+let unreachableSince = 0
 
-export function shouldHoldAuthCookie(): boolean {
-  return holdAuthCookie
+/** A Supabase auth or REST call just failed on the network. */
+export function noteUnreachable(now = Date.now()) {
+  unreachableSince = now
 }
 
-function markRefreshUnreachable() {
-  holdAuthCookie = true
-  const timer = setTimeout(() => { holdAuthCookie = false }, 3_000)
-  if (typeof timer === 'object' && 'unref' in timer) timer.unref()
+export function noteReachable() {
+  unreachableSince = 0
 }
 
-function refreshUrl(url: string): boolean {
-  return url.includes('/auth/v1/token')
-}
-
-function unreachableRefresh(): Response {
-  markRefreshUnreachable()
-  return new Response(JSON.stringify({ msg: 'Failed to fetch', error: 'unreachable' }), {
-    status: 400,
-    headers: { 'content-type': 'application/json' },
-  })
+/** True for a minute after the last unreachable Supabase call. */
+export function authHostUnreachable(now = Date.now()): boolean {
+  return unreachableSince !== 0 && now - unreachableSince < 60_000
 }
 
 export function requestUrl(input: RequestInfo | URL): string {
@@ -63,6 +56,10 @@ export function isUnreachable(error: unknown): boolean {
  * When getSession has no session: a blocked host with a saved membership
  * still opens. A blocked host with nothing saved shows the retry screen.
  * A real sign-out does neither.
+ *
+ * The cache is not matched to a user id here. Sign-out already deletes it,
+ * so a leftover membership only exists for the person who was last on this
+ * device. A user-id check would need a session, which is what we don't have.
  */
 export function missingAuthResult(afterSignIn: boolean, cached: boolean, error: unknown): { useCache: boolean, reachError: boolean } {
   const network = isUnreachable(error)
@@ -70,19 +67,59 @@ export function missingAuthResult(afterSignIn: boolean, cached: boolean, error: 
   return { useCache: false, reachError: network }
 }
 
-export function boundedFetch(base: typeof fetch, input: RequestInfo | URL, init?: RequestInit, ms = DEADLINE_MS): Promise<Response> {
+function hasAbortTimeout(): boolean {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+}
+
+function hasAbortAny(): boolean {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function'
+}
+
+/** Abort after `ms`. Uses AbortSignal.timeout when the browser has it. */
+export function abortAfter(ms: number): { signal: AbortSignal, cancel: () => void } {
+  if (hasAbortTimeout()) return { signal: AbortSignal.timeout(ms), cancel: () => {} }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), ms)
+  if (typeof timer === 'object' && 'unref' in timer) timer.unref()
+  return { signal: controller.signal, cancel: () => clearTimeout(timer) }
+}
+
+/** One signal that aborts when any of them does. Uses AbortSignal.any when present. */
+export function anyAbortSignal(signals: AbortSignal[]): { signal: AbortSignal, cancel: () => void } {
+  if (hasAbortAny()) return { signal: AbortSignal.any(signals), cancel: () => {} }
+  const controller = new AbortController()
+  const stop: Array<() => void> = []
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort()
+      break
+    }
+    const onAbort = () => controller.abort()
+    signal.addEventListener('abort', onAbort)
+    stop.push(() => signal.removeEventListener('abort', onAbort))
+  }
+  return { signal: controller.signal, cancel: () => { for (const fn of stop) fn() } }
+}
+
+export async function boundedFetch(base: typeof fetch, input: RequestInfo | URL, init?: RequestInit, ms = DEADLINE_MS): Promise<Response> {
   const url = requestUrl(input)
   if (!shouldBoundSupabaseFetch(url)) return base(input, init)
-  const deadline = AbortSignal.timeout(ms)
-  const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline
-  return base(input, { ...init, signal }).catch((error: unknown) => {
+  const deadline = abortAfter(ms)
+  const linked = init?.signal ? anyAbortSignal([init.signal, deadline.signal]) : { signal: deadline.signal, cancel: () => {} }
+  try {
+    const response = await base(input, { ...init, signal: linked.signal })
+    noteReachable()
+    return response
+  } catch (error) {
     // The caller's own abort (navigation, billing's 5s signal) stays as-is.
-    if (init?.signal?.aborted && !deadline.aborted) throw error
-    // A failed refresh retries inside the auth client for about 30s, and the
-    // app cannot paint until that finishes. A single 400 stops the loop.
-    // The message still counts as unreachable, and the saved cookie is kept.
-    if (refreshUrl(url)) return unreachableRefresh()
-    if (deadline.aborted) throw new TypeError('Failed to fetch')
-    throw error
-  })
+    if (init?.signal?.aborted && !deadline.signal.aborted) throw error
+    noteUnreachable()
+    // A thrown TypeError is what supabase-js wraps as AuthRetryableFetchError.
+    // That keeps the session. An HTTP 4xx on this URL would delete it.
+    if (error instanceof TypeError) throw error
+    throw new TypeError('Failed to fetch')
+  } finally {
+    deadline.cancel()
+    linked.cancel()
+  }
 }

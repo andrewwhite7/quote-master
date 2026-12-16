@@ -26,6 +26,13 @@ export interface Membership {
 const CACHE = 'qm.membership'
 export const NOT_ON_TEAM = 'This account is not on a team. Ask your admin to add you back.'
 
+// True only while this device is calling signOut. SIGNED_OUT from a failed
+// refresh is not this, and must not wipe unsynced data.
+let userSigningOut = false
+export function isUserSigningOut() {
+  return userSigningOut
+}
+
 const session = reactive<{ ready: boolean, member: Membership | null, error: string, reachError: boolean }>({
   ready: false,
   member: null,
@@ -116,9 +123,11 @@ export function useSession() {
   }
 
   async function signOut() {
+    userSigningOut = true
     try {
       await supabase.auth.signOut()
     } finally {
+      userSigningOut = false
       // The auth user may already be gone (account deletion). Still drop the
       // local session so the app doesn't keep treating them as signed in.
       localStorage.removeItem(CACHE)

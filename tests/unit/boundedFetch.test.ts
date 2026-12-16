@@ -1,5 +1,8 @@
-import { expect, it } from 'vitest'
-import { boundedFetch, isUnreachable, missingAuthResult, shouldBoundSupabaseFetch } from '../../app/utils/boundedFetch'
+import { afterEach, expect, it } from 'vitest'
+import { authHostUnreachable, boundedFetch, isUnreachable, missingAuthResult, noteReachable, shouldBoundSupabaseFetch } from '../../app/utils/boundedFetch'
+import { shouldWipeOnSignedOut } from '../../app/utils/signedOut'
+
+afterEach(() => { noteReachable() })
 
 it('bounds Supabase auth and REST, not storage or other hosts', () => {
   expect(shouldBoundSupabaseFetch('https://abc.supabase.co/auth/v1/token')).toBe(true)
@@ -37,11 +40,43 @@ it('turns a hung Supabase request into a fetch failure and leaves other requests
     })
   }) as typeof fetch
 
-  await expect(boundedFetch(base, 'https://abc.supabase.co/auth/v1/user', undefined, 15)).rejects.toThrow(/Failed to fetch/)
-  const refresh = await boundedFetch(base, 'https://abc.supabase.co/auth/v1/token?grant_type=refresh_token', undefined, 15)
-  expect(refresh.status).toBe(400)
-  expect(await refresh.json()).toMatchObject({ msg: 'Failed to fetch' })
+  await expect(boundedFetch(base, 'https://abc.supabase.co/auth/v1/user', undefined, 15)).rejects.toThrow(TypeError)
+  await expect(boundedFetch(base, 'https://abc.supabase.co/auth/v1/token?grant_type=refresh_token', undefined, 15)).rejects.toThrow(TypeError)
   const other = await boundedFetch(base, 'https://example.com/ok', undefined, 15)
   expect(other).toBeInstanceOf(Response)
   expect(calls[2]?.signal).toBeUndefined()
+})
+
+it('an unreachable refresh never wipes local data', async () => {
+  const base = (async () => {
+    throw new TypeError('Failed to fetch')
+  }) as typeof fetch
+  await expect(boundedFetch(base, 'https://abc.supabase.co/auth/v1/token?grant_type=refresh_token')).rejects.toThrow(TypeError)
+  expect(authHostUnreachable()).toBe(true)
+  const closeStore = (wipe?: boolean) => { throw new Error(`closeStore(${wipe})`) }
+  if (shouldWipeOnSignedOut(false, authHostUnreachable())) closeStore(true)
+  expect(shouldWipeOnSignedOut(true, true)).toBe(true)
+  expect(shouldWipeOnSignedOut(false, false)).toBe(true)
+})
+
+it('still times out when AbortSignal.timeout and AbortSignal.any are missing', async () => {
+  const signal = AbortSignal as typeof AbortSignal & { timeout?: unknown, any?: unknown }
+  const timeout = signal.timeout
+  const any = signal.any
+  Object.defineProperty(signal, 'timeout', { configurable: true, value: undefined })
+  Object.defineProperty(signal, 'any', { configurable: true, value: undefined })
+  try {
+    const base = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      return await new Promise<Response>((_resolve, reject) => {
+        const fail = () => reject(new DOMException('The operation was aborted', 'AbortError'))
+        if (init?.signal?.aborted) { fail(); return }
+        init?.signal?.addEventListener('abort', fail)
+      })
+    }) as typeof fetch
+    await expect(boundedFetch(base, 'https://abc.supabase.co/rest/v1/company_billing', undefined, 20)).rejects.toThrow(/Failed to fetch/)
+    expect(authHostUnreachable()).toBe(true)
+  } finally {
+    Object.defineProperty(signal, 'timeout', { configurable: true, value: timeout })
+    Object.defineProperty(signal, 'any', { configurable: true, value: any })
+  }
 })

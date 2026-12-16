@@ -1,8 +1,10 @@
-import { boundedFetch, shouldHoldAuthCookie } from '~/utils/boundedFetch'
+import { boundedFetch } from '~/utils/boundedFetch'
 
 // Runs before the Supabase plugin (order -20). That plugin awaits getSession
-// and getClaims before the app mounts, so a blocked host used to leave a
-// blank page until the browser gave up.
+// before the app mounts. These calls are only given a deadline; a failure
+// stays a network error so a blocked host does not look like a rejected token.
+// The boot screen (spa-loading-template.html) is what the person sees if that
+// wait runs long. It does not change the fetch result.
 const MARK = '__sfBoundedFetch'
 
 export default defineNuxtPlugin({
@@ -14,19 +16,6 @@ export default defineNuxtPlugin({
     if (w[MARK]) return
     const original = window.fetch.bind(window)
     window.fetch = (input, init) => boundedFetch(original, input, init)
-    const cookie = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie')
-    if (cookie?.get && cookie.set) {
-      Object.defineProperty(Document.prototype, 'cookie', {
-        configurable: true,
-        get() { return cookie.get!.call(this) },
-        set(value: string) {
-          // A blocked refresh is reported as a bad token, and the client then
-          // expires the saved cookie. Keep it so Try again can reconnect.
-          if (shouldHoldAuthCookie() && /sb-[^=]*auth-token/i.test(value) && /max-age=0|expires=Thu, 01 Jan 1970/i.test(value)) return
-          cookie.set!.call(this, value)
-        },
-      })
-    }
     w[MARK] = true
   },
 })
