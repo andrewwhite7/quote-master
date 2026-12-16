@@ -154,7 +154,7 @@ async function confirmAgain() {
     <div class="page" :style="hasBar ? barPad : undefined">
       <!-- Status: where the job is, and the next step -->
       <div class="card status-card">
-        <div class="row">
+        <div class="row status-head">
           <StatusBadge :status="jobStatus(job)" size="lg" data-testid="job-status" />
           <span class="spacer" />
           <UButton v-if="!job.invoiceId && job.status !== 'paid'" variant="ghost" @click="changing = true">Change status</UButton>
@@ -289,10 +289,11 @@ async function confirmAgain() {
 </template>
 
 <style scoped>
-.status-card { padding: 16px; margin-top: 4px; }
+.status-card { padding: 16px; margin-top: 4px; min-width: 0; }
+.status-head { flex-wrap: wrap; min-width: 0; }
 .back-btn { padding-left: 4px; }
-.steps { display: flex; gap: 4px; list-style: none; padding: 0; margin: 14px 0; }
-.steps li { flex: 1; min-width: min-content; overflow-wrap: normal; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
+.steps { display: flex; gap: 4px; list-style: none; padding: 0; margin: 14px 0; min-width: 0; }
+.steps li { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
 .steps li.done { color: var(--green); border-color: var(--green); }
 .steps li.now { color: var(--color-primary); border-color: var(--color-primary); }
 .steps li.now.paid { color: var(--color-success); border-color: var(--color-success); }
@@ -309,9 +310,9 @@ async function confirmAgain() {
 .dep-paid { color: var(--green); }
 .when-day.none { color: var(--ink-2); font-size: var(--qm-text-lg); }
 .when-win { font-size: var(--qm-text-xl); font-weight: 700; color: var(--ink); }
-.addr { font-size: var(--qm-text-lg); margin-top: 8px; }
-.assignee { margin-top: 6px; color: var(--ink-2); }
-.actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 14px; }
+.addr { font-size: var(--qm-text-lg); margin-top: 8px; overflow-wrap: anywhere; min-width: 0; }
+.assignee { margin-top: 6px; color: var(--ink-2); overflow-wrap: anywhere; }
+.actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(72px, 100%), 1fr)); gap: 8px; margin-top: 14px; min-width: 0; }
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--bg); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
 .chev { width: 20px; height: 20px; color: var(--ink-3); flex: 0 0 auto; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }

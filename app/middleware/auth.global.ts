@@ -14,6 +14,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
     const target = onboardingGuard(!!data.session, session.member)
     return target ? navigateTo(target) : undefined
   }
+  // A blocked Supabase host has its own retry screen. Sending them to sign-in
+  // would look like a blank or broken login, and the form cannot succeed.
+  if (!session.member && session.reachError) return
   if (!session.member && !isPublic) return navigateTo({ path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} })
   if (session.member && (to.path === '/login' || to.path === '/signup')) return navigateTo('/')
 })

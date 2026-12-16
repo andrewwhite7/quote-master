@@ -71,6 +71,7 @@ body {
 /* ---------- App shell (tech side) ---------- */
 .topbar {
   position: sticky; top: var(--update-h, 0px); z-index: 20;
+  min-width: 0; max-width: 100%; box-sizing: border-box;
   padding: calc(var(--topbar-safe) + var(--space-1) + 2px) var(--space-3) 6px;
   min-height: calc(var(--topbar-safe) + 56px);
   background: var(--color-topbar);
@@ -114,7 +115,7 @@ body {
 .large-title { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.025em; margin: 8px 4px 14px; }
 /* Room under the content for the tab bar: its measured height (useBarHeight),
    or an estimate until it's measured. Nothing ends up hidden behind it. */
-.page { max-width: 1000px; margin: 0 auto; padding: var(--space-3) var(--space-4) calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px)); }
+.page { max-width: 1000px; min-width: 0; margin: 0 auto; padding: var(--space-3) var(--space-4) calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px)); }
 
 /* Buttons: 44px minimum touch target (Apple HIG) */
 .btn {
@@ -154,7 +155,7 @@ body {
 }
 .list-row:last-child { border-bottom: 0; }
 .list-row:active { background: var(--bg); }
-.list-row .grow { flex: 1; min-width: 0; }
+.list-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list-row .sub { font-size: var(--text-md); color: var(--ink-3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chev { color: var(--ink-3); font-size: var(--qm-text-xl); line-height: 1; }
 

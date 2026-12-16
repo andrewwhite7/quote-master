@@ -6,6 +6,9 @@ import { appVersion } from './scripts/app-version.mjs'
 
 export default defineNuxtConfig({
   ssr: false,
+  // Shown until the app mounts. A blocked Supabase host used to leave this
+  // blank while the auth client retried.
+  spaLoadingTemplate: 'spa-loading-template.html',
   devtools: { enabled: false },
 
   app: {
