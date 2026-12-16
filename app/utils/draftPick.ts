@@ -68,9 +68,6 @@ export interface DraftPickLine {
   cost?: number
 }
 
-/** Remembers the last accepted key so a second change from the same pick is ignored. */
-export interface PickGate { key: string, at: number }
-
 export function lineFromPick(catalog: CatalogItem[], key: string, id: string): DraftPickLine | undefined {
   const line = lineForChoice(catalog, key)
   if (!line?.catalogId) return undefined
@@ -86,17 +83,10 @@ export function lineFromPick(catalog: CatalogItem[], key: string, id: string): D
   }
 }
 
-/**
- * One accepted pick appends one line. A repeat of the same key within 400ms
- * (the menu resetting, or the change event firing twice) does not append again.
- */
-export function appendPick(lines: DraftPickLine[], catalog: CatalogItem[], key: string, gate: PickGate, now: number, id: string): boolean {
-  if (!key) return false
-  if (gate.key === key && now - gate.at < 400) return false
+/** Appends exactly one line for one pick. A second call with the same key appends another line. */
+export function appendPick(lines: DraftPickLine[], catalog: CatalogItem[], key: string, id: string): boolean {
   const line = lineFromPick(catalog, key, id)
   if (!line) return false
-  gate.key = key
-  gate.at = now
   lines.push(line)
   return true
 }

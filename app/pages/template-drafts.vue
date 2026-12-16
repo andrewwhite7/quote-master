@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { appendPick, catalogChoices, filterChoices, type PickGate } from '~/utils/draftPick'
+import { appendPick, catalogChoices, filterChoices } from '~/utils/draftPick'
 import { money } from '~/utils/helpers'
 
 interface DraftLine {
@@ -103,14 +103,21 @@ const addOnChoices = computed(() => {
   ]
 })
 
-const pickGate: PickGate = { key: '', at: 0 }
-
-function pickedKey(event: Event) {
-  const select = event.target as HTMLSelectElement
+function pickedKey(select: HTMLSelectElement) {
   const chosen = select.selectedOptions[0]
-  // The attribute is the choice key. Resetting the menu can fire change again;
-  // appendPick ignores that repeat.
-  return chosen?.getAttribute('value') ?? ''
+  if (!chosen || chosen.index === 0) return ''
+  return chosen.getAttribute('value') || chosen.value
+}
+
+/** Back to "Choose an item" without the change listener adding that pick again. */
+function resetSelect(select: HTMLSelectElement) {
+  const swallow = (event: Event) => {
+    event.stopImmediatePropagation()
+    select.removeEventListener('change', swallow, true)
+  }
+  select.addEventListener('change', swallow, true)
+  select.selectedIndex = 0
+  select.removeEventListener('change', swallow, true)
 }
 
 function evidencePrice(draft: DraftRow, id: string) {
@@ -152,14 +159,19 @@ function removeLine(draft: DraftRow, option: DraftOption, index: number) {
 }
 
 function addLine(option: DraftOption, event: Event) {
-  appendPick(option.items, state.catalog, pickedKey(event), pickGate, Date.now(), crypto.randomUUID())
+  const select = event.target as HTMLSelectElement
+  const key = pickedKey(select)
+  if (!appendPick(option.items, state.catalog, key, crypto.randomUUID())) return
+  resetSelect(select)
 }
 
 function addOn(draft: DraftRow, event: Event) {
-  const id = pickedKey(event)
+  const select = event.target as HTMLSelectElement
+  const id = pickedKey(select)
   if (!id || draft.template.addOnIds.includes(id)) return
   if (!state.catalog.some(entry => entry.id === id)) return
   draft.template.addOnIds.push(id)
+  resetSelect(select)
 }
 
 async function draftFromBook() {
