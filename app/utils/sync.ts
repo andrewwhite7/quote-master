@@ -155,6 +155,11 @@ export interface SyncStatus {
    */
   retrying?: boolean
   /**
+   * Company switch: techs may claim unassigned jobs. Missing means off.
+   * Read from organizations.tech_claim_enabled. Never written into settings.
+   */
+  techClaimEnabled?: boolean
+  /**
    * Pending changes the server refused (42501) that are held back and will
    * not upload on their own. Part of `pending`. The chip and Settings say
    * these need attention instead of "uploading" (#196).
@@ -381,7 +386,7 @@ export function isQuotaError(e: unknown): boolean {
 }
 
 export class Sync {
-  status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false })
+  status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false, techClaimEnabled: false })
   private meta: Meta
   private running: Promise<void> | null = null
   private again = false
@@ -1083,9 +1088,10 @@ export class Sync {
     // set while the request is in flight must survive the merge below.
     const before = this.canManage ? JSON.parse(JSON.stringify(this.companySettings())) as Partial<Settings> : null
     const { data: org, error: orgErr } = await this.db.from('organizations')
-      .select('settings, next_quote_number, next_invoice_number').eq('id', this.orgId).abortSignal(this.limit()).single()
+      .select('settings, next_quote_number, next_invoice_number, tech_claim_enabled').eq('id', this.orgId).abortSignal(this.limit()).single()
     if (orgErr) throw orgErr
     if (!this.gate()) return
+    this.status.techClaimEnabled = (org as { tech_claim_enabled?: boolean }).tech_claim_enabled === true
     this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
     this.s.settings.nextInvoiceNumber = Math.max(this.s.settings.nextInvoiceNumber || 0, org.next_invoice_number ?? 0)
     const remote = (org.settings ?? {}) as Partial<Settings>
