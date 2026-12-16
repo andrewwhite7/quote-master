@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openAiTemplateDrafts } from '../../server/utils/templateDraftAi'
+import type { QuoteHistory } from '../../server/utils/templateDraftQuotes'
 import {
   DraftError,
   buildBrief,
@@ -125,6 +126,36 @@ describe('draft prices', () => {
     expect(drafts[0]!.evidence.jobs).toEqual([{ id: 'job-fake', itemIds: ['s1', 's2', 's3', 'r1'] }])
     expect(pricesMatch(drafts, items)).toBe(true)
     expect(JSON.stringify(drafts)).not.toContain('not-a-real-item')
+  })
+
+  it('does not call a quotes draft an imported price book when the model leaves the note blank', () => {
+    const quoted = items.map(item => ({ ...item, hcpId: '' }))
+    const history: QuoteHistory = {
+      together: [],
+      layouts: [],
+      signals: [{
+        outcome: 'accepted',
+        groups: [['s1', 's2']],
+        options: [{ tier: 'Good', itemIds: ['s1', 's2'] }],
+        addOnIds: [],
+        pickedIds: ['s1', 's2'],
+        pickedTier: 'Good',
+      }],
+    }
+    const fromQuotes = materialize({
+      drafts: [{ name: 'Springs', options: [{ tier: 'Good', itemIds: ['s1', 's2'] }] }],
+    }, quoted, [], history)
+    expect(fromQuotes[0]!.evidence.note).toBe("Grouped from this company's quotes.")
+
+    const fromBoth = materialize({
+      drafts: [{ name: 'Springs', options: [{ tier: 'Good', itemIds: ['s1', 's2'] }] }],
+    }, items, [], history)
+    expect(fromBoth[0]!.evidence.note).toBe("Grouped from this company's quotes and price book.")
+
+    const fromBook = materialize({
+      drafts: [{ name: 'Springs', options: [{ tier: 'Good', itemIds: ['s1'] }] }],
+    }, items, [])
+    expect(fromBook[0]!.evidence.note).toBe('Grouped from the imported price book.')
   })
 
   it('groups a category and attaches a job add-on when the model returns nothing', () => {
