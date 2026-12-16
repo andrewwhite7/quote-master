@@ -9,6 +9,7 @@ const hidden = computed(() => isNativeApp()
   || route.path.endsWith('/present')
   || route.path === '/view'
   || route.path.startsWith('/pay/')
+  || route.path.startsWith('/c/')
   || route.path === '/sms-privacy'
   || route.path === '/privacy')
 

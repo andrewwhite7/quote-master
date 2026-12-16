@@ -98,6 +98,8 @@ describe('company access gate', () => {
     expect(isUngatedPath('/confirm')).toBe(true)
     expect(isUngatedPath('/pay/abc')).toBe(true)
     expect(isUngatedPath('/s/abc')).toBe(true)
+    expect(isUngatedPath('/c/abc')).toBe(true)
+    expect(isUngatedPath('/customers')).toBe(false)
     expect(isUngatedPath('/view')).toBe(true)
     expect(isUngatedPath('/sms-privacy')).toBe(true)
     expect(isUngatedPath('/settings')).toBe(false)

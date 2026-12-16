@@ -78,7 +78,7 @@ export function billingAccessDecision(
 }
 
 /** Customer pages and sign-in stay reachable. `/settings` is not included. */
-const UNGATED = ['/view', '/s', '/pay', '/sms-privacy', '/login', '/confirm', '/signup', '/onboarding']
+const UNGATED = ['/view', '/s', '/pay', '/c', '/sms-privacy', '/login', '/confirm', '/signup', '/onboarding']
 
 export function isUngatedPath(path: string): boolean {
   return UNGATED.some((p) => path === p || path.startsWith(p + '/'))
