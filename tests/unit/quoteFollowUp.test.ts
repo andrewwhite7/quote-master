@@ -8,10 +8,13 @@ import {
   listFollowUps,
   needsFollowUp,
   quoteFollowUpEnabled,
+  quoteNeedsResend,
   recordFollowUpEmail,
   snoozeUntilIso,
+  stampQuoteContentEdit,
   withSentStamp,
 } from '../../app/utils/quoteFollowUp'
+import { merge3 } from '../../app/utils/merge3'
 
 const NOW = Date.parse('2026-12-16T15:00:00.000Z')
 const DAY = 24 * 60 * 60 * 1000
@@ -190,5 +193,31 @@ describe('marks', () => {
     recordFollowUpEmail(approved, NOW)
     expect(approved.status).toBe('approved')
     expect(approved.followedUpAt).toBeUndefined()
+  })
+
+  it('a follow-up mark does not ask for a resend, and a content edit does', () => {
+    const sent = new Date(NOW - 3 * DAY).toISOString()
+    const followed = quote({ lastSentAt: sent, updatedAt: sent })
+    const snoozed = quote({ lastSentAt: sent, updatedAt: sent })
+    const lost = quote({ lastSentAt: sent, updatedAt: sent })
+    expect(applyFollowUp(followed, 'followed', NOW)).toBe(true)
+    expect(applyFollowUp(snoozed, 'snooze', NOW, 3)).toBe(true)
+    expect(applyFollowUp(lost, 'lost', NOW)).toBe(true)
+    for (const q of [followed, snoozed, lost]) {
+      expect(q.updatedAt).toBe(sent)
+      expect(quoteNeedsResend(q)).toBe(false)
+    }
+    stampQuoteContentEdit(followed, NOW)
+    expect(quoteNeedsResend(followed)).toBe(true)
+    expect(followed.followedUpAt).toBe(new Date(NOW).toISOString())
+
+    const base = { id: 'q', status: 'sent', lastSentAt: sent, updatedAt: sent, note: '', followedUpAt: null as string | null }
+    const marked = { ...base, followedUpAt: new Date(NOW).toISOString() }
+    const edited = { ...base, note: 'New scope', updatedAt: new Date(NOW).toISOString() }
+    const merged = merge3(base, marked, edited) as typeof edited
+    expect(merged.followedUpAt).toBe(marked.followedUpAt)
+    expect(merged.note).toBe('New scope')
+    expect(quoteNeedsResend(merged)).toBe(true)
+    expect(quoteNeedsResend(marked)).toBe(false)
   })
 })

@@ -162,7 +162,32 @@ export function snoozeUntilIso(now: number, days: number): string | null {
   return new Date(now + days * 86_400_000).toISOString()
 }
 
-/** Stamp a manual mark. Returns false when the action is not one we support. */
+/**
+ * The customer link is behind a change they would see.
+ * `updatedAt` is that content clock: the quote page stamps it when the
+ * customer, options, title, note, or line breakdown change. Follow-up marks
+ * must not move it. Sync conflicts use the row revision, not this field,
+ * and a pull notices the mark because saving the row bumps `updated_at`.
+ */
+export function quoteNeedsResend(q: { status?: string, lastSentAt?: string | null, updatedAt?: string | null } | null | undefined): boolean {
+  if (!q || q.status !== 'sent') return false
+  const sent = timeMs(q.lastSentAt)
+  const edited = timeMs(q.updatedAt)
+  if (sent == null || edited == null) return false
+  return edited > sent
+}
+
+/** A customer-visible edit. Marks do not call this. */
+export function stampQuoteContentEdit(q: { updatedAt?: string }, now = Date.now()): void {
+  if (!Number.isFinite(now)) return
+  q.updatedAt = new Date(now).toISOString()
+}
+
+/**
+ * Stamp a manual mark. Returns false when the action is not one we support.
+ * Does not touch updatedAt: a mark is sales tracking, not a new version of
+ * the quote the customer should be sent.
+ */
 export function applyFollowUp(q: FollowUpMutable, action: 'followed' | 'snooze' | 'lost', now: number, snoozeDays?: number): boolean {
   if (!Number.isFinite(now)) return false
   const iso = new Date(now).toISOString()
@@ -170,19 +195,16 @@ export function applyFollowUp(q: FollowUpMutable, action: 'followed' | 'snooze' 
     q.followedUpAt = iso
     q.snoozeUntil = null
     q.lostAt = null
-    q.updatedAt = iso
     return true
   }
   if (action === 'lost') {
     q.lostAt = iso
-    q.updatedAt = iso
     return true
   }
   if (action === 'snooze') {
     const until = snoozeUntilIso(now, snoozeDays ?? 0)
     if (!until) return false
     q.snoozeUntil = until
-    q.updatedAt = iso
     return true
   }
   return false

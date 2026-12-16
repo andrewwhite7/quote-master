@@ -45,6 +45,7 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
       id,
       status: 'sent',
       lastSentAt: sent,
+      updatedAt: sent,
       customer: { ...(base.customer as object), name, phone, email },
       followedUpAt: null,
       snoozeUntil: null,
@@ -64,7 +65,7 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   const lostId = await insertAged(lostName, 0)
 
   const { error: ageError } = await admin.from('quotes').update({
-    data: { ...base, status: 'sent', lastSentAt: sent, followedUpAt: null, snoozeUntil: null, lostAt: null },
+    data: { ...base, status: 'sent', lastSentAt: sent, updatedAt: sent, followedUpAt: null, snoozeUntil: null, lostAt: null },
     view_count: 2,
     last_viewed_at: sent,
   }).eq('org_id', team.orgId).eq('id', openedId)
@@ -100,24 +101,37 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   await expect(page.getByText('Marked followed up', { exact: true })).toBeVisible()
   await expect(page.getByTestId('follow-up-opened')).not.toContainText(openedName)
   await expect.poll(async () => {
-    const row = await dbQuote(team.orgId, openedId)
-    return (row?.data as { followedUpAt?: string } | undefined)?.followedUpAt ?? ''
-  }).not.toBe('')
+    const data = (await dbQuote(team.orgId, openedId))?.data as { followedUpAt?: string, updatedAt?: string, lastSentAt?: string } | undefined
+    return !!data?.followedUpAt && data.updatedAt === data.lastSentAt
+  }).toBe(true)
 
   const quiet = page.getByTestId('follow-up-row').filter({ hasText: neverName })
   await quiet.getByRole('button', { name: 'Snooze' }).click()
   await page.getByRole('button', { name: 'Snooze 7 days' }).click()
   await expect(page.getByText('Snoozed for 7 days', { exact: true })).toBeVisible()
-  await expect.poll(async () => (await dbQuote(team.orgId, neverId))?.data?.snoozeUntil ?? '').not.toBe('')
+  await expect.poll(async () => {
+    const data = (await dbQuote(team.orgId, neverId))?.data as { snoozeUntil?: string, updatedAt?: string, lastSentAt?: string } | undefined
+    return !!data?.snoozeUntil && data.updatedAt === data.lastSentAt
+  }).toBe(true)
 
   const lost = page.getByTestId('follow-up-row').filter({ hasText: lostName })
   await lost.getByRole('button', { name: 'Mark lost' }).click()
   await page.getByTestId('follow-up-lost-confirm').click()
   await expect(page.getByText('Marked lost', { exact: true })).toBeVisible()
   await expect.poll(async () => {
-    const data = (await dbQuote(team.orgId, lostId))?.data as { lostAt?: string, status?: string } | undefined
-    return data?.status === 'sent' && typeof data.lostAt === 'string' && data.lostAt.length > 0
+    const data = (await dbQuote(team.orgId, lostId))?.data as { lostAt?: string, status?: string, updatedAt?: string, lastSentAt?: string } | undefined
+    return data?.status === 'sent' && typeof data.lostAt === 'string' && data.lostAt.length > 0 && data.updatedAt === data.lastSentAt
   }).toBe(true)
+
+  // A mark is not a new version of the quote. The owner must not be told to send again.
+  async function expectNoResend(id: string, marker: string) {
+    await page.goto(`/q/${id}`)
+    await expect(page.getByTestId(marker)).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('The customer link has an older version.')).toHaveCount(0)
+  }
+  await expectNoResend(openedId, 'followed-up-on')
+  await expectNoResend(neverId, 'quote-snoozed')
+  await expectNoResend(lostId, 'quote-marked-lost')
 
   await page.goto('/settings')
   const sw = page.getByTestId('quote-follow-up-switch')
