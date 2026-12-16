@@ -130,7 +130,7 @@ async function undoImport() {
             </div>
           </template>
           <template v-else>
-            <p>We match the Housecall Pro id (the uuid column), then the SKU. A match updates the name, description, and price only when they differ. Prices are copied exactly and are never rounded. A re-import does not create a duplicate.</p>
+            <p>We match the Housecall Pro id (the uuid column), then the SKU. A match updates the name, description, and price only when they differ. If a saved item has a SKU but no Housecall id, a later file fills that id in. Prices are copied exactly and are never rounded. Items you typed in, and the starter price book, are not matched, so the same name can show up twice. A re-import does not create a duplicate.</p>
           </template>
         </template>
       </div>

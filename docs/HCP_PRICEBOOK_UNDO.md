@@ -4,7 +4,7 @@ The owner can undo from the confirmation in Settings, or copy the batch ID and u
 
 Verify the owner's request and company independently. Ask the team to sync first and pause editing. Use the owner's authenticated database session with RLS enabled. The function takes the company from that session. It does not accept a company id. A different company's owner can call it and will change nothing.
 
-Rows this batch inserted are soft-deleted when nobody has edited them since. Rows this batch updated get their previous name, description, and price back, when nobody has edited them since. Edited rows stay for manual review. Undo the newest batch first when several batches touched the same item.
+Rows this batch inserted are soft-deleted when nobody has edited them since. Rows this batch updated get their previous name, description, price, and Housecall id back, when nobody has edited them since. Edited rows stay for manual review. Undo the newest batch first when several batches touched the same item.
 
 ```sql
 select public.undo_hcp_pricebook('00000000-0000-0000-0000-000000000000');

@@ -60,6 +60,7 @@ it('plans, updates exact cents, and keeps another company from seeing or undoing
         using (my_role(org_id) in ('owner', 'admin'))
         with check (my_role(org_id) in ('owner', 'admin'));
       ${migration('20261216130000_hcp_pricebook')}
+      ${migration('20261216140000_hcp_pricebook_sku')}
       insert into catalog_items (org_id, id, data, hcp_external_id, hcp_sku) values
         ('${a}', 'old', '{"id":"old","category":"Springs","name":"Fake Old","price":10}', 'uuid-old', 'OLD');
       grant select on members to authenticated;
@@ -157,6 +158,41 @@ it('plans, updates exact cents, and keeps another company from seeing or undoing
     const stolen = await db.query(
       `select id from catalog_items where org_id = '${a}' and hcp_batch_id = '${otherDone.batch}'`)
     expect(stolen.rows).toHaveLength(0)
+
+    await db.exec(`
+      insert into catalog_items (org_id, id, data, hcp_sku) values
+        ('${a}', 'sku-only', '{"id":"sku-only","category":"Hardware","name":"Fake Sku Only","price":10}', 'ONLY');
+    `)
+    await db.exec(`set role authenticated; set test.uid = '${a}'`)
+    const skuRow = [{ name: 'Fake Sku Only', priceCents: 1000, hcpId: 'uuid-backfill', sku: 'ONLY' }]
+    const fillPreview = await run(skuRow)
+    expect(fillPreview).toMatchObject({ added: 0, updated: 1, unchanged: 0, wrote: 1 })
+    const fill = await run(skuRow, fillPreview.token)
+    expect(fill.batch).toBeTruthy()
+    await db.exec('reset role')
+    const backed = await db.query<{ ext: string, n: string }>(
+      `select hcp_external_id as ext, count(*)::text as n from catalog_items
+       where org_id = '${a}' and data->>'name' = 'Fake Sku Only' and not deleted
+       group by hcp_external_id`)
+    expect(backed.rows).toEqual([{ ext: 'uuid-backfill', n: '1' }])
+
+    await db.exec(`set role authenticated; set test.uid = '${a}'`)
+    const clashRow = [{ name: 'Fake Other', priceCents: 2000, hcpId: 'uuid-other', sku: 'OLD' }]
+    const clashPreview = await run(clashRow)
+    expect(clashPreview).toMatchObject({ added: 1, updated: 0, wrote: 1 })
+    await run(clashRow, clashPreview.token)
+    await db.exec('reset role')
+    const oldId = await db.query<{ ext: string }>(`select hcp_external_id as ext from catalog_items where id = 'old'`)
+    expect(oldId.rows[0]!.ext).toBe('uuid-old')
+
+    await db.exec(`set role authenticated; set test.uid = '${a}'`)
+    const undoneFill = await db.query<{ undo: { removed: number, restored: number } }>(
+      'select undo_hcp_pricebook($1) undo', [fill.batch])
+    expect(undoneFill.rows[0]!.undo).toEqual({ removed: 0, restored: 1 })
+    await db.exec('reset role')
+    const cleared = await db.query<{ ext: string | null, deleted: boolean }>(
+      `select hcp_external_id as ext, deleted from catalog_items where id = 'sku-only'`)
+    expect(cleared.rows[0]).toEqual({ ext: null, deleted: false })
   } finally {
     await db.close()
   }
