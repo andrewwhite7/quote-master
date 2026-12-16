@@ -258,3 +258,17 @@ test('keyboard users can approve with a typed-name signature', async ({ page }) 
   await expect(moment).toBeVisible()
   await expect(moment).toContainText('Approved by Casey Buyer')
 })
+
+test('Present lists each roller name once and totals both variants (#419)', async ({ page }) => {
+  const names = ['Nylon rollers', 'Upgraded capped nylon rollers', 'Precision-bearing rollers']
+  const items = [299, 399, 499, 399, 499, 599].map((price, i) => ({
+    id: String(i), name: names[i % names.length], qty: 1, price,
+  }))
+  await page.addInitScript(({ quote, items }) => {
+    const options = [{ id: 'rollers', name: 'Rollers', features: [], items }]
+    localStorage.setItem('qm.ui-org.ui-user.quotes', JSON.stringify([{ ...quote, options }]))
+  }, { quote, items })
+  await page.goto(`/q/${quoteId}/present`)
+  await expect(page.getByTestId('option-price')).toHaveText('$2,694')
+  for (const name of names) await expect(page.getByText(name, { exact: true })).toHaveCount(1)
+})
