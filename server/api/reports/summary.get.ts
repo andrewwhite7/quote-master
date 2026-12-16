@@ -1,3 +1,4 @@
+import { summitId } from '../../utils/summit'
 import {
   factsFromStoredQuotes,
   isReportMonth,
@@ -90,8 +91,13 @@ export default defineEventHandler(async (event) => {
 
   const db = adminClient() as unknown as ReportDb
   const facts = await loadFacts(db, office.orgId)
-  const { data: org, error: orgError } = await db.from('organizations').select('settings').eq('id', office.orgId).maybeSingle()
+  const { data: org, error: orgError } = await db.from('organizations').select('settings, qa_sandbox').eq('id', office.orgId).maybeSingle()
   if (orgError) throw createError({ statusCode: 500, statusMessage: 'Could not load reports' })
-  const validDays = validDaysOf((org as { settings?: unknown } | null)?.settings)
+  const company = org as { qa_sandbox?: boolean, settings?: { summitHistory?: unknown } } | null
+  // Only the dedicated QA fixture has prior-month history outside live work.
+  if (office.orgId === summitId && company?.qa_sandbox === true) {
+    facts.push(...toReportFacts(company.settings?.summitHistory))
+  }
+  const validDays = validDaysOf(company?.settings)
   return summarizeReports({ facts, month, timeZone, validDays, now })
 })
