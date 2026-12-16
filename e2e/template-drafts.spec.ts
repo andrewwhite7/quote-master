@@ -67,6 +67,16 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   await expect(spring.locator('.lines li', { hasText: '$150.50' }).first()).toBeVisible()
   await expect(spring.locator('.lines li', { hasText: '$200' }).first()).toBeVisible()
   await expect(evidence.getByRole('listitem').filter({ hasText: '$12.10' })).toBeVisible()
+  await expect(page.getByText('Invented package')).toHaveCount(0)
+  const discard = page.locator('article').filter({ hasText: 'A second draft to discard' })
+  await expect(discard).toBeVisible()
+
+  await page.goto('/pricebook?tab=templates')
+  await expect(page.getByText('Fake spring package')).toHaveCount(0)
+  await expect(page.getByText('Fake discard me')).toHaveCount(0)
+
+  await page.goto('/template-drafts')
+  await expect(spring).toBeVisible()
   await spring.getByLabel('Filter price book').fill('cycle')
   const picker = spring.getByLabel('Add an item from the price book').first()
   const optionLines = spring.locator('section.option').first().locator('.lines li')
@@ -86,16 +96,6 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   await expect(added).toHaveCount(1)
   expect(await optionLines.count()).toBe(before + 1)
   await spring.getByLabel('Filter price book').fill('')
-  await expect(page.getByText('Invented package')).toHaveCount(0)
-  const discard = page.locator('article').filter({ hasText: 'A second draft to discard' })
-  await expect(discard).toBeVisible()
-
-  await page.goto('/pricebook?tab=templates')
-  await expect(page.getByText('Fake spring package')).toHaveCount(0)
-  await expect(page.getByText('Fake discard me')).toHaveCount(0)
-
-  await page.goto('/template-drafts')
-  await expect(spring).toBeVisible()
   await spring.getByLabel('Template name').fill('Fake saved springs')
   const save = spring.getByRole('button', { name: 'Save as template' })
   await save.evaluate(el => el.scrollIntoView({ block: 'center' }))
