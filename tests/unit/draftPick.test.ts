@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogChoices, filterChoices, lineForChoice } from '../../app/utils/draftPick'
+import { appendPick, catalogChoices, filterChoices, lineForChoice, type PickGate } from '../../app/utils/draftPick'
 import type { CatalogItem } from '../../app/utils/types'
 
 const catalog: CatalogItem[] = [
@@ -36,5 +36,18 @@ describe('draft price book picker', () => {
     expect(lineForChoice(catalog, '1')).toBeUndefined()
     expect(lineForChoice(catalog, 'after-hours')!.name).toBe('After-Hours Service')
     expect(lineForChoice(catalog, 'after-hours')!.price).toBe(125)
+  })
+
+  it('adds one line per pick, and ignores the change event firing again', () => {
+    const lines = []
+    const gate: PickGate = { key: '', at: 0 }
+    const key = catalogChoices(catalog).find(choice => choice.label === 'Standard Springs - Single')!.key
+    expect(appendPick(lines, catalog, key, gate, 1_000, 'line-1')).toBe(true)
+    expect(appendPick(lines, catalog, key, gate, 1_000, 'line-2')).toBe(false)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ name: 'Standard Springs - Single', price: 699, catalogId: 'spr-1', variantId: 'single' })
+    expect(lines[0]!.price).toBe(699)
+    expect(appendPick(lines, catalog, key, gate, 1_500, 'line-3')).toBe(true)
+    expect(lines).toHaveLength(2)
   })
 })

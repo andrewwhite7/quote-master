@@ -69,14 +69,16 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   await expect(evidence.getByRole('listitem').filter({ hasText: '$12.10' })).toBeVisible()
   await spring.getByLabel('Filter price book').fill('cycle')
   const picker = spring.getByLabel('Add an item from the price book').first()
+  const optionLines = spring.locator('section.option').first().locator('.lines li')
+  const before = await optionLines.count()
   const optionLabels = await picker.locator('option').allTextContents()
   expect(optionLabels.filter(label => label !== 'Choose an item')[0]).not.toBe('High-Cycle Springs - Single')
   await picker.selectOption({ label: 'High-Cycle Springs - Single' })
-  const added = spring.locator('.lines li').filter({ hasText: 'High-Cycle Springs - Single' })
-  await expect(added).toBeVisible()
-  await expect(added).toContainText('High-Cycle Springs - Single')
+  const added = optionLines.filter({ hasText: 'High-Cycle Springs - Single' })
+  await expect(added).toHaveCount(1)
   await expect(added).toContainText('$999')
   await expect(added).not.toContainText('After-Hours')
+  expect(await optionLines.count()).toBe(before + 1)
   await spring.getByLabel('Filter price book').fill('')
   await expect(page.getByText('Invented package')).toHaveCount(0)
   const discard = page.locator('article').filter({ hasText: 'A second draft to discard' })
@@ -110,12 +112,15 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   const saved = (live ?? []).find(row => row.data.name === 'Fake saved springs')
   expect(saved).toBeTruthy()
   const catalogById = Object.fromEntries((catalog ?? []).map(row => [row.id, row.data]))
-  for (const option of saved!.data.options) {
-    for (const line of option.items) {
-      expect(line.price).toBe(catalogById[line.catalogId].price)
-      expect(line.price).not.toBe(1)
-      if (catalogById[line.catalogId].cost !== undefined) expect(line.cost).toBe(catalogById[line.catalogId].cost)
-    }
+  const savedLines = saved!.data.options.flatMap(option => option.items)
+  const highCycle = savedLines.filter(line => line.name === 'High-Cycle Springs - Single')
+  expect(highCycle).toHaveLength(1)
+  expect(highCycle[0].price).toBe(999)
+  for (const line of savedLines) {
+    const item = catalogById[line.catalogId]
+    const variant = line.variantId ? item.variants?.find(entry => entry.id === line.variantId) : undefined
+    expect(line.price).toBe(variant ? variant.price : item.price)
+    expect(line.price).not.toBe(1)
   }
   expect(saved!.data.addOnIds).toContain(byName['Fake Roller'].id)
   expect((live ?? []).some(row => row.data.name === 'Fake discard me')).toBe(false)

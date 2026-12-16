@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { catalogChoices, filterChoices, lineForChoice } from '~/utils/draftPick'
+import { appendPick, catalogChoices, filterChoices, type PickGate } from '~/utils/draftPick'
 import { money } from '~/utils/helpers'
 
 interface DraftLine {
@@ -103,12 +103,14 @@ const addOnChoices = computed(() => {
   ]
 })
 
+const pickGate: PickGate = { key: '', at: 0 }
+
 function pickedKey(event: Event) {
   const select = event.target as HTMLSelectElement
   const chosen = select.selectedOptions[0]
-  const key = chosen?.getAttribute('value') ?? select.value
-  select.value = ''
-  return key
+  // The attribute is the choice key. Resetting the menu can fire change again;
+  // appendPick ignores that repeat.
+  return chosen?.getAttribute('value') ?? ''
 }
 
 function evidencePrice(draft: DraftRow, id: string) {
@@ -150,18 +152,7 @@ function removeLine(draft: DraftRow, option: DraftOption, index: number) {
 }
 
 function addLine(option: DraftOption, event: Event) {
-  const line = lineForChoice(state.catalog, pickedKey(event))
-  if (!line) return
-  option.items.push({
-    id: line.id,
-    catalogId: line.catalogId!,
-    ...(line.variantId ? { variantId: line.variantId } : {}),
-    name: line.name,
-    ...(line.description ? { description: line.description } : {}),
-    qty: 1,
-    price: line.price,
-    ...(line.cost !== undefined ? { cost: line.cost } : {}),
-  })
+  appendPick(option.items, state.catalog, pickedKey(event), pickGate, Date.now(), crypto.randomUUID())
 }
 
 function addOn(draft: DraftRow, event: Event) {
