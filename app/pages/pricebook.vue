@@ -3,7 +3,7 @@ import type { CatalogItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, catalogPrice, variantHint, uid, listedOptions } from '~/utils/helpers'
 
 const { state } = useStore()
-const { can } = useSession()
+const { can, session } = useSession()
 if (!can.manage) await navigateTo('/')
 const route = useRoute()
 const router = useRouter()
@@ -80,7 +80,12 @@ function newTemplate() {
 
         <EmptyState v-if="!state.catalog.length" icon="i-lucide-book-open" title="Your pricebook is empty">
           Add the parts, labor and packages you sell. Give an item options (sizes, grades) when the price depends on them.
-          <template #action><UButton v-if="can.manage" size="xl" class="min-h-11" @click="creating = true">Add first item</UButton></template>
+          <template #action>
+            <div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px">
+              <UButton v-if="session.member?.role === 'owner'" to="/settings#housecall-import" size="xl" class="min-h-11">Import from Housecall Pro</UButton>
+              <UButton v-if="can.manage" size="xl" class="min-h-11" @click="creating = true">Add first item</UButton>
+            </div>
+          </template>
         </EmptyState>
 
         <template v-for="([name, items], gi) in groups" :key="name">
