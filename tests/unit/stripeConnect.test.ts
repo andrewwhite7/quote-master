@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type Stripe from 'stripe'
-import { acct, accountColumns, clientForRoute, connectState, decideRoute, type OrgStripeRow } from '../../server/utils/stripeConnect'
-import { keyLivemode } from '../../server/utils/stripe'
+import { acct, accountColumns, clientForRoute, connectOnboardingFailure, connectRedirectBase, connectState, decideRoute, standardConnectAccount, type OrgStripeRow } from '../../server/utils/stripeConnect'
+import { keyLivemode, stripeApiBase } from '../../server/utils/stripe'
 import { handleCheckoutCompleted, handleConnectEvent, type Deps } from '../../server/utils/stripeWebhook'
 
 const ORG = '11111111-1111-4111-8111-111111111111'
@@ -95,6 +95,17 @@ describe('account state', () => {
   it('onboarding_complete means details submitted and charges enabled', () => {
     expect(accountColumns({ charges_enabled: true, payouts_enabled: false, details_submitted: true, livemode: false }).stripe_onboarding_complete).toBe(true)
     expect(accountColumns({ charges_enabled: true, payouts_enabled: false, details_submitted: false }).stripe_onboarding_complete).toBe(false)
+  })
+  it('reads Accounts v2 card payments, payouts, and requirements the same way', () => {
+    const v2 = (card: string, payouts: string, waitingOnUser: boolean) => accountColumns({
+      object: 'v2.core.account',
+      livemode: false,
+      configuration: { merchant: { capabilities: { card_payments: { status: card }, stripe_balance: { payouts: { status: payouts } } } } },
+      requirements: { entries: waitingOnUser ? [{ awaiting_action_from: 'user' }] : [] },
+    })
+    expect(v2('active', 'active', false)).toMatchObject({ stripe_charges_enabled: true, stripe_payouts_enabled: true, stripe_details_submitted: true, stripe_onboarding_complete: true, stripe_livemode: false })
+    expect(v2('pending', 'pending', true)).toMatchObject({ stripe_charges_enabled: false, stripe_details_submitted: false, stripe_onboarding_complete: false })
+    expect(v2('pending', 'pending', false)).toMatchObject({ stripe_charges_enabled: false, stripe_details_submitted: true, stripe_onboarding_complete: false })
   })
 })
 
@@ -233,6 +244,52 @@ describe('keyLivemode', () => {
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_unit_test')
     expect(keyLivemode()).toBe(false)
     vi.unstubAllEnvs()
+  })
+})
+
+describe('Connect onboarding helpers', () => {
+  it('creates a Standard account without the deprecated type parameter', () => {
+    const params = standardConnectAccount(ORG)
+    expect(params).toEqual({
+      dashboard: 'full',
+      identity: { country: 'us' },
+      metadata: { orgId: ORG },
+      defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' } },
+      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+      include: ['configuration.merchant', 'requirements'],
+    })
+  })
+
+  it('turns a Connect-not-enabled Stripe error into a safe 503 and hides other Stripe text', () => {
+    const platform = connectOnboardingFailure(Object.assign(new Error('You can only create new accounts if you\'ve signed up for Connect, see https://dashboard.stripe.com/account/applications/settings'), { type: 'StripeInvalidRequestError' }))
+    expect(platform).toMatchObject({ statusCode: 503, statusMessage: 'Online card payments aren’t set up yet.' })
+    expect(platform.statusMessage).not.toContain('dashboard.stripe.com')
+    expect(platform.log).toContain('signed up for Connect')
+    const v1 = connectOnboardingFailure(Object.assign(new Error('Stripe no longer recommends Accounts v1 for new Connect integrations.'), { type: 'StripeInvalidRequestError' }))
+    expect(v1).toMatchObject({ statusCode: 503, statusMessage: 'Online card payments aren’t set up yet.' })
+    const other = connectOnboardingFailure(Object.assign(new Error('No such account: acct_123'), { type: 'StripeInvalidRequestError', code: 'resource_missing' }))
+    expect(other).toMatchObject({ statusCode: 502, statusMessage: 'Could not open Stripe. Try again in a moment.' })
+    expect(other.statusMessage).not.toContain('acct_')
+    expect(other.log).toContain('resource_missing')
+  })
+
+  it('builds an https return origin and allows http only on localhost', () => {
+    expect(connectRedirectBase('https://dev.example.test', '')).toBe('https://dev.example.test')
+    expect(connectRedirectBase('http://dev.example.test', 'https,http')).toBe('https://dev.example.test')
+    expect(connectRedirectBase('http://dev.example.test', 'HTTPS')).toBe('https://dev.example.test')
+    expect(connectRedirectBase('http://qa.squatchflow.com', '')).toBe('https://qa.squatchflow.com')
+    expect(connectRedirectBase('http://localhost:3456', '')).toBe('http://localhost:3456')
+    expect(connectRedirectBase('http://127.0.0.1:3000', '')).toBe('http://127.0.0.1:3000')
+    expect(connectRedirectBase('not a url', 'https')).toBe('')
+  })
+
+  it('uses STRIPE_API_BASE only for a local e2e stand-in', () => {
+    expect(stripeApiBase({ STRIPE_API_BASE: 'http://localhost:3457', STRIPE_SECRET_KEY: 'sk_test_x' })?.origin).toBe('http://localhost:3457')
+    expect(stripeApiBase({ STRIPE_API_BASE: 'http://localhost:3457', STRIPE_SECRET_KEY: 'sk_test_x', VERCEL: '1' })).toBeNull()
+    expect(stripeApiBase({ STRIPE_API_BASE: 'http://localhost:3457', STRIPE_SECRET_KEY: 'sk_live_x' })).toBeNull()
+    expect(stripeApiBase({ STRIPE_API_BASE: 'https://evil.example', STRIPE_SECRET_KEY: 'sk_test_x' })).toBeNull()
+    expect(stripeApiBase({ STRIPE_API_BASE: 'not a url', STRIPE_SECRET_KEY: 'sk_test_x' })).toBeNull()
+    expect(stripeApiBase({ STRIPE_SECRET_KEY: 'sk_test_x' })).toBeNull()
   })
 })
 

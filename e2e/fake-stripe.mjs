@@ -67,6 +67,23 @@ async function complete(s) {
 function accountObject(a) {
   return { id: a.id, object: 'account', type: a.type, charges_enabled: a.charges_enabled, payouts_enabled: a.payouts_enabled, details_submitted: a.details_submitted, livemode: false, metadata: a.metadata }
 }
+function v2Account(a) {
+  return {
+    id: a.id, object: 'v2.core.account', livemode: false,
+    configuration: { merchant: { capabilities: {
+      card_payments: { status: a.charges_enabled ? 'active' : 'pending' },
+      stripe_balance: { payouts: { status: a.payouts_enabled ? 'active' : 'pending' } },
+    } } },
+    requirements: { entries: a.details_submitted ? [] : [{ awaiting_action_from: 'user' }] },
+  }
+}
+function rememberAccount(idem, metadata) {
+  const existing = idem && [...accounts.values()].find((a) => a.idem === idem)
+  if (existing) return existing
+  const a = { id: id('acct'), idem, type: 'standard', metadata, charges_enabled: false, payouts_enabled: false, details_submitted: false }
+  accounts.set(a.id, a)
+  return a
+}
 
 const page = (s, msg = '', auth = false) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pay · Stripe (test stand-in)</title>
 <style>body{font-family:-apple-system,sans-serif;max-width:420px;margin:40px auto;padding:0 16px}input{width:100%;font-size:18px;padding:12px;margin:6px 0 12px;box-sizing:border-box}button{width:100%;font-size:18px;padding:14px;background:#635bff;color:#fff;border:0;border-radius:8px}.err{color:#df1b41}</style></head><body>
@@ -87,16 +104,29 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`)
   const p = url.pathname
   try {
-    if (p.startsWith('/v1/')) calls.push({ method: req.method, path: p, account: req.headers['stripe-account'] || null })
+    if (p.startsWith('/v1/') || p.startsWith('/v2/')) calls.push({ method: req.method, path: p, account: req.headers['stripe-account'] || null })
+    // ---- Accounts v2 (Connect onboarding). Same stored accounts as v1.
+    if (req.method === 'POST' && p === '/v2/core/accounts') {
+      if (!/^Bearer sk_test_/.test(req.headers.authorization || '')) return json(res, 401, { error: { type: 'authentication_error', message: 'Invalid API Key' } })
+      const body = JSON.parse(await read(req) || '{}')
+      const a = rememberAccount(req.headers['idempotency-key'], { orgId: body.metadata?.orgId })
+      return json(res, 200, v2Account(a))
+    }
+    m = p.match(/^\/v2\/core\/accounts\/([^/]+)$/)
+    if (m && req.method === 'GET') { const a = accounts.get(m[1]); return a ? json(res, 200, v2Account(a)) : json(res, 404, { error: { type: 'invalid_request_error', message: 'No such account' } }) }
+    if (req.method === 'POST' && p === '/v2/core/account_links') {
+      const body = JSON.parse(await read(req) || '{}')
+      const account = body.account
+      const returnUrl = body.use_case?.account_onboarding?.return_url || ''
+      if (!accounts.has(account)) return json(res, 404, { error: { type: 'invalid_request_error', message: 'No such account' } })
+      return json(res, 200, { object: 'v2.core.account_link', url: `http://localhost:${PORT}/onboarding/${account}?return=${encodeURIComponent(returnUrl)}` })
+    }
     // ---- Stripe API (what the SDK calls)
     if (req.method === 'POST' && p === '/v1/accounts') {
       if (!/^Bearer sk_test_/.test(req.headers.authorization || '')) return json(res, 401, { error: { type: 'authentication_error', message: 'Invalid API Key' } })
       const f = parseForm(await read(req))
-      const idem = req.headers['idempotency-key']
-      const existing = idem && [...accounts.values()].find((a) => a.idem === idem)
-      if (existing) return json(res, 200, accountObject(existing))
-      const a = { id: id('acct'), idem, type: f.type, metadata: { orgId: f['metadata[orgId]'] }, charges_enabled: false, payouts_enabled: false, details_submitted: false }
-      accounts.set(a.id, a)
+      const a = rememberAccount(req.headers['idempotency-key'], { orgId: f['metadata[orgId]'] })
+      a.type = f.type
       return json(res, 200, accountObject(a))
     }
     m = p.match(/^\/v1\/accounts\/([^/]+)$/)
