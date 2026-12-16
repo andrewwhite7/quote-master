@@ -115,6 +115,11 @@ async function pay() {
 }
 const fmt = (iso: string) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''
 const tel = computed(() => callUrl(data.value?.business.phone ?? ''))
+function siteHref(site?: string) {
+  const s = (site ?? '').trim()
+  if (!s || /^\s*javascript:/i.test(s)) return ''
+  return /^https?:\/\//i.test(s) ? s : `https://${s}`
+}
 /** Paid / part paid / unpaid from the payment rows. A stored "paid" flag with
  *  no rows still shows a receipt, and never a provider name. */
 const view = computed(() => {
@@ -142,7 +147,9 @@ const view = computed(() => {
           <span v-if="data.business.logo" class="logo-tile"><img :src="data.business.logo" :alt="`${data.business.name} logo`" data-testid="pay-logo"></span>
           <div style="min-width:0">
             <div class="biz">{{ data.business.name }}</div>
-            <div class="muted-l">{{ [data.business.phone, data.business.website].filter(Boolean).join(' · ') }}</div>
+            <div v-if="data.business.phone || data.business.website" class="muted-l">
+              <a v-if="tel" :href="tel">{{ data.business.phone }}</a><template v-if="tel && siteHref(data.business.website)"> · </template><a v-if="siteHref(data.business.website)" :href="siteHref(data.business.website)" target="_blank" rel="noopener noreferrer">{{ data.business.website }}</a>
+            </div>
           </div>
         </div>
       </header>
@@ -243,7 +250,8 @@ const view = computed(() => {
 .biz-row { display: flex; align-items: center; gap: 14px; }
 .logo-tile { flex: 0 0 auto; height: 56px; min-width: 56px; max-width: 150px; padding: 6px; border-radius: var(--qm-radius-md); background: #fff; display: grid; place-items: center; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
 .logo-tile img { max-height: 44px; max-width: 138px; object-fit: contain; display: block; }
-.muted-l { color: rgba(255, 255, 255, .72); font-size: var(--text-md); margin-top: 4px; }
+.muted-l, .muted-l a { color: #fff; font-size: var(--text-md); margin-top: 4px; overflow-wrap: anywhere; }
+.muted-l a { text-decoration: underline; text-underline-offset: 2px; }
 .test-flag { margin: -44px 0 12px; position: relative; padding: 8px 12px; border-radius: var(--qm-radius-md); background: var(--gold-soft); color: var(--gold-ink); font-size: var(--qm-text-sm); font-weight: 700; }
 .inv { padding: 22px; margin-top: -44px; position: relative; }
 .test-flag + .inv { margin-top: 0; }

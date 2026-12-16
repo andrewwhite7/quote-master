@@ -4,10 +4,9 @@
 // link/send → { url, expiresAt, sent? }
 // revoke → { revoked: true }
 //
-// Any active member who can already open this customer (the company read
-// policy is every member) may copy or email the link. Only an owner or
-// admin may turn it off or replace it. The raw token is returned once
-// here and stored only as a hash.
+// Any active member who can already open this customer may copy or email
+// a link that is already active. Only an owner or admin may create the
+// first link, replace it, or turn it off. The raw token is not stored.
 import { isEmail, sendEmail, emailLayout, button, esc } from '../../utils/email'
 import { appOrigin } from '../../utils/quotes'
 import { caller, isUuid, adminClient } from '../../utils/team'
@@ -67,9 +66,7 @@ export default defineEventHandler(async (event) => {
   let row = existing as PortalLinkRow | null
   const active = !!row && portalAccessOk(tokenForRow(row, secret), row, secret, now)
   if (action === 'regenerate' || !active) {
-    if (!manager && row && !active) {
-      throw createError({ statusCode: 403, statusMessage: 'Ask an owner to turn this link back on.' })
-    }
+    if (!manager) throw createError({ statusCode: 403, statusMessage: 'Only an owner or admin can create this link' })
     const minted = mintPortalLink(orgId, customerId, secret, now)
     const saved = {
       org_id: orgId,

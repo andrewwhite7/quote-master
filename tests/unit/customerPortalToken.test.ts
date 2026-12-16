@@ -5,7 +5,9 @@ import {
   allowPortalLookup,
   mintPortalLink,
   portalAccessOk,
+  portalInvoiceFacts,
   portalTokenHash,
+  portalWarrantyFacts,
   resetPortalLookups,
   signPortalToken,
   timingSafeHex,
@@ -90,6 +92,40 @@ describe('portal token', () => {
   })
 })
 
+describe('portal invoice facts', () => {
+  it('reports a part payment as paid so far and still due, and paid when the balance is zero', () => {
+    expect(portalInvoiceFacts({
+      total: 200,
+      payments: [{ id: 'p1', amount: 50, at: '2026-06-01T00:00:00.000Z', method: 'card' }],
+    })).toEqual({ amount: 200, amount_paid: 50, balance_due: 150, status: 'partial' })
+    expect(portalInvoiceFacts({
+      total: 200,
+      payments: [{ id: 'p1', amount: 200, at: '2026-06-01T00:00:00.000Z', method: 'card' }],
+    })).toEqual({ amount: 200, amount_paid: 200, balance_due: 0, status: 'paid' })
+    expect(portalInvoiceFacts({ total: 80 })).toEqual({ amount: 80, amount_paid: 0, balance_due: 80, status: 'unpaid' })
+  })
+})
+
+describe('portal warranty facts', () => {
+  it('marks a voided record and its parts Voided, and an ended part Expired', () => {
+    const voided = portalWarrantyFacts({
+      optionName: 'Spring warranty',
+      startDate: '2026-06-01',
+      voidedAt: '2026-07-01T00:00:00.000Z',
+      components: [{ label: 'Springs', category: 'springs', termMonths: 60, lifetime: false, expiresAt: '2031-06-01', coverage: 'covered' }],
+    })
+    expect(voided.status).toBe('Voided')
+    expect(voided.components).toEqual([{ label: 'Springs', status: 'Voided' }])
+    const expired = portalWarrantyFacts({
+      optionName: 'Old springs',
+      startDate: '2020-01-01',
+      components: [{ label: 'Springs', category: 'springs', termMonths: 12, lifetime: false, expiresAt: '2021-01-01', coverage: 'covered' }],
+    })
+    expect(expired.status).toBe('Expired')
+    expect(expired.components[0]?.status).toBe('Expired')
+  })
+})
+
 describe('portal lookup limit', () => {
   it('caps one address and still allows another', () => {
     resetPortalLookups()
@@ -115,6 +151,7 @@ describe('portal link migration', () => {
     expect(sql).toContain("in ('owner', 'admin')")
     expect(sql).toMatch(/revoke all on public\.customer_portal_links from anon/i)
     expect(sql).toMatch(/revoke insert, update, delete on public\.customer_portal_links from authenticated/i)
+    expect(sql).toMatch(/revoke truncate on public\.customer_portal_links from anon, authenticated/i)
     expect(sql).not.toMatch(/security definer/i)
     expect(sql).not.toMatch(/drop policy/i)
     expect(sql).toContain('customer_portal_links_token_hash_idx')

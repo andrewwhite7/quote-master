@@ -43,3 +43,5 @@ create policy "owners admins read portal links"
 
 revoke all on public.customer_portal_links from anon;
 revoke insert, update, delete on public.customer_portal_links from authenticated;
+-- TRUNCATE is its own privilege. revoke delete does not remove it.
+revoke truncate on public.customer_portal_links from anon, authenticated;

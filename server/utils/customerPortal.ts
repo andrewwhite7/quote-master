@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isPaid } from '../../app/utils/payments'
+import { balanceOf, paidTotal, statusOf } from '../../app/utils/payments'
 import { WARRANTY_STATUS } from '../../app/utils/status'
 import type { Invoice, WarrantyComponent, WarrantyRecord } from '../../app/utils/types'
 import { componentStatus, recordStatus } from '../../app/utils/warranty'
@@ -250,6 +250,24 @@ function quoteViews(rows: QuoteRow[], links: LinkRow[], orgId: string, customerI
   return out
 }
 
+export type PortalPayStatus = 'paid' | 'partial' | 'unpaid'
+
+/** Paid, part-paid, and still due, from the payments already stored on the invoice. */
+export function portalInvoiceFacts(data: Record<string, unknown>): { amount: number, amount_paid: number, balance_due: number, status: PortalPayStatus } {
+  const total = round2(typeof data.total === 'number' ? data.total : Number(data.total) || 0)
+  const inv = {
+    total,
+    payment: data.payment as Invoice['payment'],
+    payments: Array.isArray(data.payments) ? data.payments as Invoice['payments'] : undefined,
+  }
+  return {
+    amount: total,
+    amount_paid: paidTotal(inv),
+    balance_due: balanceOf(inv),
+    status: statusOf(inv),
+  }
+}
+
 function invoiceViews(rows: InvoiceRow[], links: LinkRow[], orgId: string, customerId: string, jobIds: Set<string>) {
   const payByInvoice = new Map<string, string>()
   for (const link of links) {
@@ -269,21 +287,52 @@ function invoiceViews(rows: InvoiceRow[], links: LinkRow[], orgId: string, custo
     const number = typeof row.number === 'number' ? row.number : Number(data.number)
     if (!Number.isFinite(number)) continue
     seen.add(row.id)
-    const total = typeof data.total === 'number' ? data.total : Number(data.total) || 0
-    const inv = {
-      total,
-      payment: data.payment as Invoice['payment'],
-      payments: Array.isArray(data.payments) ? data.payments as Invoice['payments'] : undefined,
-    }
+    const facts = portalInvoiceFacts(data)
     out.push({
       number,
       date: text(data.createdAt, 40),
-      amount: round2(total),
-      status: data.status === 'paid' || isPaid(inv) ? 'paid' as const : 'unpaid' as const,
+      ...facts,
       payPath: payByInvoice.get(row.id) ?? null,
     })
   }
   return out
+}
+
+function asWarrantyComponent(raw: unknown): WarrantyComponent | null {
+  if (!raw || typeof raw !== 'object') return null
+  const source = raw as Partial<WarrantyComponent>
+  const label = text(source.label, 200)
+  if (!label) return null
+  const termMonths = source.termMonths === null || typeof source.termMonths === 'number' ? source.termMonths : null
+  return {
+    key: text(source.key, 80) || label,
+    category: source.category ?? 'other',
+    label,
+    termMonths,
+    lifetime: source.lifetime === true || termMonths === null,
+    expiresAt: typeof source.expiresAt === 'string' ? source.expiresAt : null,
+    coverage: source.coverage === 'none' || source.coverage === 'manufacturer' ? source.coverage : 'covered',
+    supersededAt: typeof source.supersededAt === 'string' ? source.supersededAt : undefined,
+  }
+}
+
+/** Same voided and expired roll-up as the warranty register. A voided record is Voided, including its parts. */
+export function portalWarrantyFacts(data: Record<string, unknown>) {
+  const componentsIn = (Array.isArray(data.components) ? data.components : [])
+    .map(asWarrantyComponent)
+    .filter((c): c is WarrantyComponent => !!c)
+  const voidedAt = typeof data.voidedAt === 'string' && data.voidedAt ? data.voidedAt : undefined
+  const record = { voidedAt, components: componentsIn, claims: [] } as unknown as WarrantyRecord
+  const status = recordStatus(record)
+  return {
+    name: text(data.optionName, 200) || 'Warranty',
+    startDate: text(data.startDate, 40),
+    status: WARRANTY_STATUS[status].label,
+    components: componentsIn.map((component) => {
+      const key = status === 'voided' ? 'voided' as const : componentStatus(component)
+      return { label: component.label, status: WARRANTY_STATUS[key].label }
+    }),
+  }
 }
 
 function warrantyViews(rows: Array<{ data?: Record<string, unknown> | null, customer_id?: string | null }>, customerId: string) {
@@ -292,37 +341,7 @@ function warrantyViews(rows: Array<{ data?: Record<string, unknown> | null, cust
     if (row.customer_id && row.customer_id !== customerId) continue
     const data = row.data ?? {}
     if (typeof data.customerId === 'string' && data.customerId !== customerId) continue
-    const componentsIn = Array.isArray(data.components) ? data.components : []
-    const components = componentsIn.flatMap((raw) => {
-      if (!raw || typeof raw !== 'object') return []
-      const source = raw as Partial<WarrantyComponent>
-      const label = text(source.label, 200)
-      if (!label) return []
-      const component = {
-        key: text(source.key, 80) || label,
-        category: source.category ?? 'other',
-        label,
-        termMonths: source.termMonths === null || typeof source.termMonths === 'number' ? source.termMonths : null,
-        lifetime: source.lifetime === true || source.termMonths === null,
-        expiresAt: typeof source.expiresAt === 'string' ? source.expiresAt : null,
-        coverage: source.coverage === 'none' || source.coverage === 'manufacturer' ? source.coverage : 'covered',
-        supersededAt: typeof source.supersededAt === 'string' ? source.supersededAt : undefined,
-      } as WarrantyComponent
-      const key = componentStatus(component)
-      return [{ label, status: WARRANTY_STATUS[key].label }]
-    })
-    const record = {
-      voidedAt: typeof data.voidedAt === 'string' ? data.voidedAt : undefined,
-      components: componentsIn as WarrantyComponent[],
-      claims: [],
-    } as unknown as WarrantyRecord
-    const status = recordStatus(record)
-    out.push({
-      name: text(data.optionName, 200) || 'Warranty',
-      startDate: text(data.startDate, 40),
-      status: WARRANTY_STATUS[status].label,
-      components,
-    })
+    out.push(portalWarrantyFacts(data))
   }
   return out.sort((a, b) => b.startDate.localeCompare(a.startDate))
 }

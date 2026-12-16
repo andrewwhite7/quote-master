@@ -6,7 +6,6 @@ import { money, quoteDate } from '~/utils/helpers'
 import { fromDayKey, invoiceLabel, isValidDay } from '~/utils/jobs'
 import { applyBrand } from '~/utils/brand'
 import { callUrl } from '~/utils/phone'
-import { QUOTE_STATUS } from '~/utils/status'
 import type { QuoteStatus } from '~/utils/types'
 
 definePageMeta({ layout: false })
@@ -24,7 +23,9 @@ interface PortalInvoice {
   number: number
   date: string
   amount: number
-  status: 'paid' | 'unpaid'
+  amount_paid: number
+  balance_due: number
+  status: 'paid' | 'partial' | 'unpaid'
   payPath: string | null
 }
 interface PortalWarranty {
@@ -62,8 +63,28 @@ function quoteTotal(q: PortalQuote) {
   if (q.totalHigh != null && q.totalHigh !== q.total) return `${money(q.total)}–${money(q.totalHigh)}`
   return money(q.total)
 }
+function invoiceWords(inv: PortalInvoice) {
+  if (inv.status === 'paid' || inv.balance_due <= 0.005) return 'Paid'
+  if (inv.status === 'partial' || inv.amount_paid > 0) return `Partly paid: ${money(inv.amount_paid)} paid, ${money(inv.balance_due)} due`
+  return 'Unpaid'
+}
+function invoiceFigure(inv: PortalInvoice) {
+  if (inv.status === 'partial' || (inv.amount_paid > 0 && inv.balance_due > 0.005)) return ''
+  return money(inv.status === 'paid' || inv.balance_due <= 0.005 ? inv.amount : inv.balance_due)
+}
+const CUSTOMER_QUOTE_STATUS: Record<QuoteStatus, string> = {
+  draft: 'Draft',
+  sent: 'Awaiting your approval',
+  approved: 'You approved this',
+  declined: 'You declined this',
+}
 function quoteLabel(status: QuoteStatus) {
-  return QUOTE_STATUS[status]?.label ?? status
+  return CUSTOMER_QUOTE_STATUS[status] ?? status
+}
+function siteHref(site?: string) {
+  const s = (site ?? '').trim()
+  if (!s || /^\s*javascript:/i.test(s)) return ''
+  return /^https?:\/\//i.test(s) ? s : `https://${s}`
 }
 
 onMounted(async () => {
@@ -96,7 +117,9 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
           <span v-if="data.business.logo" class="brand-mark"><img :src="data.business.logo" :alt="`${data.business.name} logo`"></span>
           <div class="brand-copy">
             <div class="biz">{{ data.business.name }}</div>
-            <div v-if="data.business.phone || data.business.website" class="hero-sub">{{ [data.business.phone, data.business.website].filter(Boolean).join(' · ') }}</div>
+            <div v-if="data.business.phone || data.business.website" class="hero-sub">
+              <a v-if="tel" :href="tel">{{ data.business.phone }}</a><template v-if="tel && siteHref(data.business.website)"> · </template><a v-if="siteHref(data.business.website)" :href="siteHref(data.business.website)" target="_blank" rel="noopener noreferrer">{{ data.business.website }}</a>
+            </div>
           </div>
         </div>
       </header>
@@ -127,10 +150,10 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
             <article v-for="inv in data.invoices" :key="`${inv.number}-${inv.date}`" class="paper">
               <div class="paper-main">
                 <h3>{{ invoiceLabel(inv.number) }}</h3>
-                <p class="meta">{{ inv.status === 'paid' ? 'Paid' : 'Unpaid' }}<template v-if="when(inv.date)"> · {{ when(inv.date) }}</template></p>
-                <p class="amt">{{ money(inv.amount) }}</p>
+                <p class="meta">{{ invoiceWords(inv) }}<template v-if="when(inv.date)"> · {{ when(inv.date) }}</template></p>
+                <p v-if="invoiceFigure(inv)" class="amt">{{ invoiceFigure(inv) }}</p>
               </div>
-              <NuxtLink v-if="safePath(inv.payPath, '/pay/')" class="btn primary open" :to="safePath(inv.payPath, '/pay/')">{{ inv.status === 'paid' ? 'View invoice' : 'Pay invoice' }}</NuxtLink>
+              <NuxtLink v-if="safePath(inv.payPath, '/pay/')" class="btn primary open" :to="safePath(inv.payPath, '/pay/')">{{ inv.balance_due > 0.005 ? 'Pay invoice' : 'View invoice' }}</NuxtLink>
             </article>
           </div>
           <p v-else class="empty">No invoices yet.</p>
@@ -172,7 +195,8 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
 .brand-mark { flex: 0 0 auto; height: 56px; min-width: 56px; max-width: 140px; padding: 6px; border-radius: var(--qm-radius-md); background: #fff; display: grid; place-items: center; }
 .brand-mark img { max-height: 44px; max-width: 128px; object-fit: contain; display: block; }
 .biz { font-size: var(--qm-text-2xl); font-weight: 800; overflow-wrap: anywhere; }
-.hero-sub { margin-top: 4px; color: rgba(255, 255, 255, .78); font-size: var(--text-md); overflow-wrap: anywhere; }
+.hero-sub, .hero-sub a { margin-top: 4px; color: #fff; font-size: var(--text-md); overflow-wrap: anywhere; }
+.hero-sub a { text-decoration: underline; text-underline-offset: 2px; }
 .sheet { padding: 22px 18px 8px; margin-top: -36px; position: relative; }
 .sheet h1 { margin: 0; font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .lead { margin: 8px 0 12px; color: var(--ink-2); overflow-wrap: anywhere; }

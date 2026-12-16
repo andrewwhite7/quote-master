@@ -97,6 +97,23 @@ const won = computed(() => quotes.value.filter((q) => q.status === 'approved').r
 const portalBusy = ref(false)
 const portalUrl = ref('')
 const portalNote = ref('')
+const portalState = ref<'loading' | 'none' | 'active' | 'off'>('loading')
+async function loadPortalState() {
+  const customer = c.value
+  if (!customer || !session.member) return
+  try {
+    const r = await api<{ state: 'none' | 'active' | 'off' }>(`/api/customers/portal?orgId=${encodeURIComponent(session.member.orgId)}&customerId=${encodeURIComponent(customer.id)}`, 'GET')
+    portalState.value = r.state
+  } catch {
+    portalState.value = 'none'
+  }
+}
+watch(() => `${session.member?.orgId ?? ''}:${c.value?.id ?? ''}`, () => {
+  portalUrl.value = ''
+  portalNote.value = ''
+  portalState.value = 'loading'
+  void loadPortalState()
+}, { immediate: true })
 function portalWhen(iso?: string) {
   const t = iso ? new Date(iso).getTime() : NaN
   return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''
@@ -122,15 +139,18 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
   portalBusy.value = true
   portalNote.value = ''
   try {
-    await sync.run()
+    const done = sync.run()
+    if (!sync.knownOffline()) await settledWithin(done)
     const r = await api<{ url?: string, expiresAt?: string, sent?: boolean, to?: string, revoked?: boolean }>('/api/customers/portal', 'POST', {
       orgId: session.member.orgId, customerId: customer.id, action,
     })
     if (action === 'revoke') {
       portalUrl.value = ''
+      portalState.value = 'off'
       portalNote.value = 'Link turned off. The old link no longer opens.'
       return
     }
+    portalState.value = 'active'
     const until = portalWhen(r.expiresAt)
     if (action === 'send' && r.sent && r.to) {
       portalUrl.value = r.url || ''
@@ -172,15 +192,20 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
       <div class="section-title">Customer link</div>
       <div class="card pad portal-card">
         <p class="portal-lead">One link for this customer’s quotes, invoices, and warranties. It works for 90 days. Costs and team notes stay hidden.</p>
-        <div class="portal-actions">
+        <p v-if="portalState === 'off'" class="portal-note" role="status">This link is off. The old link no longer opens.</p>
+        <p v-else-if="!can.manage && portalState === 'none'" class="portal-note">An owner or admin can create this link.</p>
+        <div v-if="portalState === 'active'" class="portal-actions">
+          <input v-if="portalUrl" class="input portal-url" readonly :value="portalUrl" aria-label="Customer link" @focus="selectPortal">
           <button type="button" class="btn primary" :disabled="portalBusy" @click="portal('link')">Copy link</button>
           <button v-if="c.email && c.email.trim()" type="button" class="btn" :disabled="portalBusy" @click="portal('send')">Email link</button>
         </div>
-        <div v-if="can.manage" class="portal-actions">
-          <button type="button" class="btn" :disabled="portalBusy" @click="portal('regenerate')">New link</button>
-          <button type="button" class="btn danger" :disabled="portalBusy" @click="portal('revoke')">Turn off</button>
+        <div v-if="can.manage && portalState === 'none'" class="portal-actions">
+          <button type="button" class="btn primary" :disabled="portalBusy" @click="portal('link')">Create link</button>
         </div>
-        <input v-if="portalUrl" class="input" readonly :value="portalUrl" aria-label="Customer link" @focus="selectPortal">
+        <div v-if="can.manage && (portalState === 'active' || portalState === 'off')" class="portal-actions">
+          <button type="button" class="btn" :disabled="portalBusy" @click="portal('regenerate')">New link</button>
+          <button v-if="portalState === 'active'" type="button" class="btn danger" :disabled="portalBusy" @click="portal('revoke')">Turn off</button>
+        </div>
         <p v-if="portalNote" class="portal-note" role="status">{{ portalNote }}</p>
       </div>
 
@@ -330,6 +355,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
 .portal-card { display: grid; gap: 12px; min-width: 0; }
 .portal-lead, .portal-note { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .portal-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.portal-actions .btn { flex: 1 1 140px; white-space: normal; text-align: center; }
+.portal-actions .btn { flex: 0 0 auto; white-space: normal; text-align: center; }
+.portal-url { flex: 1 1 8rem; width: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-row.picked { background: var(--blue-soft); }
 </style>

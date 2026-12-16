@@ -125,7 +125,7 @@ function invoiceRows(filters: Record<string, unknown>) {
     if (scoped(filters, ORG_A, CUST_A)) {
       return [
         { id: 'inv-a', number: 50, data: { customerId: CUST_A, status: 'unpaid', total: 80, createdAt: '2026-06-01T00:00:00.000Z', items: [{ name: 'Tune-up', qty: 1, price: 80, cost: 17.5, supplier: 'Acme Wholesale' }] } },
-        { id: 'inv-paid', number: 53, data: { customerId: CUST_A, status: 'paid', total: 40, createdAt: '2026-05-01T00:00:00.000Z', items: [{ name: 'Tune-up', price: 40, qty: 1, cost: 9 }] } },
+        { id: 'inv-paid', number: 53, data: { customerId: CUST_A, status: 'partial', total: 40, createdAt: '2026-05-01T00:00:00.000Z', payments: [{ id: 'p40', amount: 40, at: '2026-05-02T00:00:00.000Z', method: 'card' }], items: [{ name: 'Tune-up', price: 40, qty: 1, cost: 9 }] } },
         { id: 'inv-b', number: 51, data: { customerId: CUST_B, status: 'unpaid', total: 55555, createdAt: '2026-06-02T00:00:00.000Z', items: [{ name: 'Tune-up', price: 55555, qty: 1 }] } },
       ]
     }
@@ -328,10 +328,10 @@ it('shows only customer A in company A, with no costs or supplier fields', async
   }
   const quotes = body.quotes as Array<{ total: number, totalHigh: number | null, viewPath: string | null }>
   expect(quotes).toEqual([expect.objectContaining({ total: 1200, totalHigh: 1800, viewPath: '/s/quotetoken123456789' })])
-  const invoices = body.invoices as Array<{ amount: number, status: string, payPath: string | null }>
+  const invoices = body.invoices as Array<{ amount: number, amount_paid: number, balance_due: number, status: string, payPath: string | null }>
   expect(invoices.map((inv) => inv.amount).sort((a, b) => a - b)).toEqual([15, 40, 80])
-  expect(invoices.find((inv) => inv.amount === 80)?.status).toBe('unpaid')
-  expect(invoices.find((inv) => inv.amount === 40)?.payPath).toBeNull()
+  expect(invoices.find((inv) => inv.amount === 80)).toMatchObject({ status: 'unpaid', amount_paid: 0, balance_due: 80 })
+  expect(invoices.find((inv) => inv.amount === 40)).toMatchObject({ status: 'paid', amount_paid: 40, balance_due: 0, payPath: null })
   const orgs = reads.map((read) => read.filters.org_id ?? read.filters.id).filter((id) => id === ORG_A || id === ORG_B)
   expect(orgs).toContain(ORG_A)
   expect(orgs).not.toContain(ORG_B)
@@ -376,19 +376,24 @@ it('returns the same 404 for a bad, expired, revoked, or rebound token and does 
   expect(reads.every((read) => read.table === 'customer_portal_links')).toBe(true)
 })
 
-it('lets a tech copy a link for their own customer and blocks revoke, replace, and another company', async () => {
+it('lets a tech copy an existing link and blocks minting, revoke, and another company', async () => {
   const run = await teamHandler()
   role = 'tech'
-  const created = await run(teamEvent({ orgId: ORG_A, customerId: CUST_A, action: 'link' }))
-  const token = decodeURIComponent(String(created.url).split('/c/')[1] || '')
-  const row = portalRows.get(`${ORG_A}|${CUST_A}`)
-  expect(row?.token_hash).toBe(portalTokenHash(token))
-  expect(JSON.stringify(row)).not.toContain(token)
-  expect(String(created.url)).toContain('https://dev.squatchflow.com/c/')
+  await expect(run(teamEvent({ orgId: ORG_A, customerId: CUST_A, action: 'link' }))).rejects.toMatchObject({
+    statusCode: 403,
+    statusMessage: 'Only an owner or admin can create this link',
+  })
+  expect(portalRows.size).toBe(0)
+
+  const seeded = seed(ORG_A, CUST_A)
+  const copied = await run(teamEvent({ orgId: ORG_A, customerId: CUST_A, action: 'link' }))
+  const token = decodeURIComponent(String(copied.url).split('/c/')[1] || '')
+  expect(token).toBe(seeded.minted.token)
+  expect(portalRows.get(`${ORG_A}|${CUST_A}`)?.token_hash).toBe(seeded.row.token_hash)
 
   await expect(run(teamEvent({ orgId: ORG_A, customerId: CUST_A, action: 'revoke' }))).rejects.toMatchObject({ statusCode: 403 })
   await expect(run(teamEvent({ orgId: ORG_A, customerId: CUST_A, action: 'regenerate' }))).rejects.toMatchObject({ statusCode: 403 })
-  expect(portalRows.get(`${ORG_A}|${CUST_A}`)?.token_hash).toBe(row?.token_hash)
+  expect(portalRows.get(`${ORG_A}|${CUST_A}`)?.token_hash).toBe(seeded.row.token_hash)
 
   reads.length = 0
   await expect(run(teamEvent({ orgId: ORG_B, customerId: CUST_C, action: 'link' }))).rejects.toMatchObject({ statusCode: 403 })
