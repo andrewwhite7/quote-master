@@ -8,14 +8,21 @@ export interface HcpPricebookItem extends CatalogItem {
   taxable: boolean
   hcpId?: string
   sku?: string
+  /** Integer cents from the file. The import stores this value and never rounds it. */
+  priceCents: number
+  costCents?: number
 }
 
 export interface HcpPricebookResult {
   items: HcpPricebookItem[]
   warnings: string[]
+  /** Header cells that did not map to a price book field. Shown in the preview. */
+  unknownColumns: string[]
+  /** Data rows left out of `items` (bad price, missing name, extra price decimals). */
+  skipped: number
 }
 
-type Field = 'name' | 'description' | 'category' | 'price' | 'cost' | 'taxable' | 'hcpId' | 'sku' | 'unit'
+type Field = 'name' | 'description' | 'category' | 'subcategory' | 'price' | 'cost' | 'taxable' | 'hcpId' | 'sku' | 'unit'
 
 const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
@@ -24,11 +31,13 @@ const ALIASES: Record<string, Field> = {
   'service': 'name', 'material': 'name', 'item': 'name',
   'description': 'description',
   'category': 'category', 'service category': 'category', 'material category': 'category',
+  'subcategory': 'subcategory', 'subcategory 1': 'subcategory', 'sub category': 'subcategory', 'sub category 1': 'subcategory',
   'price': 'price', 'unit price': 'price', 'service price': 'price', 'material price': 'price',
   'cost': 'cost', 'unit cost': 'cost', 'service cost': 'cost', 'material cost': 'cost',
   'taxable': 'taxable', 'is taxable': 'taxable', 'tax': 'taxable',
   'id': 'hcpId', 'hcp id': 'hcpId', 'service id': 'hcpId', 'material id': 'hcpId', 'item id': 'hcpId',
-  'sku': 'sku', 'part number': 'sku', 'part no': 'sku', 'part': 'sku', 'item number': 'sku',
+  'uuid': 'hcpId', 'service uuid': 'hcpId', 'material uuid': 'hcpId', 'item uuid': 'hcpId',
+  'sku': 'sku', 'part number': 'sku', 'part no': 'sku', 'part': 'sku', 'item number': 'sku', 'task code': 'sku',
   'unit': 'unit', 'unit of measure': 'unit', 'uom': 'unit',
 }
 
@@ -62,7 +71,7 @@ export function parseCsv(text: string): string[][] {
  * float drift (works in integer cents). Amounts with more than 2 decimals are
  * rounded half-up to the cent (`rounded` is true). Returns null if it isn't a valid amount.
  */
-export function parseMoneyDetailed(raw: string): { value: number, rounded: boolean } | null {
+export function parseMoneyDetailed(raw: string): { value: number, cents: number, rounded: boolean } | null {
   let s = raw.trim()
   if (!s) return null
   let negative = false
@@ -78,7 +87,8 @@ export function parseMoneyDetailed(raw: string): { value: number, rounded: boole
   if (rounded && Number(decimals[2]) >= 5) cents++
   const total = dollars * 100 + cents
   if (!Number.isSafeInteger(total)) return null
-  return { value: (negative ? -total : total) / 100, rounded }
+  const signed = negative ? -total : total
+  return { value: signed / 100, cents: signed, rounded }
 }
 
 export function parseMoney(raw: string): number | null {
@@ -101,7 +111,7 @@ function detectKind(headers: string[]): HcpPricebookKind {
 export function parseHcpPricebook(csvText: string): HcpPricebookResult {
   const warnings: string[] = []
   const rows = parseCsv(csvText ?? '')
-  if (rows.length === 0) return { items: [], warnings: ['The file is empty.'] }
+  if (rows.length === 0) return { items: [], warnings: ['The file is empty.'], unknownColumns: [], skipped: 0 }
 
   const headers = (rows[0] ?? []).map(h => h.trim())
   const kind = detectKind(headers)
@@ -115,43 +125,54 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
   if (unknown.length) warnings.push(`Ignored unknown columns: ${unknown.join(', ')}.`)
   if (cols.name === undefined) {
     warnings.push('No name column found; nothing was imported.')
-    return { items: [], warnings }
+    return { items: [], warnings, unknownColumns: unknown, skipped: 0 }
   }
   if (cols.price === undefined) {
     warnings.push('No price column found; prices were not found, so nothing was imported.')
-    return { items: [], warnings }
+    return { items: [], warnings, unknownColumns: unknown, skipped: 0 }
   }
 
   const items: HcpPricebookItem[] = []
+  let skipped = 0
   const cell = (r: string[], f: Field) => (cols[f] === undefined ? '' : (r[cols[f]!] ?? '').trim())
 
   rows.slice(1).forEach((r, idx) => {
     const line = idx + 2
     const name = cell(r, 'name')
-    if (!name) { warnings.push(`Row ${line}: missing name, skipped.`); return }
+    if (!name) { warnings.push(`Row ${line}: missing name, skipped.`); skipped++; return }
 
     const rawPrice = cell(r, 'price')
     if (!rawPrice) {
       warnings.push(`Row ${line} (${name}): no price, row skipped.`)
+      skipped++
       return
     }
     const p = parseMoneyDetailed(rawPrice)
     if (p === null) {
       warnings.push(`Row ${line} (${name}): invalid price "${rawPrice}", row skipped.`)
+      skipped++
+      return
+    }
+    // A third decimal would have to be rounded to fit a cent. Skip the row
+    // instead of changing the price.
+    if (p.rounded) {
+      warnings.push(`Row ${line} (${name}): price "${rawPrice}" has more than 2 decimal places, so the row was skipped.`)
+      skipped++
       return
     }
     const price = p.value
-    if (p.rounded) warnings.push(`Row ${line} (${name}): price "${rawPrice}" rounded to ${price.toFixed(2)}.`)
     if (price < 0) warnings.push(`Row ${line} (${name}): negative price "${rawPrice}".`)
     let cost: number | undefined
+    let costCents: number | undefined
     const rawCost = cell(r, 'cost')
     if (rawCost) {
       const c = parseMoneyDetailed(rawCost)
       if (c === null) warnings.push(`Row ${line} (${name}): invalid cost "${rawCost}", ignored.`)
+      else if (c.rounded) warnings.push(`Row ${line} (${name}): cost "${rawCost}" has more than 2 decimal places, so the cost was not imported.`)
       else {
         cost = c.value
+        costCents = c.cents
         if (cost < 0) warnings.push(`Row ${line} (${name}): negative cost "${rawCost}".`)
-        if (c.rounded) warnings.push(`Row ${line} (${name}): cost "${rawCost}" rounded to ${cost.toFixed(2)}.`)
       }
     }
     const rawTax = cell(r, 'taxable')
@@ -161,17 +182,21 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
       taxable = false
     }
 
+    const categoryName = cell(r, 'category')
+    const subcategory = cell(r, 'subcategory')
     const item: HcpPricebookItem = {
       id: `hcp-${kind}-${globalThis.crypto.randomUUID()}`,
       kind,
-      category: cell(r, 'category') || (kind === 'services' ? 'Services' : 'Materials'),
+      category: [categoryName, subcategory].filter(Boolean).join(' / ') || (kind === 'services' ? 'Services' : 'Materials'),
       name,
       price,
+      priceCents: p.cents,
       taxable,
     }
     const description = cell(r, 'description')
     if (description) item.description = description
     if (cost !== undefined) item.cost = cost
+    if (costCents !== undefined) item.costCents = costCents
     const unit = cell(r, 'unit')
     if (unit) item.unit = unit
     const hcpId = cell(r, 'hcpId')
@@ -180,5 +205,5 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
     if (sku) item.sku = sku
     items.push(item)
   })
-  return { items, warnings }
+  return { items, warnings, unknownColumns: unknown, skipped }
 }

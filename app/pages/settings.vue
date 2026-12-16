@@ -574,7 +574,11 @@ async function setTechClaim(next: boolean) {
       </div>
     </UCard>
 
-    <HcpCustomerImport v-if="me.role === 'owner'" />
+    <template v-if="me.role === 'owner'">
+      <h2 id="housecall-import" class="sec">Import from Housecall Pro</h2>
+      <HcpCustomerImport />
+      <HcpPricebookImport />
+    </template>
 
     <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
     <template v-if="can.manage">

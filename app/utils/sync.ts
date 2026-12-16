@@ -642,6 +642,20 @@ export class Sync {
   }
 
   /**
+   * These price book rows already match what the server just imported or
+   * undid. Mark them saved so the next sync does not upload the older copy
+   * over that price.
+   */
+  keepCatalog(ids: string[]) {
+    for (const id of ids) {
+      const item = this.s.catalog.find((c) => c.id === id)
+      if (!item) continue
+      this.meta.synced.catalog_items[id] = this.fpOf(item)
+    }
+    this.saveMeta()
+  }
+
+  /**
    * True if this item differs from the copy last synced with the server, i.e.
    * it holds a local edit. False right after a pull rewrote it in place: a
    * screen watching the item uses this to tell its own edits from the server's.

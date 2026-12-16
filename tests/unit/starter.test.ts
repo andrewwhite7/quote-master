@@ -48,6 +48,15 @@ describe('seed leak guard', () => {
     expect(JSON.stringify(d)).not.toMatch(BANNED)
     expect(d.catalog.every((c) => c.starter)).toBe(true)
   })
+  it('a new company pricebook has no TrueSafe or True Safe strings', () => {
+    // /true\s*safe/ matches "TrueSafe" and "True Safe". Both seeds a new
+    // company can receive: the generic starter, and the built-in book an
+    // empty company gets on first sign-in.
+    const branded = /true\s*safe/i
+    expect(JSON.stringify(defaultPricebook(true))).not.toMatch(branded)
+    expect(JSON.stringify(defaultPricebook(false))).not.toMatch(branded)
+    expect(seedCatalog().find((c) => c.id === 'club-yr')?.name).toBe('Safety Club - Annual')
+  })
   it('a legacy org keeps the pricebook seed and none of another company’s identity', () => {
     const s = baseSettings(false)
     expect([s.businessName, s.phone, s.email, s.website, s.preparedBy, s.rating, s.reviewCount]).toEqual(['', '', '', '', '', '', ''])
