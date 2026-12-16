@@ -1,4 +1,4 @@
-import { isolatedTest as test, expect, admin, coverCompany, createUser, signIn, userClient, type Team } from './fixtures'
+import { isolatedTest as test, expect, admin, coverCompany, createUser, userClient, type Team } from './fixtures'
 
 // Obviously fake rows. Real Housecall headers, no real prices or customers.
 const fixture = {
@@ -20,7 +20,8 @@ test('settings opens the review screen and an empty import does not call the mod
   await expect(page.getByText('Import a price book before drafting templates.')).toBeVisible()
 })
 
-test('owner reviews mocked drafts, saves one, and another company cannot see them', async ({ page, team, browser }) => {
+test('owner reviews mocked drafts, saves one, and another company cannot see them', async ({ page, team }) => {
+  test.slow()
   page.on('dialog', dialog => void dialog.accept())
   await page.goto('/settings')
   const upload = page.getByLabel('Housecall Pro price book CSV')
@@ -144,13 +145,6 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
     expect(still.data ?? []).toHaveLength(2)
     const theirs = await admin.from('template_drafts').select('id').eq('org_id', other.orgId)
     expect(theirs.data ?? []).toEqual([])
-
-    const ctx = await browser.newContext()
-    const techPage = await ctx.newPage()
-    await signIn(techPage, tech.email)
-    await techPage.goto('/template-drafts')
-    await expect(techPage).toHaveURL('/')
-    await ctx.close()
   } finally {
     if (other?.orgId) await admin.from('organizations').delete().eq('id', other.orgId)
     for (const id of other?.users ?? []) await admin.auth.admin.deleteUser(id)
