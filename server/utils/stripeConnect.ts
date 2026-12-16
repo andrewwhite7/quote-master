@@ -108,6 +108,63 @@ export const clearedColumns = {
   stripe_connected_at: null,
 }
 
+/**
+ * A Standard connected account: the company uses the full Stripe Dashboard,
+ * pays Stripe’s fees, and Stripe covers negative balances. `type: 'standard'`
+ * is deprecated on the API version this server pins and is not sent.
+ * card_payments is what invoice checkout needs (direct charges).
+ */
+export function standardConnectAccount(orgId: string): Stripe.AccountCreateParams {
+  return {
+    country: 'US',
+    metadata: { orgId },
+    controller: {
+      stripe_dashboard: { type: 'full' },
+      fees: { payer: 'account' },
+      losses: { payments: 'stripe' },
+      requirement_collection: 'stripe',
+    },
+    capabilities: { card_payments: { requested: true } },
+  }
+}
+
+const CONNECT_NOT_READY = /signed up for Connect|platform profile|register your platform|Connect platform/i
+
+/**
+ * A Stripe rejection during Connect onboarding. The client message never
+ * includes the raw Stripe text (that can contain an account id). `log` is
+ * safe to print: type, code, and message, no secret key.
+ */
+export function connectOnboardingFailure(err: unknown): { statusCode: number, statusMessage: string, log: string } {
+  const e = err as { type?: unknown, code?: unknown, message?: unknown }
+  const type = typeof e?.type === 'string' ? e.type : ''
+  const code = typeof e?.code === 'string' ? e.code : ''
+  const message = typeof e?.message === 'string' ? e.message : ''
+  const log = [type, code, message].filter(Boolean).join(' ').slice(0, 500)
+  if (CONNECT_NOT_READY.test(message)) {
+    return { statusCode: 503, statusMessage: 'Online card payments aren’t set up yet.', log }
+  }
+  return { statusCode: 502, statusMessage: 'Could not open Stripe. Try again in a moment.', log }
+}
+
+/**
+ * Origin for Stripe’s return and refresh URLs. https, except localhost for
+ * the e2e stand-in. A public http origin (h3 only treats the proto header as
+ * https when it is exactly "https") is upgraded when the forwarded proto says
+ * so, and refused otherwise — Stripe rejects it and the handler used to turn
+ * that into a blank Server Error.
+ * Returns '' when the origin must not be sent to Stripe.
+ */
+export function connectRedirectBase(origin: string, forwardedProto?: string | null): string {
+  let url: URL
+  try { url = new URL(origin) } catch { return '' }
+  const forwarded = (forwardedProto || '').split(',')[0]?.trim().toLowerCase()
+  if (forwarded === 'https') url.protocol = 'https:'
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+  if (url.protocol === 'https:' || (url.protocol === 'http:' && local)) return url.origin
+  return ''
+}
+
 /** Owner/admin of the company, or 403. */
 export async function requireOwnerOrAdmin(event: Parameters<typeof caller>[0], orgId: string) {
   const c = await caller(event, orgId)
