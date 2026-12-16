@@ -2,7 +2,7 @@
 import { dayKey, groupJobs, jobTotal, showJobStatus } from '~/utils/jobs'
 import { jobStatus } from '~/utils/status'
 import { money } from '~/utils/helpers'
-import { unscheduledJobs } from '~/utils/todayHome'
+import { unscheduledJobs, unscheduledNeedsLabel } from '~/utils/todayHome'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -35,10 +35,11 @@ const groups = computed(() => {
       <button :class="{ on: show === 'all' }" :aria-pressed="show === 'all'" @click="show = 'all'">All</button>
       <button v-if="unscheduledCount || show === 'unscheduled'" :class="{ on: show === 'unscheduled' }" :aria-pressed="show === 'unscheduled'" data-testid="filter-unscheduled" @click="show = 'unscheduled'">Unscheduled ({{ unscheduledCount }})</button>
     </div>
-    <div v-if="unscheduledCount && show !== 'unscheduled'" class="warn-box unscheduled-alert" role="status">
-      <UIcon name="i-lucide-calendar-x" class="size-5 shrink-0" />
-      <span><strong>{{ unscheduledCount }} job{{ unscheduledCount === 1 ? '' : 's' }} need{{ unscheduledCount === 1 ? 's' : '' }} scheduling</strong><br><span class="alert-sub">Add a date and assignee before dispatch.</span></span>
-    </div>
+    <button v-if="unscheduledCount && show !== 'unscheduled'" type="button" class="unsched-row" data-testid="unscheduled-banner" @click="show = 'unscheduled'">
+      <UIcon name="i-lucide-calendar" class="size-5 unsched-ico" />
+      <span class="unsched-label">{{ unscheduledNeedsLabel(unscheduledCount) }}</span>
+      <span class="unsched-chev" aria-hidden="true">›</span>
+    </button>
     <EmptyState v-if="!state.jobs.length" icon="i-lucide-calendar" title="No jobs yet">
       Create one from an approved quote, or start a service call here.
       <template #action><UButton to="/jobs/new" size="xl" icon="i-lucide-plus">New job</UButton></template>
@@ -68,6 +69,17 @@ const groups = computed(() => {
 .no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; margin: 0; }
 .count { color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500; letter-spacing: 0; }
 .today-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--blue); }
-.unscheduled-alert { margin: var(--space-3) 0; }
-.alert-sub { font-size: var(--qm-text-sm); font-weight: 500; }
+/* Card surface, not the filled warning block. Amber is only the bar and the icon. */
+.unsched-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: var(--space-3) 0;
+  padding: 10px 14px; text-align: left; cursor: pointer;
+  background: var(--color-surface); color: var(--ink);
+  border: 1px solid var(--line); border-left: 3px solid var(--color-warning);
+  border-radius: var(--qm-radius-md); box-shadow: var(--qm-shadow-sm);
+  font: inherit; font-weight: 600; font-size: var(--text-body);
+}
+.unsched-row:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.unsched-ico { color: var(--color-warning); flex: 0 0 auto; }
+.unsched-label { flex: 1; min-width: 0; }
+.unsched-chev { color: var(--ink-3); font-size: var(--qm-text-xl); line-height: 1; }
 </style>

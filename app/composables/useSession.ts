@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { clearBillingCache } from '~/composables/useCompanyBilling'
 import { isUnreachable, missingAuthResult } from '~/utils/boundedFetch'
+import type { Settings } from '~/utils/types'
 
 // Who is signed in and which company they work for.
 //
@@ -21,6 +22,12 @@ export interface Membership {
   onboarded?: boolean
   /** Owner of a company whose setup wizard isn't finished. */
   wizardUnfinished?: boolean
+  /**
+   * This company's settings row, when the membership lookup just read it.
+   * Missing means this object is a cache from before that field existed.
+   * Null means the lookup ran and the company has no settings blob yet.
+   */
+  orgSettings?: Partial<Settings> | null
 }
 
 const CACHE = 'qm.membership'
@@ -80,7 +87,7 @@ export function useSession() {
         .limit(1)
         .abortSignal(AbortSignal.timeout(5000))
       if (error) throw error
-      const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string, settings?: { onboardedAt?: string, onboarding?: { finished?: boolean } } } } | undefined
+      const row = data?.[0] as unknown as { org_id: string, role: Role, email: string, display_name: string, organizations: { name: string, settings?: Partial<Settings> | null } } | undefined
       if (!row) {
         // Signed in but on no active team. A removed member (inactive row) gets a
         // message; anyone with no row at all goes to /onboarding.
@@ -103,6 +110,7 @@ export function useSession() {
         displayName: row.display_name,
         onboarded,
         wizardUnfinished: onboarded && row.role === 'owner' && !orgSettings?.onboarding?.finished,
+        orgSettings: orgSettings ?? null,
       }
       localStorage.setItem(CACHE, JSON.stringify(session.member))
       session.reachError = false

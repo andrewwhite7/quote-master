@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { HEADLINE_IDS, STARTER_CATEGORIES, starterCatalog, starterSettings, starterTemplates, unpricedStarterCount } from '../../app/utils/starter'
 import { seedCatalog, seedSettings } from '../../app/utils/seed'
-import { baseSettings, defaultPricebook } from '../../app/utils/seedGuard'
+import { baseSettings, companyDetailsLoading, defaultPricebook, initialCompanySettings } from '../../app/utils/seedGuard'
 import { deriveChecklist } from '../../app/utils/gettingStarted'
 
 const BANNED = /true\s*safe|truesafe|duramaster|liftmaster|chamberlain|genie|housecall|safety club|469-238|truesafegaragedoors/i
@@ -48,13 +48,37 @@ describe('seed leak guard', () => {
     expect(JSON.stringify(d)).not.toMatch(BANNED)
     expect(d.catalog.every((c) => c.starter)).toBe(true)
   })
-  it('a legacy org is unchanged', () => {
-    expect(baseSettings(false)).toEqual(seedSettings())
-    expect(baseSettings(false, { phone: '1' })).toEqual({ ...seedSettings(), phone: '1' })
+  it('a legacy org keeps the pricebook seed and none of another company’s identity', () => {
+    const s = baseSettings(false)
+    expect([s.businessName, s.phone, s.email, s.website, s.preparedBy, s.rating, s.reviewCount]).toEqual(['', '', '', '', '', '', ''])
+    expect(JSON.stringify(s)).not.toMatch(BANNED)
+    expect(s.validDays).toBe(seedSettings().validDays)
+    expect(s.closedDays).toEqual(seedSettings().closedDays)
+    expect(s.nextNumber).toBe(seedSettings().nextNumber)
+    expect(seedSettings().website).toMatch(/truesafe/i)
     expect(defaultPricebook(false).catalog).toEqual(seedCatalog())
+  })
+  it('a saved company record fills the blanks', () => {
+    expect(baseSettings(false, { phone: '1' }).phone).toBe('1')
+    expect(baseSettings(false, { phone: '1' }).businessName).toBe('')
+    expect(baseSettings(false, { businessName: 'Acme Doors', website: 'acme.example' })).toMatchObject({
+      businessName: 'Acme Doors', website: 'acme.example', phone: '',
+    })
   })
   it('local settings win over defaults', () => {
     expect(baseSettings(true, { businessName: 'Acme Doors' }).businessName).toBe('Acme Doors')
+  })
+  it('starts from this company’s record, never the seed, and skeletons until that record arrives', () => {
+    const tenant = { businessName: 'Northwind Doors', phone: '469-555-0100', website: 'https://northwind.test' }
+    expect(initialCompanySettings(false, null, tenant)).toMatchObject(tenant)
+    expect(initialCompanySettings(false, { businessName: 'On this device' }, tenant).businessName).toBe('On this device')
+    expect(initialCompanySettings(false, null, null).businessName).toBe('')
+    expect(JSON.stringify(initialCompanySettings(false, null, null))).not.toMatch(BANNED)
+    expect(companyDetailsLoading(false, 'idle')).toBe(true)
+    expect(companyDetailsLoading(false, 'syncing')).toBe(true)
+    expect(companyDetailsLoading(true, 'syncing')).toBe(false)
+    expect(companyDetailsLoading(false, 'offline')).toBe(false)
+    expect(companyDetailsLoading(false, 'error')).toBe(false)
   })
 })
 

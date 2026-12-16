@@ -4,7 +4,7 @@ import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers
 import { uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
-import { baseSettings, defaultPricebook } from '~/utils/seedGuard'
+import { defaultPricebook, initialCompanySettings } from '~/utils/seedGuard'
 import { applyBrand } from '~/utils/brand'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import { ensureWarrantyRecord, reconcileWarrantyState } from '~/utils/warranty'
@@ -353,7 +353,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     equipment: read<Equipment[]>(k('equipment')) ?? [],
     photos: read<Photo[]>(k('photos')) ?? [],
     warranties: read<WarrantyRecord[]>(k('warranties')) ?? [],
-    settings: baseSettings(!!m.onboarded, read<Settings>(k('settings')) ?? {}),
+    settings: initialCompanySettings(!!m.onboarded, read<Settings>(k('settings')), m.orgSettings),
   })
   state = s
   storeFailed.value = ''
@@ -383,6 +383,10 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     s.catalog = d.catalog
     s.templates = d.templates
   }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId)
+  // A copy already on this device, or the company row from sign-in, is this
+  // tenant's record. Otherwise the form waits for the settings pull.
+  const hadSettings = read<Settings>(k('settings')) !== null || m.orgSettings !== undefined
+  sync.status.settingsReady = hadSettings
   bindWrites({
     syncRun: () => sync?.run(),
     persist: () => sync?.persist(),
