@@ -117,6 +117,11 @@ begin
   else
     cname := item_data->>'name';
   end if;
+  -- The submitted name has to be that catalog name. A different name is not
+  -- rewritten into the right item; the save is rejected.
+  if btrim(coalesce(line->>'name', '')) is distinct from btrim(coalesce(cname, '')) then
+    raise exception 'A line does not match a price book item.' using errcode = '22023';
+  end if;
 
   built := jsonb_build_object(
     'id', case

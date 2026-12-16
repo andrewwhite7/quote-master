@@ -10,7 +10,7 @@ const userT = '00000000-0000-0000-0000-00000000000c'
 const rollerDraft = 'draft-11111111-1111-4111-8111-111111111111'
 const springDraft = 'draft-22222222-2222-4222-8222-222222222222'
 
-function draft(id: string, catalogId: string, price: number, addOn?: string) {
+function draft(id: string, catalogId: string, price: number, itemName: string, variantId?: string) {
   return {
     id,
     template: {
@@ -19,10 +19,10 @@ function draft(id: string, catalogId: string, price: number, addOn?: string) {
       options: [{
         id: 'opt-1',
         tier: 'Good',
-        name: 'TAMPERED',
-        items: [{ id: 'line-1', catalogId, name: 'TAMPERED', qty: 1, price }],
+        name: 'Option',
+        items: [{ id: 'line-1', catalogId, ...(variantId ? { variantId } : {}), name: itemName, qty: 1, price }],
       }],
-      addOnIds: addOn ? [addOn] : [],
+      addOnIds: [],
     },
     evidence: { note: 'From the fake price book', items: [], jobs: [] },
   }
@@ -31,6 +31,7 @@ function draft(id: string, catalogId: string, price: number, addOn?: string) {
 it('keeps drafts off the live templates until an owner saves, and rejects a price that is not the catalog price', async () => {
   const db = new PGlite()
   const migration = readFileSync('supabase/migrations/20261216132447_template_drafts.sql', 'utf8')
+    + readFileSync('supabase/migrations/20261216183000_template_draft_line_name.sql', 'utf8')
   await db.exec(`
     create role authenticated;
     create role anon;
@@ -76,6 +77,14 @@ it('keeps drafts off the live templates until an owner saves, and rejects a pric
         'id', 'spring', 'name', 'Fake Spring Standard', 'category', 'Springs',
         'price', to_jsonb(100::numeric)
       )),
+      ('${orgA}', 'spr-var', jsonb_build_object(
+        'id', 'spr-var', 'name', 'Standard Springs', 'category', 'Springs',
+        'price', to_jsonb(799::numeric),
+        'variants', jsonb_build_array(
+          jsonb_build_object('id', 'pair', 'name', 'Pair', 'price', to_jsonb(799::numeric)),
+          jsonb_build_object('id', 'single', 'name', 'Single', 'price', to_jsonb(699::numeric))
+        )
+      )),
       ('${orgB}', 'other', jsonb_build_object(
         'id', 'other', 'name', 'Other Company Item', 'category', 'Springs',
         'price', to_jsonb(9.99::numeric)
@@ -100,16 +109,35 @@ it('keeps drafts off the live templates until an owner saves, and rejects a pric
     await db.exec(`set role authenticated; select set_config('test.uid', '${id}', false)`)
   }
 
-  const bad = draft(rollerDraft, 'roller', 12.11)
+  const bad = draft(rollerDraft, 'roller', 12.11, 'Fake Roller')
   await expect(db.query('select store_template_drafts($1, $2, $3)', [orgA, userA, JSON.stringify([bad])])).rejects.toThrow(/match a price book item/)
   expect((await db.query('select id from template_drafts')).rows).toHaveLength(0)
   expect((await db.query('select id from templates')).rows).toHaveLength(0)
 
   await expect(db.query('select store_template_drafts($1, $2, $3)', [
-    orgA, userA, JSON.stringify([draft(rollerDraft, 'other', 9.99)]),
+    orgA, userA, JSON.stringify([draft(rollerDraft, 'other', 9.99, 'Other Company Item')]),
+  ])).rejects.toThrow(/match a price book item/)
+  await expect(db.query('select store_template_drafts($1, $2, $3)', [
+    orgA, userA, JSON.stringify([draft(rollerDraft, 'roller', 12.1, 'After-Hours Service')]),
+  ])).rejects.toThrow(/match a price book item/)
+  await expect(db.query('select store_template_drafts($1, $2, $3)', [
+    orgA, userA, JSON.stringify([draft(rollerDraft, 'spr-var', 699, 'Standard Springs - Pair', 'single')]),
   ])).rejects.toThrow(/match a price book item/)
 
-  const good = draft(rollerDraft, 'roller', 12.1)
+  const variantId = 'draft-33333333-3333-4333-8333-333333333333'
+  const variant = await db.query<{ n: number }>('select store_template_drafts($1, $2, $3) n', [
+    orgA, userA, JSON.stringify([draft(variantId, 'spr-var', 699, 'Standard Springs - Single', 'single')]),
+  ])
+  expect(variant.rows[0]!.n).toBe(1)
+  const variantPrice = await db.query<{ price: string, name: string }>(`
+    select (template->'options'->0->'items'->0->'price')::text as price,
+           template->'options'->0->'items'->0->>'name' as name
+    from template_drafts where id = '${variantId}'
+  `)
+  expect(variantPrice.rows[0]).toEqual({ price: '699', name: 'Standard Springs - Single' })
+  await db.query(`delete from template_drafts where id = '${variantId}'`)
+
+  const good = draft(rollerDraft, 'roller', 12.1, 'Fake Roller')
   const stored = await db.query<{ n: number }>('select store_template_drafts($1, $2, $3) n', [orgA, userA, JSON.stringify([good])])
   expect(stored.rows[0]!.n).toBe(1)
   const copied = await db.query<{ line: string, catalog: string, cost: string, ccost: string, name: string }>(`
@@ -164,11 +192,11 @@ it('keeps drafts off the live templates until an owner saves, and rejects a pric
 
   await db.exec('reset role')
   const second = await db.query('select store_template_drafts($1, $2, $3)', [
-    orgA, userA, JSON.stringify([draft(springDraft, 'spring', 100)]),
+    orgA, userA, JSON.stringify([draft(springDraft, 'spring', 100, 'Fake Spring Standard')]),
   ])
   expect(second.rows).toHaveLength(1)
   await asUser(userA)
-  const tampered = draft(springDraft, 'spring', 100.01)
+  const tampered = draft(springDraft, 'spring', 100.01, 'Fake Spring Standard')
   await expect(db.query('select save_template_draft($1, $2)', [springDraft, JSON.stringify(tampered.template)])).rejects.toThrow(/match a price book item/)
   expect((await db.query('select id from templates')).rows).toHaveLength(1)
   await db.query('select discard_template_draft($1)', [springDraft])

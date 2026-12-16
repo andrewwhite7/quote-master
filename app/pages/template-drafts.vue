@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { catalogChoices, filterChoices, lineForChoice } from '~/utils/draftPick'
 import { money } from '~/utils/helpers'
 
 interface DraftLine {
@@ -45,6 +46,7 @@ const router = useRouter()
 if (!can.manage) await navigateTo('/')
 
 const drafts = ref<DraftRow[]>([])
+const pickQuery = ref('')
 const loaded = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -87,6 +89,28 @@ async function load() {
   loaded.value = true
 }
 
+const lineChoices = computed(() => [
+  { key: '', label: 'Choose an item' },
+  ...filterChoices(catalogChoices(state.catalog), pickQuery.value),
+])
+const addOnChoices = computed(() => {
+  const needle = pickQuery.value.trim().toLowerCase()
+  return [
+    { key: '', label: 'Choose an item' },
+    ...state.catalog
+      .filter(item => !needle || item.name.toLowerCase().includes(needle))
+      .map(item => ({ key: item.id, label: item.name })),
+  ]
+})
+
+function pickedKey(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const chosen = select.selectedOptions[0]
+  const key = chosen?.getAttribute('value') ?? select.value
+  select.value = ''
+  return key
+}
+
 function evidencePrice(draft: DraftRow, id: string) {
   const found = draft.evidence.items?.find(item => item.id === id)
   return typeof found?.price === 'number' ? money(found.price) : ''
@@ -126,26 +150,22 @@ function removeLine(draft: DraftRow, option: DraftOption, index: number) {
 }
 
 function addLine(option: DraftOption, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const id = select.value
-  select.value = ''
-  const item = state.catalog.find(entry => entry.id === id)
-  if (!item || item.variants?.length || typeof item.price !== 'number') return
+  const line = lineForChoice(state.catalog, pickedKey(event))
+  if (!line) return
   option.items.push({
-    id: crypto.randomUUID(),
-    catalogId: item.id,
-    name: item.customerName || item.name,
-    ...(item.description ? { description: item.description } : {}),
+    id: line.id,
+    catalogId: line.catalogId!,
+    ...(line.variantId ? { variantId: line.variantId } : {}),
+    name: line.name,
+    ...(line.description ? { description: line.description } : {}),
     qty: 1,
-    price: item.price,
-    ...(item.cost !== undefined ? { cost: item.cost } : {}),
+    price: line.price,
+    ...(line.cost !== undefined ? { cost: line.cost } : {}),
   })
 }
 
 function addOn(draft: DraftRow, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const id = select.value
-  select.value = ''
+  const id = pickedKey(event)
   if (!id || draft.template.addOnIds.includes(id)) return
   if (!state.catalog.some(entry => entry.id === id)) return
   draft.template.addOnIds.push(id)
@@ -239,6 +259,7 @@ onMounted(async () => {
 
     <article v-for="draft in drafts" :key="draft.id" class="card pad draft">
       <h2 class="draft-title">{{ draft.template.name || 'Untitled draft' }}</h2>
+      <label class="field"><span>Filter price book</span><input v-model="pickQuery" class="input" aria-label="Filter price book"></label>
       <div class="grid2">
         <label class="field"><span>Template name</span><input v-model="draft.template.name" class="input" maxlength="120"></label>
         <label class="field"><span>Category</span><input v-model="draft.template.category" class="input" maxlength="80"></label>
@@ -264,8 +285,7 @@ onMounted(async () => {
         </ul>
         <label class="field"><span>Add an item from the price book</span>
           <select class="input" aria-label="Add an item from the price book" @change="addLine(option, $event)">
-            <option value="">Choose an item</option>
-            <option v-for="item in state.catalog" :key="item.id" :value="item.id">{{ item.name }}</option>
+            <option v-for="choice in lineChoices" :key="choice.key || 'choose'" :value="choice.key">{{ choice.label }}</option>
           </select>
         </label>
       </section>
@@ -283,8 +303,7 @@ onMounted(async () => {
         </ul>
         <label class="field"><span>Add an add-on from the price book</span>
           <select class="input" aria-label="Add an add-on from the price book" @change="addOn(draft, $event)">
-            <option value="">Choose an item</option>
-            <option v-for="item in state.catalog" :key="item.id" :value="item.id">{{ item.name }}</option>
+            <option v-for="choice in addOnChoices" :key="`add-${choice.key || 'choose'}`" :value="choice.key">{{ choice.label }}</option>
           </select>
         </label>
       </section>
