@@ -8,15 +8,19 @@ import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
 import { WEEKDAY_NAMES, closedDaysOf } from '~/utils/jobs'
 import { LOGO_TYPES, removeLogo, uploadLogo } from '~/utils/logo'
 import { isNativeApp } from '~/utils/nativeApp'
+import { companyDetailsLoading } from '~/utils/seedGuard'
+import { TECH_CLAIM_OFFLINE_HINT, settleTechClaim, techClaimIsOffline, techClaimSwitchDisabled } from '~/utils/techClaimSetting'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
 const { session, can, signOut } = useSession()
 const api = useApi()
+const toast = useAppToast()
 const supabase: SupabaseClient = useSupabaseClient()
 const router = useRouter()
 const me = session.member!
 const s = state.settings
 const msg = ref('')
+const companyLoading = computed(() => companyDetailsLoading(sync.status.settingsReady === true, sync.status.state))
 
 // ---------- your profile (name/phone/bio shown to customers later) ----------
 const profile = reactive({ display_name: me.displayName, phone: '', bio: '' })
@@ -245,32 +249,51 @@ const PRESENT_ORDERS = [
 const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg-muted', error: 'bg-error' } as Record<string, string>)[sync.status.state] ?? 'bg-success')
 
 // Owner/admin only. The database refuses a tech write even if this switch is forced on.
+// The RPC is not in the offline queue, so the switch stays put until it resolves (#405).
 const techClaim = ref(false)
 const techClaimBusy = ref(false)
 const techClaimMsg = ref('')
+const browserOnline = ref(typeof navigator === 'undefined' || navigator.onLine !== false)
+function trackOnline() {
+  browserOnline.value = typeof navigator === 'undefined' || navigator.onLine !== false
+}
+const techClaimOffline = computed(() => techClaimIsOffline(browserOnline.value, sync.status.state))
+const techClaimDisabled = computed(() => techClaimSwitchDisabled(techClaimOffline.value, techClaimBusy.value))
 let techClaimTouched = false
 onMounted(async () => {
+  trackOnline()
+  addEventListener('online', trackOnline)
+  addEventListener('offline', trackOnline)
   if (!can.manage) return
   const { data, error } = await supabase.from('organizations').select('tech_claim_enabled').eq('id', me.orgId).maybeSingle()
   if (techClaimTouched || error || !data) return
   techClaim.value = (data as { tech_claim_enabled?: boolean }).tech_claim_enabled === true
 })
+onBeforeUnmount(() => {
+  removeEventListener('online', trackOnline)
+  removeEventListener('offline', trackOnline)
+})
 async function setTechClaim(next: boolean) {
-  if (!can.manage || techClaimBusy.value) return
+  if (!can.manage || techClaimDisabled.value) return
   techClaimTouched = true
   const prev = techClaim.value
-  techClaim.value = next
   techClaimBusy.value = true
   techClaimMsg.value = ''
-  const { error } = await supabase.rpc('set_tech_claim_enabled', { p_org_id: me.orgId, p_enabled: next })
-  techClaimBusy.value = false
-  if (error) {
-    techClaim.value = prev
-    techClaimMsg.value = navigator.onLine ? 'Couldn’t save that. Try again.' : 'You’re offline. Try again with signal.'
-    return
+  let failed = true
+  try {
+    const { error } = await supabase.rpc('set_tech_claim_enabled', { p_org_id: me.orgId, p_enabled: next })
+    const online = typeof navigator === 'undefined' || navigator.onLine !== false
+    // A dropped request can come back with no error while the browser is offline.
+    failed = !!error || !online
+  } catch {
+    failed = true
   }
-  sync.status.techClaimEnabled = next
-  techClaimMsg.value = next ? 'Techs can pick up open jobs.' : 'Techs can’t pick up open jobs.'
+  const settled = settleTechClaim(prev, next, failed)
+  techClaim.value = settled.on
+  techClaimBusy.value = false
+  techClaimMsg.value = settled.success
+  if (settled.error) toast.show(settled.error)
+  else sync.status.techClaimEnabled = settled.on
 }
 </script>
 
@@ -318,14 +341,15 @@ async function setTechClaim(next: boolean) {
       <UCard>
         <USwitch
           :model-value="techClaim"
-          :disabled="techClaimBusy"
+          :disabled="techClaimDisabled"
           :ui="{ root: 'min-h-11 items-center' }"
           label="Let techs pick up open jobs"
           description="Techs see unassigned jobs on My Day and can claim one. Off until you turn it on."
           data-testid="tech-claim-switch"
           @update:model-value="setTechClaim"
         />
-        <p v-if="techClaimMsg" class="mt-2 text-sm text-muted" role="status">{{ techClaimMsg }}</p>
+        <p v-if="techClaimOffline" class="mt-2 text-sm text-muted" role="status" data-testid="tech-claim-offline">{{ TECH_CLAIM_OFFLINE_HINT }}</p>
+        <p v-else-if="techClaimMsg" class="mt-2 text-sm text-muted" role="status">{{ techClaimMsg }}</p>
       </UCard>
     </template>
 
@@ -371,7 +395,12 @@ async function setTechClaim(next: boolean) {
     <fieldset :disabled="!can.manage" class="plain">
       <h2 class="sec">Business · Shown on Every Quote</h2>
       <UCard>
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div v-if="companyLoading" class="grid gap-3" role="status" aria-busy="true" aria-label="Loading company details" data-testid="settings-company-loading">
+          <p class="text-sm text-muted">Loading your company details…</p>
+          <span class="skel" />
+          <span class="skel short" />
+        </div>
+        <div v-else class="grid gap-3 sm:grid-cols-2">
           <UFormField label="Business name"><UInput v-model="s.businessName" size="xl" class="w-full" /></UFormField>
           <UFormField label="Prepared by"><UInput v-model="s.preparedBy" size="xl" class="w-full" placeholder="Your name" /></UFormField>
           <UFormField label="Phone · approvals are texted here"><UInput v-model="s.phone" size="xl" class="w-full" type="tel" /></UFormField>
@@ -446,7 +475,11 @@ async function setTechClaim(next: boolean) {
 
       <h2 class="sec">Trust · Leave Blank to Hide</h2>
       <UCard>
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div v-if="companyLoading" class="grid gap-3" role="status" aria-busy="true" aria-label="Loading company details">
+          <span class="skel" />
+          <span class="skel short" />
+        </div>
+        <div v-else class="grid gap-3 sm:grid-cols-2">
           <UFormField label="Google rating"><UInput v-model="s.rating" size="xl" class="w-full" inputmode="decimal" placeholder="5.0" /></UFormField>
           <UFormField label="Number of reviews"><UInput v-model="s.reviewCount" size="xl" class="w-full" inputmode="numeric" placeholder="87" /></UFormField>
         </div>
@@ -614,6 +647,8 @@ async function setTechClaim(next: boolean) {
 .logo-box { width: 88px; height: 88px; border-radius: var(--qm-radius-lg); border: 1px solid var(--ui-border); background: #fff; display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; }
 .logo-box.empty { background: var(--ui-bg-muted); color: var(--ui-text-muted); border-style: dashed; }
 .logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; padding: 8px; }
+.skel { display: block; height: 44px; border-radius: 8px; background: var(--ui-bg-muted); }
+.skel.short { width: 55%; }
 .plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .plain:disabled { opacity: .7; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }

@@ -7,7 +7,7 @@ import { money } from '~/utils/helpers'
 import { dayKey, jobTotal } from '~/utils/jobs'
 import { navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { openJobView, type OpenJobView } from '~/utils/openJobs'
+import { mapOpenJobRows, type OpenJobView } from '~/utils/openJobs'
 import { callUrl } from '~/utils/phone'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
@@ -138,10 +138,7 @@ async function loadOpen() {
     return
   }
   const rows = Array.isArray(data) ? data as { id?: string, data?: unknown }[] : []
-  openRows.value = rows.flatMap((row) => {
-    const view = openJobView(String(row.id ?? ''), row.data, today)
-    return view ? [view] : []
-  })
+  openRows.value = mapOpenJobRows(rows, today)
 }
 watch(showOpen, () => { void loadOpen() }, { immediate: true })
 async function claimJob(id: string) {
