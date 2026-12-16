@@ -137,15 +137,38 @@ test('an update writes the new price and Undo from Settings puts it back', async
   await expect(page.getByText('Fake Hinge', { exact: true })).toHaveCount(1)
   await expect(page.getByText('$12.10')).toHaveCount(0)
 
-  const during = await admin.from('catalog_items').select('data').eq('org_id', team.orgId)
+  const readItems = () => admin.from('catalog_items').select('id, data, deleted, hcp_batch_id')
+    .eq('org_id', team.orgId).order('id').throwOnError()
+  const during = await readItems()
   const roller = (during.data ?? []).find(row => row.data.name === 'Fake Roller')
   const hinge = (during.data ?? []).find(row => row.data.name === 'Fake Hinge')
   expect(cents(roller!.data.price)).toBe(1320)
   expect(cents(hinge!.data.price)).toBe(725)
 
   await page.goto('/settings')
-  await page.getByRole('button', { name: /Undo price book batch/ }).first().click()
+  const undo = page.getByRole('button', { name: `Undo price book batch ${hinge!.hcp_batch_id}`, exact: true })
+  await expect(undo).toBeEnabled()
+  const undoCalls: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/rpc/undo_hcp_pricebook')) {
+      undoCalls.push(request.postDataJSON().batch)
+    }
+  })
+
+  const cancelled = page.waitForEvent('dialog').then(async dialog => {
+    await dialog.dismiss()
+    expect(dialog.type()).toBe('confirm')
+    expect(dialog.message()).toContain('Undo this import?')
+  })
+  await Promise.all([cancelled, undo.click()])
+  await expect(undo).toBeEnabled()
+  expect((await readItems()).data).toEqual(during.data)
+  expect(undoCalls).toEqual([])
+
+  page.once('dialog', dialog => dialog.accept())
+  await undo.click()
   await expect(page.getByText(/Import undone/)).toBeVisible()
+  expect(undoCalls).toEqual([hinge!.hcp_batch_id])
 
   await page.goto('/pricebook')
   await page.getByPlaceholder('Search items').fill('Fake')
