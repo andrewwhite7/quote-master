@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { confirmationDetail, confirmationLabel } from '~/utils/jobs'
 import { confirmationMessage } from '~/composables/useJobs'
+import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedule } from '~/utils/scheduleSheet'
 // The job screen. Made for a driveway: the next step is one big button.
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
@@ -17,7 +18,7 @@ definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, invoiceJob, deleteJob, ensureWarrantiesForJob } = useStore()
-const { can } = useSession()
+const { can, session } = useSession()
 const { sendConfirmation, requestConfirmation, deliverRequested } = useJobs()
 const toast = useAppToast()
 
@@ -32,24 +33,45 @@ const depositFact = computed(() => {
   return inv ? depositFactFromInvoice(inv) : null
 })
 const unscheduled = computed(() => !!job.value && job.value.status === 'scheduled' && !job.value.scheduledDate)
+// A tech may open the sheet only for a job tech_upsert_job would accept.
+const maySchedule = computed(() => {
+  const j = job.value
+  if (!j || j.status === 'cancelled' || j.status === 'paid') return false
+  return techMayOpenSchedule(session.member?.role, session.member?.userId ?? '', j.assigneeId ?? '')
+})
 
 // ---- schedule sheet (#95): date, window, assignee, without /edit
 const scheduling = ref(false)
+function openSchedule() {
+  if (maySchedule.value) scheduling.value = true
+}
+async function queueConfirmation(jobId: string) {
+  // Recorded on the job first: offline or still saving, it goes out after the next sync, once.
+  requestConfirmation(jobId)
+  const r = await deliverRequested(jobId)
+  if (r.status === 'sent' || r.status === 'redirected' || r.status === 'skipped') toast.show(`Scheduled · ${confirmationMessage(r)}`)
+  else if (r.status === 'queued') toast.show('Scheduled · confirmation will send when the job has synced')
+  else if (r.status === 'failed') toast.show(`Scheduled · ${r.message}`)
+}
 async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   scheduling.value = false
   const j = job.value
   if (!j) return
-  // Update in place: this screen holds a reference to the stored object.
+  const problem = scheduleAssigneeProblem(session.member?.role, session.member?.userId ?? '', j.assigneeId ?? '', next.assigneeId ?? '')
+  if (problem) { toast.show(problem); return }
+  // Update in place: this screen holds a reference to the stored object, so the
+  // existing store watch persists it and the sync queue uploads it.
   reconcile(j as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>)
-  toast.show(`Scheduled · ${scheduledLabel(j)}`)
   if (opts.sendConfirmation) {
-    // Recorded on the job first: offline or still saving, it goes out after the next sync, once.
-    requestConfirmation(j.id)
-    const r = await deliverRequested(j.id)
-    if (r.status === 'sent' || r.status === 'redirected' || r.status === 'skipped') toast.show(`Scheduled · ${confirmationMessage(r)}`)
-    else if (r.status === 'queued') toast.show('Scheduled · confirmation will send when the job has synced')
-    else if (r.status === 'failed') toast.show(`Scheduled · ${r.message}`)
+    toast.show(`Scheduled · ${scheduledLabel(j)}`)
+    await queueConfirmation(j.id)
+    return
   }
+  if (canSendScheduleConfirmation(j.customer.email)) {
+    toast.show(`Scheduled · ${scheduledLabel(j)}`, { label: 'Send confirmation email', run: () => { void queueConfirmation(j.id) } })
+    return
+  }
+  toast.show(`Scheduled · ${scheduledLabel(j)}`)
 }
 const total = computed(() => job.value ? jobTotal(job.value) : 0)
 const tel = computed(() => job.value ? callUrl(job.value.customer.phone) : '')
@@ -94,7 +116,9 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
   if (!j) return null
   switch (j.status) {
     case 'scheduled': return !j.scheduledDate
-      ? { label: 'Schedule job', icon: 'i-lucide-calendar-plus', color: 'secondary', run: () => { scheduling.value = true } }
+      ? maySchedule.value
+        ? { label: 'Schedule job', icon: 'i-lucide-calendar-plus', color: 'secondary', run: openSchedule }
+        : { label: 'Start job', icon: 'i-lucide-play', color: 'secondary', run: () => setStatus('in_progress') }
       : { label: 'Start job', icon: 'i-lucide-play', color: 'secondary', run: () => setStatus('in_progress') }
     case 'in_progress': return can.revenue
       ? { label: 'Complete & invoice', icon: 'i-lucide-check', color: 'success', run: completeAndInvoice }
@@ -164,14 +188,14 @@ async function confirmAgain() {
         </ol>
         <UButton v-if="next && !isMoney" block size="xl" :color="next.color" :icon="next.icon" class="next" @click="next.run">{{ next.label }}</UButton>
         <div v-else-if="job.status === 'paid'" class="paid-banner"><UIcon name="i-lucide-badge-check" class="size-6" /> Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
-        <UButton v-if="unscheduled" variant="soft" color="neutral" block size="lg" class="mt-1.5 min-h-[44px]" data-testid="start-job" @click="setStatus('in_progress')">Start job</UButton>
+        <UButton v-if="unscheduled && maySchedule" variant="soft" color="neutral" block size="lg" class="mt-1.5 min-h-[44px]" data-testid="start-job" @click="setStatus('in_progress')">Start job</UButton>
         <UButton v-if="can.revenue && job.status === 'scheduled'" variant="ghost" block size="lg" class="mt-1.5" @click="completeAndInvoice">Complete & invoice now</UButton>
         <UButton v-if="can.revenue && job.status === 'in_progress'" variant="ghost" block size="lg" class="mt-1.5" @click="setStatus('completed')">Mark completed (invoice later)</UButton>
       </div>
 
       <!-- When and where -->
       <div class="card info">
-        <button v-if="job.status !== 'cancelled' && job.status !== 'paid'" type="button" class="when when-tap" data-testid="when-card" :aria-label="job.scheduledDate ? 'Reschedule job' : 'Choose a date'" @click="scheduling = true">
+        <button v-if="maySchedule" type="button" class="when when-tap" data-testid="when-card" :aria-label="job.scheduledDate ? 'Reschedule job' : 'Choose a date'" @click="openSchedule">
           <div v-if="job.scheduledDate" class="when-day">{{ dayLabel(job.scheduledDate) }}</div>
           <div v-else class="when-day none">Not scheduled</div>
           <div v-if="job.arrivalWindow" class="when-win tabular">{{ job.arrivalWindow }}</div>
@@ -238,7 +262,7 @@ async function confirmAgain() {
       </div>
     </div>
 
-    <ScheduleSheet v-if="scheduling" :job="job" @close="scheduling = false" @saved="onScheduled" />
+    <ScheduleSheet v-if="scheduling" :job="job" confirm-after-save @close="scheduling = false" @saved="onScheduled" />
     <div v-if="changing" class="sheet-backdrop" @click.self="changing = false">
       <div class="sheet">
         <div class="grab" />

@@ -40,7 +40,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width, height: 900 })
       await page.goto('/jobs/j-ui')
       // Unscheduled: Schedule job is the big button, Start job is secondary.
-      const schedule = page.getByRole('button', { name: 'Schedule job' })
+      const schedule = page.getByRole('button', { name: 'Schedule job', exact: true })
       await expect(schedule).toBeVisible()
       await expect(page.getByTestId('start-job')).toBeVisible()
       expect((await schedule.boundingBox())!.height).toBeGreaterThanOrEqual(44)
@@ -58,19 +58,27 @@ for (const scheme of ['light', 'dark'] as const) {
       await sheet.locator('#sched-date').fill(day(nextWeekday(0)))
       await expect(page.getByTestId('sched-closed')).toBeVisible()
       await page.getByTestId('sched-save').click()
-      await expect(page.getByRole('alertdialog')).toContainText('Sunday')
-      await page.getByRole('button', { name: 'Pick another day' }).click()
-      // Monday, a window, save.
+      await expect(page.getByRole('button', { name: 'Schedule on Sunday anyway', exact: true })).toBeVisible()
+      await page.getByRole('button', { name: 'Pick another day', exact: true }).click()
+      // Monday, a window, save. The confirmation is offered after the save.
       await sheet.locator('#sched-date').fill(day(nextWeekday(1)))
-      await sheet.getByRole('button', { name: '8–10 AM' }).click()
+      await sheet.getByRole('button', { name: '8–10 AM', exact: true }).click()
       await page.getByTestId('sched-save').click()
       await expect(sheet).toHaveCount(0)
       await expect(page.getByTestId('when-card')).toContainText('8–10 AM')
-      await expect(page.getByRole('button', { name: 'Start job' }).first()).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Start job', exact: true })).toBeVisible()
+      const offer = page.getByRole('button', { name: 'Send confirmation email', exact: true })
+      await expect(offer).toBeVisible()
+      await offer.click()
+      await expect(page.locator('[data-slot="title"]').filter({ hasText: 'Scheduled · confirmation will send when the job has synced' })).toBeVisible()
+      await expect.poll(() => page.evaluate(({ m }) => {
+        const jobs = JSON.parse(localStorage.getItem(`qm.${m.orgId}.${m.userId}.jobs`) || '[]') as Array<{ id?: string, confirmRequested?: string }>
+        return jobs.some((j) => j.id === 'j-ui' && !!j.confirmRequested)
+      }, { m: membership })).toBe(true)
       // Reschedule by tapping the When card.
       await page.getByTestId('when-card').click()
-      await expect(page.getByRole('heading', { name: 'Reschedule job' })).toBeVisible()
-      await sheet.getByRole('button', { name: '2–4 PM' }).click()
+      await expect(page.getByRole('heading', { name: 'Reschedule job', exact: true })).toBeVisible()
+      await sheet.getByRole('button', { name: '2–4 PM', exact: true }).click()
       await page.getByTestId('sched-save').click()
       await expect(page.getByTestId('when-card')).toContainText('2–4 PM')
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
