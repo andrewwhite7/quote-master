@@ -8,6 +8,7 @@ import {
   handleTemplateDrafts,
   materialize,
   pricesMatch,
+  rowsToCatalog,
   rowsToItems,
   rowsToJobs,
   type ImportedItem,
@@ -33,6 +34,14 @@ function deps(over: Partial<TemplateDraftDeps> = {}): TemplateDraftDeps {
       expect(orgId).toBe(ORG)
       return items
     },
+    loadQuotes: async (orgId) => {
+      expect(orgId).toBe(ORG)
+      return []
+    },
+    loadCatalogItems: async (orgId) => {
+      expect(orgId).toBe(ORG)
+      return []
+    },
     loadJobs: async (orgId) => {
       expect(orgId).toBe(ORG)
       return jobs
@@ -55,6 +64,12 @@ describe('imported rows', () => {
     ])
     expect(kept).toMatchObject({ id: 'r1', price: roller.price, cost: 4.05 })
     expect(kept!.price).toBe(roller.price)
+    const catalog = rowsToCatalog([
+      { id: 'hand', hcp_external_id: null, data: { name: 'Typed', price: 5 } },
+      { id: 'gone', deleted: true, data: { name: 'Gone', price: 5 } },
+    ])
+    expect(catalog.map(item => item.id)).toEqual(['hand'])
+    expect(catalog[0]!.price).toBe(5)
   })
 
   it('reads imported jobs by catalog id and drops customer names and job prices', () => {
@@ -78,6 +93,7 @@ describe('imported rows', () => {
     expect(JSON.stringify(buildBrief(items, parsed))).not.toContain('Secret Person')
     expect(buildBrief(items, parsed).items.find(item => item.id === 's2')!.price).toBe('150.5')
     expect(JSON.stringify(buildBrief(items, parsed))).not.toContain('"cost"')
+    expect(buildBrief(items, parsed).quotes).toBeUndefined()
   })
 })
 
@@ -128,23 +144,29 @@ describe('draft prices', () => {
 })
 
 describe('handleTemplateDrafts', () => {
-  it('does not call the model or take a slot when nothing was imported', async () => {
+  it('does not call the model or take a slot when the company has no price book and no quotes', async () => {
     const analyze = vi.fn()
     const takeSlot = vi.fn()
+    const loadCatalogItems = vi.fn()
     await expect(handleTemplateDrafts(deps({
       loadItems: async () => [],
+      loadQuotes: async () => [],
+      loadCatalogItems,
       analyze,
       takeSlot,
     }))).rejects.toMatchObject({ statusCode: 400 })
     expect(analyze).not.toHaveBeenCalled()
     expect(takeSlot).not.toHaveBeenCalled()
+    expect(loadCatalogItems).not.toHaveBeenCalled()
   })
 
-  it('does not load the price book when drafts are not configured', async () => {
+  it('does not load the price book or quotes when drafts are not configured', async () => {
     const loadItems = vi.fn()
+    const loadQuotes = vi.fn()
     const analyze = vi.fn()
-    await expect(handleTemplateDrafts(deps({ configured: () => false, loadItems, analyze }))).rejects.toMatchObject({ statusCode: 503 })
+    await expect(handleTemplateDrafts(deps({ configured: () => false, loadItems, loadQuotes, analyze }))).rejects.toMatchObject({ statusCode: 503 })
     expect(loadItems).not.toHaveBeenCalled()
+    expect(loadQuotes).not.toHaveBeenCalled()
     expect(analyze).not.toHaveBeenCalled()
   })
 
@@ -231,7 +253,10 @@ describe('OpenAI draft client', () => {
     expect(JSON.stringify(out)).not.toContain(KEY)
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:9/v1/chat/completions')
-    expect(JSON.parse(String(init.body)).messages[1].content).toBe(JSON.stringify(brief))
+    const posted = JSON.parse(String(init.body)) as { messages: { content: string }[] }
+    expect(posted.messages[1]!.content).toBe(JSON.stringify(brief))
+    expect(posted.messages[0]!.content).toContain('Use only item ids')
+    expect(posted.messages[0]!.content).toContain('one accepted quote counts as three sent quotes')
     const headers = init.headers as Record<string, string>
     expect(headers.Authorization).toBe(`Bearer ${KEY}`)
   })

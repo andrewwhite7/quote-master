@@ -584,7 +584,7 @@ async function setTechClaim(next: boolean) {
       <h2 id="draft-templates" class="sec">Draft templates</h2>
       <UCard>
         <p class="mb-3 text-sm text-muted">
-          Drafts built from your imported price book stay off to the side until you save one.
+          Drafts built from your imported price book and from quotes this company has sent or had approved stay off to the side until you save one.
           Saving copies each price from the price book. Discarding a draft does not change your templates.
         </p>
         <UButton to="/template-drafts" size="xl" class="min-h-11">Review draft templates</UButton>
