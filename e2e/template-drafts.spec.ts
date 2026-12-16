@@ -78,18 +78,21 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   await page.goto('/template-drafts')
   await expect(spring).toBeVisible()
   await spring.getByLabel('Filter price book').fill('cycle')
-  const picker = spring.getByLabel('Add an item from the price book').first()
-  const optionLines = spring.locator('section.option').first().locator('.lines li')
+  const firstOption = spring.locator('section.option').first()
+  await firstOption.getByRole('button', { name: 'Add an item from the price book' }).click()
+  const menu = firstOption.getByRole('listbox', { name: 'Add an item from the price book' })
+  const optionLabels = await menu.getByRole('option').allTextContents()
+  expect(optionLabels[0]).not.toBe('High-Cycle Springs - Single')
+  const optionLines = firstOption.locator('.lines li')
   const before = await optionLines.count()
-  const optionLabels = await picker.locator('option').allTextContents()
-  expect(optionLabels.filter(label => label !== 'Choose an item')[0]).not.toBe('High-Cycle Springs - Single')
-  await picker.selectOption({ label: 'High-Cycle Springs - Single' })
+  const springs = menu.getByRole('option', { name: 'High-Cycle Springs - Single', exact: true })
+  await springs.click()
   const added = optionLines.filter({ hasText: 'High-Cycle Springs - Single' })
   await expect(added).toHaveCount(1)
   await expect(added).toContainText('$999')
   await expect(added).not.toContainText('After-Hours')
   expect(await optionLines.count()).toBe(before + 1)
-  await picker.selectOption({ label: 'High-Cycle Springs - Single' })
+  await springs.click()
   await expect(added).toHaveCount(2)
   expect(await optionLines.count()).toBe(before + 2)
   await added.first().getByRole('button', { name: 'Remove' }).click()
@@ -122,6 +125,12 @@ test('owner reviews mocked drafts, saves one, and another company cannot see the
   const highCycle = savedLines.filter(line => line.name === 'High-Cycle Springs - Single')
   expect(highCycle).toHaveLength(1)
   expect(highCycle[0].price).toBe(999)
+  const highCycleItem = (catalog ?? []).map(row => row.data).find(item => item.name === 'High-Cycle Springs')
+  const singlePrice = highCycleItem.variants.find((variant: { id: string, price: number }) => variant.id === 'single').price
+  const expectedTotal = ['Fake Spring Standard', 'Fake Spring Heavy', 'Fake Spring Premium']
+    .reduce((sum, name) => sum + byName[name].data.price, 0) + singlePrice
+  const savedTotal = savedLines.reduce((sum, line) => sum + line.price * line.qty, 0)
+  expect(savedTotal).toBe(expectedTotal)
   for (const line of savedLines) {
     const item = catalogById[line.catalogId]
     const variant = line.variantId ? item.variants?.find(entry => entry.id === line.variantId) : undefined

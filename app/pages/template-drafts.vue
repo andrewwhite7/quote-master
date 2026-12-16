@@ -89,35 +89,19 @@ async function load() {
   loaded.value = true
 }
 
-const lineChoices = computed(() => [
-  { key: '', label: 'Choose an item' },
-  ...filterChoices(catalogChoices(state.catalog), pickQuery.value),
-])
-const addOnChoices = computed(() => {
+const pickChoices = computed(() => filterChoices(catalogChoices(state.catalog), pickQuery.value))
+const addOnPickChoices = computed(() => {
   const needle = pickQuery.value.trim().toLowerCase()
-  return [
-    { key: '', label: 'Choose an item' },
-    ...state.catalog
-      .filter(item => !needle || item.name.toLowerCase().includes(needle))
-      .map(item => ({ key: item.id, label: item.name })),
-  ]
+  return state.catalog
+    .filter(item => !needle || item.name.toLowerCase().includes(needle))
+    .map(item => ({ key: item.id, label: item.name }))
 })
 
-function pickedKey(select: HTMLSelectElement) {
-  const chosen = select.selectedOptions[0]
-  if (!chosen || chosen.index === 0) return ''
-  return chosen.getAttribute('value') || chosen.value
-}
+/** Which price-book menu is open. */
+const openMenu = ref('')
 
-/** Back to "Choose an item" without the change listener adding that pick again. */
-function resetSelect(select: HTMLSelectElement) {
-  const swallow = (event: Event) => {
-    event.stopImmediatePropagation()
-    select.removeEventListener('change', swallow, true)
-  }
-  select.addEventListener('change', swallow, true)
-  select.selectedIndex = 0
-  select.removeEventListener('change', swallow, true)
+function toggleMenu(id: string) {
+  openMenu.value = openMenu.value === id ? '' : id
 }
 
 function evidencePrice(draft: DraftRow, id: string) {
@@ -158,20 +142,14 @@ function removeLine(draft: DraftRow, option: DraftOption, index: number) {
   if (!option.items.length) draft.template.options = draft.template.options.filter(item => item !== option)
 }
 
-function addLine(option: DraftOption, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const key = pickedKey(select)
-  if (!appendPick(option.items, state.catalog, key, crypto.randomUUID())) return
-  resetSelect(select)
+function addLine(option: DraftOption, key: string) {
+  appendPick(option.items, state.catalog, key, crypto.randomUUID())
 }
 
-function addOn(draft: DraftRow, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const id = pickedKey(select)
+function addOn(draft: DraftRow, id: string) {
   if (!id || draft.template.addOnIds.includes(id)) return
   if (!state.catalog.some(entry => entry.id === id)) return
   draft.template.addOnIds.push(id)
-  resetSelect(select)
 }
 
 async function draftFromBook() {
@@ -286,11 +264,16 @@ onMounted(async () => {
             <UButton size="xl" class="min-h-11" color="neutral" variant="outline" @click="removeLine(draft, option, index)">Remove</UButton>
           </li>
         </ul>
-        <label class="field"><span>Add an item from the price book</span>
-          <select class="input" aria-label="Add an item from the price book" @change="addLine(option, $event)">
-            <option v-for="choice in lineChoices" :key="choice.key || 'choose'" :value="choice.key">{{ choice.label }}</option>
-          </select>
-        </label>
+        <div class="field">
+          <span>Add an item from the price book</span>
+          <button type="button" class="input pick-trigger" aria-label="Add an item from the price book" aria-haspopup="listbox" :aria-expanded="openMenu === `line-${option.id}`" @click="toggleMenu(`line-${option.id}`)">Choose an item</button>
+          <ul v-if="openMenu === `line-${option.id}`" class="pick-menu" role="listbox" aria-label="Add an item from the price book">
+            <li v-for="choice in pickChoices" :key="choice.key">
+              <button type="button" class="pick-option" role="option" @click="addLine(option, choice.key)">{{ choice.label }}</button>
+            </li>
+            <li v-if="!pickChoices.length" class="pick-empty">No matching items</li>
+          </ul>
+        </div>
       </section>
 
       <section v-if="draft.template.addOnIds.length || state.catalog.length" class="option">
@@ -304,11 +287,16 @@ onMounted(async () => {
             <UButton size="xl" class="min-h-11" color="neutral" variant="outline" @click="draft.template.addOnIds = draft.template.addOnIds.filter(item => item !== id)">Remove add-on</UButton>
           </li>
         </ul>
-        <label class="field"><span>Add an add-on from the price book</span>
-          <select class="input" aria-label="Add an add-on from the price book" @change="addOn(draft, $event)">
-            <option v-for="choice in addOnChoices" :key="`add-${choice.key || 'choose'}`" :value="choice.key">{{ choice.label }}</option>
-          </select>
-        </label>
+        <div class="field">
+          <span>Add an add-on from the price book</span>
+          <button type="button" class="input pick-trigger" aria-label="Add an add-on from the price book" aria-haspopup="listbox" :aria-expanded="openMenu === `add-${draft.id}`" @click="toggleMenu(`add-${draft.id}`)">Choose an item</button>
+          <ul v-if="openMenu === `add-${draft.id}`" class="pick-menu" role="listbox" aria-label="Add an add-on from the price book">
+            <li v-for="choice in addOnPickChoices" :key="choice.key">
+              <button type="button" class="pick-option" role="option" @click="addOn(draft, choice.key)">{{ choice.label }}</button>
+            </li>
+            <li v-if="!addOnPickChoices.length" class="pick-empty">No matching items</li>
+          </ul>
+        </div>
       </section>
 
       <section class="evidence">
@@ -345,6 +333,11 @@ onMounted(async () => {
 .evidence ul { margin: 0; padding-left: 1.1rem; }
 .evidence li { overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.pick-trigger { text-align: left; cursor: pointer; }
+.pick-menu { list-style: none; margin: 6px 0 0; padding: 0; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: var(--qm-radius-md); background: var(--color-surface); }
+.pick-option { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--line); font: inherit; cursor: pointer; }
+.pick-menu li:last-child .pick-option { border-bottom: 0; }
+.pick-empty { padding: 12px; color: var(--ink-2); }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
