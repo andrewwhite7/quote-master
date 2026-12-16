@@ -1,8 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { expect, it } from 'vitest'
-import { summitId } from '../../shared/utils/summit.mjs'
+import { summitId, summitTech } from '../../scripts/summit.mjs'
 import { summitSql } from '../../scripts/summit-demo.mjs'
+import * as serverSummit from '../../server/utils/summit'
+
+it('keeps the Summit seed and server constants in sync', () => {
+  expect(serverSummit.summitId).toBe(summitId)
+  expect(serverSummit.summitTech).toBe(summitTech)
+})
 
 it('moves only the QA login pair, reruns without extra jobs and rejects mixed membership', async () => {
   const db = new PGlite()

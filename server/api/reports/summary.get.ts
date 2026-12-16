@@ -1,4 +1,4 @@
-import { summitId } from '../../../shared/utils/summit.mjs'
+import { summitId } from '../../utils/summit'
 import {
   factsFromStoredQuotes,
   isReportMonth,

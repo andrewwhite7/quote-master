@@ -1,4 +1,4 @@
-import { summitId, summitTech } from '../../shared/utils/summit.mjs'
+import { summitId, summitTech } from '../utils/summit'
 import process from 'node:process'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { AUTH_USER_PAGE_SIZE, findAuthUserByEmail, parseQaRole, productionQaSignIn, qaFailureStatus, qaTechEmail, techEmailIsOwner } from '../utils/qaLogin'

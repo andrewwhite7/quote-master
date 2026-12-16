@@ -1,6 +1,6 @@
 // Run with node --env-file=.env scripts/seed-summit.mjs (requires psql).
 import { spawnSync } from 'node:child_process'
-import { summitId } from '../shared/utils/summit.mjs'
+import { summitId } from './summit.mjs'
 import { summitSql } from './summit-demo.mjs'
 
 const ref = 'cotooydvktvngmtwahmg'

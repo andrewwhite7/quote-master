@@ -1,5 +1,5 @@
 // Fictional QA fixtures only. No catalog, template or customer imports.
-import { summitId, summitTech } from '../shared/utils/summit.mjs'
+import { summitId, summitTech } from './summit.mjs'
 const owner = 'Morgan Reed'
 const residents = [
   ['Elena Brooks', '142 Juniper Way'],
