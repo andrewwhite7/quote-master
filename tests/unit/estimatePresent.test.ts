@@ -27,6 +27,12 @@ describe('recordedOptionTotal', () => {
 })
 
 describe('benefitLines', () => {
+  it('keeps the first occurrence of each trimmed feature or fallback name', () => {
+    const labels = ['First', 'Second', ' First ']
+    expect(benefitLines({ features: labels })).toEqual(['First', 'Second'])
+    expect(benefitLines({ items: labels.map(name => ({ name })) })).toEqual(['First', 'Second'])
+  })
+
   it('uses feature bullets and hides a warranty term the badge already states', () => {
     expect(benefitLines({
       warranty: '5-year spring warranty',

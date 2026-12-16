@@ -88,9 +88,11 @@ export function benefitLines(option: { warranty?: unknown, features?: unknown, i
   const features = Array.isArray(option?.features) ? option.features.filter((f): f is string => typeof f === 'string') : []
   const warranty = typeof option?.warranty === 'string' ? option.warranty : undefined
   const fromFeatures = visibleFeatures({ warranty, features }).map(storedText).filter(Boolean)
-  if (fromFeatures.length) return fromFeatures
   const items = Array.isArray(option?.items) ? option.items : []
-  return items.map(itemName).filter(Boolean)
+  // Variants can share a customer name. Collapse only the displayed bullets,
+  // keeping every priced line in the option total and optional breakdown.
+  const bullets = fromFeatures.length ? fromFeatures : items.map(itemName).filter(Boolean)
+  return [...new Set(bullets)]
 }
 
 export interface PresentedOption {
