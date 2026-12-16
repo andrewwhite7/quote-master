@@ -40,3 +40,28 @@ test('iPad landscape gets a sidebar instead of tabs', { tag: '@ipad' }, async ({
   const s = (await side.boundingBox())!, h = (await page.locator('h1').first().boundingBox())!
   expect(h.x).toBeGreaterThanOrEqual(s.x + s.width)
 })
+
+test('the first tab switch leaves page containers without a focus frame', { tag: '@iphone' }, async ({ page }) => {
+  for (const path of ['/', '/quotes', '/jobs', '/customers', '/more']) {
+    await page.goto(path === '/' ? '/more' : '/')
+    await page.locator(`nav.tabbar a[href="${path}"]`).tap()
+    await expect(page).toHaveURL(path)
+    await expect(page.locator('.main .page').first()).toBeVisible()
+
+    await page.keyboard.press('Tab')
+    // Exercise the focus state even when the browser leaves focus on the link.
+    const framed = await page.locator('.main .page').first().evaluate((panel) => {
+      const outlined = []
+      for (let el: HTMLElement | null = panel as HTMLElement; el; el = el.parentElement) {
+        const previous = el.getAttribute('tabindex')
+        el.tabIndex = -1
+        el.focus({ preventScroll: true })
+        if (getComputedStyle(el).outlineStyle !== 'none') outlined.push(el.id || el.className || el.tagName)
+        if (previous === null) el.removeAttribute('tabindex')
+        else el.setAttribute('tabindex', previous)
+      }
+      return outlined
+    })
+    expect(framed).toEqual([])
+  }
+})
