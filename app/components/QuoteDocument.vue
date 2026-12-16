@@ -299,6 +299,9 @@ watch(() => props.approved, (next, prev) => {
 })
 watch(() => props.declined, (value) => { if (value) confirmingDecline.value = false })
 
+function closeMoment() { momentOpen.value = false }
+defineExpose({ closeMoment })
+
 function confirm() {
   if (!selected.value || !canConfirm.value) return
   if (props.mode === 'device') showSign.value = false
@@ -601,6 +604,9 @@ function confirm() {
         <p class="moment-signed">{{ moment.signed }}</p>
         <p v-if="moment.deposit" class="moment-deposit">{{ moment.deposit }}</p>
         <p class="moment-next">{{ moment.next }}</p>
+        <div v-if="$slots['moment-actions']" class="moment-actions">
+          <slot name="moment-actions" />
+        </div>
         <button type="button" class="btn moment-done" @click="momentOpen = false">See your quote</button>
       </div>
     </div>
@@ -919,6 +925,12 @@ function confirm() {
 .moment-option { margin: 10px 0 0; max-width: 100%; font-size: var(--qm-text-xl); font-weight: 700; overflow-wrap: anywhere; }
 .moment-signed, .moment-deposit, .moment-next { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
 .moment-next { margin-top: 14px; font-weight: 700; color: var(--ink); }
+.moment-actions { width: min(100%, 320px); margin-top: 22px; }
+/* Schedule job is the action. See your quote stays, quieter, so it does not compete. */
+.moment-actions + .moment-done {
+  margin-top: 4px; min-width: 0; background: transparent; border-color: transparent;
+  color: var(--ink-2); box-shadow: none; font-size: var(--text-body);
+}
 .moment-done { min-height: 48px; min-width: 180px; margin-top: 28px; padding: 0 22px; border-radius: var(--qm-radius-lg); background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); font-size: var(--qm-text-lg); }
 .moment-check { width: 72px; height: 72px; display: block; }
 .moment-ring { fill: var(--green); stroke: none; }

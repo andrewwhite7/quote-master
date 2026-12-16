@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Invoice, Quote } from '../../app/utils/types'
-import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '../../app/utils/todayHome'
+import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, unscheduledNeedsLabel, waitingQuotes } from '../../app/utils/todayHome'
 
 describe('todayHero', () => {
   it('leads owners with quotes waiting on the customer', () => {
@@ -113,6 +113,8 @@ describe('attentionCards', () => {
     expect(cards.map((c) => c.action)).toEqual(['Schedule', 'Follow up'])
     expect(cards[0]).toMatchObject({ title: '1 job needs scheduling', to: '/jobs?filter=unscheduled' })
     expect(cards[1]).toMatchObject({ title: '3 quotes waiting', to: '/quotes?status=sent' })
+    expect(unscheduledNeedsLabel(14)).toBe('14 jobs need scheduling')
+    expect(attentionCards({ office: true, unscheduled: 14, waiting: 0 })[0]?.title).toBe(unscheduledNeedsLabel(14))
   })
   it('does not read quote options', () => {
     const quote = { status: 'sent' } as Quote
