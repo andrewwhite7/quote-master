@@ -64,10 +64,32 @@ describe('HCP materials import', () => {
 describe('price rounding and bad prices', () => {
   const csv = 'Service Name,Price,Taxable\nA,0.125,No\nB,1.005,No\nC,12.3456,No\nD,abc,No\n'
   const { items, warnings } = parseHcpPricebook(csv)
-  it('rounds and warns, and never zeroes an unparseable price', () => {
-    expect(items.map(i => [i.name, i.price])).toEqual([['A', 0.13], ['B', 1.01], ['C', 12.35]])
-    expect(warnings.filter(w => w.includes('rounded'))).toHaveLength(3)
+  it('skips extra decimals instead of rounding, and never zeroes an unparseable price', () => {
+    expect(items).toEqual([])
+    expect(warnings.filter(w => w.includes('more than 2 decimal places'))).toHaveLength(3)
+    expect(warnings.some(w => w.includes('rounded'))).toBe(false)
     expect(warnings.some(w => w.includes('"abc"') && w.includes('skipped'))).toBe(true)
+  })
+})
+
+describe('real Housecall price book headers', () => {
+  const csv = `industry,industry_uuid,category,subcategory_1,uuid,name,description,price,cost,taxable,unit_of_measure,task_code,online_booking_enabled
+Fake Trade,ind-fake,Springs,Torsion,uuid-fake-1,Fake Spring Swap,Fake description only,"$1,234.50",10.00,false,each,FAKE-1,false
+Fake Trade,ind-fake,Hardware,,uuid-fake-2,Fake Roller,Nylon roller,12.10,4.05,Yes,each,FAKE-2,true
+Fake Trade,ind-fake,Hardware,,uuid-fake-3,Fake Cable,Short cable,0.30,,No,ft,FAKE-3,false
+`
+  const parsed = parseHcpPricebook(csv)
+  it('maps uuid, task code, subcategory, and exact cents', () => {
+    expect(parsed.unknownColumns).toEqual(['industry', 'industry_uuid', 'online_booking_enabled'])
+    expect(parsed.items.map(i => ({
+      name: i.name, hcpId: i.hcpId, sku: i.sku, category: i.category,
+      priceCents: i.priceCents, costCents: i.costCents ?? null, unit: i.unit, taxable: i.taxable,
+    }))).toEqual([
+      { name: 'Fake Spring Swap', hcpId: 'uuid-fake-1', sku: 'FAKE-1', category: 'Springs / Torsion', priceCents: 123450, costCents: 1000, unit: 'each', taxable: false },
+      { name: 'Fake Roller', hcpId: 'uuid-fake-2', sku: 'FAKE-2', category: 'Hardware', priceCents: 1210, costCents: 405, unit: 'each', taxable: true },
+      { name: 'Fake Cable', hcpId: 'uuid-fake-3', sku: 'FAKE-3', category: 'Hardware', priceCents: 30, costCents: null, unit: 'ft', taxable: false },
+    ])
+    expect(parsed.warnings.some(w => w.includes('rounded') || w.includes('more than 2 decimal'))).toBe(false)
   })
 })
 

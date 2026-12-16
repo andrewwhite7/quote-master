@@ -75,7 +75,6 @@ async function confirmImport() {
 </script>
 
 <template>
-  <h2 class="sec">Import from Housecall Pro</h2>
   <UCard class="overflow-visible">
     <div class="space-y-3 text-sm">
       <h3 class="font-semibold">Customers</h3>
