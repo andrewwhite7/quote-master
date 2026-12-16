@@ -6,6 +6,8 @@
 import { money } from '~/utils/helpers'
 import { dayKey, jobTotal } from '~/utils/jobs'
 import { navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { openJobView, type OpenJobView } from '~/utils/openJobs'
 import { callUrl } from '~/utils/phone'
 import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
@@ -13,8 +15,11 @@ import { homeLabel } from '~/utils/homeLabel'
 import type { StripeStatus } from '~/utils/stripeConnectStatus'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 
-const { state, confirmed } = useStore()
+const { state, confirmed, sync } = useStore()
 const { can, session } = useSession()
+const api = useApi()
+const toast = useAppToast()
+const supabase: SupabaseClient = useSupabaseClient()
 const route = useRoute()
 const router = useRouter()
 
@@ -114,6 +119,53 @@ const badgeFor = (j: { status?: string, scheduledDate?: string }) => {
   return jobStatus(j as Parameters<typeof jobStatus>[0])
 }
 const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOnly.value ? 'No jobs assigned to you today' : 'No jobs scheduled today.')
+
+// Open jobs (#400): only when the company switch is on, and only for a tech.
+const showOpen = computed(() => isTech.value && sync.status.techClaimEnabled === true)
+const openRows = ref<OpenJobView[]>([])
+const openNote = ref('')
+const claimingId = ref('')
+async function loadOpen() {
+  if (!showOpen.value || !session.member) {
+    openRows.value = []
+    return
+  }
+  const { data, error } = await supabase.rpc('list_open_jobs', { p_org_id: session.member.orgId })
+  if (!showOpen.value) return
+  if (error) {
+    openRows.value = []
+    if (!openNote.value) openNote.value = navigator.onLine ? 'Couldn’t load open jobs.' : 'You’re offline. Open jobs need a connection.'
+    return
+  }
+  const rows = Array.isArray(data) ? data as { id?: string, data?: unknown }[] : []
+  openRows.value = rows.flatMap((row) => {
+    const view = openJobView(String(row.id ?? ''), row.data, today)
+    return view ? [view] : []
+  })
+}
+watch(showOpen, () => { void loadOpen() }, { immediate: true })
+async function claimJob(id: string) {
+  if (!session.member || claimingId.value) return
+  claimingId.value = id
+  openNote.value = ''
+  try {
+    await api<{ job: { assigneeName?: string } }>('/api/jobs/claim', 'POST', { orgId: session.member.orgId, jobId: id })
+    const local = state.jobs.find((j) => j.id === id)
+    if (local) {
+      local.assigneeId = session.member.userId
+      local.assigneeName = session.member.displayName
+    }
+    toast.show('You claimed this job')
+    void sync.run()
+  } catch (e) {
+    const message = (e as Error).message || 'Could not claim this job'
+    openNote.value = message
+    toast.show(message)
+  } finally {
+    claimingId.value = ''
+    await loadOpen()
+  }
+}
 </script>
 
 <template>
@@ -223,6 +275,30 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
           <UIcon name="i-lucide-sun" class="size-5" />
           <span class="grow">{{ emptyCopy }}</span>
           <NuxtLink v-if="unscheduled.length && !isTech" to="/jobs?filter=unscheduled" class="none-link">See unscheduled ›</NuxtLink>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="showOpen" aria-labelledby="open-h" data-testid="open-jobs">
+      <div class="sec-head">
+        <h2 id="open-h">Open jobs <span class="count">{{ openRows.length }}</span></h2>
+      </div>
+      <p v-if="openNote" class="open-note" role="alert">{{ openNote }}</p>
+      <div class="list">
+        <div v-for="j in openRows" :key="j.id" class="list-row open-row" :data-testid="`open-job-${j.id}`">
+          <NuxtLink :to="`/jobs/${j.id}`" class="grow open-link">
+            <strong class="ellipsis" style="display:block">{{ j.customerName }}</strong>
+            <span class="sub" style="display:block">{{ j.when }}</span>
+            <span v-if="j.serviceAddress" class="sub" style="display:block">{{ j.serviceAddress }}</span>
+            <span v-if="j.description" class="sub" style="display:block">{{ j.description }}</span>
+          </NuxtLink>
+          <button type="button" class="claim-btn" :disabled="!!claimingId" :aria-label="`Claim job for ${j.customerName}`" @click="claimJob(j.id)">
+            {{ claimingId === j.id ? 'Claiming…' : 'Claim' }}
+          </button>
+        </div>
+        <div v-if="!openRows.length" class="list-row none" data-testid="no-open-jobs">
+          <UIcon name="i-lucide-inbox" class="size-5" />
+          <span class="grow">No open jobs right now</span>
         </div>
       </div>
     </section>
@@ -375,6 +451,16 @@ section { display: flex; flex-direction: column; align-items: stretch; min-width
 .none { flex-wrap: nowrap; align-items: center; width: 100%; gap: 10px; color: var(--ink-3); }
 .none .grow { flex: 1; min-width: 0; }
 .none-link { flex: 0 0 auto; color: var(--blue); font-weight: 600; font-size: var(--qm-text-sm); white-space: nowrap; min-height: 48px; display: inline-flex; align-items: center; }
+.open-note { margin: 0 0 8px; color: var(--ink-2); font-weight: 600; }
+.open-link { display: grid; align-content: center; min-height: 44px; color: inherit; }
+.claim-btn {
+  flex: 0 0 auto; min-height: 48px; min-width: 88px; padding: 0 16px;
+  border-radius: var(--qm-radius-md); background: var(--ui-primary); color: var(--ui-bg);
+  font-weight: 700; -webkit-tap-highlight-color: transparent;
+}
+.claim-btn:disabled { opacity: .6; }
+.claim-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
+.claim-btn:active:not(:disabled) { filter: brightness(.82); }
 
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
 .list { min-width: 0; max-width: 100%; }

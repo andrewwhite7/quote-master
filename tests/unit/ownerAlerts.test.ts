@@ -96,6 +96,22 @@ it('suppresses both alerts for QA, redirects and disabled environments', async (
   expect(request).not.toHaveBeenCalled()
 })
 
+it('emails the platform owner when a tech claims a job, once per job', async () => {
+  await sendOwnerAlert('org', { kind: 'job_claim', jobId: 'job-1', techName: 'Sam' })
+  expect(request).toHaveBeenCalledTimes(1)
+  const mail = JSON.parse(request.mock.calls[0]![1].body)
+  expect(mail.subject).toBe('Tech picked up a job')
+  expect(mail.text).toBe('Fixture: Sam picked up an open job.')
+  expect(mail.text).not.toMatch(/@/)
+  expect(request.mock.calls[0]![1].headers['Idempotency-Key']).toBe('owner/org/job_claim/job-1/email')
+})
+
+it('does not email a job claim for a QA sandbox company', async () => {
+  sandbox = true
+  await sendOwnerAlert('org', { kind: 'job_claim', jobId: 'job-1', techName: 'Sam' })
+  expect(request).not.toHaveBeenCalled()
+})
+
 it('keeps signup email accepted when Twilio refuses the message', async () => {
   vi.stubEnv('OWNER_ALERT_SMS_ENABLED', 'true')
   request.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, status: 400 })

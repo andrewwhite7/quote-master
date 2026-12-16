@@ -1,7 +1,10 @@
 import process from 'node:process'
 import { adminClient } from './team'
 
-type Alert = { kind: 'signup', email: string } | { kind: 'payment', amount: string, invoiceId: string }
+type Alert =
+  | { kind: 'signup', email: string }
+  | { kind: 'payment', amount: string, invoiceId: string }
+  | { kind: 'job_claim', jobId: string, techName: string }
 
 export function ownerAlertsEnabled() {
   return process.env.OWNER_ALERTS_ENABLED === 'true' && !process.env.EMAIL_REDIRECT_TO?.trim()
@@ -41,11 +44,18 @@ export async function sendOwnerAlert(orgId: string, alert: Alert) {
   if (error) throw new Error('Owner alert company lookup failed')
   if (data?.qa_sandbox !== false) return
   const name = String(data.name).replace(/\s+/g, ' ').trim()
-  const subject = alert.kind === 'signup' ? 'New signup' : 'First payment received!'
+  const who = alert.kind === 'job_claim' ? (alert.techName.replace(/\s+/g, ' ').trim() || 'A tech') : ''
+  const subject = alert.kind === 'signup'
+    ? 'New signup'
+    : alert.kind === 'payment'
+      ? 'First payment received!'
+      : 'Tech picked up a job'
   const text = alert.kind === 'signup'
     ? `${name} started a 14-day trial. Owner: ${alert.email}`
-    : `First payment! ${name} paid ${alert.amount} for their subscription.`
-  const source = alert.kind === 'signup' ? orgId : alert.invoiceId
+    : alert.kind === 'payment'
+      ? `First payment! ${name} paid ${alert.amount} for their subscription.`
+      : `${name}: ${who} picked up an open job.`
+  const source = alert.kind === 'signup' ? orgId : alert.kind === 'payment' ? alert.invoiceId : alert.jobId
   const sends = transports(subject, text)
   if (!sends.email) console.warn('[owner-alert] email configuration incomplete')
   const results = await Promise.allSettled(Object.entries(sends).map(async ([channel, send]) => {
@@ -60,7 +70,11 @@ export async function sendOwnerAlert(orgId: string, alert: Alert) {
       if (!retry.data.length) return
     } else if (error) throw new Error('Claim failed')
 
-    const response = await send(`owner/${orgId}/${alert.kind}/${channel}`).catch(() => null)
+    // One key per job so two claims are not collapsed into a single send.
+    const idem = alert.kind === 'job_claim'
+      ? `owner/${orgId}/job_claim/${alert.jobId}/${channel}`
+      : `owner/${orgId}/${alert.kind}/${channel}`
+    const response = await send(idem).catch(() => null)
     const outcome = response?.ok ? 'accepted' : response && response.status < 500 ? 'rejected' : 'unknown'
     const saved = await table().update({ outcome }).match(claim)
     if (saved.error || outcome !== 'accepted') {
