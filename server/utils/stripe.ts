@@ -8,7 +8,7 @@ import { balanceOf, depositDue, paidTotal, paymentsOf } from '../../app/utils/pa
 //   STRIPE_WEBHOOK_SECRET  whsec_... from the webhook endpoint in the Stripe dashboard
 //
 // STRIPE_API_BASE is for the e2e tests only (a local stand-in for Stripe's
-// API). It's ignored with a live key, and never set in Vercel.
+// API). Ignored with a live key, on Vercel, and unless it points at localhost.
 // A qa_sandbox company cannot start checkout with a live key (sk_live or rk_live).
 // Test keys are allowed. Restricted rk_ keys stay off for every company.
 
@@ -40,17 +40,37 @@ export function qaSandboxChargeRefusal(qaSandbox: boolean, secretKey: string): s
   return 'This QA company can’t take live card payments. Use a Stripe test key.'
 }
 
+/**
+ * The e2e stand-in (http://localhost only). A value set on Vercel, a live key,
+ * or any other host is ignored so Connect and Checkout keep talking to Stripe.
+ */
+export function stripeApiBase(env: Record<string, string | undefined> = process.env): URL | null {
+  if (env.VERCEL) return null
+  if (keyLivemode(env.STRIPE_SECRET_KEY || '')) return null
+  const raw = env.STRIPE_API_BASE?.trim()
+  if (!raw) return null
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    if (url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') return null
+    return url
+  } catch {
+    return null
+  }
+}
+
 export function stripe(): Stripe {
   const key = stripeKey()
   if (!stripeEnabled()) throw createError({ statusCode: 503, statusMessage: 'Online card payments aren’t set up yet. Please call us to pay.' })
-  if (client && clientKey === key) return client
-  const base = process.env.STRIPE_API_BASE && !keyLivemode(key) ? new URL(process.env.STRIPE_API_BASE) : null
+  const base = stripeApiBase()
+  const cacheKey = `${key}|${base?.href ?? ''}`
+  if (client && clientKey === cacheKey) return client
   client = new Stripe(key, {
     maxNetworkRetries: 2,
     timeout: 20_000,
     ...(base ? { host: base.hostname, port: Number(base.port) || (base.protocol === 'https:' ? 443 : 80), protocol: base.protocol.replace(':', '') as 'http' | 'https' } : {}),
   })
-  clientKey = key
+  clientKey = cacheKey
   return client
 }
 

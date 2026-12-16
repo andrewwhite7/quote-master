@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createError } from 'h3'
-import { ORG_STRIPE_COLUMNS, accountColumns, connectState, requireOwnerOrAdmin as realRequire } from '../../server/utils/stripeConnect'
+import { ORG_STRIPE_COLUMNS, accountColumns, connectState, requireOwnerOrAdmin as realRequire, standardConnectAccount } from '../../server/utils/stripeConnect'
 
 // The handlers use Nuxt auto-imports; stub them so the real handler code runs.
 const ORG = '11111111-1111-4111-8111-111111111111'
@@ -58,7 +58,11 @@ beforeEach(() => {
     stripeKey: () => 'sk_test_x',
     keyLivemode: () => false,
     appOrigin: () => 'https://dev.example.test',
-    stripe: () => ({ accounts: { create: accountsCreate, retrieve: accountsRetrieve }, accountLinks: { create: linksCreate } }),
+    stripe: () => ({
+      accounts: { create: accountsCreate, retrieve: accountsRetrieve },
+      accountLinks: { create: linksCreate },
+      v2: { core: { accounts: { create: accountsCreate, retrieve: accountsRetrieve }, accountLinks: { create: linksCreate } } },
+    }),
     ORG_STRIPE_COLUMNS, accountColumns, connectState,
   })
 })
@@ -81,8 +85,8 @@ describe('POST /api/stripe/connect/onboard', () => {
     const urls = async (entry?: unknown) => {
       linksCreate.mockClear()
       await h({ body: { orgId: ORG, entry } })
-      const a = linksCreate.mock.calls[0]![0] as { return_url: string, refresh_url: string }
-      return [a.return_url, a.refresh_url]
+      const onboarding = (linksCreate.mock.calls[0]![0] as { use_case: { account_onboarding: { return_url: string, refresh_url: string } } }).use_case.account_onboarding
+      return [onboarding.return_url, onboarding.refresh_url]
     }
     const o = 'https://dev.example.test'
     expect(await urls('/')).toEqual([`${o}/?stripe=return`, `${o}/?stripe=refresh`])
@@ -96,15 +100,46 @@ describe('POST /api/stripe/connect/onboard', () => {
     const a = await h({ body: { orgId: ORG } })
     const b = await h({ body: { orgId: ORG } })
     expect(accountsCreate).toHaveBeenCalledTimes(1)
-    expect(accountsCreate.mock.calls[0]![0]).toMatchObject({ type: 'standard', country: 'US', metadata: { orgId: ORG } })
+    expect(accountsCreate.mock.calls[0]![0]).toEqual(standardConnectAccount(ORG))
+    expect(accountsCreate.mock.calls[0]![0]).not.toHaveProperty('type')
     expect(accountsCreate.mock.calls[0]![1].idempotencyKey).toMatch(new RegExp(`^connect-account:${ORG}:[0-9a-f-]{36}$`))
-    expect(linksCreate.mock.calls[0]![0]).toMatchObject({
-      account: 'acct_new', type: 'account_onboarding',
-      return_url: 'https://dev.example.test/settings?stripe=return', refresh_url: 'https://dev.example.test/settings?stripe=refresh',
+    expect(linksCreate.mock.calls[0]![0]).toEqual({
+      account: 'acct_new',
+      use_case: {
+        type: 'account_onboarding',
+        account_onboarding: {
+          return_url: 'https://dev.example.test/settings?stripe=return',
+          refresh_url: 'https://dev.example.test/settings?stripe=refresh',
+        },
+      },
     })
     expect(Object.keys(a)).toEqual(['url'])
     expect(b.url).toBe(a.url)
     expect(JSON.stringify(a)).not.toContain('acct_')
+  })
+  it('a Stripe rejection is a handled error and does not leak Stripe’s message', async () => {
+    accountsCreate.mockRejectedValue(Object.assign(new Error('Stripe no longer recommends Accounts v1 for new Connect integrations. enable Accounts v1 support in the Dashboard.'), { type: 'StripeInvalidRequestError', statusCode: 400 }))
+    await expect((await onboard())({ body: { orgId: ORG } })).rejects.toMatchObject({ statusCode: 503, statusMessage: 'Online card payments aren’t set up yet.' })
+    expect(linksCreate).not.toHaveBeenCalled()
+    row.stripe_account_id = 'acct_new'
+    linksCreate.mockRejectedValue(Object.assign(new Error('No such account: acct_secret'), { type: 'StripeInvalidRequestError', code: 'resource_missing', statusCode: 400 }))
+    const err = await (await onboard())({ body: { orgId: ORG } }).then(() => null, (e: { statusCode?: number, statusMessage?: string, message?: string }) => e)
+    expect(err).toMatchObject({ statusCode: 502, statusMessage: 'Could not open Stripe. Try again in a moment.' })
+    expect(JSON.stringify(err)).not.toContain('acct_')
+    expect(accountsCreate).toHaveBeenCalledTimes(1)
+  })
+  it('sends Stripe https return URLs for a public host, even when the request arrived as http', async () => {
+    g.appOrigin = () => 'http://qa.squatchflow.com'
+    const h = await onboard()
+    await h({ body: { orgId: ORG } })
+    expect(linksCreate.mock.calls.at(-1)![0]).toMatchObject({
+      use_case: {
+        account_onboarding: {
+          return_url: 'https://qa.squatchflow.com/settings?stripe=return',
+          refresh_url: 'https://qa.squatchflow.com/settings?stripe=refresh',
+        },
+      },
+    })
   })
 })
 

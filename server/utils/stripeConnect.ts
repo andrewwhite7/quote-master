@@ -81,8 +81,47 @@ export function connectState(row: Partial<OrgStripeRow> | null | undefined): Con
   return 'incomplete'
 }
 
-/** The organizations columns that mirror a Stripe account. */
-export function accountColumns(a: Pick<Stripe.Account, 'charges_enabled' | 'payouts_enabled' | 'details_submitted'> & { livemode?: boolean }) {
+type AccountFlags = {
+  charges_enabled?: boolean
+  payouts_enabled?: boolean
+  details_submitted?: boolean
+  livemode?: boolean
+  object?: string
+  configuration?: { merchant?: { capabilities?: { card_payments?: { status?: string }, stripe_balance?: { payouts?: { status?: string } } } } }
+  /** v1 and v2 requirement objects differ; only v2 `entries` is read. */
+  requirements?: unknown
+}
+
+function v2Entries(requirements: unknown): Array<{ awaiting_action_from?: string }> | undefined {
+  const entries = (requirements as { entries?: Array<{ awaiting_action_from?: string }> } | null | undefined)?.entries
+  return Array.isArray(entries) ? entries : undefined
+}
+
+function isV2Account(a: AccountFlags): boolean {
+  return a.object === 'v2.core.account' || !!a.configuration?.merchant
+}
+
+/**
+ * The organizations columns that mirror a Stripe account.
+ * v1 webhooks still send charges_enabled / details_submitted.
+ * Accounts v2 reads card_payments and stripe_balance.payouts, and treats
+ * details as submitted when no requirement is waiting on the user.
+ */
+export function accountColumns(a: AccountFlags) {
+  if (isV2Account(a)) {
+    const card = a.configuration?.merchant?.capabilities?.card_payments?.status
+    const payouts = a.configuration?.merchant?.capabilities?.stripe_balance?.payouts?.status
+    const entries = v2Entries(a.requirements)
+    const charges = card === 'active'
+    const details = entries ? !entries.some((e) => e.awaiting_action_from === 'user') : charges
+    return {
+      stripe_charges_enabled: charges,
+      stripe_payouts_enabled: payouts === 'active',
+      stripe_details_submitted: details,
+      stripe_onboarding_complete: details && charges,
+      ...(typeof a.livemode === 'boolean' ? { stripe_livemode: a.livemode } : {}),
+    }
+  }
   const charges = a.charges_enabled === true
   const details = a.details_submitted === true
   return {
@@ -106,6 +145,80 @@ export const clearedColumns = {
   stripe_onboarding_complete: false,
   stripe_livemode: null,
   stripe_connected_at: null,
+}
+
+/**
+ * A Standard connected account on Accounts v2: full Stripe Dashboard, the
+ * company pays Stripe’s fees (`fees_collector: stripe`), Stripe covers
+ * losses, and the merchant configuration requests card payments (direct charges).
+ */
+export function standardConnectAccount(orgId: string): Stripe.V2.Core.AccountCreateParams {
+  return {
+    dashboard: 'full',
+    identity: { country: 'us' },
+    metadata: { orgId },
+    defaults: {
+      responsibilities: {
+        fees_collector: 'stripe',
+        losses_collector: 'stripe',
+      },
+    },
+    configuration: {
+      merchant: {
+        capabilities: {
+          card_payments: { requested: true },
+        },
+      },
+    },
+    include: ['configuration.merchant', 'requirements'],
+  }
+}
+
+/** Hosted onboarding link for an Accounts v2 id. v1 account links are not used. */
+export function standardOnboardingLink(account: string, returnUrl: string, refreshUrl: string): Stripe.V2.Core.AccountLinkCreateParams {
+  return {
+    account,
+    use_case: {
+      type: 'account_onboarding',
+      account_onboarding: { return_url: returnUrl, refresh_url: refreshUrl },
+    },
+  }
+}
+
+const CONNECT_NOT_READY = /signed up for Connect|platform profile|register your platform|Connect platform|Accounts v1 for new Connect|enable Accounts v1 support/i
+
+/**
+ * A Stripe rejection during Connect onboarding. The client message never
+ * includes the raw Stripe text (that can contain an account id). `log` is
+ * safe to print: type, code, and message, no secret key.
+ */
+export function connectOnboardingFailure(err: unknown): { statusCode: number, statusMessage: string, log: string } {
+  const e = err as { type?: unknown, code?: unknown, message?: unknown }
+  const type = typeof e?.type === 'string' ? e.type : ''
+  const code = typeof e?.code === 'string' ? e.code : ''
+  const message = typeof e?.message === 'string' ? e.message : ''
+  const log = [type, code, message].filter(Boolean).join(' ').slice(0, 500)
+  if (CONNECT_NOT_READY.test(message)) {
+    return { statusCode: 503, statusMessage: 'Online card payments aren’t set up yet.', log }
+  }
+  return { statusCode: 502, statusMessage: 'Could not open Stripe. Try again in a moment.', log }
+}
+
+/**
+ * Origin for Stripe’s return and refresh URLs. https for every public host,
+ * including when the request arrived as http because the proxy proto header
+ * was not exactly "https". localhost stays http for the e2e stand-in.
+ * Returns '' when the origin is not a URL Stripe can send the user back to.
+ */
+export function connectRedirectBase(origin: string, forwardedProto?: string | null): string {
+  let url: URL
+  try { url = new URL(origin) } catch { return '' }
+  const forwarded = (forwardedProto || '').split(',')[0]?.trim().toLowerCase()
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+  if (forwarded === 'https' || !local) url.protocol = 'https:'
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return ''
+  if (!url.hostname || /[\s/]/.test(url.hostname)) return ''
+  return url.origin
 }
 
 /** Owner/admin of the company, or 403. */
