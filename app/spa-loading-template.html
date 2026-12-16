@@ -7,7 +7,12 @@
   @keyframes sf-show { to { opacity: 1; } }
 </style>
 <div class="sf-boot">
-  <h1>Opening SquatchFlow…</h1>
+  <h1 id="sf-boot-title">Opening SquatchFlow…</h1>
+  <script>
+    if (location.pathname === '/c' || location.pathname.indexOf('/c/') === 0) {
+      document.getElementById('sf-boot-title').textContent = 'Loading…'
+    }
+  </script>
   <div class="sf-slow">
     <p>If this stays here, check your connection and try again.</p>
     <button type="button" onclick="location.reload()">Try again</button>
