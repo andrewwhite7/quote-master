@@ -134,6 +134,7 @@ async function confirmImport() {
 
 async function undoBatch(batch: string) {
   if (!batch || busy.value) return
+  if (!window.confirm('Undo this import? This removes added items and restores updated items. Items edited since import are skipped.')) return
   busy.value = true
   error.value = ''
   try {
@@ -197,7 +198,7 @@ onMounted(() => { void loadBatches() })
       <div v-if="batches.length" class="space-y-2 border-t border-default pt-3">
         <h4 class="font-semibold">Recent imports</h4>
         <div v-for="b in batches" :key="b.batch" class="flex flex-wrap items-center gap-2">
-          <span class="min-w-0 flex-1">{{ when(b.at) }} · {{ b.items }} {{ b.items === 1 ? 'item' : 'items' }}</span>
+          <span class="min-w-0 flex-1">{{ when(b.at) }} · {{ b.items }} {{ b.items === 1 ? 'item' : 'items' }} still linked to this import</span>
           <UButton class="min-h-11" :disabled="busy" :aria-label="`Undo price book batch ${b.batch}`" @click="undoBatch(b.batch)">Undo</UButton>
         </div>
       </div>

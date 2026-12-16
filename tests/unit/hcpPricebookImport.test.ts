@@ -114,6 +114,14 @@ it('plans, updates exact cents, and keeps another company from seeing or undoing
     expect(next).toMatchObject({ added: 0, updated: 1, unchanged: 3, skipped: 2, wrote: 1 })
     const raised = await run(changed, next.token)
     expect(raised.batch).toBeTruthy()
+
+    // Recent imports counts only items still linked to each batch.
+    const recent = await db.query<{ batches: { batch: string, items: number }[] }>(
+      'select list_hcp_pricebook_batches() as batches')
+    expect(recent.rows[0]!.batches).toEqual(expect.arrayContaining([
+      expect.objectContaining({ batch: confirmed.batch, items: 2 }),
+      expect.objectContaining({ batch: raised.batch, items: 1 }),
+    ]))
     expect((await prices()).find(row => row.name === 'Fake Old')!.cents).toBe('3000')
 
     await db.exec(`set test.uid = '${b}'`)
