@@ -56,6 +56,28 @@ it.each([1, 3, 10])('recovers after a reload %is into upload and while waiting f
   third.scope.stop()
 })
 
+it('shows an interrupted upload once, and does not call a replaced logo interrupted', () => {
+  const { mount, settings, remove } = setup()
+  localStorage.setItem('qm.logoUpload.qa', '{}')
+  const first = mount()
+  expect(first.message.value).toContain('interrupted')
+  expect(localStorage.getItem('qm.logoUpload.qa')).toBeFalsy()
+  first.scope.stop()
+  const again = mount()
+  expect(again.message.value).toBe('')
+  again.scope.stop()
+
+  settings.logo = 'from-another-device'
+  localStorage.setItem('qm.logoUpload.qa', JSON.stringify({ url: 'ours', old: 'old' }))
+  const replaced = mount()
+  expect(replaced.message.value).toBe('')
+  expect(replaced.pending.value).toBe(false)
+  expect(localStorage.getItem('qm.logoUpload.qa')).toBeFalsy()
+  expect(remove).not.toHaveBeenCalled()
+  replaced.clear()
+  replaced.scope.stop()
+})
+
 it('releases a stalled upload and retries with the same file', async () => {
   const { mount, settings } = setup()
   const page = mount()

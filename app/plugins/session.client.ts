@@ -8,8 +8,10 @@
 // left pages blank for up to ~10 seconds on a slow connection. If the server
 // says the person is signed out or no longer on the team, they go to sign-in.
 import { initStore, closeStore } from '~/composables/useStore'
-import { cachedMembership } from '~/composables/useSession'
+import { cachedMembership, isUserSigningOut } from '~/composables/useSession'
 import { isSignInLanding } from '~/utils/signInLanding'
+import { authHostUnreachable } from '~/utils/boundedFetch'
+import { shouldWipeOnSignedOut } from '~/utils/signedOut'
 
 export default defineNuxtPlugin({
   name: 'session',
@@ -69,7 +71,11 @@ export default defineNuxtPlugin({
     setInterval(refreshMembership, 10_000)
 
     supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') closeStore(true)
+      if (event !== 'SIGNED_OUT') return
+      // A blocked refresh used to be reported as a bad token, which signed the
+      // client out and wiped this device. Only a real sign-out, or a sign-out
+      // while the host was reachable, clears the company's local data.
+      if (shouldWipeOnSignedOut(isUserSigningOut(), authHostUnreachable())) closeStore(true)
     })
   },
 })
