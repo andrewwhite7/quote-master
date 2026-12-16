@@ -1,20 +1,93 @@
 <style>
-  .sf-boot { box-sizing: border-box; min-height: 100vh; display: grid; align-content: center; gap: 12px; max-width: 28rem; margin: 0 auto; padding: 32px 20px; font-family: Inter, system-ui, sans-serif; color: #1b3a5c; }
-  .sf-boot h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
-  .sf-boot p { margin: 0; font-size: 1rem; line-height: 1.4; }
-  .sf-boot button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; background: #1b3a5c; color: #fff; width: fit-content; }
-  .sf-slow { opacity: 0; animation: sf-show 0s 2s forwards; }
-  @keyframes sf-show { to { opacity: 1; } }
+  /* Nuxt keeps this outside the Vue root until the first page resolves. */
+  .sf-boot {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    display: grid;
+    place-items: center;
+    overflow: auto;
+    background: #1b3a5c;
+    color: white;
+    text-align: center;
+    font: 16px/1.4 system-ui, sans-serif;
+  }
+  .sf-boot-logo {
+    display: block;
+    width: clamp(96px, 28vmax, 256px);
+    height: auto;
+    margin: auto;
+  }
+  .sf-boot-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    font: 700 24px/1.2 system-ui, sans-serif;
+    letter-spacing: -0.04em;
+  }
+  .sf-boot-spinner {
+    display: block;
+    width: 22px;
+    height: 22px;
+    margin: 20px auto;
+    border: 2px solid #ffffff40;
+    border-top-color: white;
+    border-radius: 50%;
+    animation: sf-spin 1s linear infinite;
+  }
+  @keyframes sf-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .sf-boot-spinner { animation: none; }
+  }
+  .sf-boot-retry {
+    position: absolute;
+    top: max(calc(50% + min(14vmax, 128px) + 92px), 75%);
+    padding: 0 20px max(16px, env(safe-area-inset-bottom));
+    visibility: hidden;
+    animation: sf-show 0s 8s forwards;
+  }
+  @media (max-height: 540px) {
+    .sf-boot-logo { width: 104px; }
+    .sf-boot-progress { font-size: 20px; }
+    .sf-boot-spinner { margin: 8px auto; }
+    .sf-boot-retry { top: calc(50% + 126px); }
+  }
+  @keyframes sf-show { to { visibility: visible; } }
+  .sf-boot-retry button {
+    display: block;
+    margin: 12px auto 0;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 12px;
+    background: white;
+    color: #1b3a5c;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
 </style>
 <div class="sf-boot">
-  <h1 id="sf-boot-title">Opening SquatchFlow…</h1>
+  <div role="status" aria-label="Loading">
+    <!-- Inline the launch mark so first paint needs no asset or font request. -->
+    <svg class="sf-boot-logo" aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke="white" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M11 29 32 14l21 15" stroke-width="4.5"/>
+      <path d="M16 30h32v20H16z" stroke-width="4"/>
+      <path d="M16 37h32M16 43.5h32" stroke="#4a90d9" stroke-width="3"/>
+    </svg>
+    <div class="sf-boot-progress">
+      <span>SquatchFlow</span>
+      <span class="sf-boot-spinner" aria-hidden="true"></span>
+    </div>
+  </div>
   <script>
-    if (location.pathname === '/c' || location.pathname.indexOf('/c/') === 0) {
-      document.getElementById('sf-boot-title').textContent = 'Loading…'
+    if (location.pathname === '/c' || location.pathname.startsWith('/c/')) {
+      document.querySelector('.sf-boot-logo').remove()
+      document.querySelector('.sf-boot-progress span').remove()
     }
   </script>
-  <div class="sf-slow">
-    <p>If this stays here, check your connection and try again.</p>
+  <div class="sf-boot-retry">
+    Check your connection if this is taking longer than usual.
     <button type="button" onclick="location.reload()">Try again</button>
   </div>
 </div>
