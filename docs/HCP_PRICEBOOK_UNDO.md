@@ -1,6 +1,6 @@
 # Undo a Housecall Pro price book import
 
-The owner can undo from the confirmation in Settings, or copy the batch ID and undo later. A run that changed nothing has no batch to undo.
+The owner can undo from the confirmation in Settings, or from Recent imports on that same Price book card after leaving the page. Recent imports lists only the signed-in owner's company. A run that changed nothing has no batch to undo.
 
 Verify the owner's request and company independently. Ask the team to sync first and pause editing. Use the owner's authenticated database session with RLS enabled. The function takes the company from that session. It does not accept a company id. A different company's owner can call it and will change nothing.
 

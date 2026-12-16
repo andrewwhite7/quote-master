@@ -84,6 +84,9 @@ test('a second company cannot see or undo the first company batch', async ({ pag
     const { data: seen, error: readError } = await db.from('catalog_items').select('id, org_id').eq('org_id', team.orgId)
     expect(readError).toBeNull()
     expect(seen ?? []).toEqual([])
+    const { data: byBatch, error: batchError } = await db.from('catalog_items').select('id, hcp_batch_id').eq('hcp_batch_id', batch)
+    expect(batchError).toBeNull()
+    expect(byBatch ?? []).toEqual([])
 
     const { data: undo, error: undoError } = await db.rpc('undo_hcp_pricebook', { batch })
     expect(undoError).toBeNull()
@@ -97,6 +100,63 @@ test('a second company cannot see or undo the first company batch', async ({ pag
     if (other?.orgId) await admin.from('organizations').delete().eq('id', other.orgId)
     for (const id of other?.users ?? []) await admin.auth.admin.deleteUser(id)
   }
+})
+
+const updateFixture = {
+  name: 'fake-pricebook-update.csv',
+  mimeType: 'text/csv',
+  buffer: Buffer.from(`industry,industry_uuid,category,subcategory_1,uuid,name,description,price,cost,taxable,unit_of_measure,task_code,online_booking_enabled
+Fake Trade,ind-fake,Springs,Torsion,uuid-fake-aaa,Fake Spring Swap,"Replace springs, fake only",1234.50,100.00,No,each,FAKE-1,false
+Fake Trade,ind-fake,Hardware,,uuid-fake-bbb,Fake Roller,Nylon roller,13.20,4.05,Yes,each,FAKE-2,true
+Fake Trade,ind-fake,Hardware,,uuid-fake-ddd,Fake Hinge,Fake hinge only,7.25,1.00,Yes,each,FAKE-4,false
+`),
+}
+
+test('an update writes the new price and Undo from Settings puts it back', async ({ page, team }) => {
+  await page.goto('/settings')
+  const upload = page.getByLabel('Housecall Pro price book CSV')
+  await upload.setInputFiles(fixture)
+  await expect(page.getByText('2 new · 0 will update · 1 unchanged · 2 skipped')).toBeVisible()
+  await page.getByRole('button', { name: 'Confirm price book import' }).click()
+  await expect(page.getByText(/batch ID/)).toBeVisible()
+
+  await page.goto('/pricebook')
+  await page.getByPlaceholder('Search items').fill('Fake Roller')
+  await expect(page.getByText('$12.10')).toBeVisible()
+
+  await page.goto('/settings')
+  await expect(page.getByRole('button', { name: /Undo price book batch/ })).toBeVisible()
+  await upload.setInputFiles(updateFixture)
+  await expect(page.getByText('1 new · 1 will update · 1 unchanged · 0 skipped')).toBeVisible()
+  await page.getByRole('button', { name: 'Confirm price book import' }).click()
+  await expect(page.getByText(/batch ID/)).toBeVisible()
+
+  await page.goto('/pricebook')
+  await page.getByPlaceholder('Search items').fill('Fake')
+  await expect(page.getByText('$13.20')).toBeVisible()
+  await expect(page.getByText('Fake Hinge', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('$12.10')).toHaveCount(0)
+
+  const during = await admin.from('catalog_items').select('data').eq('org_id', team.orgId)
+  const roller = (during.data ?? []).find(row => row.data.name === 'Fake Roller')
+  const hinge = (during.data ?? []).find(row => row.data.name === 'Fake Hinge')
+  expect(cents(roller!.data.price)).toBe(1320)
+  expect(cents(hinge!.data.price)).toBe(725)
+
+  await page.goto('/settings')
+  await page.getByRole('button', { name: /Undo price book batch/ }).first().click()
+  await expect(page.getByText(/Import undone/)).toBeVisible()
+
+  await page.goto('/pricebook')
+  await page.getByPlaceholder('Search items').fill('Fake')
+  await expect(page.getByText('$12.10')).toBeVisible()
+  await expect(page.getByText('$13.20')).toHaveCount(0)
+  await expect(page.getByText('Fake Hinge')).toHaveCount(0)
+
+  const after = await admin.from('catalog_items').select('data, deleted').eq('org_id', team.orgId)
+  const rollerAfter = (after.data ?? []).find(row => row.data.name === 'Fake Roller' && !row.deleted)
+  expect(cents(rollerAfter!.data.price)).toBe(1210)
+  expect((after.data ?? []).filter(row => row.data.name === 'Fake Hinge' && !row.deleted)).toHaveLength(0)
 })
 
 test('empty price book uploads clear the preview without another import request', async ({ page }) => {

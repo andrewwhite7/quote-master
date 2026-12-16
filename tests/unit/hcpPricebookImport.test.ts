@@ -61,6 +61,7 @@ it('plans, updates exact cents, and keeps another company from seeing or undoing
         with check (my_role(org_id) in ('owner', 'admin'));
       ${migration('20261216130000_hcp_pricebook')}
       ${migration('20261216140000_hcp_pricebook_sku')}
+      ${migration('20261216150000_hcp_pricebook_sync')}
       insert into catalog_items (org_id, id, data, hcp_external_id, hcp_sku) values
         ('${a}', 'old', '{"id":"old","category":"Springs","name":"Fake Old","price":10}', 'uuid-old', 'OLD');
       grant select on members to authenticated;
@@ -120,9 +121,10 @@ it('plans, updates exact cents, and keeps another company from seeing or undoing
     await db.exec("reset role; update members set role='owner' where user_id = '" + b + "'; set role authenticated")
     await db.exec(`set test.uid = '${b}'`)
     expect((await db.query('select id from catalog_items')).rows).toHaveLength(0)
+    expect((await db.query(`select id from catalog_items where hcp_batch_id = '${raised.batch}'`)).rows).toHaveLength(0)
     const blocked = await db.query<{ undo: { removed: number, restored: number } }>(
       'select undo_hcp_pricebook($1) undo', [raised.batch])
-    expect(blocked.rows[0]!.undo).toEqual({ removed: 0, restored: 0 })
+    expect(blocked.rows[0]!.undo).toMatchObject({ removed: 0, restored: 0 })
     await db.exec('reset role')
     expect((await db.query<{ cents: string }>(
       `select (((data->>'price')::numeric * 100))::bigint::text as cents from catalog_items where id = 'old'`)).rows[0]!.cents).toBe('3000')
@@ -130,12 +132,12 @@ it('plans, updates exact cents, and keeps another company from seeing or undoing
     await db.exec(`set role authenticated; set test.uid = '${a}'`)
     const undoneRaise = await db.query<{ undo: { removed: number, restored: number } }>(
       'select undo_hcp_pricebook($1) undo', [raised.batch])
-    expect(undoneRaise.rows[0]!.undo).toEqual({ removed: 0, restored: 1 })
+    expect(undoneRaise.rows[0]!.undo).toMatchObject({ removed: 0, restored: 1 })
     expect((await prices()).find(row => row.name === 'Fake Old')!.cents).toBe('2500')
 
     const undoneInsert = await db.query<{ undo: { removed: number, restored: number } }>(
       'select undo_hcp_pricebook($1) undo', [confirmed.batch])
-    expect(undoneInsert.rows[0]!.undo).toEqual({ removed: 2, restored: 1 })
+    expect(undoneInsert.rows[0]!.undo).toMatchObject({ removed: 2, restored: 1 })
     saved = await prices()
     expect(saved.filter(row => row.org_id === a && !row.deleted)).toEqual([
       { name: 'Fake Old', cents: '1000', org_id: a, deleted: false, inserted: null },
@@ -188,7 +190,7 @@ it('plans, updates exact cents, and keeps another company from seeing or undoing
     await db.exec(`set role authenticated; set test.uid = '${a}'`)
     const undoneFill = await db.query<{ undo: { removed: number, restored: number } }>(
       'select undo_hcp_pricebook($1) undo', [fill.batch])
-    expect(undoneFill.rows[0]!.undo).toEqual({ removed: 0, restored: 1 })
+    expect(undoneFill.rows[0]!.undo).toMatchObject({ removed: 0, restored: 1 })
     await db.exec('reset role')
     const cleared = await db.query<{ ext: string | null, deleted: boolean }>(
       `select hcp_external_id as ext, deleted from catalog_items where id = 'sku-only'`)
