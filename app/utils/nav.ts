@@ -27,6 +27,7 @@ export function navItems(can: { manage: boolean, revenue: boolean }, homeLabel: 
   const more: NavItem[] = [
     ...(can.revenue ? [
       { to: '/invoices', label: 'Invoices', icon: 'i-lucide-receipt', side: true, more: true, hint: 'Invoices and balances', match: starts('/invoices') },
+      { to: '/reports', label: 'Reports', icon: 'i-lucide-chart-column', side: true, more: true, hint: 'Close rate, ticket, option mix', match: starts('/reports') },
     ] : []),
     ...(can.manage ? [
       { to: '/pricebook', label: 'Pricebook', icon: 'i-lucide-book-open', side: true, more: true, hint: 'Items, prices and templates', match: starts('/pricebook', '/templates') },

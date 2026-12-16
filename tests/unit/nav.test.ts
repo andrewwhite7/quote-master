@@ -15,6 +15,15 @@ describe('invoice navigation', () => {
     expect(navItems({ manage: false, revenue: false }).some((item) => item.to === '/invoices')).toBe(false)
   })
 
+  it('shows reports to the office and hides them from techs', () => {
+    const office = navItems({ manage: true, revenue: true })
+    const reports = office.find((item) => item.to === '/reports')
+    expect(reports).toMatchObject({ side: true, more: true, label: 'Reports' })
+    expect(reports?.match('/reports')).toBe(true)
+    expect(office.find((item) => item.to === '/more')?.match('/reports')).toBe(true)
+    expect(navItems({ manage: false, revenue: false }).some((item) => item.to === '/reports')).toBe(false)
+  })
+
   it('calls the home item My Day for a tech and Today for the office', () => {
     expect(navItems({ manage: false, revenue: false }, 'My Day').find((item) => item.to === '/')?.label).toBe('My Day')
     expect(navItems({ manage: true, revenue: true }).find((item) => item.to === '/')?.label).toBe('Today')
