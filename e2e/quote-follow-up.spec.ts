@@ -83,7 +83,7 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   await expect(opened.getByRole('link', { name: `Call ${openedName}` })).toHaveAttribute('href', 'tel:+14695550199')
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
   await opened.getByRole('button', { name: 'Copy link' }).click()
-  await expect(page.getByText('Link copied')).toBeVisible()
+  await expect(page.getByText('Link copied', { exact: true })).toBeVisible()
   await expect.poll(async () => page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/s\/[A-Za-z0-9_-]+/)
 
   await opened.getByRole('button', { name: 'Send follow-up email' }).click()
@@ -97,7 +97,7 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   expect(mailTo(email)).toHaveLength(0)
 
   await opened.getByRole('button', { name: 'Mark followed up' }).click()
-  await expect(page.getByText('Marked followed up')).toBeVisible()
+  await expect(page.getByText('Marked followed up', { exact: true })).toBeVisible()
   await expect(page.getByTestId('follow-up-opened')).not.toContainText(openedName)
   await expect.poll(async () => {
     const row = await dbQuote(team.orgId, openedId)
@@ -107,13 +107,13 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   const quiet = page.getByTestId('follow-up-row').filter({ hasText: neverName })
   await quiet.getByRole('button', { name: 'Snooze' }).click()
   await page.getByRole('button', { name: 'Snooze 7 days' }).click()
-  await expect(page.getByText('Snoozed for 7 days')).toBeVisible()
+  await expect(page.getByText('Snoozed for 7 days', { exact: true })).toBeVisible()
   await expect.poll(async () => (await dbQuote(team.orgId, neverId))?.data?.snoozeUntil ?? '').not.toBe('')
 
   const lost = page.getByTestId('follow-up-row').filter({ hasText: lostName })
   await lost.getByRole('button', { name: 'Mark lost' }).click()
   await page.getByTestId('follow-up-lost-confirm').click()
-  await expect(page.getByText('Marked lost')).toBeVisible()
+  await expect(page.getByText('Marked lost', { exact: true })).toBeVisible()
   await expect.poll(async () => {
     const data = (await dbQuote(team.orgId, lostId))?.data as { lostAt?: string, status?: string } | undefined
     return data?.status === 'sent' && typeof data.lostAt === 'string' && data.lostAt.length > 0
