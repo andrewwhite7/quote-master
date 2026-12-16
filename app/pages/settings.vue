@@ -580,6 +580,17 @@ async function setTechClaim(next: boolean) {
       <HcpPricebookImport />
     </template>
 
+    <template v-if="can.manage">
+      <h2 id="draft-templates" class="sec">Draft templates</h2>
+      <UCard>
+        <p class="mb-3 text-sm text-muted">
+          Drafts built from your imported price book stay off to the side until you save one.
+          Saving copies each price from the price book. Discarding a draft does not change your templates.
+        </p>
+        <UButton to="/template-drafts" size="xl" class="min-h-11">Review draft templates</UButton>
+      </UCard>
+    </template>
+
     <!-- Owner/admin only: a backup is the whole company's data, and restore overwrites. -->
     <template v-if="can.manage">
       <h2 class="sec">Backup</h2>

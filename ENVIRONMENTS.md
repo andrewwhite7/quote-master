@@ -25,6 +25,12 @@ A `qa_sandbox` company cannot start a card checkout when the Stripe secret key i
 - `TRANSCRIBE_MODEL` optional. Default `gpt-4o-transcribe`; `whisper-1` is the documented alternative.
 - Audio and transcripts are not stored or logged. Rate limit: 20 recordings per user (60 per company) per 10 minutes, in `transcribe_usage` (migration `20261213150000_transcribe_rate_limit.sql`).
 
+## Draft templates
+
+`POST /api/template-drafts` reads the signed-in company's imported price book and asks OpenAI for draft quote templates. The same `OPENAI_API_KEY` as dictation. Optional `TEMPLATE_DRAFTS_OPENAI_KEY` overrides it for this route only. Optional `TEMPLATE_DRAFT_MODEL` (default `gpt-4o-mini`). Optional `TEMPLATE_DRAFTS_API_BASE` (default `https://api.openai.com`) is how the e2e suite points at a fake. None of these are `NUXT_PUBLIC_*`.
+
+Drafts are not live templates. Prices are copied from the company's price book. No model call when that company has no imported items. Per company: 8 drafts a day, and an internal monthly spend estimate that stops at 500 cents (the same included amount as the transcription cap, without billing anyone). Usage rows store who, when, and that estimate. Not a customer price.
+
 ## Rules
 - Schema changes: `npm run db:push:dev`, test on Preview/local, then `npm run db:push:prod` (asks before applying). Both build a **direct** connection from `POSTGRES_HOST` and refuse to run unless it matches the project ref.
 - `db:*` build a direct connection from `POSTGRES_HOST` and ignore `POSTGRES_URL_NON_POOLING`. That's deliberate: a shell-level `POSTGRES_URL_NON_POOLING` overrides `--env-file`, and an old exported value once sent a dev push to production. Don't `export` database URLs in a terminal you also use for migrations.

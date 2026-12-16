@@ -185,6 +185,7 @@ onMounted(() => { void loadBatches() })
             <p v-if="summary.wrote" class="break-all">Import complete. Prices were copied exactly. Keep this batch ID to undo — {{ summary.batch }}</p>
             <p v-else>No price book items were changed.</p>
             <div class="mt-3 flex flex-wrap gap-2">
+              <UButton to="/template-drafts?run=1" class="min-h-11">Draft templates from this import</UButton>
               <UButton v-if="summary.wrote && summary.batch" class="min-h-11" @click="undoBatch(summary.batch)">Undo this import</UButton>
               <UButton to="/pricebook" class="min-h-11">View price book</UButton>
             </div>
