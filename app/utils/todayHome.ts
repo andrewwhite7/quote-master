@@ -137,17 +137,17 @@ export function quickActions(opts: { manage: boolean, revenue: boolean, unpaidId
   return actions
 }
 
-/**
- * Cards only for things that need a decision, each with one action.
- * Techs do not get these: their Next up card is the action, and office
- * follow-ups would push it down.
- */
 /** One line for the Jobs banner and the Today card. No second sentence. */
 export function unscheduledNeedsLabel(n: unknown): string {
   const jobs = count(n)
   return jobs === 1 ? '1 job needs scheduling' : `${jobs} jobs need scheduling`
 }
 
+/**
+ * Cards only for things that need a decision, each with one action.
+ * Techs do not get these: their Next up card is the action, and office
+ * follow-ups would push it down.
+ */
 export function attentionCards(opts: { office: boolean, unscheduled: number, waiting: number }): AttentionCard[] {
   if (!opts.office) return []
   const cards: AttentionCard[] = []
