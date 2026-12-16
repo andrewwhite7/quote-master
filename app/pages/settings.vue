@@ -351,6 +351,18 @@ async function setTechClaim(next: boolean) {
         <p v-if="techClaimOffline" class="mt-2 text-sm text-muted" role="status" data-testid="tech-claim-offline">{{ TECH_CLAIM_OFFLINE_HINT }}</p>
         <p v-else-if="techClaimMsg" class="mt-2 text-sm text-muted" role="status">{{ techClaimMsg }}</p>
       </UCard>
+
+      <h2 class="sec">Quotes</h2>
+      <UCard>
+        <USwitch
+          :model-value="s.quoteFollowUp !== false"
+          :ui="{ root: 'min-h-11 items-center' }"
+          label="Needs follow-up"
+          description="Show sent quotes with no answer after 2 days, split by whether the customer opened the link. You send each follow-up yourself. Nothing goes out on its own."
+          data-testid="quote-follow-up-switch"
+          @update:model-value="s.quoteFollowUp = $event === true"
+        />
+      </UCard>
     </template>
 
     <template v-if="can.manage">

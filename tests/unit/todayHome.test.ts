@@ -113,6 +113,16 @@ describe('attentionCards', () => {
     expect(cards.map((c) => c.action)).toEqual(['Schedule', 'Follow up'])
     expect(cards[0]).toMatchObject({ title: '1 job needs scheduling', to: '/jobs?filter=unscheduled' })
     expect(cards[1]).toMatchObject({ title: '3 quotes waiting', to: '/quotes?status=sent' })
+    expect(attentionCards({ office: false, unscheduled: 0, waiting: 4, needsFollowUp: 2 })).toEqual([
+      {
+        id: 'needs-follow-up',
+        title: '2 quotes need follow-up',
+        detail: 'Sent at least 2 days ago, still no answer.',
+        action: 'Review',
+        to: '/quotes?followUp=needs',
+      },
+    ])
+    expect(attentionCards({ office: true, unscheduled: 1, waiting: 1, needsFollowUp: 1 }).map((c) => c.id)).toEqual(['schedule', 'follow-up', 'needs-follow-up'])
     expect(unscheduledNeedsLabel(14)).toBe('14 jobs need scheduling')
     expect(attentionCards({ office: true, unscheduled: 14, waiting: 0 })[0]?.title).toBe(unscheduledNeedsLabel(14))
   })

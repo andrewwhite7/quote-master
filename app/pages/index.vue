@@ -13,6 +13,7 @@ import { paidInMonth, unpaidTotals } from '~/utils/payments'
 import { jobStatus } from '~/utils/status'
 import { homeLabel } from '~/utils/homeLabel'
 import type { StripeStatus } from '~/utils/stripeConnectStatus'
+import { listFollowUps, quoteFollowUpEnabled } from '~/utils/quoteFollowUp'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 
 const { state, confirmed, sync } = useStore()
@@ -94,10 +95,24 @@ const actions = computed(() => quickActions({
   revenue: can.revenue,
   unpaidIds: payableInvoices(state.invoices).map((i) => i.id),
 }))
+const followUps = computed(() => listFollowUps(
+  quotes.value,
+  (q) => state.activity[q.id],
+  Date.now(),
+  {
+    orgId: session.member?.orgId ?? '',
+    role: session.member?.role ?? '',
+    userId: session.member?.userId ?? '',
+    // Quote sync already gives a tech every company quote. The list matches that.
+    companyQuotes: true,
+  },
+  quoteFollowUpEnabled(state.settings),
+))
 const cards = computed(() => attentionCards({
   office: !isTech.value,
   unscheduled: unscheduled.value.length,
   waiting: stats.value.waiting,
+  needsFollowUp: followUps.value.opened.length + followUps.value.never.length,
 }))
 
 const now = new Date()

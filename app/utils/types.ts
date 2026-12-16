@@ -198,6 +198,12 @@ export interface Quote {
   lastSentAt?: string
   /** Customer or owner declined this quote; null means it was explicitly reopened. */
   declinedAt?: string | null
+  /** Last time someone marked this quote followed up. ISO time. Null clears it. */
+  followedUpAt?: string | null
+  /** Hidden from Needs follow-up until this ISO time. Null clears the snooze. */
+  snoozeUntil?: string | null
+  /** Owner stopped chasing. The quote stays sent. Null puts it back on the list once it is due. */
+  lostAt?: string | null
   approval?: Approval
 }
 
@@ -242,6 +248,11 @@ export interface Settings extends FinancingSettings {
   onboarding?: { step: number, finished?: boolean }
   /** The Today "Getting started" card was dismissed (shared by the team). */
   checklistDismissed?: boolean
+  /**
+   * Needs follow-up list. Missing or true shows sent quotes with no answer
+   * after 2 days. False hides the list. Nothing is emailed on its own.
+   */
+  quoteFollowUp?: boolean
   /** Short service-area text (city) shown on setup; informational. */
   serviceArea?: string
   /** Sales tax % entered in setup (informational; also written into the terms text). */
