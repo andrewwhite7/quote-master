@@ -91,7 +91,8 @@ export const seedCatalog = (): CatalogItem[] => [
   { id: 'diag', category: 'Service', name: 'Service Call / Diagnostic', description: 'Waived with any completed repair.', price: 69, cost: 30 },
   { id: 'tune-add', category: 'Service', name: 'Garage Door Tune-Up (Add-On)', description: '21-point tune-up done during this visit: lubrication, hardware torqued, balance and safety test.', price: 79, cost: 17 },
   { id: 'tune-std', category: 'Service', name: 'Garage Door Tune-Up', price: 159, cost: 40 },
-  { id: 'club-yr', category: 'Service', name: 'TrueSafe Safety Club - Annual', description: 'Annual tune-up, 10% off all repairs, no diagnostic fee and priority same-day scheduling.', price: 149, cost: 40 },
+  // Generic name. A new company's pricebook must not carry another company's brand (#410).
+  { id: 'club-yr', category: 'Service', name: 'Safety Club - Annual', description: 'Annual tune-up, 10% off all repairs, no diagnostic fee and priority same-day scheduling.', price: 149, cost: 40 },
   { id: 'after-hours', category: 'Service', name: 'After-Hours Service', price: 125, cost: 0 },
 ]
 
