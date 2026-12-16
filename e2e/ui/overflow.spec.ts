@@ -36,7 +36,7 @@ const quote = {
   }],
 }
 
-const PAGES = ['/', '/quotes', '/jobs', '/customers', '/more', '/settings', '/team', '/invoices']
+const PAGES = ['/', '/quotes', '/jobs', '/jobs/j-ui', '/customers', '/more', '/settings', '/team', '/invoices']
 const WIDTHS = [375, 768, 1280]
 
 async function overflow(page: Page) {
@@ -60,6 +60,21 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(({ membership: m, quote: q }) => {
     localStorage.setItem('qm.membership', JSON.stringify(m))
     localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([{
+      id: 'j-ui',
+      createdAt: '2026-12-01T12:00:00.000Z',
+      updatedAt: '2026-12-01T12:00:00.000Z',
+      status: 'in_progress',
+      customer: { name: 'Jordan Example With A Very Long Customer Name', phone: '2145550100', email: 'jordan@example.com', address: '123 North Garland Avenue' },
+      customerId: 'c-ui',
+      serviceAddress: '123 North Garland Avenue, Garland, Texas 75040',
+      description: 'Replace the springs and the cables',
+      items: [],
+      scheduledDate: '2026-12-16',
+      arrivalWindow: '8–10 AM',
+      assigneeId: '',
+      assigneeName: 'Alex Rivera',
+    }]))
     localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
       businessName: 'UI Company', validDays: 30, closedDays: [0], nextNumber: 1002, nextInvoiceNumber: 1001,
     }))
@@ -76,6 +91,13 @@ test('key pages and the option card do not overflow at 375, 768, and 1280', asyn
     for (const path of PAGES) {
       await page.goto(path)
       await expect(page.locator('h1').first()).toBeVisible()
+      // document.scrollWidth is not a Chromium property. The scrollbar uses the
+      // scrolling element (the document element).
+      const fit = await page.evaluate(() => {
+        const scrolling = document.scrollingElement ?? document.documentElement
+        return scrolling.scrollWidth <= window.innerWidth
+      })
+      expect(fit, `${path} at ${width}px document scroll width exceeds the viewport`).toBe(true)
       const o = await overflow(page)
       expect(o.sideways, `${path} at ${width}px scrolls by ${o.sideways}`).toBeLessThanOrEqual(1)
       expect(o.off, `${path} at ${width}px`).toEqual([])

@@ -1,5 +1,10 @@
 <template>
   <OtherTab v-if="otherTab" />
+  <main v-else-if="reachError && !session.member" class="store-failed" role="alert" data-testid="host-unreachable">
+    <h1>Can’t reach SquatchFlow</h1>
+    <p>Check your connection and try again. Nothing saved on this device was deleted.</p>
+    <button type="button" @click="reload">Try again</button>
+  </main>
   <main v-else-if="storeFailed" class="store-failed" role="alert">
     <h1>This device's saved data couldn't be opened</h1>
     <p>Nothing was deleted. Your edits are still on this device. Try again, and if it keeps happening, tell your admin.</p>
@@ -18,6 +23,8 @@
 import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
 import { syncNotice, syncNoticeSticky, storeFailed, storeGen } from '~/composables/useStore'
+const { session } = useSession()
+const reachError = computed(() => session.reachError)
 const reload = () => location.reload()
 const appToast = useAppToast()
 watch(syncNotice, (message) => {

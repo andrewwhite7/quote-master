@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { clearBillingCache } from '~/composables/useCompanyBilling'
+import { isUnreachable, missingAuthResult } from '~/utils/boundedFetch'
 
 // Who is signed in and which company they work for.
 //
@@ -25,10 +26,19 @@ export interface Membership {
 const CACHE = 'qm.membership'
 export const NOT_ON_TEAM = 'This account is not on a team. Ask your admin to add you back.'
 
-const session = reactive<{ ready: boolean, member: Membership | null, error: string }>({
+// True only while this device is calling signOut. SIGNED_OUT from a failed
+// refresh is not this, and must not wipe unsynced data.
+let userSigningOut = false
+export function isUserSigningOut() {
+  return userSigningOut
+}
+
+const session = reactive<{ ready: boolean, member: Membership | null, error: string, reachError: boolean }>({
   ready: false,
   member: null,
   error: '',
+  // Supabase could not be reached and this device has no saved membership to open with.
+  reachError: false,
 })
 
 export function useSession() {
@@ -45,11 +55,18 @@ export function useSession() {
       session.member = cached
       return cached
     }
-    const { data: { session: s } } = await supabase.auth.getSession()
+    const { data: { session: s }, error: sessionError } = await supabase.auth.getSession()
     session.error = ''
     if (!s) {
-      if (afterSignIn) session.error = 'Your session expired. Sign in again.'
+      const missing = missingAuthResult(afterSignIn, !!cached, sessionError)
+      if (missing.useCache && cached) {
+        session.member = cached
+        session.reachError = false
+        return cached
+      }
       session.member = null
+      session.reachError = missing.reachError
+      if (afterSignIn && !missing.reachError) session.error = 'Your session expired. Sign in again.'
       return null
     }
     let checkingRemoval = false
@@ -88,28 +105,35 @@ export function useSession() {
         wizardUnfinished: onboarded && row.role === 'owner' && !orgSettings?.onboarding?.finished,
       }
       localStorage.setItem(CACHE, JSON.stringify(session.member))
-    } catch {
+      session.reachError = false
+    } catch (err) {
       // A failed lookup is not evidence that the verified user needs a company.
+      const network = isUnreachable(err)
       if (afterSignIn || checkingRemoval) {
         session.member = null
-        session.error = 'We couldn’t check your company. Check your connection and sign in again.'
+        session.reachError = network
+        session.error = network ? '' : 'We couldn’t check your company. Check your connection and sign in again.'
         return null
       }
       // Offline or a network blip: fall back to the last known membership.
       session.member = cached?.userId === s.user.id ? cached : null
+      session.reachError = !session.member && network
     }
     return session.member
   }
 
   async function signOut() {
+    userSigningOut = true
     try {
       await supabase.auth.signOut()
     } finally {
+      userSigningOut = false
       // The auth user may already be gone (account deletion). Still drop the
       // local session so the app doesn't keep treating them as signed in.
       localStorage.removeItem(CACHE)
       clearBillingCache()
       session.member = null
+      session.reachError = false
     }
   }
 

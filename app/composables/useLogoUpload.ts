@@ -20,7 +20,12 @@ export function useLogoUpload(key: string, settings: { logo?: string }, sync: Sy
     const { url, old } = record ?? {}
     if (!url || settings.logo !== url) {
       pending.value = false
-      message.value = 'Logo upload interrupted. Choose the image again to retry.'
+      // No url: the file was lost on reload. Say so once, then drop the marker
+      // so the same sentence does not return on every later visit.
+      // A url that no longer matches the logo finished uploading; another save
+      // replaced it. That is not an interrupted upload.
+      message.value = url ? '' : 'Logo upload interrupted. Choose the image again to retry.'
+      localStorage.removeItem(key)
       return
     }
     pending.value = true
@@ -65,5 +70,12 @@ export function useLogoUpload(key: string, settings: { logo?: string }, sync: Sy
     else if (file) void start(file)
     else input?.click()
   }
-  return { busy, message, pending, start, retry }
+
+  function clear() {
+    file = undefined
+    pending.value = false
+    message.value = ''
+    localStorage.removeItem(key)
+  }
+  return { busy, message, pending, start, retry, clear }
 }
