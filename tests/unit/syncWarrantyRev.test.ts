@@ -861,3 +861,18 @@ it('uploads a new invoice when its job is not on this device', async () => {
   expect(server.get('invoices', 'inv-none')?.data).toMatchObject({ jobId: '' })
   expect(server.get('jobs', 'job-gone')).toBeUndefined()
 })
+
+it('keeps an existing company’s saved Safety Club item on first sync (#410)', async () => {
+  const server = new FakeServer()
+  const saved = { id: 'club-yr', category: 'Service', name: 'TrueSafe Safety Club - Annual', price: 149 }
+  server.put('catalog_items', saved.id, saved, 1)
+  const state = emptyState()
+  const seed = vi.fn()
+  const sync = new Sync(server.client(), 'org-1', true, state, 'test-existing-pricebook', seed, () => {})
+
+  await sync.run()
+
+  expect(seed).not.toHaveBeenCalled()
+  expect(state.catalog).toEqual([saved])
+  expect(server.get('catalog_items', saved.id)).toMatchObject({ data: saved, rev: 1 })
+})

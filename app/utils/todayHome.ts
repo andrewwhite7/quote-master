@@ -27,7 +27,7 @@ export interface QuickAction {
 }
 
 export interface AttentionCard {
-  id: 'schedule' | 'follow-up'
+  id: 'schedule' | 'follow-up' | 'needs-follow-up'
   title: string
   detail: string
   action: string
@@ -145,15 +145,15 @@ export function unscheduledNeedsLabel(n: unknown): string {
 
 /**
  * Cards only for things that need a decision, each with one action.
- * Techs do not get these: their Next up card is the action, and office
- * follow-ups would push it down.
+ * Schedule and "quotes waiting" stay office-only so they don't push a tech's
+ * Next up card down. Needs follow-up is separate: it is the 2-day list, and
+ * a tech sees it for the quotes they can already open.
  */
-export function attentionCards(opts: { office: boolean, unscheduled: number, waiting: number }): AttentionCard[] {
-  if (!opts.office) return []
+export function attentionCards(opts: { office: boolean, unscheduled: number, waiting: number, needsFollowUp?: number }): AttentionCard[] {
   const cards: AttentionCard[] = []
   const unscheduled = count(opts.unscheduled)
   const waiting = count(opts.waiting)
-  if (unscheduled > 0) {
+  if (opts.office && unscheduled > 0) {
     cards.push({
       id: 'schedule',
       title: unscheduledNeedsLabel(unscheduled),
@@ -162,13 +162,25 @@ export function attentionCards(opts: { office: boolean, unscheduled: number, wai
       to: '/jobs?filter=unscheduled',
     })
   }
-  if (waiting > 0) {
+  if (opts.office && waiting > 0) {
     cards.push({
       id: 'follow-up',
       title: waiting === 1 ? '1 quote waiting' : `${waiting} quotes waiting`,
       detail: 'Sent, and still waiting on the customer.',
       action: 'Follow up',
       to: '/quotes?status=sent',
+    })
+  }
+  // Due quotes (sent 2+ days, no answer). Techs get this card too: it lists
+  // the quotes they can already see. The office cards above stay office-only.
+  const due = count(opts.needsFollowUp)
+  if (due > 0) {
+    cards.push({
+      id: 'needs-follow-up',
+      title: due === 1 ? '1 quote needs follow-up' : `${due} quotes need follow-up`,
+      detail: 'Sent at least 2 days ago, still no answer.',
+      action: 'Review',
+      to: '/quotes?followUp=needs',
     })
   }
   return cards

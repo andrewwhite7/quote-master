@@ -25,6 +25,7 @@ function confirmRemove() {
 }
 
 const FILTERS = ['all', 'draft', 'sent', 'approved', 'declined'] as const
+const followMode = computed(() => route.query.followUp === 'needs')
 const search = ref('')
 // "Waiting on customer" on Today opens this list filtered to Sent.
 const filter = ref<QuoteStatus | 'all'>(FILTERS.includes(route.query.status as never) ? route.query.status as QuoteStatus : 'all')
@@ -89,20 +90,21 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
         <UButton size="xl" icon="i-lucide-plus" class="new" @click="choosing = true">New quote</UButton>
       </div>
 
-      <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, address or quote #" class="w-full" />
-      <div class="pills" style="margin:12px 0 14px" role="group" aria-label="Show">
+      <QuoteFollowUp v-if="followMode" />
+      <UInput v-else v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, address or quote #" class="w-full" />
+      <div v-if="!followMode" class="pills" style="margin:12px 0 14px" role="group" aria-label="Show">
         <button v-for="f in FILTERS" :key="f" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">
           <span class="f-label">{{ f }}</span><span class="f-n tabular">{{ counts[f] ?? 0 }}</span>
         </button>
       </div>
 
-      <EmptyState v-if="!state.quotes.length" icon="i-lucide-file-text" title="Write your first quote">
+      <EmptyState v-if="!followMode && !state.quotes.length" icon="i-lucide-file-text" title="Write your first quote">
         Pick a template and your good / better / best options load in one tap.
         <template #action><UButton size="xl" icon="i-lucide-plus" @click="choosing = true">New quote</UButton></template>
       </EmptyState>
-      <div v-else-if="!quotes.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No quotes match.</div>
+      <div v-else-if="!followMode && !quotes.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No quotes match.</div>
 
-      <template v-else>
+      <template v-else-if="!followMode">
         <div class="row list-head">
           <span class="muted" style="font-size:13px">{{ editing ? 'Tap − to delete' : 'Swipe left on a quote to delete' }}</span>
           <span class="spacer" />

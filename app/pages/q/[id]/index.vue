@@ -13,6 +13,7 @@ import { quoteContentProblem } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 import { textUrl } from '~/utils/phone'
+import { quoteNeedsResend, releaseChase, stampQuoteContentEdit } from '~/utils/quoteFollowUp'
 import { MAX_RECIPIENTS, looksLikeEmail, normalizeRecipients } from '~/utils/recipients'
 
 // Detail screen: own bottom action bar instead of the tab bar.
@@ -30,17 +31,16 @@ const appToast = useAppToast()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 const unpriced = computed(() => (q.value ? unpricedLinesOnQuote(q.value.options, state.catalog) : 0))
 const quoteProblem = computed(() => q.value ? quoteContentProblem(q.value) : null)
-const needsResend = computed(() => {
-  if (!q.value || q.value.status !== 'sent' || !q.value.lastSentAt) return false
-  return Date.parse(q.value.updatedAt) > Date.parse(q.value.lastSentAt)
-})
+const needsResend = computed(() => quoteNeedsResend(q.value))
 
-// Stamp the quote as edited when its content changes here. A sync pull also
-// rewrites the open quote in place; that isn't an edit, and stamping it made
-// this device re-upload the pulled copy, which could overwrite a newer save
-// from another device that landed in between (roles.spec: qty 3 -> 1).
+// Stamp the quote as edited when its content changes here. Follow-up marks
+// are not in this list: they are not a new version for the customer.
+// A sync pull also rewrites the open quote in place; that isn't an edit, and
+// stamping it made this device re-upload the pulled copy, which could
+// overwrite a newer save from another device that landed in between
+// (roles.spec: qty 3 -> 1).
 watch(() => q.value && JSON.stringify([q.value.customer, q.value.options, q.value.addOns, q.value.title, q.value.note, q.value.showItems]), (n, o) => {
-  if (q.value && o && sync.hasLocalEdits('quotes', q.value)) q.value.updatedAt = new Date().toISOString()
+  if (q.value && o && sync.hasLocalEdits('quotes', q.value)) stampQuoteContentEdit(q.value)
 })
 // "Jane Smith's quote" while the title is still automatic. Typing your own
 // title turns this off for that quote.
@@ -163,6 +163,7 @@ const markSent = () => {
   if (q.value!.declinedAt) q.value!.declinedAt = null
   q.value!.lastSentAt = now
   q.value!.updatedAt = now
+  releaseChase(q.value!)
   void sync.run()
 }
 const greeting = () => `Hi${firstName() ? ' ' + firstName() : ''}`
@@ -511,6 +512,9 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <UIcon name="i-lucide-eye" class="size-5 shrink-0" aria-hidden="true" />
         <span>Viewed <strong>{{ activity.views }}×</strong><template v-if="activity.lastViewed"> · last {{ ago(activity.lastViewed) }}</template></span>
       </div>
+      <p v-if="q.followedUpAt" class="viewed" data-testid="followed-up-on">Followed up {{ ago(q.followedUpAt) }}</p>
+      <p v-if="q.lostAt" class="viewed" data-testid="quote-marked-lost">Marked lost {{ ago(q.lostAt) }}. It stays off the follow-up list.</p>
+      <p v-else-if="q.snoozeUntil && Date.parse(q.snoozeUntil) > Date.now()" class="viewed" data-testid="quote-snoozed">Snoozed until {{ new Date(q.snoozeUntil).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</p>
 
       <UButton v-if="signed" block size="lg" color="neutral" variant="soft" icon="i-lucide-file-text" class="mt-2" :loading="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : 'Signed copy (PDF)' }}</UButton>
 
