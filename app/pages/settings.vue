@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { financingTerms } from '~/utils/financing'
 import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
@@ -11,7 +12,7 @@ import { isNativeApp } from '~/utils/nativeApp'
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
 const { session, can, signOut } = useSession()
 const api = useApi()
-const supabase = useSupabaseClient()
+const supabase: SupabaseClient = useSupabaseClient()
 const router = useRouter()
 const me = session.member!
 const s = state.settings
@@ -242,6 +243,35 @@ const PRESENT_ORDERS = [
   { value: 'as-built', label: 'As I arrange' },
 ] as const
 const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg-muted', error: 'bg-error' } as Record<string, string>)[sync.status.state] ?? 'bg-success')
+
+// Owner/admin only. The database refuses a tech write even if this switch is forced on.
+const techClaim = ref(false)
+const techClaimBusy = ref(false)
+const techClaimMsg = ref('')
+let techClaimTouched = false
+onMounted(async () => {
+  if (!can.manage) return
+  const { data, error } = await supabase.from('organizations').select('tech_claim_enabled').eq('id', me.orgId).maybeSingle()
+  if (techClaimTouched || error || !data) return
+  techClaim.value = (data as { tech_claim_enabled?: boolean }).tech_claim_enabled === true
+})
+async function setTechClaim(next: boolean) {
+  if (!can.manage || techClaimBusy.value) return
+  techClaimTouched = true
+  const prev = techClaim.value
+  techClaim.value = next
+  techClaimBusy.value = true
+  techClaimMsg.value = ''
+  const { error } = await supabase.rpc('set_tech_claim_enabled', { p_org_id: me.orgId, p_enabled: next })
+  techClaimBusy.value = false
+  if (error) {
+    techClaim.value = prev
+    techClaimMsg.value = navigator.onLine ? 'Couldn’t save that. Try again.' : 'You’re offline. Try again with signal.'
+    return
+  }
+  sync.status.techClaimEnabled = next
+  techClaimMsg.value = next ? 'Techs can pick up open jobs.' : 'Techs can’t pick up open jobs.'
+}
 </script>
 
 <template>
@@ -282,6 +312,22 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
         </div>
       </button>
     </UCard>
+
+    <template v-if="can.manage">
+      <h2 class="sec">Jobs</h2>
+      <UCard>
+        <USwitch
+          :model-value="techClaim"
+          :disabled="techClaimBusy"
+          :ui="{ root: 'min-h-11 items-center' }"
+          label="Let techs pick up open jobs"
+          description="Techs see unassigned jobs on My Day and can claim one. Off until you turn it on."
+          data-testid="tech-claim-switch"
+          @update:model-value="setTechClaim"
+        />
+        <p v-if="techClaimMsg" class="mt-2 text-sm text-muted" role="status">{{ techClaimMsg }}</p>
+      </UCard>
+    </template>
 
     <template v-if="can.manage">
       <h2 class="sec">Billing</h2>

@@ -1,0 +1,45 @@
+// Open jobs on My Day: unassigned work a tech may claim. The card keeps only
+// what a tech already sees on an assigned job. Prices, costs, and margins
+// never leave this helper, even if the row still has them.
+import { dayLabel } from './jobs'
+
+const DONE = new Set(['completed', 'invoiced', 'paid', 'cancelled'])
+
+export interface OpenJobView {
+  id: string
+  customerName: string
+  serviceAddress: string
+  when: string
+  description: string
+}
+
+/** True for an unassigned job that is not finished. A blank assignee is unassigned. */
+export function isOpenJob(job: { assigneeId?: unknown, status?: unknown, deleted?: unknown } | null | undefined): boolean {
+  if (!job || job.deleted === true) return false
+  const assignee = typeof job.assigneeId === 'string' ? job.assigneeId.trim() : ''
+  if (assignee) return false
+  const status = typeof job.status === 'string' ? job.status : ''
+  return !DONE.has(status)
+}
+
+/** A My Day row. Scheduled and unscheduled jobs both qualify. Money is dropped. */
+export function openJobView(id: string, data: unknown, today?: string): OpenJobView | null {
+  if (!id || !data || typeof data !== 'object') return null
+  const job = data as Record<string, unknown>
+  if (!isOpenJob({ assigneeId: job.assigneeId, status: job.status, deleted: job.deleted })) return null
+  const customer = job.customer && typeof job.customer === 'object' ? job.customer as { name?: unknown } : {}
+  const name = typeof customer.name === 'string' ? customer.name.trim() : ''
+  const date = typeof job.scheduledDate === 'string' ? job.scheduledDate : ''
+  const window = typeof job.arrivalWindow === 'string' ? job.arrivalWindow.trim() : ''
+  const day = dayLabel(date, today)
+  const when = window && day !== 'Not scheduled' ? `${day} · ${window}` : window ? `Not scheduled · ${window}` : day
+  const description = typeof job.description === 'string' ? job.description.replace(/\s+/g, ' ').trim() : ''
+  const address = typeof job.serviceAddress === 'string' ? job.serviceAddress.trim() : ''
+  return {
+    id,
+    customerName: name || 'No name',
+    serviceAddress: address,
+    when,
+    description,
+  }
+}
