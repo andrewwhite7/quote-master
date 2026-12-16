@@ -54,6 +54,37 @@ export async function requireManager(event: H3Event, orgId: string) {
   return c
 }
 
+/**
+ * Owner or admin, in the company this account actually belongs to.
+ * The company comes from the earliest active membership (same rule as the app),
+ * never from a company id on the request. A different company id is rejected.
+ */
+export async function requireOffice(event: H3Event) {
+  const token = getHeader(event, 'authorization')?.replace(/^Bearer\s+/i, '')
+  if (!token) throw createError({ statusCode: 401, statusMessage: 'Sign in first' })
+  const db = adminClient()
+  const user = await verifiedUser(db, token)
+  const { data, error } = await db.from('members')
+    .select('org_id, role, active')
+    .eq('user_id', user.id)
+    .eq('active', true)
+    .order('created_at', { ascending: true })
+    .limit(1)
+  if (error) throw createError({ statusCode: 503, statusMessage: 'Could not check your company. Please try again.' })
+  const row = data?.[0] as { org_id?: string, role?: string, active?: boolean } | undefined
+  if (!row?.active || typeof row.org_id !== 'string' || !row.org_id) {
+    throw createError({ statusCode: 403, statusMessage: 'You are not on this team' })
+  }
+  const claimed = getQuery(event).orgId
+  if (typeof claimed === 'string' && claimed.length > 0 && claimed !== row.org_id) {
+    throw createError({ statusCode: 403, statusMessage: 'That company is not yours' })
+  }
+  if (row.role !== 'owner' && row.role !== 'admin') {
+    throw createError({ statusCode: 403, statusMessage: 'Only owners and admins can view reports' })
+  }
+  return { user, role: row.role as Role, orgId: row.org_id }
+}
+
 export const isUuid = (s: unknown): s is string =>
   typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
 export const isRole = (s: unknown): s is Role => s === 'owner' || s === 'admin' || s === 'tech'

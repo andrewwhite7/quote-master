@@ -243,6 +243,11 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
           <span class="t-n tabular">{{ confirmed ? money(stats.unpaid.total) : '…' }}</span>
           <span class="t-l">{{ confirmed ? `Still owed · ${plural(stats.unpaid.count, 'invoice', 'invoices')}` : 'Still owed · updating…' }}</span>
         </NuxtLink>
+        <NuxtLink to="/reports" class="tile" data-testid="reports-card">
+          <span class="t-ico info"><UIcon name="i-lucide-chart-column" class="size-5" /></span>
+          <span class="t-n">Reports</span>
+          <span class="t-l">Close rate, ticket, mix</span>
+        </NuxtLink>
       </div>
     </section>
     <NuxtLink v-else to="/quotes" class="sec-link solo">All quotes ›</NuxtLink>
