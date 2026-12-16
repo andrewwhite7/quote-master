@@ -58,7 +58,11 @@ beforeEach(() => {
     stripeKey: () => 'sk_test_x',
     keyLivemode: () => false,
     appOrigin: () => 'https://dev.example.test',
-    stripe: () => ({ accounts: { create: accountsCreate, retrieve: accountsRetrieve }, accountLinks: { create: linksCreate } }),
+    stripe: () => ({
+      accounts: { create: accountsCreate, retrieve: accountsRetrieve },
+      accountLinks: { create: linksCreate },
+      v2: { core: { accounts: { create: accountsCreate, retrieve: accountsRetrieve }, accountLinks: { create: linksCreate } } },
+    }),
     ORG_STRIPE_COLUMNS, accountColumns, connectState,
   })
 })
@@ -81,8 +85,8 @@ describe('POST /api/stripe/connect/onboard', () => {
     const urls = async (entry?: unknown) => {
       linksCreate.mockClear()
       await h({ body: { orgId: ORG, entry } })
-      const a = linksCreate.mock.calls[0]![0] as { return_url: string, refresh_url: string }
-      return [a.return_url, a.refresh_url]
+      const onboarding = (linksCreate.mock.calls[0]![0] as { use_case: { account_onboarding: { return_url: string, refresh_url: string } } }).use_case.account_onboarding
+      return [onboarding.return_url, onboarding.refresh_url]
     }
     const o = 'https://dev.example.test'
     expect(await urls('/')).toEqual([`${o}/?stripe=return`, `${o}/?stripe=refresh`])
@@ -99,16 +103,22 @@ describe('POST /api/stripe/connect/onboard', () => {
     expect(accountsCreate.mock.calls[0]![0]).toEqual(standardConnectAccount(ORG))
     expect(accountsCreate.mock.calls[0]![0]).not.toHaveProperty('type')
     expect(accountsCreate.mock.calls[0]![1].idempotencyKey).toMatch(new RegExp(`^connect-account:${ORG}:[0-9a-f-]{36}$`))
-    expect(linksCreate.mock.calls[0]![0]).toMatchObject({
-      account: 'acct_new', type: 'account_onboarding',
-      return_url: 'https://dev.example.test/settings?stripe=return', refresh_url: 'https://dev.example.test/settings?stripe=refresh',
+    expect(linksCreate.mock.calls[0]![0]).toEqual({
+      account: 'acct_new',
+      use_case: {
+        type: 'account_onboarding',
+        account_onboarding: {
+          return_url: 'https://dev.example.test/settings?stripe=return',
+          refresh_url: 'https://dev.example.test/settings?stripe=refresh',
+        },
+      },
     })
     expect(Object.keys(a)).toEqual(['url'])
     expect(b.url).toBe(a.url)
     expect(JSON.stringify(a)).not.toContain('acct_')
   })
   it('a Stripe rejection is a handled error and does not leak Stripe’s message', async () => {
-    accountsCreate.mockRejectedValue(Object.assign(new Error('You can only create new accounts if you\'ve signed up for Connect'), { type: 'StripeInvalidRequestError', statusCode: 400 }))
+    accountsCreate.mockRejectedValue(Object.assign(new Error('Stripe no longer recommends Accounts v1 for new Connect integrations. enable Accounts v1 support in the Dashboard.'), { type: 'StripeInvalidRequestError', statusCode: 400 }))
     await expect((await onboard())({ body: { orgId: ORG } })).rejects.toMatchObject({ statusCode: 503, statusMessage: 'Online card payments aren’t set up yet.' })
     expect(linksCreate).not.toHaveBeenCalled()
     row.stripe_account_id = 'acct_new'
@@ -118,20 +128,18 @@ describe('POST /api/stripe/connect/onboard', () => {
     expect(JSON.stringify(err)).not.toContain('acct_')
     expect(accountsCreate).toHaveBeenCalledTimes(1)
   })
-  it('upgrades an http origin when the proxy forwarded https, and refuses a public http origin', async () => {
-    g.appOrigin = () => 'http://dev.example.test'
+  it('sends Stripe https return URLs for a public host, even when the request arrived as http', async () => {
+    g.appOrigin = () => 'http://qa.squatchflow.com'
     const h = await onboard()
-    await h({ body: { orgId: ORG }, node: { req: { headers: { 'x-forwarded-proto': 'https,http' } } } })
+    await h({ body: { orgId: ORG } })
     expect(linksCreate.mock.calls.at(-1)![0]).toMatchObject({
-      return_url: 'https://dev.example.test/settings?stripe=return',
-      refresh_url: 'https://dev.example.test/settings?stripe=refresh',
+      use_case: {
+        account_onboarding: {
+          return_url: 'https://qa.squatchflow.com/settings?stripe=return',
+          refresh_url: 'https://qa.squatchflow.com/settings?stripe=refresh',
+        },
+      },
     })
-    accountsCreate.mockClear()
-    linksCreate.mockClear()
-    row.stripe_account_id = null
-    await expect(h({ body: { orgId: ORG } })).rejects.toMatchObject({ statusCode: 502, statusMessage: 'Could not open Stripe. Try again in a moment.' })
-    expect(accountsCreate).not.toHaveBeenCalled()
-    expect(linksCreate).not.toHaveBeenCalled()
   })
 })
 

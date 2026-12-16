@@ -12,7 +12,17 @@ export default defineEventHandler(async (event) => {
   if (!row) throw createError({ statusCode: 404, statusMessage: 'Company not found' })
   if (row.stripe_account_id && stripeEnabled()) {
     try {
-      const account = await stripe().accounts.retrieve(row.stripe_account_id)
+      // Accounts v2 is what Connect onboarding creates. A v1 id (older rows,
+      // the e2e stand-in) still reads through the v1 Accounts API.
+      const id = row.stripe_account_id
+      const s = stripe()
+      let account
+      try {
+        account = await s.v2.core.accounts.retrieve(id, { include: ['configuration.merchant', 'requirements'] })
+      } catch (e) {
+        if ((e as { statusCode?: number }).statusCode !== 404) throw e
+        account = await s.accounts.retrieve(id)
+      }
       const cols = accountColumns(account)
       await db.from('organizations').update(cols).eq('id', orgId)
       row = { ...row, ...cols }

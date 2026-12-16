@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { stripeReturnPath } from '../../../../app/utils/stripeConnectStatus'
-import { connectOnboardingFailure, connectRedirectBase, standardConnectAccount } from '../../../utils/stripeConnect'
+import { connectOnboardingFailure, connectRedirectBase, standardConnectAccount, standardOnboardingLink } from '../../../utils/stripeConnect'
 
 // Optional body.entry: where the user started (/settings, /, /onboarding?step=4).
 // Exact match against that allowlist, otherwise /settings: no open redirect.
@@ -47,7 +47,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, statusMessage: 'This company’s Stripe account was set up in a different mode. Ask support to reset it.' })
   }
   if (!account) {
-    const created = await stripeStep(() => s.accounts.create(standardConnectAccount(orgId), {
+    const created = await stripeStep(() => s.v2.core.accounts.create(standardConnectAccount(orgId), {
       // Per attempt: a fixed key would replay the dead account for 24h after a deauthorization.
       // The atomic save below still guarantees only one account is kept per company.
       idempotencyKey: `connect-account:${orgId}:${randomUUID()}`,
@@ -65,11 +65,10 @@ export default defineEventHandler(async (event) => {
     if (!account) throw createError({ statusCode: 500, statusMessage: 'Could not start Stripe setup. Please try again.' })
   }
 
-  const link = await stripeStep(() => s.accountLinks.create({
+  const link = await stripeStep(() => s.v2.core.accountLinks.create(standardOnboardingLink(
     account,
-    type: 'account_onboarding',
-    return_url: `${origin}${stripeReturnPath(body?.entry, 'return')}`,
-    refresh_url: `${origin}${stripeReturnPath(body?.entry, 'refresh')}`,
-  }))
+    `${origin}${stripeReturnPath(body?.entry, 'return')}`,
+    `${origin}${stripeReturnPath(body?.entry, 'refresh')}`,
+  )))
   return { url: link.url }
 })
