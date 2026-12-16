@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isOpenJob, openJobView } from '../../app/utils/openJobs'
+import { dropOpenJobPrices, isOpenJob, mapOpenJobRows, openJobView } from '../../app/utils/openJobs'
 
 const TODAY = '2026-12-16'
 
@@ -47,6 +47,32 @@ describe('openJobView', () => {
   it('keeps an unscheduled job and names it that way', () => {
     expect(openJobView('job-2', { status: 'scheduled', assigneeId: '', scheduledDate: '', customer: { name: '' } }, TODAY))
       .toMatchObject({ customerName: 'No name', when: 'Not scheduled' })
+  })
+
+  it('drops zeroed item price keys from the list_open_jobs payload', () => {
+    const raw = {
+      status: 'scheduled',
+      assigneeId: '',
+      scheduledDate: TODAY,
+      customer: { name: 'Pat' },
+      items: [{ name: 'Spring', price: 0, cost: 0, qty: 1 }],
+      margin: 0,
+    }
+    const cleaned = dropOpenJobPrices(raw) as { items: Array<Record<string, unknown>>, margin: number }
+    expect(cleaned.items[0]).toEqual({ name: 'Spring', qty: 1 })
+    expect(cleaned.items[0]).not.toHaveProperty('price')
+    expect(cleaned.items[0]).not.toHaveProperty('cost')
+    expect(JSON.stringify(cleaned)).not.toMatch(/"price"|"cost"/)
+    expect(raw.items[0]).toEqual({ name: 'Spring', price: 0, cost: 0, qty: 1 })
+    const rows = mapOpenJobRows([{ id: 'job-1', data: raw }], TODAY)
+    expect(rows).toEqual([{
+      id: 'job-1',
+      customerName: 'Pat',
+      serviceAddress: '',
+      when: 'Today',
+      description: '',
+    }])
+    expect(JSON.stringify(rows)).not.toMatch(/price|cost|margin/)
   })
 
   it('drops a job that is no longer open', () => {

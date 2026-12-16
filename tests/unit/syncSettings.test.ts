@@ -84,7 +84,9 @@ describe('first-sync pull keeps settings edited in flight', () => {
   it('owner: keeps local brand/logo, takes other remote keys, and pushes the kept edits', async () => {
     const { sync, state, pushed } = setup(true)
     try {
+      expect(sync.status.settingsReady).toBe(false)
       await sync.run()
+      expect(sync.status.settingsReady).toBe(true)
       const s = state.settings as unknown as Record<string, unknown>
       expect(s.brandColor).toBe('#abcdef')
       expect(s.logo).toBe('data:logo')

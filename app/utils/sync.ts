@@ -160,6 +160,11 @@ export interface SyncStatus {
    */
   techClaimEnabled?: boolean
   /**
+   * True once company settings came from this device or the company record.
+   * Until then the settings form stays in a skeleton (#401).
+   */
+  settingsReady?: boolean
+  /**
    * Pending changes the server refused (42501) that are held back and will
    * not upload on their own. Part of `pending`. The chip and Settings say
    * these need attention instead of "uploading" (#196).
@@ -386,7 +391,7 @@ export function isQuotaError(e: unknown): boolean {
 }
 
 export class Sync {
-  status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false, techClaimEnabled: false })
+  status = reactive<SyncStatus>({ state: 'idle', lastSynced: null, pending: 0, error: '', retrying: false, techClaimEnabled: false, settingsReady: false })
   private meta: Meta
   private running: Promise<void> | null = null
   private again = false
@@ -1092,6 +1097,7 @@ export class Sync {
     if (orgErr) throw orgErr
     if (!this.gate()) return
     this.status.techClaimEnabled = (org as { tech_claim_enabled?: boolean }).tech_claim_enabled === true
+    this.status.settingsReady = true
     this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
     this.s.settings.nextInvoiceNumber = Math.max(this.s.settings.nextInvoiceNumber || 0, org.next_invoice_number ?? 0)
     const remote = (org.settings ?? {}) as Partial<Settings>

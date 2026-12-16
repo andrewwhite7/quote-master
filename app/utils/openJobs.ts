@@ -22,10 +22,39 @@ export function isOpenJob(job: { assigneeId?: unknown, status?: unknown, deleted
   return !DONE.has(status)
 }
 
+/**
+ * Drop item price and cost keys from a list_open_jobs row.
+ * The SQL helper still writes `"price": 0`; a zero left in place is still a price.
+ */
+export function dropOpenJobPrices(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data
+  const job = { ...(data as Record<string, unknown>) }
+  if (Array.isArray(job.items)) {
+    job.items = job.items.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item
+      const copy = { ...(item as Record<string, unknown>) }
+      delete copy.price
+      delete copy.cost
+      return copy
+    })
+  }
+  return job
+}
+
+/** My Day rows from list_open_jobs. Price keys are removed before the card is built. */
+export function mapOpenJobRows(rows: Array<{ id?: unknown, data?: unknown }>, today?: string): OpenJobView[] {
+  const out: OpenJobView[] = []
+  for (const row of rows) {
+    const view = openJobView(String(row.id ?? ''), dropOpenJobPrices(row.data), today)
+    if (view) out.push(view)
+  }
+  return out
+}
+
 /** A My Day row. Scheduled and unscheduled jobs both qualify. Money is dropped. */
 export function openJobView(id: string, data: unknown, today?: string): OpenJobView | null {
   if (!id || !data || typeof data !== 'object') return null
-  const job = data as Record<string, unknown>
+  const job = dropOpenJobPrices(data) as Record<string, unknown>
   if (!isOpenJob({ assigneeId: job.assigneeId, status: job.status, deleted: job.deleted })) return null
   const customer = job.customer && typeof job.customer === 'object' ? job.customer as { name?: unknown } : {}
   const name = typeof customer.name === 'string' ? customer.name.trim() : ''
