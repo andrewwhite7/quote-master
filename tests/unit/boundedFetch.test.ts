@@ -59,6 +59,30 @@ it('an unreachable refresh never wipes local data', async () => {
   expect(shouldWipeOnSignedOut(false, false)).toBe(true)
 })
 
+it('uses the AbortSignal.any fallback for a caller signal, and still times out', async () => {
+  const signal = AbortSignal as typeof AbortSignal & { any?: unknown }
+  const any = signal.any
+  Object.defineProperty(signal, 'any', { configurable: true, value: undefined })
+  try {
+    const base = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      return await new Promise<Response>((_resolve, reject) => {
+        const fail = () => reject(new DOMException('The operation was aborted', 'AbortError'))
+        if (init?.signal?.aborted) { fail(); return }
+        init?.signal?.addEventListener('abort', fail)
+      })
+    }) as typeof fetch
+    const caller = new AbortController()
+    const fromCaller = boundedFetch(base, 'https://abc.supabase.co/rest/v1/company_billing', { signal: caller.signal }, 5_000)
+    caller.abort()
+    await expect(fromCaller).rejects.toThrow(/aborted/)
+    const timed = boundedFetch(base, 'https://abc.supabase.co/rest/v1/company_billing', { signal: new AbortController().signal }, 20)
+    await expect(timed).rejects.toThrow(/Failed to fetch/)
+    expect(authHostUnreachable()).toBe(true)
+  } finally {
+    Object.defineProperty(signal, 'any', { configurable: true, value: any })
+  }
+})
+
 it('still times out when AbortSignal.timeout and AbortSignal.any are missing', async () => {
   const signal = AbortSignal as typeof AbortSignal & { timeout?: unknown, any?: unknown }
   const timeout = signal.timeout

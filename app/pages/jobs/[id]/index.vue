@@ -292,8 +292,10 @@ async function confirmAgain() {
 .status-card { padding: 16px; margin-top: 4px; min-width: 0; }
 .status-head { flex-wrap: wrap; min-width: 0; }
 .back-btn { padding-left: 4px; }
-.steps { display: flex; gap: 4px; list-style: none; padding: 0; margin: 14px 0; min-width: 0; }
-.steps li { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
+.steps { display: flex; flex-wrap: wrap; gap: 8px 6px; list-style: none; padding: 0; margin: 14px 0; min-width: 0; }
+/* Whole words only. A step is at least as wide as its label, and the row
+   wraps between steps instead of breaking "Scheduled" or widening the page. */
+.steps li { flex: 1 1 auto; min-width: max-content; max-width: 100%; overflow-wrap: normal; word-break: keep-all; text-align: center; font-size: var(--qm-text-xs); font-weight: 700; color: var(--ink-3); padding-top: 10px; border-top: 4px solid var(--line); }
 .steps li.done { color: var(--green); border-color: var(--green); }
 .steps li.now { color: var(--color-primary); border-color: var(--color-primary); }
 .steps li.now.paid { color: var(--color-success); border-color: var(--color-success); }
