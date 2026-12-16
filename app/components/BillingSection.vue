@@ -12,12 +12,13 @@ import {
   type CompanyBilling,
 } from '~/utils/billingAccess'
 import { isNativeApp } from '~/utils/nativeApp'
+import { waitForAuthSession } from '~/utils/authReady'
 
 const native = isNativeApp()
 const { session } = useSession()
 const billing = useCompanyBilling()
 const api = useApi()
-const me = session.member!
+const supabase = useSupabaseClient()
 const row = ref<CompanyBilling | null>(null)
 const ready = ref(false)
 const missing = ref(false)
@@ -47,20 +48,33 @@ async function load() {
   ready.value = false
   missing.value = false
   error.value = ''
-  const read = await billing.read(me.orgId, true)
-  ready.value = true
-  if (!read.ok) {
-    missing.value = true
-    return
-  }
-  row.value = read.row
-  if (native) return
   try {
-    const summary = await api<{ priceLabel: string | null, trialDays: number }>(`/api/billing/summary?orgId=${me.orgId}`, 'GET')
-    priceLabel.value = summary.priceLabel
-    trialDays.value = summary.trialDays
+    // The first visit can mount this card before the auth client has restored
+    // the session. Reading then comes back empty and the card stays blank.
+    const orgId = session.member?.orgId
+    const auth = await waitForAuthSession(supabase)
+    if (!orgId || !auth) {
+      missing.value = true
+      return
+    }
+    const read = await billing.read(orgId, true)
+    if (!read.ok) {
+      missing.value = true
+      return
+    }
+    row.value = read.row
+    if (native) return
+    try {
+      const summary = await api<{ priceLabel: string | null, trialDays: number }>(`/api/billing/summary?orgId=${orgId}`, 'GET')
+      priceLabel.value = summary.priceLabel
+      trialDays.value = summary.trialDays
+    } catch {
+      priceLabel.value = null
+    }
   } catch {
-    priceLabel.value = null
+    missing.value = true
+  } finally {
+    ready.value = true
   }
 }
 
@@ -68,11 +82,12 @@ onMounted(load)
 onMounted(() => addEventListener('pageshow', (e: PageTransitionEvent) => { if (e.persisted) busy.value = '' }))
 
 async function subscribe() {
-  if (busy.value) return
+  const orgId = session.member?.orgId
+  if (busy.value || !orgId) return
   busy.value = 'sub'
   error.value = ''
   try {
-    const { url } = await api<{ url: string }>('/api/billing/create-checkout-session', 'POST', { orgId: me.orgId })
+    const { url } = await api<{ url: string }>('/api/billing/create-checkout-session', 'POST', { orgId })
     location.href = url
   } catch (e) {
     busy.value = ''
@@ -81,11 +96,12 @@ async function subscribe() {
 }
 
 async function portal() {
-  if (busy.value) return
+  const orgId = session.member?.orgId
+  if (busy.value || !orgId) return
   busy.value = 'portal'
   error.value = ''
   try {
-    const { url } = await api<{ url: string }>('/api/billing/create-portal-session', 'POST', { orgId: me.orgId })
+    const { url } = await api<{ url: string }>('/api/billing/create-portal-session', 'POST', { orgId })
     location.href = url
   } catch (e) {
     busy.value = ''
@@ -96,13 +112,14 @@ async function portal() {
 
 <template>
   <UCard>
-    <div v-if="!ready" class="grid gap-2" aria-busy="true">
+    <div v-if="!ready" class="grid gap-2" role="status" aria-busy="true" aria-label="Loading billing" data-testid="billing-loading">
+      <p class="text-sm text-muted">Loading billing…</p>
       <span class="skel" />
       <span class="skel short" />
     </div>
-    <div v-else-if="missing" class="grid gap-3">
-      <p class="text-sm text-muted">Billing status isn’t available right now.</p>
-      <UButton size="xl" color="neutral" variant="outline" @click="load">Retry</UButton>
+    <div v-else-if="missing" class="grid gap-3" role="alert" data-testid="billing-error">
+      <p class="text-sm font-semibold text-error">Billing status isn’t available right now.</p>
+      <UButton size="xl" color="neutral" variant="outline" class="min-h-11 w-fit" @click="load">Try again</UButton>
     </div>
     <div v-else-if="native" class="grid gap-3">
       <div class="flex flex-wrap items-center gap-2">
@@ -138,6 +155,6 @@ async function portal() {
 </template>
 
 <style scoped>
-.skel { display: block; height: 16px; border-radius: 8px; background: var(--ui-bg-muted); }
+.skel { display: block; height: 16px; border-radius: 8px; background: var(--navy-soft); }
 .skel.short { width: 55%; }
 </style>

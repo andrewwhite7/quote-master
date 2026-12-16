@@ -41,7 +41,7 @@ const APPEARANCE = [
 ] as const
 const brandKey = computed(() => s.brand ?? DEFAULT_BRAND)
 const logoInput = ref<HTMLInputElement | null>(null)
-const { busy: logoBusy, message: logoMsg, pending: logoPending, start: startLogo, retry: retryLogo } = useLogoUpload(
+const { busy: logoBusy, message: logoMsg, pending: logoPending, start: startLogo, retry: retryLogo, clear: clearLogoUpload } = useLogoUpload(
   `qm.logoUpload.${me.orgId}.${me.userId}`, s, sync,
   file => uploadLogo(supabase, me.orgId, file),
   url => void removeLogo(supabase, url),
@@ -55,6 +55,7 @@ function pickLogo(e: Event) {
 function clearLogo() {
   const old = s.logo
   s.logo = undefined
+  clearLogoUpload()
   void removeLogo(supabase, old)
 }
 
@@ -264,7 +265,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
         </div>
         <UIcon name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted" />
       </NuxtLink>
-      <div class="flex items-center gap-3 p-4">
+      <div class="flex flex-wrap items-center gap-3 p-4">
         <span class="size-2.5 shrink-0 rounded-full" :class="syncDot" />
         <div class="min-w-0 flex-1">
           <strong class="block">Sync</strong>
@@ -374,7 +375,7 @@ const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg
               <img v-if="s.logo" :src="s.logo" alt="Company logo" data-testid="logo-preview">
               <UIcon v-else name="i-lucide-image" class="size-7" />
             </div>
-            <div class="flex min-w-56 flex-1 flex-wrap items-center gap-2">
+            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <label :class="logoBusy || logoPending ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'">
                 <UButton as="span" :class="{ 'pointer-events-none': logoBusy || logoPending }" size="xl" class="tap-44" :loading="logoBusy" :disabled="logoPending" icon="i-lucide-upload" color="neutral" variant="outline">{{ s.logo ? 'Replace logo' : 'Upload logo' }}</UButton>
                 <input ref="logoInput" type="file" :accept="LOGO_TYPES.join(',')" class="sr-only" aria-label="Upload logo" :disabled="logoBusy || logoPending" @change="pickLogo">

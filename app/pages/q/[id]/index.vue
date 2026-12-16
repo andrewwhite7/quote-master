@@ -736,12 +736,13 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 <style scoped>
 .note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
 .note-head label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
-.status-card { margin: 4px 0 14px; padding: 14px 16px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 1px solid var(--line); display: grid; gap: 12px; }
+.status-card { margin: 4px 0 14px; padding: 14px 16px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 1px solid var(--line); display: grid; gap: 12px; min-width: 0; }
 .st-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .st-head .valid-line { margin: 0; }
-.stepper { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; }
-.stepper li { display: flex; align-items: center; gap: 8px; flex: 1; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-3); }
-.stepper li:not(:last-child)::after { content: ''; flex: 1; height: 2px; margin: 0 8px; border-radius: 2px; background: var(--line); }
+.stepper { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; min-width: 0; }
+.stepper li { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-3); }
+.st-label { min-width: 0; overflow-wrap: anywhere; }
+.stepper li:not(:last-child)::after { content: ''; flex: 1 1 0; min-width: 0; height: 2px; margin: 0 8px; border-radius: 2px; background: var(--line); }
 .stepper li.done:not(:last-child)::after { background: var(--ui-primary); }
 .stepper .dot { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); background: var(--color-surface); color: #fff; }
 .stepper li.done .dot { background: var(--ui-primary); border-color: var(--ui-primary); color: var(--ui-text-inverted); }

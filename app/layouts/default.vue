@@ -120,17 +120,23 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 </template>
 
 <style scoped>
+.shell, .main { min-width: 0; max-width: 100%; }
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
   display: flex; justify-content: center; gap: 4px;
+  max-width: 100%; box-sizing: border-box; min-width: 0;
   padding: 6px 8px calc(var(--safe-bottom) + 6px);
   /* Solid: anything see-through let page text show through while scrolling. */
   background: var(--color-surface);
   border-top: 1px solid var(--line);
 }
 .tab {
-  flex: 0 1 120px; min-width: max-content; white-space: nowrap; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  /* Equal shares, allowed to shrink. max-content kept "Customers" from
+     shrinking and pushed the bar a few pixels past a 375px screen. */
+  flex: 1 1 0; min-width: 0; max-width: 100%; white-space: normal; text-align: center;
+  min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font-size: var(--qm-text-xs); font-weight: 600; color: var(--ink-3); border-radius: var(--qm-radius-md);
+  line-height: 1.15; overflow-wrap: anywhere;
 }
 .tab-ico { width: 25px; height: 25px; }
 .sb-badge { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: #fff; font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; }
