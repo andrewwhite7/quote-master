@@ -44,6 +44,18 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
+/* Route changes can focus the viewport or a page wrapper. Keep the
+   outline off those containers only, leaving controls inside untouched. */
+html:focus,
+body:focus,
+#__nuxt:focus,
+.shell:focus,
+.shell > .main:focus,
+.shell > .main > div:has(> .page):focus,
+.shell > .main div.page:focus {
+  outline: none;
+}
+
 /* Element defaults sit in Tailwind's base layer (after its preflight), so
    Nuxt UI's utility classes can override them on new components. */
 @layer base {
