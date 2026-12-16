@@ -243,6 +243,11 @@ const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOn
           <span class="t-n tabular">{{ confirmed ? money(stats.unpaid.total) : '…' }}</span>
           <span class="t-l">{{ confirmed ? `Still owed · ${plural(stats.unpaid.count, 'invoice', 'invoices')}` : 'Still owed · updating…' }}</span>
         </NuxtLink>
+        <NuxtLink to="/reports" class="reports-card" data-testid="reports-card">
+          <span class="reports-ico"><UIcon name="i-lucide-chart-column" class="size-5" /></span>
+          <span class="reports-title">Reports</span>
+          <span class="reports-hint">Close rate, ticket, mix</span>
+        </NuxtLink>
       </div>
     </section>
     <NuxtLink v-else to="/quotes" class="sec-link solo">All quotes ›</NuxtLink>
@@ -381,8 +386,16 @@ section { display: flex; flex-direction: column; align-items: stretch; min-width
 .tile .t-ico { grid-row: 1 / 3; margin: 0; }
 .tile .t-n, .tile .t-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile:active { background: var(--bg); }
+.reports-card {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;
+  min-height: 44px; padding: 12px 14px; border-radius: var(--qm-radius-lg); background: var(--color-surface); border: 1px solid var(--line); min-width: 0;
+}
+.reports-card:active { background: var(--bg); }
+.reports-ico { grid-row: 1 / 3; width: 38px; height: 38px; margin: 0; border-radius: 10px; display: grid; place-items: center; background: var(--info-soft); color: var(--info); }
+.reports-title, .reports-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reports-title { font-size: var(--qm-text-xl); line-height: 1.2; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
+.reports-hint { font-size: var(--qm-text-sm); color: var(--ink-3); font-weight: 600; }
 .t-ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; }
-.t-ico.info { background: var(--info-soft); color: var(--info); }
 .t-ico.good { background: var(--green-soft); color: var(--green); }
 .t-ico.warn { background: var(--gold-soft); color: var(--gold-ink); }
 .t-n { font-size: var(--qm-text-xl); line-height: 1.2; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }

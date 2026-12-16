@@ -16,4 +16,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
   if (!session.member && !isPublic) return navigateTo({ path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} })
   if (session.member && (to.path === '/login' || to.path === '/signup')) return navigateTo('/')
+  const reportsHome = techReportsRedirect(to.path, session.member?.role)
+  if (reportsHome) return navigateTo(reportsHome)
 })
