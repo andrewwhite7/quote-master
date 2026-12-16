@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { appendPick, catalogChoices, filterChoices } from '~/utils/draftPick'
-import { money } from '~/utils/helpers'
+import { catalogPrice, money } from '~/utils/helpers'
 
 interface DraftLine {
   id: string
@@ -104,7 +104,10 @@ function toggleMenu(id: string) {
   openMenu.value = openMenu.value === id ? '' : id
 }
 
-function evidencePrice(draft: DraftRow, id: string) {
+function addOnPrice(draft: DraftRow, id: string) {
+  const item = state.catalog.find(item => item.id === id)
+  if (item) return catalogPrice(item)
+
   const found = draft.evidence.items?.find(item => item.id === id)
   return typeof found?.price === 'number' ? money(found.price) : ''
 }
@@ -282,7 +285,7 @@ onMounted(async () => {
           <li v-for="id in draft.template.addOnIds" :key="id">
             <span class="grow">
               <strong>{{ draft.evidence.items?.find(item => item.id === id)?.name || state.catalog.find(item => item.id === id)?.name || 'Price book item' }}</strong>
-              <span v-if="evidencePrice(draft, id)" class="sub">Price {{ evidencePrice(draft, id) }}</span>
+              <span v-if="addOnPrice(draft, id)" class="sub">Price {{ addOnPrice(draft, id) }}</span>
             </span>
             <UButton size="xl" class="min-h-11" color="neutral" variant="outline" @click="draft.template.addOnIds = draft.template.addOnIds.filter(item => item !== id)">Remove add-on</UButton>
           </li>
