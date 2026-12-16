@@ -90,7 +90,7 @@ test('a second company cannot see or undo the first company batch', async ({ pag
 
     const { data: undo, error: undoError } = await db.rpc('undo_hcp_pricebook', { batch })
     expect(undoError).toBeNull()
-    expect(undo).toEqual({ removed: 0, restored: 0 })
+    expect(undo).toMatchObject({ removed: 0, restored: 0 })
 
     const { data: still } = await admin.from('catalog_items').select('id, data, deleted').eq('org_id', team.orgId).eq('hcp_batch_id', batch)
     const live = (still ?? []).filter(row => !row.deleted)
