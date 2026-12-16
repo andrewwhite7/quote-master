@@ -59,7 +59,7 @@ export async function requireManager(event: H3Event, orgId: string) {
  * The company comes from the earliest active membership (same rule as the app),
  * never from a company id on the request. A different company id is rejected.
  */
-export async function requireOffice(event: H3Event) {
+export async function requireOffice(event: H3Event, denied = 'Only owners and admins can view reports') {
   const token = getHeader(event, 'authorization')?.replace(/^Bearer\s+/i, '')
   if (!token) throw createError({ statusCode: 401, statusMessage: 'Sign in first' })
   const db = adminClient()
@@ -80,7 +80,7 @@ export async function requireOffice(event: H3Event) {
     throw createError({ statusCode: 403, statusMessage: 'That company is not yours' })
   }
   if (row.role !== 'owner' && row.role !== 'admin') {
-    throw createError({ statusCode: 403, statusMessage: 'Only owners and admins can view reports' })
+    throw createError({ statusCode: 403, statusMessage: denied })
   }
   return { user, role: row.role as Role, orgId: row.org_id }
 }

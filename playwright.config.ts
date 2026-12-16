@@ -29,6 +29,7 @@ if (process.env.CI && !supabaseUrl.includes(DEV_REF)) {
 
 const PORT = 3456
 const STRIPE_PORT = 3457
+const DRAFTS_PORT = 3458
 const STRIPE_WEBHOOK_SECRET = 'whsec_e2e_local_only'
 const STRIPE_CONNECT_WEBHOOK_SECRET = 'whsec_e2e_connect_local_only'
 export const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
@@ -111,6 +112,9 @@ export default defineConfig({
         NUXT_PUBLIC_APP_HANDOFF_ENABLED: 'true',
         NUXT_PUBLIC_IOS_STORE_LIVE: 'true',
         STRIPE_API_BASE: `http://localhost:${STRIPE_PORT}`,
+        // Draft templates call this fake instead of OpenAI. The key is not a real key.
+        TEMPLATE_DRAFTS_API_BASE: `http://127.0.0.1:${DRAFTS_PORT}`,
+        TEMPLATE_DRAFTS_OPENAI_KEY: 'sk-e2e-template-drafts-not-real',
         // QA sign-in route on, with a passphrase that only exists here.
         QA_LOGIN_ENABLED: 'true',
         QA_LOGIN_SECRET: QA_SECRET,
@@ -121,6 +125,13 @@ export default defineConfig({
       // CI always starts the server it just built. Locally, reuse one you already started.
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
+    },
+    {
+      command: 'node e2e/fake-template-drafts.mjs',
+      url: `http://127.0.0.1:${DRAFTS_PORT}/__health`,
+      env: { FAKE_DRAFTS_PORT: String(DRAFTS_PORT) },
+      reuseExistingServer: !process.env.CI,
+      timeout: 20_000,
     },
     {
       command: 'node e2e/fake-stripe.mjs',
