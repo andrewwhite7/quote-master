@@ -6,6 +6,7 @@ import { money, quoteDate } from '~/utils/helpers'
 import { fromDayKey, invoiceLabel, isValidDay } from '~/utils/jobs'
 import { applyBrand } from '~/utils/brand'
 import { callUrl } from '~/utils/phone'
+import { INVOICE_STATUS, QUOTE_STATUS, WARRANTY_STATUS } from '~/utils/status'
 import type { QuoteStatus } from '~/utils/types'
 
 definePageMeta({ layout: false })
@@ -46,6 +47,8 @@ const route = useRoute()
 const token = String(route.params.token || '')
 const data = ref<PortalPayload | null>(null)
 const failed = ref('')
+const unavailable = ref(false)
+const company = ref('')
 
 function safePath(path: string | null, prefix: '/s/' | '/pay/'): string {
   if (!path || !path.startsWith(prefix) || path.includes('..') || path.includes('\\') || path.includes('//')) return ''
@@ -63,14 +66,18 @@ function quoteTotal(q: PortalQuote) {
   if (q.totalHigh != null && q.totalHigh !== q.total) return `${money(q.total)}–${money(q.totalHigh)}`
   return money(q.total)
 }
-function invoiceWords(inv: PortalInvoice) {
-  if (inv.status === 'paid' || inv.balance_due <= 0.005) return 'Paid'
-  if (inv.status === 'partial' || inv.amount_paid > 0) return `Partly paid: ${money(inv.amount_paid)} paid, ${money(inv.balance_due)} due`
-  return 'Unpaid'
+function invoiceStatus(inv: PortalInvoice) {
+  if (inv.status === 'paid' || inv.balance_due <= 0.005) return 'paid'
+  if (inv.status === 'partial' || inv.amount_paid > 0) return 'partial'
+  return 'unpaid'
 }
-function invoiceFigure(inv: PortalInvoice) {
-  if (inv.status === 'partial' || (inv.amount_paid > 0 && inv.balance_due > 0.005)) return ''
-  return money(inv.status === 'paid' || inv.balance_due <= 0.005 ? inv.amount : inv.balance_due)
+const invoiceBadges = {
+  ...INVOICE_STATUS,
+  partial: { ...INVOICE_STATUS.partial, label: 'Partly paid' },
+}
+function warrantyBadge(label: string) {
+  return Object.values(WARRANTY_STATUS).find(style => style.label === label)
+    ?? { ...WARRANTY_STATUS.none, label }
 }
 const CUSTOMER_QUOTE_STATUS: Record<QuoteStatus, string> = {
   draft: 'Draft',
@@ -78,8 +85,8 @@ const CUSTOMER_QUOTE_STATUS: Record<QuoteStatus, string> = {
   approved: 'You approved this',
   declined: 'You declined this',
 }
-function quoteLabel(status: QuoteStatus) {
-  return CUSTOMER_QUOTE_STATUS[status] ?? status
+function quoteBadge(status: QuoteStatus) {
+  return { ...QUOTE_STATUS[status], label: CUSTOMER_QUOTE_STATUS[status] }
 }
 function siteHref(site?: string) {
   const s = (site ?? '').trim()
@@ -87,42 +94,62 @@ function siteHref(site?: string) {
   return /^https?:\/\//i.test(s) ? s : `https://${s}`
 }
 
-onMounted(async () => {
+useHead(() => ({
+  title: company.value ? `${company.value} · Your paperwork` : 'Your paperwork',
+  meta: [{ name: 'robots', content: 'noindex' }],
+}))
+
+// Keep only public branding on this history entry for reloads and back navigation.
+onMounted(() => {
+  const saved = history.state?.portalBrand
+  if (saved && history.state.current === route.fullPath) {
+    company.value = saved.name
+    applyBrand(saved.brand)
+  }
+  loadPortal()
+})
+
+async function loadPortal() {
+  failed.value = ''
+  unavailable.value = false
   try {
-    const r = await $fetch<PortalPayload>(`/api/public/c/${encodeURIComponent(token)}`)
+    const r = await $fetch<PortalPayload>(`/api/public/c/${encodeURIComponent(token)}`, { retry: 0 })
+    if (route.params.token !== token) return
     data.value = r
-    applyBrand(r.business.brand)
-    useHead({
-      title: r.business.name ? `${r.business.name} · Your paperwork` : 'Your paperwork',
-      meta: [{ name: 'robots', content: 'noindex' }],
-    })
+    const { name, brand } = r.business
+    company.value = name
+    applyBrand(brand)
+    try {
+      history.replaceState({ ...history.state, portalBrand: { name, brand } }, '')
+    } catch { /* Branding persistence is optional. */ }
   } catch (e) {
     const status = (e as { statusCode?: number, status?: number }).statusCode ?? (e as { status?: number }).status
+    unavailable.value = status === 404
     failed.value = status === 429
       ? 'This page is busy. Wait a minute and try again.'
       : status === 404
         ? 'This link is not available. Ask the company to send a new one.'
         : 'This page didn’t load. Check your connection and try again.'
   }
-})
+}
 
 const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
 </script>
 
 <template>
   <div class="portal">
-    <template v-if="data">
-      <header class="hero">
-        <div class="wrap brand-row">
-          <span v-if="data.business.logo" class="brand-mark"><img :src="data.business.logo" :alt="`${data.business.name} logo`"></span>
-          <div class="brand-copy">
-            <div class="biz">{{ data.business.name }}</div>
-            <div v-if="data.business.phone || data.business.website" class="hero-sub">
-              <a v-if="tel" :href="tel">{{ data.business.phone }}</a><template v-if="tel && siteHref(data.business.website)"> · </template><a v-if="siteHref(data.business.website)" :href="siteHref(data.business.website)" target="_blank" rel="noopener noreferrer">{{ data.business.website }}</a>
-            </div>
+    <header v-if="data || company" class="hero">
+      <div class="wrap brand-row">
+        <span v-if="data?.business.logo" class="brand-mark"><img :src="data.business.logo" :alt="`${data.business.name} logo`"></span>
+        <div class="brand-copy">
+          <div class="biz">{{ company }}</div>
+          <div v-if="data && (data.business.phone || data.business.website)" class="hero-sub">
+            <a v-if="tel" :href="tel">{{ data.business.phone }}</a><template v-if="tel && siteHref(data.business.website)"> · </template><a v-if="siteHref(data.business.website)" :href="siteHref(data.business.website)" target="_blank" rel="noopener noreferrer">{{ data.business.website }}</a>
           </div>
         </div>
-      </header>
+      </div>
+    </header>
+    <template v-if="data">
       <main class="wrap">
         <section class="card sheet">
           <h1>{{ data.customerName ? `Hi ${data.customerName}` : 'Your paperwork' }}</h1>
@@ -135,13 +162,13 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
             <article v-for="q in data.quotes" :key="`${q.number}-${q.date}`" class="paper">
               <div class="paper-main">
                 <h3>Quote #{{ q.number }}<template v-if="q.title"> · {{ q.title }}</template></h3>
-                <p class="meta">{{ quoteLabel(q.status) }}<template v-if="when(q.date)"> · {{ when(q.date) }}</template></p>
+                <p class="meta"><StatusBadge :status="quoteBadge(q.status)" /><template v-if="when(q.date)"> · {{ when(q.date) }}</template></p>
                 <p class="amt">{{ quoteTotal(q) }}</p>
               </div>
               <NuxtLink v-if="safePath(q.viewPath, '/s/')" class="btn primary open" :to="safePath(q.viewPath, '/s/')">View quote</NuxtLink>
             </article>
           </div>
-          <p v-else class="empty">No quotes yet.</p>
+          <p v-else class="portal-empty">No quotes yet.</p>
         </section>
 
         <section class="block" aria-labelledby="portal-invoices">
@@ -150,13 +177,14 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
             <article v-for="inv in data.invoices" :key="`${inv.number}-${inv.date}`" class="paper">
               <div class="paper-main">
                 <h3>{{ invoiceLabel(inv.number) }}</h3>
-                <p class="meta">{{ invoiceWords(inv) }}<template v-if="when(inv.date)"> · {{ when(inv.date) }}</template></p>
-                <p v-if="invoiceFigure(inv)" class="amt">{{ invoiceFigure(inv) }}</p>
+                <p class="meta"><StatusBadge :status="invoiceBadges[invoiceStatus(inv)]" /><template v-if="when(inv.date)"> · {{ when(inv.date) }}</template></p>
+                <p v-if="invoiceStatus(inv) === 'partial'" class="amt">{{ money(inv.amount_paid) }} paid, {{ money(inv.balance_due) }} due</p>
+                <p v-else class="amt">{{ money(invoiceStatus(inv) === 'paid' ? inv.amount : inv.balance_due) }}</p>
               </div>
               <NuxtLink v-if="safePath(inv.payPath, '/pay/')" class="btn primary open" :to="safePath(inv.payPath, '/pay/')">{{ inv.balance_due > 0.005 ? 'Pay invoice' : 'View invoice' }}</NuxtLink>
             </article>
           </div>
-          <p v-else class="empty">No invoices yet.</p>
+          <p v-else class="portal-empty">No invoices yet.</p>
         </section>
 
         <section class="block" aria-labelledby="portal-warranties">
@@ -165,24 +193,25 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
             <article v-for="(w, i) in data.warranties" :key="`${w.name}-${w.startDate}-${i}`" class="paper">
               <div class="paper-main">
                 <h3>{{ w.name }}</h3>
-                <p class="meta">{{ w.status }}<template v-if="dayText(w.startDate)"> · Started {{ dayText(w.startDate) }}</template></p>
+                <p class="meta"><StatusBadge :status="warrantyBadge(w.status)" /><template v-if="dayText(w.startDate)"> · Started {{ dayText(w.startDate) }}</template></p>
                 <ul v-if="w.components.length" class="parts">
-                  <li v-for="(part, p) in w.components" :key="`${part.label}-${p}`">{{ part.label }} · {{ part.status }}</li>
+                  <li v-for="(part, p) in w.components" :key="`${part.label}-${p}`">{{ part.label }} · <StatusBadge :status="warrantyBadge(part.status)" /></li>
                 </ul>
               </div>
             </article>
           </div>
-          <p v-else class="empty">No warranties on file.</p>
+          <p v-else class="portal-empty">No warranties on file.</p>
         </section>
 
         <p class="foot">Questions? <a v-if="tel" :href="tel">Call {{ data.business.phone }}</a><template v-if="tel && data.business.email"> or </template><a v-if="data.business.email" :href="`mailto:${data.business.email}`">email {{ data.business.email }}</a><template v-if="!tel && !data.business.email">Contact the company that sent this link.</template></p>
       </main>
     </template>
     <div v-else-if="failed" class="miss" role="status">
-      <h1>Link not available</h1>
+      <h1>{{ unavailable ? 'Link not available' : 'Couldn’t load your paperwork' }}</h1>
       <p>{{ failed }}</p>
+      <button v-if="!unavailable" type="button" class="btn primary" @click="loadPortal">Try again</button>
     </div>
-    <div v-else class="miss"><p>Loading your paperwork…</p></div>
+    <div v-else class="miss" role="status"><p>Loading your paperwork…</p></div>
   </div>
 </template>
 
@@ -212,10 +241,12 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
 .open { flex: 1 1 9rem; text-decoration: none; white-space: normal; text-align: center; }
 .parts { margin: 8px 0 0; padding: 0; list-style: none; }
 .parts li { margin: 0; padding: 2px 0; color: var(--ink-2); overflow-wrap: anywhere; }
-.empty { margin: 0; color: var(--ink-3); }
+.portal-empty { margin: 0; padding: 4px 0; text-align: left; color: var(--ink-3); }
 .foot { margin: 28px 0 0; color: var(--ink-3); overflow-wrap: anywhere; }
 .foot a { color: var(--brand-link, var(--blue)); }
 .miss { max-width: 640px; margin: 0 auto; padding: calc(var(--safe-top) + 72px) 20px 40px; min-width: 0; }
+.hero + .miss { padding-top: 24px; }
+.miss button { margin-top: 16px; }
 .miss h1 { margin: 0 0 8px; font-size: var(--qm-text-2xl); overflow-wrap: anywhere; }
 .miss p { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 </style>
