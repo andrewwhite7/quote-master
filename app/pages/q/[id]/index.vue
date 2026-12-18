@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasDiscount } from '../../../../shared/utils/linePricing'
 import { previewMonths } from '~/utils/financing'
 import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/utils/types'
 import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
@@ -560,7 +561,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
           <div class="note-head"><label for="q-note">Note to customer</label><DictateButton v-model="q.note" /></div>
           <textarea id="q-note" v-model="q.note" class="input" rows="2" placeholder="What I found today and what I recommend…" />
         </div>
-        <label class="toggle"><input v-model="q.showItems" type="checkbox">Let the customer see the price breakdown</label>
+        <p v-if="hasDiscount(q.options)" class="muted">Discounted quotes show customers the option totals only.</p>
+        <label v-else class="toggle"><input v-model="q.showItems" type="checkbox">Let the customer see the price breakdown</label>
       </div>
 
       <div class="section-title">Options <span class="count">{{ q.options.length }}</span></div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { itemsTotal } from '~/utils/helpers'
 // Invoice made from a job. "Record payment" takes the full amount (partial
 // payments are v2) and marks the invoice and its job Paid.
 import { SENT_VIA, invoiceEventTime, invoiceSends, recordInvoiceSend } from '~/utils/invoiceTimeline'
@@ -256,7 +257,7 @@ function pay() {
         <div v-if="inv.description" class="list-row muted" style="white-space:pre-line">{{ inv.description }}</div>
         <div v-for="it in inv.items" :key="it.id" class="list-row">
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
-          <span class="tabular">{{ money(it.qty * it.price) }}</span>
+          <span class="tabular">{{ money(itemsTotal([it])) }}</span>
         </div>
         <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular">{{ money(inv.total) }}</strong></div>
       </div>

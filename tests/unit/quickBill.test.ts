@@ -1,3 +1,9 @@
+import { publicInvoice } from '../../server/utils/stripe'
+import { balanceOf } from '../../app/utils/payments'
+import { jobTotal } from '../../app/utils/jobs'
+import { toShared } from '../../app/utils/share'
+import { publicCustomerQuote } from '../../app/utils/estimatePresent'
+import { customerQuoteHash, optionPrice, snapshotProblem } from '../../server/utils/links'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { closeStore, currentSync, initStore, useStore } from '../../app/composables/useStore'
@@ -134,4 +140,51 @@ it('quick bill is one job, one invoice, backdated, in cents, and undo still rest
   expect(state.invoices.some((inv) => inv.id === first.id)).toBe(false)
   undoQuick()
   expect(state.invoices.some((inv) => inv.id === first.id)).toBe(true)
+})
+
+it.each([
+  ['percent', 100, 799],
+  ['percent', 10, 979],
+  ['amount', 50, 949],
+] as const)('carries a %s discount of %s from approval through payment', async (type, value, expected) => {
+  stubApp()
+  await initStore(member())
+  currentSync()?.stop()
+  const { state, newQuote, markApproved, invoiceJob, setDeposit, recordPayment } = useStore()
+  const quote = newQuote()
+  quote.showItems = true
+  quote.options = [{
+    id: 'option', tier: '', name: 'Repair', features: [],
+    items: [
+      { id: 's', name: 'High-cycle springs', qty: 1, price: 799 },
+      { id: 'r', name: 'Premium rollers', qty: 2, price: 100, discount: { type, value } },
+    ],
+  }]
+  const snapshot = toShared(quote, state.settings)
+  expect(snapshotProblem(snapshot)).toBeNull()
+  expect(customerQuoteHash(snapshot)).toBe(customerQuoteHash(quote))
+  expect(optionPrice(snapshot.o[0]!)).toBe(expected)
+  const customer = publicCustomerQuote(snapshot)
+  expect(customer.si).toBe(false)
+  expect(customer.o[0]).toMatchObject({ total: expected })
+  expect(customer.o[0]!.items[1]).toEqual({ name: 'Premium rollers', qty: 2, description: undefined })
+  const job = markApproved(quote, 'option', { userId: 'owner', name: 'Owner' })!
+  expect(quote.approval?.total).toBe(expected)
+  expect(jobTotal(job)).toBe(expected)
+  const inv = invoiceJob(job)
+  expect(inv.total).toBe(expected)
+  expect(inv.items.map(i => i.name)).toEqual(['High-cycle springs', 'Premium rollers'])
+  job.items[1]!.discount!.value = 0
+  expect(invoiceJob(job).total).toBe(expected)
+  expect(inv.items[1]!.discount?.value).toBe(value)
+  setDeposit(inv, 'percent', 50)
+  expect(inv.deposit?.amount).toBe(expected / 2)
+  const customerInvoice = publicInvoice(inv.number, inv)
+  expect(customerInvoice.items).toEqual([{ name: 'High-cycle springs', qty: 1 }, { name: 'Premium rollers', qty: 2 }])
+  expect(customerInvoice.deposit?.due).toBe(expected / 2)
+  recordPayment(inv, 'cash', expected / 2, 'Owner')
+  expect(balanceOf(inv)).toBe(expected / 2)
+  recordPayment(inv, 'cash', expected / 2, 'Owner')
+  expect(inv.status).toBe('paid')
+  expect(balanceOf(inv)).toBe(0)
 })

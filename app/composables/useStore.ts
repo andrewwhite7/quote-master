@@ -1,7 +1,8 @@
+import { hasDiscount } from '../../shared/utils/linePricing'
 import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
-import { uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
+import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
 import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
 import { defaultPricebook, initialCompanySettings } from '~/utils/seedGuard'
@@ -930,7 +931,7 @@ export function useStore() {
       signedName: q.customer.name.trim(),
       at: now,
       via: 'owner',
-      showItems: q.showItems === true,
+      showItems: q.showItems === true && !hasDiscount(q.options),
       markedBy: by.name,
       markedById: by.userId,
     }
@@ -967,7 +968,7 @@ export function useStore() {
       id: uid(), number: s.settings.nextInvoiceNumber++, createdAt, updatedAt: now, status: 'unpaid',
       jobId: j.id, quoteId: j.quoteId, equipmentId: j.equipmentId, customer: { ...toRaw(j.customer) }, customerId: j.customerId,
       serviceAddress: j.serviceAddress, description: j.description, items,
-      total: Math.round(items.reduce((t, i) => t + (Number(i.qty) || 0) * (Number(i.price) || 0), 0) * 100) / 100,
+      total: Math.round(itemsTotal(items) * 100) / 100,
       payments: [],
     }
     s.invoices.unshift(inv)

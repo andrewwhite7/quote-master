@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { discountProblem } from '../../shared/utils/linePricing'
 // Create or edit a job. Works on a copy: nothing is saved until the button at
 // the bottom is tapped. The company has closed days (Sundays by default), so
 // a date on one shows a warning right away and asks again before saving.
@@ -112,7 +113,7 @@ function clearQuickErrors() {
   itemMessage.value = ''
 }
 watch(() => j.customer.name, (name) => { if (name.trim()) { nameInvalid.value = false; nameMessage.value = '' } })
-watch(() => j.items.map((i) => `${i.name}|${i.qty}|${i.price}`).join(';'), () => { itemProblem.value = ''; itemMessage.value = '' })
+watch(() => j.items.map((i) => `${i.name}|${i.qty}|${i.price}|${i.discount?.value}|${i.discount?.type}`).join(';'), () => { itemProblem.value = ''; itemMessage.value = '' })
 function trySave() {
   error.value = ''
   clearQuickErrors()
@@ -137,6 +138,10 @@ function trySave() {
     return
   }
   if (!j.description.trim() && !j.items.length) { error.value = 'Add a description or at least one line item.'; return }
+  if (j.items.some(i => discountProblem(i) || (i.discount && (!Number.isFinite(i.price) || i.price < 0 || !Number.isFinite(i.qty) || i.qty <= 0)))) {
+    error.value = 'Check the quantity, price and discount on each discounted line.'
+    return
+  }
   if (j.items.some((i) => !i.name.trim())) {
     if (quick) {
       itemProblem.value = 'name'

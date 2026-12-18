@@ -15,7 +15,7 @@ interface PublicInvoice {
   createdAt: string
   description: string
   customer: { name: string, address: string }
-  items: Array<{ name: string, description?: string, qty: number, price: number }>
+  items: Array<{ name: string, description?: string, qty: number }>
   total: number
   deposit: { amount: number, due: number } | null
   paidTotal: number
