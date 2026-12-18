@@ -4,7 +4,8 @@ export interface LineItem {
   name: string
   description?: string
   qty: number
-  /** Unit price charged to the customer. Negative = discount. */
+  discount?: import('../../shared/utils/linePricing').LineDiscount
+  /** Unit price before any whole-line discount. */
   price: number
   /** Unit cost. Internal only: never shown or shared with the customer. */
   cost?: number

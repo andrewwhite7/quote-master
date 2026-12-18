@@ -48,8 +48,9 @@ const remove = (i: number) => items.value.splice(i, 1)
         <input v-model="it.name" class="input bare li-name" placeholder="Item or service" aria-label="Item name" :ref="(el) => setEl(nameEls, i, el)" :aria-invalid="nameBad(it) ? 'true' : undefined" :aria-describedby="nameBad(it) ? 'line-problem' : undefined">
         <label class="li-qty"><span class="sr">Qty</span><input v-model.number="it.qty" class="input" type="number" inputmode="decimal" min="0" step="1" aria-label="Quantity" :ref="(el) => setEl(qtyEls, i, el)" :aria-invalid="qtyBad(it) ? 'true' : undefined" :aria-describedby="qtyBad(it) ? 'line-problem' : undefined"></label>
         <label v-if="can.revenue" class="li-price"><span class="sr">Price</span><input v-model.number="it.price" class="input" type="number" inputmode="decimal" step="0.01" aria-label="Price" :ref="(el) => setEl(priceEls, i, el)" :aria-invalid="priceBad(it) ? 'true' : undefined" :aria-describedby="priceBad(it) ? 'line-problem' : undefined"></label>
-        <span v-if="can.revenue" class="li-total tabular">{{ money((Number(it.qty) || 0) * (Number(it.price) || 0)) }}</span>
+        <span v-if="can.revenue" class="li-total tabular">{{ money(itemsTotal([it])) }}</span>
         <button type="button" class="btn ghost sm li-x" :aria-label="`Remove ${it.name || 'item'}`" @click="remove(i)">×</button>
+        <LineDiscountEditor v-if="can.revenue" :line="it" />
       </div>
       <div v-if="can.revenue" class="li total">
         <strong style="flex:1">Total</strong>
@@ -64,7 +65,7 @@ const remove = (i: number) => items.value.splice(i, 1)
 </template>
 
 <style scoped>
-.li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line-2); }
+.li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line-2); }
 .li:last-child { border-bottom: 0; }
 .li-name { flex: 1; min-width: 0; }
 .li-qty { flex: 0 0 64px; }

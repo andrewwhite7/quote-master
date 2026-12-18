@@ -273,8 +273,9 @@ function onQty(it: LineItem, e: Event, done: boolean) {
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
-            <div v-if="it.qty > 1" class="line-total tabular" data-testid="line-total" :aria-label="`Line total ${money(itemsTotal([it]))}`">{{ money(itemsTotal([it])) }}</div>
+            <div v-if="it.qty > 1 || it.discount" class="line-total tabular" data-testid="line-total" :aria-label="`Line total ${money(itemsTotal([it]))}`">{{ money(itemsTotal([it])) }}</div>
           </div>
+          <LineDiscountEditor v-if="can.manage" :line="it" />
         </div>
         <div v-if="chips.length" class="quick">
           <span :id="`quick-${o.id}`" class="quick-lbl">Quick add</span>

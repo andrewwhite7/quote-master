@@ -294,6 +294,7 @@ export function sanitizeTechState(s: SyncState) {
     delete job.invoiceId
     for (const item of job.items) {
       delete item.cost
+      delete item.discount
       item.price = 0
     }
   }

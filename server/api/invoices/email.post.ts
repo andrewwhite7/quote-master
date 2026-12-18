@@ -14,7 +14,7 @@ export default defineEventHandler(async (event) => {
   const org = await getOrg(orgId)
   const name = inv.customer.name.trim()
   const paid = inv.status === 'paid'
-  const rows = inv.items.map((i) => `<tr><td style="padding:8px 0;border-top:1px solid #eef1f5">${esc(i.name)}${i.qty !== 1 ? ` <span style="color:#8a94a6">× ${esc(i.qty)}</span>` : ''}</td><td style="padding:8px 0;border-top:1px solid #eef1f5;text-align:right">${esc(usd(i.qty * i.price))}</td></tr>`).join('')
+  const rows = inv.items.map((i) => `<tr><td colspan="2" style="padding:8px 0;border-top:1px solid #eef1f5">${esc(i.name)}${i.qty !== 1 ? ` <span style="color:#8a94a6">× ${esc(i.qty)}</span>` : ''}</td></tr>`).join('')
   const canPay = !paid && (await orgPaymentRoute(orgId)).kind !== 'none' && toCents(inv.balance) >= 50
   const payNow = inv.deposit && inv.deposit.due > 0 ? Math.min(inv.deposit.due, inv.balance) : inv.balance
   const payLabel = inv.deposit && inv.deposit.due > 0 ? `Pay deposit ${usd(payNow)}` : `Pay ${usd(inv.balance)}`
@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
   await sendEmail({
     orgId, qaSandbox: org.qaSandbox, to, fromName: org.business, replyTo: isEmail(org.settings.email) ? org.settings.email : undefined,
     subject: `${paid ? 'Receipt' : 'Invoice'} INV-${inv.number} from ${org.business} - ${usd(inv.total)}`,
-    text: `Hi ${name || 'there'},\n\n${paid ? `Thanks for your payment. Here's your receipt for invoice INV-${inv.number}.` : `Here's your invoice INV-${inv.number} from ${org.business}.`}\n\n${inv.items.map((i) => `${i.name}${i.qty !== 1 ? ` x ${i.qty}` : ''}: ${usd(i.qty * i.price)}`).join('\n')}\nTotal: ${usd(inv.total)}
+    text: `Hi ${name || 'there'},\n\n${paid ? `Thanks for your payment. Here's your receipt for invoice INV-${inv.number}.` : `Here's your invoice INV-${inv.number} from ${org.business}.`}\n\n${inv.items.map((i) => `${i.name}${i.qty !== 1 ? ` x ${i.qty}` : ''}`).join('\n')}\nTotal: ${usd(inv.total)}
 ${totals}${paid ? 'Paid in full' : ''}\n\n${canPay ? `Pay online: ${url}` : `View it here: ${url}`}\n\nThanks,\n${org.business}\n${org.settings.phone ?? ''}`,
     html: emailLayout({ business: org.business, phone: org.settings.phone, website: org.settings.website, body: `
       <p style="margin:0 0 12px">Hi ${esc(name || 'there')},</p>
