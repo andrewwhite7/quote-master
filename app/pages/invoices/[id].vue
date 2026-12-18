@@ -217,6 +217,8 @@ function pay() {
 
       <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" :invoice="inv" />
 
+      <UButton v-if="hasBar" block size="xl" icon="i-lucide-credit-card" :disabled="!online" :to="{ path: '/charge', query: { invoice: inv.id } }">Charge card</UButton>
+      <p v-if="hasBar" class="muted mt-2">{{ online ? 'Enter a card securely with Stripe. Record payment only logs money already collected.' : 'Reconnect to charge a card.' }}</p>
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list">
         <div v-if="inv.deposit" class="list-row">

@@ -1,0 +1,229 @@
+<script setup lang="ts">
+import type { StripePaymentElement, StripeCheckoutLoadActionsSuccess } from '@stripe/stripe-js'
+import { money } from '~/utils/helpers'
+
+interface Summary {
+  number: number
+  status: 'partial' | 'unpaid' | 'paid'
+  balance: number
+  due: number
+  previous: string | null
+  state: 'ready' | 'created' | 'open' | 'pending' | 'paid' | 'duplicate' | 'changed'
+  key?: string
+  stripeAccount?: string
+  secret?: string
+  amount?: number
+  needsEmail?: boolean
+}
+
+const route = useRoute()
+const router = useRouter()
+const api = useApi()
+const { session } = useSession()
+const { sync } = useStore()
+const invoiceId = String(route.query.invoice || '')
+const jobId = String(route.query.job || '')
+const orgId = session.member?.orgId
+const back = invoiceId ? `/invoices/${invoiceId}` : `/jobs/${jobId}`
+const storageKey = `charge:${orgId}:${back}`
+const info = ref<Summary>()
+const phase = ref<'loading' | 'choose' | 'entry' | 'processing' | 'checking' | 'resume' | 'success' | 'error' | 'duplicate'>('loading')
+const message = ref('')
+const amount = ref<number>()
+const email = ref('')
+const online = ref(true)
+const host = ref<HTMLElement>()
+let element: StripePaymentElement | undefined
+let actions: StripeCheckoutLoadActionsSuccess | undefined
+let timer: ReturnType<typeof setTimeout>
+let stopped = false
+let attempt = ''
+const request = (action: string, extra = {}) => api<Summary>('/api/invoices/charge', 'POST', { orgId, invoiceId, jobId, attempt, action, ...extra })
+const busy = computed(() => ['loading', 'processing', 'checking'].includes(phase.value))
+const valid = computed(() => typeof amount.value === 'number' && info.value && amount.value >= 0.5 && amount.value <= info.value.balance && Number(amount.value.toFixed(2)) === amount.value)
+
+function remember(id: string) {
+  attempt = id
+  try {
+    if (id) sessionStorage.setItem(storageKey, id)
+    else sessionStorage.removeItem(storageKey)
+  } catch { /* Server also tracks the open session. */ }
+}
+
+function later() {
+  phase.value = 'checking'
+  clearTimeout(timer)
+  if (!stopped) timer = setTimeout(() => check(), 3000)
+}
+
+async function check(mount = false, cancel = false) {
+  if (stopped) return
+  clearTimeout(timer)
+  phase.value = attempt ? 'checking' : 'loading'
+  let result: Summary
+  try {
+    result = await request(cancel ? 'cancel' : 'status')
+  } catch (e) {
+    if (attempt || info.value?.state === 'pending') return later()
+    phase.value = 'error'
+    message.value = (e as Error).message
+    return
+  }
+  if (stopped) return
+  info.value = result
+  if (result.state === 'pending') {
+    message.value = ''
+    remember(result.previous!)
+    return later()
+  }
+  if (result.state === 'paid' || result.state === 'duplicate') {
+    phase.value = result.state === 'paid' ? 'success' : 'duplicate'
+    remember('')
+    void sync.run()
+    return
+  }
+  if (result.state === 'ready') {
+    element?.destroy()
+    element = undefined
+    if (attempt && !cancel) message.value = 'This checkout is no longer open. Review the balance before trying again.'
+    remember('')
+    if (cancel) return router.replace(back)
+    amount.value = result.due || result.balance
+    phase.value = 'choose'
+    return
+  }
+  if (attempt !== result.previous) mount = false
+  remember(result.previous!)
+  element?.destroy()
+  element = undefined
+  if (!mount || result.state !== 'open') {
+    if (result.state === 'open') timer = setTimeout(() => check(), 5000)
+    phase.value = 'resume'
+    return
+  }
+  phase.value = 'loading'
+  try {
+    const { loadStripe } = await import('@stripe/stripe-js/pure')
+    const stripe = await loadStripe(result.key!, result.stripeAccount ? { stripeAccount: result.stripeAccount } : {})
+    if (!stripe || !result.secret) throw new Error()
+    const checkout = stripe.initCheckoutElementsSdk({ clientSecret: result.secret })
+    const loaded = await checkout.loadActions()
+    if (loaded.type !== 'success') throw new Error()
+    if (stopped) return
+    actions = loaded.actions
+    element = checkout.createPaymentElement()
+    element.on('loaderror', () => {
+      message.value = 'Stripe could not load the card form. Check your connection and try again.'
+      phase.value = 'resume'
+    })
+    phase.value = 'entry'
+    await nextTick()
+    element.mount(host.value!)
+  } catch {
+    message.value = 'Stripe could not open. Reconnect and retry, or cancel and use a pay link.'
+    phase.value = 'resume'
+  }
+}
+
+async function start() {
+  if (busy.value || !online.value || !valid.value) return
+  phase.value = 'loading'
+  message.value = ''
+  const { balance, due, previous } = info.value!
+  try {
+    const result = await request('start', { balance, previous, amount: amount.value, kind: amount.value === balance ? 'balance' : amount.value === due ? 'deposit' : 'custom' })
+    remember(result.previous!)
+    await check(true)
+  } catch (e) {
+    message.value = (e as Error).message
+    await check()
+  }
+}
+
+async function confirmCard() {
+  if (phase.value !== 'entry' || !actions || !online.value) return
+  phase.value = 'processing'
+  message.value = ''
+  try {
+    const validation = await actions.validateElements()
+    if (validation.type === 'error') {
+      message.value = (validation.error.validation_errors[0]?.message || validation.error.message) + ' Check the card details and try again.'
+      phase.value = 'entry'
+      return
+    }
+    const current = await request('status')
+    if (current.previous !== attempt || current.state !== 'open') return check()
+    if (stopped) return
+    const result = await actions.confirm({ redirect: 'if_required', returnUrl: location.href, ...(current.needsEmail ? { email: email.value } : {}) })
+    if (result.type === 'error') {
+      message.value = result.error.message + ' Check the details or try another card.'
+      if (result.error.code === 'paymentFailed') {
+        if (result.error.paymentFailed.declineCode) message.value = 'Card declined. ' + message.value
+        phase.value = 'entry'
+        return
+      }
+    }
+  } catch {
+    message.value = 'Connection interrupted. Checking the existing payment with Stripe.'
+  }
+  await check()
+}
+
+function updateOnline() { online.value = navigator.onLine }
+onMounted(async () => {
+  updateOnline()
+  window.addEventListener('online', updateOnline)
+  window.addEventListener('offline', updateOnline)
+  try { attempt = sessionStorage.getItem(storageKey) || '' } catch { /* Storage disabled */ }
+  if (online.value && !attempt) await sync.run()
+  await check()
+})
+onBeforeRouteLeave(() => phase.value !== 'processing')
+onBeforeUnmount(() => {
+  stopped = true
+  clearTimeout(timer)
+  element?.destroy()
+  window.removeEventListener('online', updateOnline)
+  window.removeEventListener('offline', updateOnline)
+})
+</script>
+
+<template>
+  <main class="page">
+    <h1 class="text-xl font-bold mb-3">Charge card · Invoice {{ info?.number }}</h1>
+    <div class="card p-4 space-y-4" aria-live="polite">
+      <h2 v-if="phase === 'success'" class="text-2xl font-bold text-success">Paid {{ money(info!.amount!) }} by card</h2>
+      <p v-if="phase === 'duplicate'" class="warn-box">Extra payment received. Do not charge again. Contact the office for a Stripe refund.</p>
+      <p v-if="info && !busy" class="capitalize">{{ info.status }} · {{ money(info.balance) }} still due</p>
+      <p v-if="!online" class="warn-box">Card payments need a connection. Reconnect to continue.</p>
+      <p v-if="busy" role="status"><UIcon name="i-lucide-loader-circle" class="animate-spin" />
+        {{ phase === 'processing' ? 'Processing payment…' : phase === 'checking' ? 'Still confirming with Stripe. Checking automatically. Do not charge again.' : 'Checking invoice…' }}
+      </p>
+      <p v-if="message && !busy && phase !== 'success'" role="alert" class="warn-box">{{ message }}</p>
+      <template v-if="phase === 'choose' && info && info.status !== 'paid'">
+        <UButton variant="soft" @click="amount = info.balance">Full balance {{ money(info.balance) }}</UButton>
+        <UButton v-if="info.due" variant="soft" @click="amount = info.due">Deposit {{ money(info.due) }}</UButton>
+        <label class="field">Amount to charge ($)
+          <input v-model.number="amount" class="input" type="number" min="0.50" step="0.01" inputmode="decimal" :max="info.balance">
+        </label>
+        <UButton block size="xl" :disabled="!online || !valid" @click="start">Enter card securely</UButton>
+      </template>
+      <template v-if="phase === 'resume'">
+        <p>{{ info?.state === 'changed' ? 'Invoice changed. Cancel this checkout and verify the balance.' : 'Stripe still has an open checkout. Checking automatically. Continue this checkout or cancel it before starting another.' }}</p>
+        <UButton v-if="info?.state === 'open'" block :disabled="!online" @click="check(true)">Continue {{ money(info.amount!) }} checkout</UButton>
+        <UButton block variant="soft" @click="check()">Check payment</UButton>
+      </template>
+      <form v-show="phase === 'entry' || phase === 'processing'" class="space-y-4" @submit.prevent="confirmCard">
+        <label v-if="info?.needsEmail" class="field">Customer email<input v-model="email" type="email" required class="input"></label>
+        <div ref="host" />
+        <UButton type="submit" block size="xl" :disabled="!online || busy" :loading="busy">Charge {{ money(info?.amount || 0) }}</UButton>
+      </form>
+      <template v-if="phase === 'entry' || phase === 'resume'">
+        <UButton variant="ghost" :disabled="!online" @click="check(false, true)">Cancel checkout</UButton>
+        <p class="muted">After canceling, the office can send a pay link or use Record payment for money already collected.</p>
+      </template>
+      <UButton v-else-if="!busy" variant="ghost" @click="router.replace(back)">Back to {{ invoiceId ? 'invoice' : 'job' }}</UButton>
+      <UButton v-if="phase === 'error'" :disabled="!online" @click="check()">Retry</UButton>
+    </div>
+  </main>
+</template>
