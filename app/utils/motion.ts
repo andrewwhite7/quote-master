@@ -7,6 +7,7 @@ export const MOTION_SHEET_MS = 250
 export const MOTION_EASE = 'ease-out'
 
 export const LIST_DETAIL_TRANSITION_NAME = 'list-detail'
+export const SPLIT_DETAIL_TRANSITION_NAME = 'split-swap'
 
 const LIST_PATHS = new Set(['/', '/quotes', '/jobs', '/customers', '/invoices', '/warranties'])
 
@@ -68,6 +69,14 @@ export function listDetailPageTransition(
 ): ListDetailTransition {
   if (!motionAllowed(reducedMotion) || !isListDetailNavigation(fromPath, toPath)) return false
   return { name: LIST_DETAIL_TRANSITION_NAME, mode: 'out-in', duration: MOTION_FAST_MS }
+}
+
+/** Split-view detail pane swap. False under reduced motion. */
+export function splitDetailSwapTransition(
+  reducedMotion = prefersReducedMotion(),
+): false | { name: typeof SPLIT_DETAIL_TRANSITION_NAME, duration: number } {
+  if (!motionAllowed(reducedMotion)) return false
+  return { name: SPLIT_DETAIL_TRANSITION_NAME, duration: MOTION_FAST_MS }
 }
 
 function normalizePath(path: string): string {

@@ -433,8 +433,10 @@ const markTotal = computed(() => {
   return o ? optionTotal(o) + markExtras.value.reduce((t, a) => t + a.price, 0) : 0
 })
 const celebrateApproved = ref(false)
-watch(() => q.value?.approval?.at ?? '', (next, prev) => {
-  if (next && prev === '') celebrateApproved.value = true
+watch(() => q.value, (quote, prevQuote) => {
+  // Skip the first hydrate so a later visit to an already-approved quote stays still.
+  if (!prevQuote) return
+  if (quote?.approval?.at && !prevQuote.approval?.at) celebrateApproved.value = true
 })
 function confirmMarkApproved() {
   if (!q.value || !markOptionId.value || !can.manage) return
@@ -505,7 +507,10 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </template>
 
       <div v-if="q.approval" class="card approved">
-        <CheckDraw v-if="celebrateApproved" :size="36" />
+        <div v-if="celebrateApproved" class="celebrate-mark">
+          <CelebrationBurst />
+          <CheckDraw :size="36" />
+        </div>
         <div v-else class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
         <div style="flex:1">
           <strong>{{ approvedOption?.name ?? 'Option removed' }} · {{ money(q.approval.total) }}</strong>
@@ -806,6 +811,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
   color: var(--ui-primary); font-weight: 700; font-size: var(--text-body); display: flex; align-items: center; justify-content: center; gap: 8px;
 }
 .approved { margin-top: 14px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; border-left: 5px solid var(--green); }
+.celebrate-mark { position: relative; display: grid; place-items: center; flex: 0 0 36px; }
 .approved img { height: 54px; }
 .extra-price { width: 104px; text-align: right; font-weight: 700; padding-right: 4px; }
 .mark-opt.on { background: var(--color-secondary-container); box-shadow: inset 4px 0 0 var(--color-secondary); }
