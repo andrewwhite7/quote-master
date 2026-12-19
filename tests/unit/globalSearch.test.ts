@@ -112,7 +112,7 @@ describe('searchCompany matching', () => {
 describe('searchCompany grouping and actions', () => {
   it('groups matches as Customers, Quotes, Jobs, Invoices', () => {
     const groups = searchCompany(source(), 'jordan')
-    expect(groups.map((g) => g.label)).toEqual(['Actions', 'Customers', 'Quotes', 'Jobs', 'Invoices'])
+    expect(groups.map((g) => g.label)).toEqual(['Customers', 'Quotes', 'Jobs', 'Invoices', 'Actions'])
     expect(groups.find((g) => g.id === 'customer')?.hits[0]?.to).toBe('/customers/c1')
   })
 

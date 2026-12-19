@@ -274,7 +274,13 @@ export function searchCompany(source: SearchSource, query: string, highlighted?:
 
   const forCustomer = q ? customerForAction(groups, highlighted) : undefined
   const actions = actionHits(query, forCustomer)
-  if (actions.length) groups.unshift({ id: 'actions', label: 'Actions', hits: actions })
+  if (actions.length) {
+    const actionGroup = { id: 'actions' as const, label: 'Actions', hits: actions }
+    // Empty query, or a query that only matches actions: keep Actions first.
+    // When entity rows exist, put Actions last so Enter opens the match.
+    if (!groups.length) groups.unshift(actionGroup)
+    else groups.push(actionGroup)
+  }
   return groups
 }
 

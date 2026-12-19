@@ -209,7 +209,7 @@ async function claimJob(id: string) {
     </header>
     <button type="button" class="search-launch" data-testid="global-search" @click="openSearch">
       <UIcon name="i-lucide-search" class="size-5" />
-      <span class="search-ph">Search customers, quotes, jobs, invoices</span>
+      <span class="search-ph">{{ can.revenue ? 'Search customers, quotes, jobs, invoices' : 'Search customers, quotes, jobs' }}</span>
       <kbd class="search-kbd">⌘K</kbd>
     </button>
     <SignupAppPrompt />

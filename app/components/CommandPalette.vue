@@ -129,7 +129,7 @@ onUnmounted(() => {
               autocomplete="off"
               autocorrect="off"
               spellcheck="false"
-              placeholder="Search customers, quotes, jobs, invoices"
+              :placeholder="can.revenue ? 'Search customers, quotes, jobs, invoices' : 'Search customers, quotes, jobs'"
               aria-autocomplete="list"
               aria-controls="cp-list"
               :aria-activedescendant="activeId ? `cp-${activeId}` : undefined"
@@ -139,7 +139,7 @@ onUnmounted(() => {
         </div>
 
         <div id="cp-list" ref="list" class="cp-list" role="listbox" aria-label="Search results">
-          <p v-if="query.trim() && !hits.filter((h) => h.kind !== 'action').length && !groups.some((g) => g.id === 'actions' && g.hits.some((h) => h.customerId))" class="cp-empty">
+          <p v-if="query.trim() && !hits.length" class="cp-empty">
             No matches for “{{ query.trim() }}”.
           </p>
           <section v-for="g in groups" :key="g.id" class="cp-group">
