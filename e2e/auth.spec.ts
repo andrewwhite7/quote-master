@@ -13,7 +13,7 @@ test.describe('signed out', () => {
     const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email: tech.email })
     await submitCode(page, data.properties.email_otp)
     await expect(page).toHaveURL('/customers')
-    await expect(page.getByRole('heading', { name: 'Customers', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Customers', exact: true, level: 1 })).toBeVisible()
   })
 
   // Untagged tests run only in Chromium. WebKit can split a fill into multiple changes.

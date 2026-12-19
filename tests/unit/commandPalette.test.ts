@@ -44,6 +44,8 @@ async function mountOpenPalette() {
   document.body.appendChild(host)
   app = createApp(CommandPalette)
   app.component('UIcon', { render: () => h('span') })
+  app.component('EmptyState', { props: ['icon', 'title', 'compact'], template: '<div class="empty-state"><h2 class="es-title">{{ title }}</h2><slot /><slot name="action" /></div>' })
+  app.component('UButton', { template: '<button type="button"><slot /></button>' })
   app.mount(host)
   await nextTick()
   await nextTick()

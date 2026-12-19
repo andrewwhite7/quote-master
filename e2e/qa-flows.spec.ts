@@ -121,7 +121,7 @@ async function openQuotes(page: Page, shell: Shell) {
     ? page.getByRole('navigation', { name: 'Tabs' })
     : page.getByRole('complementary', { name: 'Main menu' })
   await nav.getByRole('link', { name: 'Quotes' }).click()
-  await expect(page.getByRole('heading', { name: 'Quotes' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Quotes', exact: true })).toBeVisible()
 }
 
 async function openPricebook(page: Page, shell: Shell) {
@@ -131,7 +131,7 @@ async function openPricebook(page: Page, shell: Shell) {
   } else {
     await page.getByRole('complementary', { name: 'Main menu' }).getByRole('link', { name: 'Pricebook' }).click()
   }
-  await expect(page.getByRole('heading', { name: 'Pricebook' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Pricebook', exact: true })).toBeVisible()
   await page.getByRole('button', { name: /Templates/ }).click()
 }
 
@@ -224,7 +224,7 @@ base.describe('QA sign-in', () => {
         await page.getByLabel('QA passphrase').fill(QA_SECRET)
         await page.getByRole('button', { name: 'Sign in as QA' }).click()
         await expect(page).toHaveURL('/')
-        await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
         expect(Date.now() - started).toBeLessThan(10_000)
         const member = await page.evaluate(() => JSON.parse(localStorage.getItem('qm.membership') || 'null'))
         expect(member.role).toBe('owner')
@@ -369,16 +369,16 @@ for (const vp of VIEWPORTS) {
       // Load the route chunks while online. At 375, Pricebook is behind More and
       // is not prefetched, so an offline visit then dies on the missing script.
       await page.goto('/quotes')
-      await expect(page.getByRole('heading', { name: 'Quotes' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Quotes', exact: true })).toBeVisible()
       await page.goto('/pricebook')
-      await expect(page.getByRole('heading', { name: 'Pricebook' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Pricebook', exact: true })).toBeVisible()
       await page.goto('/more')
       await page.goto('/')
-      await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
       await page.waitForFunction(async () => !!(await navigator.serviceWorker?.ready)?.active, null, { timeout: 15_000 })
       await page.reload()
       await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 15_000 })
-      await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
       const snap = await storageSnapshot(page)
       await context.setOffline(true)
       try {
@@ -407,7 +407,7 @@ for (const vp of VIEWPORTS) {
         await restoreAndReload(page, snap)
         // Reload stays on the open page (Pricebook). Today is a client route.
         await page.getByRole('link', { name: 'Today', exact: true }).click()
-        await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
 
         const beforeFail = await storageSnapshot(page)
         // The previous page writes its good sync log on the way out, so the
@@ -439,13 +439,13 @@ for (const vp of VIEWPORTS) {
         expect(JSON.parse(afterFail[changed[0]!]!).synced.quotes).toBeNull()
         await noOverflow(page)
         await restoreAndReload(page, snap)
-        await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
       } finally {
         await restoreAndReload(page, snap).catch(() => {})
         await context.setOffline(false).catch(() => {})
       }
       await page.reload()
-      await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
       expect(crashes.filter((message) => /before sign-in|Cannot read properties of/.test(message))).toEqual([])
     })
   })

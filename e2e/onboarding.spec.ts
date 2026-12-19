@@ -140,7 +140,7 @@ test('setting a price completes a milestone; dismissing stays gone after reload'
   await page.getByTestId('gs-dismiss').click()
   await expect(page.getByTestId('getting-started')).toHaveCount(0)
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Today', exact: true, level: 1 })).toBeVisible()
   await expect(page.getByTestId('getting-started')).toHaveCount(0)
 })
 

@@ -4,6 +4,7 @@ import { listedOptions, money, optionTotal, quoteDate } from '~/utils/helpers'
 import { showsExpiredBadge } from '~/utils/expiry'
 import { QUOTE_STATUS } from '~/utils/status'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
+import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 
 const { state, newQuote, deleteQuote } = useStore()
 const { can } = useSession()
@@ -77,6 +78,22 @@ const counts = computed(() => {
   return c
 })
 const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
+const quotesKind = computed(() => listEmptyKind({
+  total: state.quotes.length,
+  visible: quotes.value.length,
+  query: search.value,
+  filtered: filter.value !== 'all',
+}))
+const quotesEmpty = computed(() => emptyListCopy('quotes', can))
+const quotesFiltered = computed(() => filteredEmptyCopy({
+  query: search.value,
+  noun: 'quotes',
+  hasFilters: filter.value !== 'all',
+}))
+function resetQuoteFilters() {
+  search.value = ''
+  filter.value = 'all'
+}
 
 // Nothing is created until "Create quote": tapping a template and then
 // changing your mind (Back / Cancel / swipe the sheet away) leaves no draft.
@@ -107,11 +124,18 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
         </button>
       </div>
 
-      <EmptyState v-if="!followMode && !state.quotes.length" icon="i-lucide-file-text" title="Write your first quote">
-        Pick a template and your good / better / best options load in one tap.
-        <template #action><UButton size="xl" icon="i-lucide-plus" @click="choosing = true">New quote</UButton></template>
+      <EmptyState v-if="!followMode && quotesKind === 'empty'" :icon="quotesEmpty.icon" :title="quotesEmpty.title">
+        {{ quotesEmpty.body }}
+        <template v-if="quotesEmpty.action" #action>
+          <UButton size="xl" icon="i-lucide-plus" @click="choosing = true">{{ quotesEmpty.action.label }}</UButton>
+        </template>
       </EmptyState>
-      <div v-else-if="!followMode && !quotes.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No quotes match.</div>
+      <EmptyState v-else-if="!followMode && quotesKind === 'filtered'" :icon="quotesFiltered.icon" :title="quotesFiltered.title">
+        {{ quotesFiltered.body }}
+        <template #action>
+          <UButton size="xl" color="neutral" variant="outline" @click="resetQuoteFilters">{{ quotesFiltered.actionLabel }}</UButton>
+        </template>
+      </EmptyState>
 
       <template v-else-if="!followMode">
         <div class="row list-head">
@@ -183,7 +207,6 @@ watch(choosing, (open) => { if (!open) picked.value = undefined })
 <style scoped>
 .new { flex: 0 0 auto; }
 .f-n { margin-left: 6px; font-size: var(--qm-text-xs); opacity: .75; }
-.no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; }
 .list-head { margin: -4px 2px 6px; }
 .qline { display: flex; align-items: stretch; background: var(--color-surface); border-bottom: 1px solid var(--line-2); }
 .qline:last-child { border-bottom: 0; }

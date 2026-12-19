@@ -4,6 +4,7 @@ import { jobStatus } from '~/utils/status'
 import { money } from '~/utils/helpers'
 import { unscheduledJobs, unscheduledNeedsLabel } from '~/utils/todayHome'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
+import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -23,6 +24,23 @@ const groups = computed(() => {
     && (!s || [j.customer?.name, j.serviceAddress, j.description, j.assigneeName].some((x) => (x ?? '').toLowerCase().includes(s))))
   return groupJobs(list, today)
 })
+const visibleJobs = computed(() => groups.value.reduce((n, g) => n + g.jobs.length, 0))
+const jobsKind = computed(() => listEmptyKind({
+  total: state.jobs.length,
+  visible: visibleJobs.value,
+  query: search.value,
+  filtered: show.value !== 'all',
+}))
+const jobsEmpty = computed(() => emptyListCopy('jobs', can))
+const jobsFiltered = computed(() => filteredEmptyCopy({
+  query: search.value,
+  noun: 'jobs',
+  hasFilters: show.value !== 'all',
+}))
+function resetJobFilters() {
+  search.value = ''
+  show.value = 'all'
+}
 </script>
 
 <template>
@@ -42,11 +60,18 @@ const groups = computed(() => {
       <span class="unsched-label">{{ unscheduledNeedsLabel(unscheduledCount) }}</span>
       <span class="unsched-chev" aria-hidden="true">›</span>
     </button>
-    <EmptyState v-if="!state.jobs.length" icon="i-lucide-calendar" title="No jobs yet">
-      Create one from an approved quote, or start a service call here.
-      <template #action><UButton to="/jobs/new" size="xl" icon="i-lucide-plus">New job</UButton></template>
+    <EmptyState v-if="jobsKind === 'empty'" :icon="jobsEmpty.icon" :title="jobsEmpty.title">
+      {{ jobsEmpty.body }}
+      <template v-if="jobsEmpty.action" #action>
+        <UButton :to="jobsEmpty.action.to" size="xl" icon="i-lucide-plus">{{ jobsEmpty.action.label }}</UButton>
+      </template>
     </EmptyState>
-    <p v-else-if="!groups.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No jobs match.</p>
+    <EmptyState v-else-if="jobsKind === 'filtered'" :icon="jobsFiltered.icon" :title="jobsFiltered.title">
+      {{ jobsFiltered.body }}
+      <template #action>
+        <UButton size="xl" color="neutral" variant="outline" @click="resetJobFilters">{{ jobsFiltered.actionLabel }}</UButton>
+      </template>
+    </EmptyState>
     <section v-for="g in groups" :id="g.key === 'none' ? 'unscheduled' : undefined" :key="g.key" class="day" :data-day="g.key">
       <div class="section-title" :class="{ today: g.key === today }"><span v-if="g.key === today" class="today-dot" aria-hidden="true" />{{ g.label }} <span class="count">{{ g.jobs.length }}</span></div>
       <div class="list">
@@ -68,7 +93,6 @@ const groups = computed(() => {
 
 <style scoped>
 .new { flex: 0 0 auto; }
-.no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; margin: 0; }
 .count { color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500; letter-spacing: 0; }
 .today-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--blue); }
 /* Card surface, not the filled warning block. Amber is only the bar and the icon. */

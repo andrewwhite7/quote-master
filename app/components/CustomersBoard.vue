@@ -3,8 +3,10 @@ import type { SavedCustomer } from '~/utils/types'
 import { money } from '~/utils/helpers'
 import { quotesForCustomer } from '~/utils/customers'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
+import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 
 const { state, newCustomer, deleteCustomer } = useStore()
+const { can } = useSession()
 const route = useRoute()
 const router = useRouter()
 const { show } = useAppToast()
@@ -50,6 +52,13 @@ function confirmRemove() {
   if (selectedId.value === c.id) router.replace('/customers')
 }
 const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
+const customersKind = computed(() => listEmptyKind({
+  total: state.customers.length,
+  visible: list.value.length,
+  query: search.value,
+}))
+const customersEmpty = computed(() => emptyListCopy('customers', can))
+const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value, noun: 'customers', hasFilters: false }))
 </script>
 
 <template>
@@ -61,11 +70,18 @@ const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0
       </div>
       <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, phone, address" class="w-full" />
 
-      <EmptyState v-if="!state.customers.length" icon="i-lucide-contact" title="No customers yet">
-        Customers save automatically when you type them on a quote. You can also add one here.
-        <template #action><UButton size="xl" icon="i-lucide-user-plus" @click="add">Add customer</UButton></template>
+      <EmptyState v-if="customersKind === 'empty'" :icon="customersEmpty.icon" :title="customersEmpty.title">
+        {{ customersEmpty.body }}
+        <template v-if="customersEmpty.action" #action>
+          <UButton size="xl" icon="i-lucide-user-plus" @click="add">{{ customersEmpty.action.label }}</UButton>
+        </template>
       </EmptyState>
-      <div v-else-if="!list.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No customers match.</div>
+      <EmptyState v-else-if="customersKind === 'filtered'" :icon="customersFiltered.icon" :title="customersFiltered.title">
+        {{ customersFiltered.body }}
+        <template #action>
+          <UButton size="xl" color="neutral" variant="outline" @click="search = ''">{{ customersFiltered.actionLabel }}</UButton>
+        </template>
+      </EmptyState>
       <div v-else class="list" style="margin-top:14px">
         <SwipeRow v-for="c in list" :key="c.id" :to="`/customers/${c.id}`" :selected="rowIsSelected(c.id, selectedId)" class="cline" @action="remove(c)">
           <span class="avatar">{{ initials(c.name) }}</span>
@@ -95,7 +111,6 @@ const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0
 </template>
 
 <style scoped>
-.no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; }
 .chev { flex: 0 0 auto; color: var(--ink-3); }
 .cline { border-bottom: 1px solid var(--line-2); }
 .cline:last-child { border-bottom: 0; }

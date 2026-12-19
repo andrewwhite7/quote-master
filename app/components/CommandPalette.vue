@@ -4,6 +4,7 @@
 // full-screen sheet (Notion / Linktree: search + Cancel, grouped results).
 // Visual language stays SquatchFlow: Inter, surface, hairline, 44px rows.
 import { flattenHits, isTypingTarget, rememberCustomerHit, searchEntities, withActionGroups, type RememberedCustomer, type SearchHit } from '~/utils/globalSearch'
+import { filteredEmptyCopy } from '~/utils/emptyState'
 
 const { open, show, hide } = useCommandPalette()
 const { state } = useStore()
@@ -30,6 +31,11 @@ const source = computed(() => ({
 const entityGroups = computed(() => searchEntities(source.value, query.value))
 const groups = computed(() => withActionGroups(entityGroups.value, query.value, lastCustomer.value))
 const hits = computed(() => flattenHits(groups.value))
+const paletteEmpty = computed(() => filteredEmptyCopy({
+  query: query.value,
+  noun: can.revenue ? 'customers, quotes, jobs, or invoices' : 'customers, quotes, or jobs',
+  hasFilters: false,
+}))
 
 watch(hits, (rows) => {
   if (!rows.length) { activeId.value = ''; return }
@@ -150,9 +156,12 @@ onUnmounted(() => {
         </div>
 
         <div id="cp-list" ref="list" class="cp-list" role="listbox" aria-label="Search results">
-          <p v-if="query.trim() && !hits.length" class="cp-empty">
-            No matches for “{{ query.trim() }}”.
-          </p>
+          <EmptyState v-if="query.trim() && !hits.length" compact :icon="paletteEmpty.icon" :title="paletteEmpty.title">
+            {{ paletteEmpty.body }}
+            <template #action>
+              <UButton size="xl" color="neutral" variant="outline" @click="query = ''">{{ paletteEmpty.actionLabel }}</UButton>
+            </template>
+          </EmptyState>
           <section v-for="g in groups" :key="g.id" class="cp-group">
             <h3 class="cp-label">{{ g.label }}</h3>
             <button
