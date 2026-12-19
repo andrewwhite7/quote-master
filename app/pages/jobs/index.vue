@@ -18,7 +18,7 @@ const groups = computed(() => {
   const s = search.value.trim().toLowerCase()
   const list = state.jobs.filter((j) =>
     (show.value === 'unscheduled' ? unscheduledJobs([j]).length > 0 : show.value === 'all' || (j.status !== 'paid' && j.status !== 'cancelled'))
-    && (!s || [j.customer.name, j.serviceAddress, j.description, j.assigneeName].some((x) => (x ?? '').toLowerCase().includes(s))))
+    && (!s || [j.customer?.name, j.serviceAddress, j.description, j.assigneeName].some((x) => (x ?? '').toLowerCase().includes(s))))
   return groupJobs(list, today)
 })
 </script>
@@ -51,7 +51,7 @@ const groups = computed(() => {
         <NuxtLink v-for="j in g.jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row jline">
           <JobTime v-if="g.key !== 'none'" :window="j.arrivalWindow" />
           <span class="grow">
-            <strong class="ellipsis" style="display:block">{{ j.customer.name || 'No name' }}</strong>
+            <strong class="ellipsis" style="display:block">{{ j.customer?.name || 'No name' }}</strong>
             <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
           </span>
           <span style="text-align:right">

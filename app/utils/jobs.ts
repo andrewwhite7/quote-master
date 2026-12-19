@@ -28,7 +28,7 @@ export const methodLabel = (m: PaymentMethod) => PAYMENT_METHODS.find((x) => x.i
 
 export const ARRIVAL_WINDOWS = ['8–10 AM', '10 AM–12 PM', '12–2 PM', '2–4 PM', '4–6 PM']
 
-export const jobTotal = (j: Pick<Job, 'items'>) => itemsTotal(j.items)
+export const jobTotal = (j: Pick<Job, 'items'>) => itemsTotal(Array.isArray(j?.items) ? j.items : [])
 
 /** YYYY-MM-DD for a date in this device's time zone. */
 export function dayKey(d = new Date()) {
