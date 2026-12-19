@@ -264,6 +264,11 @@ export function takePayment(local: Invoice, server: Invoice) {
     const seen = new Set((local.stripeDuplicates ?? []).map((d) => d.sessionId))
     local.stripeDuplicates = [...(local.stripeDuplicates ?? []), ...server.stripeDuplicates.filter((d) => !seen.has(d.sessionId))]
   }
+  if (server.declines?.length) {
+    const seen = new Set((local.declines ?? []).map((d) => d.at))
+    const add = server.declines.filter((d) => !seen.has(d.at))
+    if (add.length) local.declines = [...(local.declines ?? []), ...add].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  }
   local.status = statusOf(local)
   const last = merged[merged.length - 1]
   if (local.status === 'paid' && last) local.payment = local.payment ?? server.payment ?? { ...last, amount: paidTotal(local) }
