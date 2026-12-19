@@ -65,8 +65,8 @@ describe('clientForRoute', () => {
 })
 
 describe('checkout code paths only get Stripe through stripeForOrg', () => {
-  const src = (p: string) => readFileSync(new URL(`../../server/api/public/pay/${p}`, import.meta.url), 'utf8')
-  for (const file of ['[token]/checkout.post.ts', '[token]/session.get.ts']) {
+  const src = (p: string) => readFileSync(new URL(`../../server/${p}`, import.meta.url), 'utf8')
+  for (const file of ['utils/invoiceCheckout.ts', 'api/public/pay/[token]/session.get.ts']) {
     it(`${file} never calls the platform stripe() helper`, () => {
       const code = src(file).replace(/\/\/.*$/gm, '')
       expect(code).not.toMatch(/(^|[^.\w])stripe\(\)/)
@@ -74,7 +74,7 @@ describe('checkout code paths only get Stripe through stripeForOrg', () => {
     })
   }
   it('checkout passes the account on create, retrieve and expire', () => {
-    const code = src('[token]/checkout.post.ts')
+    const code = src('utils/invoiceCheckout.ts')
     // create uses the company account; retrieve and expire loop over `places`
     // (connected account first, then the platform account for legacy sessions).
     expect(code.match(/sessions\.create\([\s\S]*?acct\(onAccount/g)?.length).toBe(1)

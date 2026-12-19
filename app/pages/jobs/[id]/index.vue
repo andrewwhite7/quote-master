@@ -221,6 +221,8 @@ async function confirmAgain() {
         </div>
       </div>
 
+      <UButton v-if="job.status === 'invoiced' && (can.revenue || job.assigneeId === session.member?.userId)" block size="lg" icon="i-lucide-credit-card"
+        :to="can.revenue ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }">View invoice &amp; charge card</UButton>
       <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" v-if="invoice && can.revenue" :invoice="invoice" />
 
       <template v-if="warrantyRecord || existingCoverage.length">
