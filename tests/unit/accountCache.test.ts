@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clearAccountStorage, isAccountLocalKey, isOfflineCacheName, type AccountStorage } from '../../app/utils/accountCache'
+import { clearAccountStorage, clearSignOutOrgCaches, isAccountLocalKey, isOfflineCacheName, isSignOutOrgCacheKey, type AccountStorage } from '../../app/utils/accountCache'
 
 function memoryStorage(initial: Record<string, string>): AccountStorage & { keys: () => string[] } {
   const data = { ...initial }
@@ -33,5 +33,37 @@ describe('account cache', () => {
     expect(isOfflineCacheName('qm-v3')).toBe(true)
     expect(isOfflineCacheName('qm.photos')).toBe(true)
     expect(isOfflineCacheName('workbox')).toBe(false)
+  })
+
+  it('marks org caches for sign-out and leaves preferences and parked outboxes', () => {
+    expect(isSignOutOrgCacheKey('qm.org-1.team')).toBe(true)
+    expect(isSignOutOrgCacheKey('qm.org-1.recentPicks')).toBe(true)
+    expect(isSignOutOrgCacheKey('qm.billing.org-1')).toBe(true)
+    expect(isSignOutOrgCacheKey('qm.membership')).toBe(true)
+    expect(isSignOutOrgCacheKey('qm.org-1.user-a.quotes')).toBe(false)
+    expect(isSignOutOrgCacheKey('qm.lastEmail')).toBe(false)
+    expect(isSignOutOrgCacheKey('sf-color-mode')).toBe(false)
+  })
+
+  it('clears org caches on sign-out and keeps color mode', () => {
+    const storage = memoryStorage({
+      'qm.org-1.team': '[{"userId":"u1","name":"Pat","email":"pat@example.com","role":"tech"}]',
+      'qm.org-1.recentPicks': '["item-1"]',
+      'qm.billing.org-1': '{}',
+      'qm.membership': '{"orgId":"org-1"}',
+      'qm.logoUpload.org-1.user-a': '{}',
+      'qm.gs.hidden.user-a.org-1': '1',
+      'qm.org-1.user-b.quotes': '[{"id":"parked"}]',
+      'qm.lastEmail': 'pat@example.com',
+      'sf-color-mode': 'dark',
+      'sf-sidebar': 'collapsed',
+    })
+    clearSignOutOrgCaches(storage)
+    expect(storage.keys().sort()).toEqual([
+      'qm.lastEmail',
+      'qm.org-1.user-b.quotes',
+      'sf-color-mode',
+      'sf-sidebar',
+    ])
   })
 })

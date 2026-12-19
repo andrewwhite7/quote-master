@@ -189,7 +189,7 @@ describe('approvalMoment', () => {
       option: 'High-Cycle',
       signed: 'Approved by Casey Buyer',
       deposit: null,
-      next: "We'll be in touch to schedule",
+      next: "We'll text or call to lock in your time",
     })
   })
 

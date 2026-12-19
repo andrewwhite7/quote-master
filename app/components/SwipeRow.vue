@@ -2,7 +2,7 @@
 // iOS-style row: swipe left to reveal Delete; swipe all the way to delete.
 // Vertical scrolling is untouched (touch-action: pan-y), and a swipe never
 // counts as a tap on the row.
-const props = defineProps<{ to: string, actionLabel?: string }>()
+const props = defineProps<{ to: string, actionLabel?: string, selected?: boolean }>()
 const emit = defineEmits<{ action: [] }>()
 
 const ACTION_W = 92
@@ -55,7 +55,7 @@ defineExpose({ close })
     <button class="action" :style="{ width: Math.max(ACTION_W, -x) + 'px' }" tabindex="-1" @click="emit('action')">
       {{ props.actionLabel ?? 'Delete' }}
     </button>
-    <NuxtLink :to="props.to" class="list-row front" :class="{ dragging }" :style="{ transform: `translateX(${x}px)` }" draggable="false" @click.capture="click">
+    <NuxtLink :to="props.to" class="list-row front" :class="{ dragging, selected: props.selected }" :aria-current="props.selected ? 'page' : undefined" :style="{ transform: `translateX(${x}px)` }" draggable="false" @click.capture="click">
       <slot />
     </NuxtLink>
   </div>
@@ -65,6 +65,7 @@ defineExpose({ close })
 .swipe { position: relative; overflow: hidden; touch-action: pan-y; }
 .front { border-bottom: 0; position: relative; z-index: 1; transition: transform .22s cubic-bezier(.2, .8, .2, 1); user-select: none; -webkit-user-select: none; }
 .front.dragging { transition: none; }
+.front.selected { background: color-mix(in srgb, var(--ui-primary) 12%, var(--color-surface)); }
 .action {
   position: absolute; top: 0; right: 0; bottom: 0; border: 0; background: var(--red); color: var(--color-on-primary);
   font-weight: 700; font-size: var(--text-body); display: flex; align-items: center; justify-content: flex-end; padding-right: 20px;

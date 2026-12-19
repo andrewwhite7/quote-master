@@ -16,6 +16,7 @@ import { money } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
 import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, startingOptionId, type DepositFact } from '~/utils/estimatePresent'
+import { customerConfirmation, type PublicHandoff } from '~/utils/customerHandoff'
 import { callUrl } from '~/utils/phone'
 
 export interface ApprovePayload {
@@ -46,6 +47,8 @@ const props = defineProps<{
    * Null means we looked and nothing was requested.
    */
   deposit?: DepositFact | null
+  /** Customer-safe schedule and pay-link fields after approval. */
+  handoff?: PublicHandoff | null
 }>()
 
 const emit = defineEmits<{ approve: [payload: ApprovePayload], decline: [] }>()
@@ -83,6 +86,7 @@ const q = computed(() => {
 })
 
 const presented = computed(() => presentOptions(q.value.o, q.value.b.presentOrder))
+const shownOptions = computed(() => presented.value.filter((opt) => !props.approved || opt.id === props.approved.optionId))
 const financingNote = computed(() => q.value.previewMonths && presented.value.some(o => o.total > 0)
   ? 'Monthly figure is an estimate only. Financing is offered through Wisetack via Housecall Pro; actual terms are set by prequalification and approval.'
   : '')
@@ -145,6 +149,15 @@ const moment = computed(() => props.approved
       deposit: props.deposit,
     })
   : null)
+const confirmation = computed(() => props.approved
+  ? customerConfirmation({
+      optionName: presented.value.find((o) => o.id === props.approved!.optionId)?.name,
+      total: props.approved.total,
+      deposit: props.deposit,
+      handoff: props.handoff,
+      phone: q.value.b.phone,
+    })
+  : null)
 
 const fmtDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 const validUntil = computed(() => expiryLabel(q.value.d, q.value.b.validDays || 30))
@@ -165,6 +178,7 @@ const dollars = (n: number) => money(n).replace('$', '')
 
 // ---------------- view switching ----------------
 const view = ref<'walk' | 'all'>(props.mode === 'device' && !props.approved && q.value.o.length > 1 ? 'walk' : 'all')
+watch(() => props.approved, (next) => { if (next) view.value = 'all' })
 const slide = ref(0)
 const slides = ref<HTMLElement>()
 
@@ -414,10 +428,16 @@ function confirm() {
     <main v-else class="wrap body">
       <div v-if="approved && !momentOpen" ref="approvedBanner" class="approved-banner" tabindex="-1">
         <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
-        <div>
+        <div class="approved-body">
           <strong>Approved by {{ approved.signedName }}</strong>
-          <div class="muted">{{ moment?.option }} · {{ money(approved.total) }} ·
-            {{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
+          <div class="muted">{{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
+          <CustomerHandoff
+            v-if="confirmation"
+            :state="confirmation"
+            :business-name="q.b.businessName"
+            :phone="q.b.phone"
+            :date="handoff?.scheduledDate"
+          />
           <slot name="approved-actions" />
         </div>
       </div>
@@ -453,9 +473,9 @@ function confirm() {
         <button v-if="!approved && !expired && !declined && !superseded" class="btn ghost sm no-print" @click="walk">One at a time</button>
       </div>
 
-      <div class="options" role="radiogroup" aria-label="Choose your option" data-testid="estimate-options" :class="[`n${Math.min(presented.length, 5)}`, { single: presented.length === 1 }]">
+      <div class="options" role="radiogroup" aria-label="Choose your option" data-testid="estimate-options" :class="[`n${Math.min(shownOptions.length, 5)}`, { single: shownOptions.length === 1 }]">
         <article
-          v-for="o in presented" :key="o.id"
+          v-for="o in shownOptions" :key="o.id"
           class="opt" :class="{ sel: o.id === selectedId, rec: o.recommended, dim: approved && o.id !== approved.optionId }"
         >
           <input
@@ -483,7 +503,7 @@ function confirm() {
               <span>{{ f }}</span>
             </li>
           </ul>
-          <div v-if="showBreakdown(o.id)" class="items">
+          <div v-if="!approved && showBreakdown(o.id)" class="items">
             <button type="button" class="items-toggle" @click.stop="openItems[o.id] = !openItems[o.id]">
               {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
             </button>
@@ -512,7 +532,7 @@ function confirm() {
             <strong>{{ a.name }}</strong>
             <span v-if="a.description">{{ a.description }}</span>
           </span>
-          <span v-if="addonPrice(a.id) != null" class="addon-price tabular">+{{ money(addonPrice(a.id)!) }}</span>
+          <span v-if="!approved && addonPrice(a.id) != null" class="addon-price tabular">+{{ money(addonPrice(a.id)!) }}</span>
         </label>
       </section>
 
@@ -597,11 +617,16 @@ function confirm() {
       <div class="moment-inner">
         <CheckDraw />
         <h2 id="approval-title" ref="momentTitle" tabindex="-1">{{ moment.title }}</h2>
-        <p class="moment-option">{{ moment.option }}</p>
-        <p v-if="approved" class="moment-total tabular" data-testid="approval-total">{{ money(approved.total) }}</p>
         <p class="moment-signed">{{ moment.signed }}</p>
-        <p v-if="moment.deposit" class="moment-deposit">{{ moment.deposit }}</p>
-        <p class="moment-next">{{ moment.next }}</p>
+        <CustomerHandoff
+          v-if="confirmation"
+          compact
+          :state="confirmation"
+          :business-name="q.b.businessName"
+          :phone="q.b.phone"
+          :date="handoff?.scheduledDate"
+        />
+        <p v-if="approved" class="sr-total tabular" data-testid="approval-total">{{ money(approved.total) }}</p>
         <div v-if="$slots['moment-actions']" class="moment-actions">
           <slot name="moment-actions" />
         </div>
@@ -875,7 +900,8 @@ function confirm() {
 .fine p { margin: 4px 0; }
 .fine a { color: var(--blue); font-weight: 600; }
 
-.approved-banner { display: flex; gap: 14px; align-items: center; background: var(--color-surface); border-radius: var(--qm-radius); border: 1px solid var(--line); padding: 16px 18px; margin-bottom: 22px; border-left: 5px solid var(--green); }
+.approved-banner { display: flex; gap: 14px; align-items: flex-start; background: var(--color-surface); border-radius: var(--qm-radius); border: 1px solid var(--line); padding: 16px 18px; margin-bottom: 22px; border-left: 5px solid var(--green); }
+.approved-body { flex: 1; min-width: 0; display: grid; gap: 12px; }
 .tick { flex: 0 0 38px; height: 38px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; font-weight: 900; }
 
 /* Sticky bar */
@@ -920,10 +946,8 @@ function confirm() {
 }
 .moment h2 { margin: 16px 0 0; font-size: clamp(32px, 8vw, 44px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
 .moment h2:focus { outline: 3px solid var(--blue); outline-offset: 4px; }
-.moment-option { margin: 10px 0 0; max-width: 100%; font-size: var(--qm-text-xl); font-weight: 700; overflow-wrap: anywhere; }
-.moment-total { margin: 8px 0 0; font-size: clamp(32px, 8vw, 40px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: var(--ink); font-variant-numeric: tabular-nums; }
-.moment-signed, .moment-deposit, .moment-next { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
-.moment-next { margin-top: 14px; font-weight: 700; color: var(--ink); }
+.moment-signed { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
+.sr-total { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .moment-actions { width: min(100%, 320px); margin-top: 22px; }
 /* Schedule job is the action. See your quote stays, quieter, so it does not compete. */
 .moment-actions + .moment-done {
