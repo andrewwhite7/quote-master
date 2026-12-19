@@ -73,7 +73,7 @@ function versus(share: number | null, target: number): string {
 </script>
 
 <template>
-  <div v-if="can.revenue" class="page reports">
+  <div v-if="can.revenue" class="page reports" style="padding-top:calc(var(--safe-top) + 16px)">
     <h1 class="large-title">Reports</h1>
     <label class="field">
       <span>Month</span>
