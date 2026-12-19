@@ -595,12 +595,10 @@ function confirm() {
       data-testid="approval-moment"
     >
       <div class="moment-inner">
-        <svg class="moment-check" viewBox="0 0 72 72" aria-hidden="true">
-          <circle class="moment-ring" cx="36" cy="36" r="33" />
-          <path class="moment-mark" d="M22 37.5 31.5 47 50.5 26" />
-        </svg>
+        <CheckDraw />
         <h2 id="approval-title" ref="momentTitle" tabindex="-1">{{ moment.title }}</h2>
         <p class="moment-option">{{ moment.option }}</p>
+        <p v-if="approved" class="moment-total tabular" data-testid="approval-total">{{ money(approved.total) }}</p>
         <p class="moment-signed">{{ moment.signed }}</p>
         <p v-if="moment.deposit" class="moment-deposit">{{ moment.deposit }}</p>
         <p class="moment-next">{{ moment.next }}</p>
@@ -923,6 +921,7 @@ function confirm() {
 .moment h2 { margin: 16px 0 0; font-size: clamp(32px, 8vw, 44px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
 .moment h2:focus { outline: 3px solid var(--blue); outline-offset: 4px; }
 .moment-option { margin: 10px 0 0; max-width: 100%; font-size: var(--qm-text-xl); font-weight: 700; overflow-wrap: anywhere; }
+.moment-total { margin: 8px 0 0; font-size: clamp(32px, 8vw, 40px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: var(--ink); font-variant-numeric: tabular-nums; }
 .moment-signed, .moment-deposit, .moment-next { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
 .moment-next { margin-top: 14px; font-weight: 700; color: var(--ink); }
 .moment-actions { width: min(100%, 320px); margin-top: 22px; }
@@ -932,15 +931,6 @@ function confirm() {
   color: var(--ink-2); box-shadow: none; font-size: var(--text-body);
 }
 .moment-done { min-height: 48px; min-width: 180px; margin-top: 28px; padding: 0 22px; border-radius: var(--qm-radius-lg); background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); font-size: var(--qm-text-lg); }
-.moment-check { width: 72px; height: 72px; display: block; }
-.moment-ring { fill: var(--green); stroke: none; }
-.moment-mark { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 46; stroke-dashoffset: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .moment-check { animation: moment-pop 280ms ease-out; }
-  .moment-mark { stroke-dashoffset: 46; animation: moment-draw 280ms ease-out 80ms forwards; }
-}
-@keyframes moment-pop { from { transform: scale(.86); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes moment-draw { to { stroke-dashoffset: 0; } }
 
 html.dark .opt.sel {
   background: var(--color-surface-container); color: var(--ink); border-color: var(--color-success);
@@ -958,8 +948,6 @@ html.dark .opt.sel .features svg { color: var(--color-success); }
 html.dark .opt.sel .warranty { background: transparent; color: var(--color-success); box-shadow: inset 0 0 0 1px var(--color-outline); }
 html.dark .opt.sel .pick { background: var(--color-success); color: var(--color-on-success); }
 html.dark .opt.sel .chosen-check { background: var(--color-success); color: var(--color-on-success); }
-html.dark .moment-ring { fill: none; stroke: var(--color-success); stroke-width: 3; }
-html.dark .moment-mark { stroke: var(--color-success); }
 html.dark .moment h2 { color: var(--ink); }
 
 @media print {

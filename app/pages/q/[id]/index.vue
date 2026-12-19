@@ -430,6 +430,10 @@ const markTotal = computed(() => {
   const o = q.value?.options.find((x) => x.id === markOptionId.value)
   return o ? optionTotal(o) + markExtras.value.reduce((t, a) => t + a.price, 0) : 0
 })
+const celebrateApproved = ref(false)
+watch(() => q.value?.approval?.at ?? '', (next, prev) => {
+  if (next && prev === '') celebrateApproved.value = true
+})
 function confirmMarkApproved() {
   if (!q.value || !markOptionId.value || !can.manage) return
   markApproved(q.value, markOptionId.value, { userId: session.member!.userId, name: myName.value })
@@ -499,7 +503,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </template>
 
       <div v-if="q.approval" class="card approved">
-        <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
+        <CheckDraw v-if="celebrateApproved" :size="36" />
+        <div v-else class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
         <div style="flex:1">
           <strong>{{ approvedOption?.name ?? 'Option removed' }} · {{ money(q.approval.total) }}</strong>
           <div class="muted" style="font-size:14px">

@@ -20,6 +20,10 @@
      takes that inset itself, and html.update-shown clears this so the bar
      underneath doesn't leave a second gap. */
   --topbar-safe: var(--safe-top);
+  /* Design-system motion: 150ms small changes, 250ms sheets, ease-out. */
+  --motion-fast: 150ms;
+  --motion-sheet: 250ms;
+  --motion-ease: ease-out;
   color-scheme: light;
 }
 html.update-shown { --topbar-safe: 0px; }
@@ -258,6 +262,20 @@ html.dark .pills button.on::before { content: "\2713\00a0"; }
   position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + var(--tabbar) + 90px); transform: translateX(-50%);
   background: var(--color-on-surface); color: var(--color-surface); padding: 12px 18px; border-radius: var(--qm-radius-lg); font-weight: 600; z-index: 60;
   box-shadow: var(--qm-shadow-lg); animation: up .2s ease;
+}
+
+/* List → detail: a short fade. Nuxt waits for this before restoring scroll. */
+.list-detail-enter-active,
+.list-detail-leave-active {
+  transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+.list-detail-enter-from { opacity: 0; transform: translateX(8px); }
+.list-detail-leave-to { opacity: 0; transform: translateX(-6px); }
+@media (prefers-reduced-motion: reduce) {
+  .list-detail-enter-active,
+  .list-detail-leave-active { transition: none; }
+  .list-detail-enter-from,
+  .list-detail-leave-to { opacity: 1; transform: none; }
 }
 
 @media print {

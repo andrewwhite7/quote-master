@@ -70,6 +70,10 @@ const online = ref(true)
 const updateOnline = () => { online.value = navigator.onLine }
 onMounted(() => { updateOnline(); addEventListener('online', updateOnline); addEventListener('offline', updateOnline) })
 onBeforeUnmount(() => { removeEventListener('online', updateOnline); removeEventListener('offline', updateOnline) })
+const celebratePaid = ref(false)
+watch(() => inv.value?.status, (next, prev) => {
+  if (next === 'paid' && prev && prev !== 'paid') celebratePaid.value = true
+})
 const paying = ref(route.query.pay === '1' && inv.value?.status !== 'paid')
 const method = ref<PaymentMethod | ''>('')
 const amount = ref<number | string>(inv.value ? payAmountFor(inv.value) : 0)
@@ -200,7 +204,8 @@ function pay() {
         </div>
         <UButton v-if="inv.status !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
         <div v-else class="paid-banner">
-          <UIcon name="i-lucide-badge-check" class="size-6" /> Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
+          <CheckDraw v-if="celebratePaid" :size="36" />
+          <UIcon v-else name="i-lucide-badge-check" class="size-6" /> Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
           <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
         </div>
       </div>
@@ -337,7 +342,8 @@ function pay() {
 .next { min-height: 56px; font-size: var(--qm-text-lg); font-weight: 800; border-radius: var(--qm-radius-lg); }
 .sheet-cta { min-height: 54px; }
 .del-btn { margin-top: 28px; min-height: 44px; }
-.paid-banner { padding: 16px; border-radius: var(--qm-radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--qm-text-xl); font-weight: 800; text-align: center; }
+.paid-banner { padding: 16px; border-radius: var(--qm-radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--qm-text-xl); font-weight: 800; text-align: center; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.paid-banner .paid-sub { flex: 1 0 100%; }
 .paid-sub { font-size: var(--text-md); font-weight: 600; margin-top: 4px; }
 .methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
 .method { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 60px; border-radius: var(--qm-radius-lg); border: 2px solid var(--line); background: var(--color-surface); font-size: var(--qm-text-lg); font-weight: 700; color: var(--ink-2); }
