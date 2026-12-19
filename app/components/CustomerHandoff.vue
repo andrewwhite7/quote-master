@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ADD_TO_CALENDAR_LABEL,
+  APPLE_OUTLOOK_CALENDAR_LABEL,
   appointmentIcs,
   GETTING_THERE_LABEL,
   GOOGLE_CALENDAR_LABEL,
@@ -17,6 +18,8 @@ const props = defineProps<{
   phone?: string
   date?: string
   compact?: boolean
+  /** Present / in-person: the customer is with the tech, so skip "call us to pay". */
+  inPerson?: boolean
 }>()
 
 const tel = computed(() => callUrl(props.phone ?? ''))
@@ -31,9 +34,32 @@ const eventInput = computed(() => ({
     : 'Service visit',
 }))
 const googleHref = computed(() => props.state.scheduled ? googleCalendarUrl(eventInput.value) : '')
+const calendarOpen = ref(false)
+const calendarBtn = ref<HTMLButtonElement | null>(null)
+const calendarSheet = ref<HTMLElement | null>(null)
+const showDepositCall = computed(() => props.state.depositDue && !props.state.showPayDeposit && !props.inPerson)
+
+function openCalendar() {
+  calendarOpen.value = true
+  nextTick(() => calendarSheet.value?.querySelector<HTMLElement>('[data-testid="calendar-ics"]')?.focus())
+}
+
+function closeCalendar() {
+  if (!calendarOpen.value) return
+  calendarOpen.value = false
+  nextTick(() => calendarBtn.value?.focus())
+}
+
+function onCalendarKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  closeCalendar()
+}
 
 function addToCalendar() {
   const ics = appointmentIcs(eventInput.value)
+  closeCalendar()
   if (!ics || typeof document === 'undefined') return
   const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
   const url = URL.createObjectURL(blob)
@@ -46,6 +72,16 @@ function addToCalendar() {
   a.remove()
   URL.revokeObjectURL(url)
 }
+
+watch(calendarOpen, (open) => {
+  if (typeof document === 'undefined') return
+  if (open) document.addEventListener('keydown', onCalendarKey, true)
+  else document.removeEventListener('keydown', onCalendarKey, true)
+})
+
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') document.removeEventListener('keydown', onCalendarKey, true)
+})
 </script>
 
 <template>
@@ -53,6 +89,7 @@ function addToCalendar() {
     <div class="choice">
       <div class="choice-name" data-testid="handoff-option">{{ state.option }}</div>
       <div class="choice-total tabular" data-testid="handoff-total">{{ state.totalLabel }}</div>
+      <p v-if="state.addOnNote" class="addons-note" data-testid="handoff-addons">{{ state.addOnNote }}</p>
       <p v-if="state.deposit" class="deposit" data-testid="handoff-deposit">{{ state.deposit }}</p>
     </div>
 
@@ -62,9 +99,9 @@ function addToCalendar() {
       :href="state.payPath"
       data-testid="pay-deposit"
     >{{ PAY_DEPOSIT_LABEL }}</a>
-    <p v-else-if="state.depositDue" class="note" data-testid="deposit-call">
+    <p v-else-if="showDepositCall" class="note" data-testid="deposit-call">
       Deposit still due.
-      <a v-if="tel" :href="tel">Call {{ phone }}</a>
+      <a v-if="tel" class="phone" :href="tel">Call {{ phone }}</a>
       <template v-else>Call us to pay it.</template>
     </p>
 
@@ -77,13 +114,20 @@ function addToCalendar() {
         {{ state.dateLabel }}<template v-if="state.windowLabel"><br>{{ state.windowLabel }}</template>
       </p>
       <div class="actions">
-        <div class="row-btn">
+        <button
+          ref="calendarBtn"
+          type="button"
+          class="row-btn"
+          data-testid="add-to-calendar"
+          aria-haspopup="dialog"
+          :aria-expanded="calendarOpen ? 'true' : 'false'"
+          @click="openCalendar"
+        >
           <span class="ico"><UIcon name="i-lucide-calendar-plus" class="size-5" /></span>
           <span>
-            <button type="button" class="text-btn" data-testid="add-to-calendar" @click="addToCalendar">{{ ADD_TO_CALENDAR_LABEL }}</button>
-            <a v-if="googleHref" class="sub" :href="googleHref" target="_blank" rel="noopener noreferrer" data-testid="google-calendar">{{ GOOGLE_CALENDAR_LABEL }}</a>
+            <strong>{{ ADD_TO_CALENDAR_LABEL }}</strong>
           </span>
-        </div>
+        </button>
         <a v-if="state.address" class="row-btn" :href="maps || undefined" target="_blank" rel="noopener noreferrer" data-testid="getting-there">
           <span class="ico"><UIcon name="i-lucide-map-pin" class="size-5" /></span>
           <span>
@@ -94,24 +138,64 @@ function addToCalendar() {
       </div>
       <p v-if="state.rescheduleHint" class="note">
         {{ state.rescheduleHint }}
-        <a v-if="tel" :href="tel">{{ phone }}</a>
+        <a v-if="tel" class="phone" :href="tel">{{ phone }}</a>
       </p>
     </div>
 
     <p v-else class="next" data-testid="handoff-next">{{ state.next }}</p>
   </section>
+
+  <Teleport to="body">
+    <div
+      v-if="calendarOpen"
+      class="sheet-backdrop calendar-backdrop"
+      data-testid="calendar-sheet"
+      @click.self="closeCalendar"
+    >
+      <div
+        ref="calendarSheet"
+        class="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="calendar-sheet-title"
+      >
+        <div class="grab" />
+        <div class="sheet-head">
+          <h2 id="calendar-sheet-title">{{ ADD_TO_CALENDAR_LABEL }}</h2>
+          <button type="button" class="btn ghost sm" @click="closeCalendar">Cancel</button>
+        </div>
+        <button type="button" class="cal-choice" data-testid="calendar-ics" @click="addToCalendar">
+          {{ APPLE_OUTLOOK_CALENDAR_LABEL }}
+        </button>
+        <a
+          v-if="googleHref"
+          class="cal-choice"
+          :href="googleHref"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="google-calendar"
+          @click="closeCalendar"
+        >{{ GOOGLE_CALENDAR_LABEL }}</a>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
 .handoff { display: grid; gap: 14px; text-align: left; width: 100%; }
 .handoff.compact { text-align: center; }
-.handoff.compact .when, .handoff.compact .choice-name, .handoff.compact .choice-total { text-align: center; }
+.handoff.compact .when, .handoff.compact .choice-name, .handoff.compact .choice-total, .handoff.compact .addons-note { text-align: center; }
 .handoff.compact .pill { justify-self: center; }
 .choice-name { font-size: var(--qm-text-xl); font-weight: 800; overflow-wrap: anywhere; }
 .choice-total { margin-top: 4px; font-size: clamp(28px, 7vw, 36px); font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.deposit, .note, .next { margin: 0; color: var(--ink-2); font-size: var(--text-body); }
+.addons-note, .deposit, .note, .next { margin: 0; color: var(--ink-2); font-size: var(--text-body); }
+.addons-note { margin-top: 4px; }
 .next { font-weight: 700; color: var(--ink); }
-.pay { min-height: 52px; width: 100%; justify-content: center; font-size: var(--qm-text-lg); font-weight: 800; border-radius: var(--qm-radius-lg); }
+.pay {
+  min-height: 52px; width: 100%; max-width: 320px; justify-content: center;
+  font-size: var(--qm-text-lg); font-weight: 800; border-radius: var(--qm-radius-lg);
+}
+.handoff.compact .pay { justify-self: center; }
 .appt { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--qm-radius-lg); background: var(--color-surface); }
 .pill {
   display: inline-flex; align-items: center; gap: 6px; justify-self: start;
@@ -119,7 +203,10 @@ function addToCalendar() {
   background: var(--green-soft); color: var(--green); font-weight: 800; font-size: var(--text-md);
 }
 .handoff.compact .pill { justify-self: center; }
-.when { margin: 0; font-size: clamp(26px, 6vw, 34px); font-weight: 800; letter-spacing: -.03em; line-height: 1.15; }
+.when {
+  margin: 0; font-size: clamp(26px, 6vw, 34px); font-weight: 800; letter-spacing: -.03em;
+  line-height: 1.15; text-wrap: balance;
+}
 .actions { display: grid; }
 .row-btn {
   display: flex; align-items: flex-start; gap: 12px; width: 100%;
@@ -130,9 +217,15 @@ function addToCalendar() {
   flex: 0 0 40px; width: 40px; height: 40px; border-radius: 50%;
   display: grid; place-items: center; background: var(--bg); color: var(--navy);
 }
-.row-btn strong, .text-btn { display: block; font-size: var(--text-body); font-weight: 800; }
-.text-btn { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.row-btn strong { display: block; font-size: var(--text-body); font-weight: 800; }
 .sub { display: block; margin-top: 2px; color: var(--ink-2); font-size: var(--text-md); font-weight: 600; }
-a.sub { color: var(--blue); }
 .note a, .deposit-call a { color: var(--blue); font-weight: 700; }
+.phone { white-space: nowrap; }
+.calendar-backdrop { z-index: 80; }
+.cal-choice {
+  display: flex; align-items: center; width: 100%; min-height: 52px; margin-top: 8px;
+  padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--qm-radius-lg);
+  background: var(--bg); color: inherit; font-size: var(--text-body); font-weight: 800;
+  text-align: left; text-decoration: none; cursor: pointer;
+}
 </style>
