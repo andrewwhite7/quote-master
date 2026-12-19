@@ -1,3 +1,4 @@
+import { netTotal } from '../../shared/utils/linePricing'
 import { toRaw } from 'vue'
 import type { CatalogItem, LineItem, Quote, QuoteOption } from './types'
 
@@ -87,8 +88,7 @@ export const money = (n: number) => {
   return (Math.abs(cents) % 100 === 0 ? usdWhole : usdCents).format(cents / 100)
 }
 
-export const itemsTotal = (items: Pick<LineItem, 'qty' | 'price'>[]) =>
-  items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0)
+export const itemsTotal = netTotal
 
 export const itemsCost = (items: LineItem[]) =>
   items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.cost) || 0), 0)
@@ -116,8 +116,8 @@ export const margin = (o: QuoteOption) => {
 /** A copy with new ids. Who added the original doesn't carry over. */
 export const cloneOption = (o: QuoteOption): QuoteOption => {
   const { addedBy: _by, ...rest } = structuredClone(toRaw(o))
-  const items = Array.isArray(o.items) ? o.items : []
-  return { ...rest, id: uid(), items: items.map(({ addedBy: _i, ...i }) => ({ ...toRaw(i), id: uid() })) }
+  const items = Array.isArray(rest.items) ? rest.items : []
+  return { ...rest, id: uid(), items: items.map(({ addedBy: _i, ...i }) => ({ ...i, id: uid() })) }
 }
 /** Mark an option and its lines as added by a tech (they may change or remove them). */
 export const markAddedBy = (o: QuoteOption, userId: string): QuoteOption => {

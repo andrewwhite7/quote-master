@@ -1,3 +1,4 @@
+import { hasDiscount } from '../../shared/utils/linePricing'
 import { previewMonths } from './financing'
 import { publicCustomerQuote } from './estimatePresent'
 import type { Quote, Settings, SharedQuote } from './types'
@@ -36,11 +37,11 @@ export function toShared(q: Quote, b: Settings): SharedQuote {
     c: { name: q.customer?.name ?? '', address: q.customer?.address ?? '' },
     t: q.title ?? '',
     note: q.note ?? '',
-    si: q.showItems,
+    si: hasDiscount(options) ? false : q.showItems,
     o: options.filter((o) => o && typeof o === 'object').map(({ items, addedBy: _by, ...o }) => ({
       ...o,
       features: Array.isArray(o.features) ? o.features : [],
-      items: (Array.isArray(items) ? items : []).filter((i) => i && typeof i === 'object').map(({ name, description, qty, price }) => ({ name, description, qty, price })),
+      items: (Array.isArray(items) ? items : []).filter((i) => i && typeof i === 'object').map(({ name, description, qty, price, discount }) => ({ name, description, qty, price, ...(discount ? { discount } : {}) })),
     })),
     a: addOns.filter((a) => a && typeof a === 'object').map(({ cost: _c, addedBy: _by, catalogId: _cat, variantId: _v, ...a }) => a),
     b: {

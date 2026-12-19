@@ -16,6 +16,7 @@ vi.mock('@supabase/supabase-js', () => ({
 let role: 'owner' | 'admin' | 'tech'
 let memberOrg: string
 let functionMissing: boolean
+let sandbox: boolean
 const tables: string[] = []
 const rpcOrgs: string[] = []
 const quoteOrgs: string[] = []
@@ -65,6 +66,7 @@ beforeEach(() => {
   role = 'owner'
   memberOrg = ORG_A
   functionMissing = false
+  sandbox = false
   tables.length = 0
   rpcOrgs.length = 0
   quoteOrgs.length = 0
@@ -91,7 +93,7 @@ beforeEach(() => {
         tables.push(table)
         if (table === 'organizations') {
           orgReads.push(filters.id)
-          return { data: { settings: { validDays: 30 } }, error: null }
+          return { data: { qa_sandbox: sandbox, settings: { validDays: 30, summitHistory: [poisonRow()] } }, error: null }
         }
         return { data: null, error: null }
       },
@@ -182,4 +184,16 @@ it('lets an admin through and refuses a month outside the last 12', async () => 
   const run = await handler()
   await expect(run(event({ month: '2001-01', tz: 'UTC' }))).rejects.toMatchObject({ statusCode: 400 })
   expect(rpcOrgs).toEqual([])
+})
+
+it('includes sample history only for the dedicated Summit QA sandbox', async () => {
+  const run = await handler()
+  const totals = () => run(event({ month, tz: 'UTC', orgId: memberOrg }))
+  sandbox = true
+  expect(await totals()).toMatchObject({ totalSold: 100 })
+  memberOrg = '42300000-8c63-430c-94a2-77ae2c9a4a32'
+  sandbox = false
+  expect(await totals()).toMatchObject({ totalSold: 100 })
+  sandbox = true
+  expect(await totals()).toMatchObject({ totalSold: 100099 })
 })

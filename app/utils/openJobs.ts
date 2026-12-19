@@ -35,6 +35,7 @@ export function dropOpenJobPrices(data: unknown): unknown {
       const copy = { ...(item as Record<string, unknown>) }
       delete copy.price
       delete copy.cost
+      delete copy.discount
       return copy
     })
   }

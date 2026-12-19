@@ -1,3 +1,4 @@
+import { discountProblem, hasDiscount, netTotal, type LineDiscount } from '../../shared/utils/linePricing'
 import { createHash, randomBytes } from 'node:crypto'
 import type { H3Event } from 'h3'
 
@@ -31,8 +32,8 @@ export function stripPrivate(v: unknown): unknown {
   return v
 }
 
-export interface SnapshotOption { id: string, tier?: string, name: string, items: Array<{ name: string, qty: number, price: number }> }
-export interface Snapshot { n: number, o: SnapshotOption[], a: Array<{ id: string, name: string, price: number }>, c?: { name?: string } }
+export interface SnapshotOption { id: string, tier?: string, name: string, items: Array<{ name: string, qty: number, price: number, discount?: LineDiscount }> }
+export interface Snapshot { si?: boolean, n: number, o: SnapshotOption[], a: Array<{ id: string, name: string, price: number }>, c?: { name?: string } }
 
 /** Minimal shape check of a snapshot sent by a device. */
 export function isSnapshot(s: unknown): s is Snapshot {
@@ -42,7 +43,7 @@ export function isSnapshot(s: unknown): s is Snapshot {
     && x.a.every((a) => typeof a?.id === 'string' && typeof a?.price === 'number')
 }
 
-export const optionPrice = (o: SnapshotOption) => o.items.reduce((s, i) => s + i.qty * i.price, 0)
+export const optionPrice = (o: SnapshotOption) => netTotal(o.items)
 
 /** Stable customer-facing content, excluding organization settings and private fields. */
 export function customerQuoteContent(value: unknown) {
@@ -52,7 +53,7 @@ export function customerQuoteContent(value: unknown) {
     id: option.id, tier: option.tier ?? '', name: option.name ?? '', tagline: option.tagline ?? '',
     badge: option.badge ?? '', features: option.features ?? [], warranty: option.warranty ?? '',
     items: (option.items ?? []).map((item: Record<string, any>) => ({
-      name: item.name ?? '', description: item.description, qty: item.qty, price: item.price,
+      name: item.name ?? '', description: item.description, qty: item.qty, price: item.price, ...(item.discount ? { discount: item.discount } : {}),
     })),
   }))
   const addOns = (shared ? q.a : q.addOns ?? []).map((item: Record<string, any>) => ({
@@ -64,7 +65,7 @@ export function customerQuoteContent(value: unknown) {
     n: q.n ?? q.number,
     d: q.d ?? q.createdAt,
     c: { name: customer.name ?? '', address: customer.address ?? '' },
-    t: q.t ?? q.title ?? '', note: q.note ?? '', si: q.si ?? q.showItems ?? false,
+    t: q.t ?? q.title ?? '', note: q.note ?? '', si: hasDiscount(options) ? false : q.si ?? q.showItems ?? false,
     o: options, a: addOns,
   }
 }
@@ -72,6 +73,7 @@ export const customerQuoteHash = (value: unknown) => sha256(stableStringify(cust
 
 /** Reject empty or nonsensical work before a link can be sent or approved. */
 export function snapshotProblem(s: Snapshot): string | null {
+  if (s.si === true && hasDiscount(s.o)) return 'Discounted quotes require lump-sum pricing.'
   if (!s.o.length) return 'Add at least one option before sending.'
   for (const [index, option] of s.o.entries()) {
     const label = option.name?.trim() || option.tier?.trim() || `option ${index + 1}`
@@ -80,7 +82,9 @@ export function snapshotProblem(s: Snapshot): string | null {
     for (const item of option.items) {
       if (!item.name.trim()) return `Name every line item in ${label} before sending.`
       if (!Number.isFinite(item.qty) || item.qty <= 0) return `Use a quantity greater than zero in ${label}.`
-      if (!Number.isFinite(item.price) || item.price < 0) return `Negative prices aren't allowed in ${label}.`
+      if (!Number.isFinite(item.price) || item.price < 0) return `Negative prices aren't allowed in ${label}. Use Discount on the line item instead.`
+      const problem = discountProblem(item)
+      if (problem) return problem
     }
   }
   if (s.a.some((item) => !Number.isFinite(item.price) || item.price < 0)) return 'Optional extras cannot have negative prices.'
