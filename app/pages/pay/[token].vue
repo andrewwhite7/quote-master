@@ -182,10 +182,7 @@ const view = computed(() => {
 
           <!-- Paid in full: a receipt. No way to pay again, and no per-line prices. -->
           <div v-if="view?.status === 'paid'" class="paid-receipt" role="status" data-testid="pay-receipt">
-            <svg class="check-svg" viewBox="0 0 72 72" aria-hidden="true">
-              <circle class="check-ring" cx="36" cy="36" r="33" />
-              <path class="check-mark" d="M22 37.5 31.5 47 50.5 26" />
-            </svg>
+            <CheckDraw />
             <h2 class="paid-headline">Paid in full</h2>
             <p class="paid-amount" data-testid="pay-paid-amount">{{ money(view.paid) }}</p>
             <p class="thanks">Thank you.</p>
@@ -278,9 +275,6 @@ h1 { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; co
 .pay-btn { margin-top: 20px; min-height: 60px; font-size: var(--qm-text-xl); font-weight: 800; border-radius: var(--qm-radius-lg); }
 .pay-btn:disabled { opacity: .7; }
 .paid-receipt { margin-top: 22px; display: flex; flex-direction: column; align-items: center; text-align: center; }
-.check-svg { width: 72px; height: 72px; display: block; transform-origin: center; }
-.check-ring { fill: var(--green); stroke: none; }
-.check-mark { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 46; stroke-dashoffset: 0; }
 .paid-headline { margin: 14px 0 0; font-size: var(--qm-text-2xl); font-weight: 800; letter-spacing: -.02em; color: var(--green); text-wrap: balance; }
 .paid-amount { margin: 6px 0 0; font-size: clamp(32px, 10vw, 40px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: var(--ink); font-variant-numeric: tabular-nums; }
 .thanks { margin: 8px 0 0; color: var(--ink-2); font-size: var(--text-body); }
@@ -298,12 +292,6 @@ h1 { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; co
 .confirming { margin-top: 20px; display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 16px; border-radius: var(--qm-radius-lg); background: var(--blue-soft); color: var(--md-sys-color-on-secondary-container, #123c6b); font-weight: 700; }
 .spin { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; border: 3px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: no-preference) {
-  .check-svg { animation: pay-pop 280ms ease-out; }
-  .check-mark { stroke-dashoffset: 46; animation: pay-draw 280ms ease-out 80ms forwards; }
-}
-@keyframes pay-pop { from { transform: scale(.86); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes pay-draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .spin { animation: none; border-right-color: currentColor; opacity: .85; }
 }
@@ -314,10 +302,7 @@ h1 { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; co
 .foot a, .note a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; }
 /* Dark mode (issue #146): one accent on links, status is icon + word with no tint.
    Customer pages stay forced light; these rules apply when the document is dark. */
-html.dark .paid-headline,
-html.dark .check-mark { color: var(--ui-success, #5ee9b5); }
-html.dark .check-ring { fill: none; stroke: var(--ui-success, #5ee9b5); stroke-width: 3; }
-html.dark .check-mark { stroke: var(--ui-success, #5ee9b5); }
+html.dark .paid-headline { color: var(--ui-success, #5ee9b5); }
 html.dark h1 { color: var(--ink); }
 html.dark .items .total td { border-top-color: var(--ink); }
 html.dark .paid-amount { color: var(--ink); }
