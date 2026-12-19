@@ -38,6 +38,7 @@
     "@iconify-json/lucide": "^1.2.163",
     "@nuxt/ui": "^4.13.1",
     "@nuxtjs/supabase": "^2.1.0",
+    "@stripe/stripe-js": "^10.5.1",
     "nuxt": "^4.7.1",
     "pdf-lib": "^1.17.1",
     "stripe": "^23.2.0",

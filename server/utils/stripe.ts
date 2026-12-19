@@ -83,7 +83,7 @@ export interface PublicInvoice {
   createdAt: string
   description: string
   customer: { name: string, address: string }
-  items: Array<{ name: string, description?: string, qty: number, price: number }>
+  items: Array<{ name: string, description?: string, qty: number }>
   total: number
   /** Deposit requested, and how much of it is still to collect. */
   deposit: { amount: number, due: number } | null
@@ -119,7 +119,7 @@ export function publicInvoice(number: number, d: InvoiceData): PublicInvoice {
     createdAt: d.createdAt ?? '',
     description: d.description ?? '',
     customer: { name: d.customer?.name ?? '', address: d.serviceAddress || d.customer?.address || '' },
-    items: (d.items ?? []).map((i) => ({ name: i.name ?? '', ...(i.description ? { description: i.description } : {}), qty: Number(i.qty) || 0, price: Number(i.price) || 0 })),
+    items: (d.items ?? []).map((i) => ({ name: i.name ?? '', ...(i.description ? { description: i.description } : {}), qty: Number(i.qty) || 0 })),
     total: Number(d.total) || 0,
     deposit: d.deposit?.amount ? { amount: Number(d.deposit.amount), due: depositDue(inv) } : null,
     paidTotal: paid,

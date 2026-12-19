@@ -1,3 +1,4 @@
+import { hasDiscount, type LineDiscount } from '../../shared/utils/linePricing'
 /**
  * Customer estimate presentation.
  *
@@ -40,11 +41,12 @@ function itemName(item: unknown): string {
 /** Sum of qty × price already stored on the option. Missing lines add nothing. */
 export function recordedOptionTotal(option: { items?: unknown, total?: unknown } | null | undefined): number {
   const items = Array.isArray(option?.items) ? option.items : []
-  const lines = items.filter((i): i is { qty?: unknown, price?: unknown } => !!i && typeof i === 'object')
+  const lines = items.filter((i): i is { qty?: unknown, price?: unknown, discount?: LineDiscount } => !!i && typeof i === 'object')
   const hasPrice = lines.some((i) => typeof i.price === 'number' && Number.isFinite(i.price))
   // Public quotes with the breakdown off keep the option total and drop line prices.
   if (!hasPrice && typeof option?.total === 'number' && Number.isFinite(option.total)) return option.total
   return itemsTotal(lines.map((i) => ({
+    discount: i.discount,
     qty: typeof i.qty === 'number' && Number.isFinite(i.qty) ? i.qty : 0,
     price: typeof i.price === 'number' && Number.isFinite(i.price) ? i.price : 0,
   })))
@@ -61,10 +63,11 @@ export function showsAddonPrice(price: unknown): price is number {
  */
 export function publicCustomerQuote<T extends object>(quote: T): T {
   const source = quote as T & { si?: unknown, o?: unknown }
-  if (source.si === true) return quote
   const options = Array.isArray(source.o) ? source.o : []
+  if (source.si === true && !hasDiscount(options)) return quote
   return {
     ...source,
+    ...(source.si === true ? { si: false } : {}),
     o: options.map((opt) => {
       if (!opt || typeof opt !== 'object') return opt
       const option = opt as { items?: unknown, total?: unknown }
@@ -75,7 +78,7 @@ export function publicCustomerQuote<T extends object>(quote: T): T {
         total,
         items: items.map((item) => {
           if (!item || typeof item !== 'object') return item
-          const { price: _price, ...rest } = item as { price?: unknown }
+          const { price: _price, discount: _discount, ...rest } = item as { discount?: unknown, price?: unknown }
           return rest
         }),
       }

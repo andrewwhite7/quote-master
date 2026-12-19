@@ -378,6 +378,28 @@ function safeNote(value: unknown, fallback: string): string {
   return text || fallback
 }
 
+/** Used when the model leaves the note blank. It names only the sources this draft actually used. */
+function sourceNote(ids: string[], items: ImportedItem[], history?: QuoteHistory): string {
+  const byId = new Map(items.map(item => [item.id, item]))
+  const used = [...new Set(ids)].flatMap(id => {
+    const item = byId.get(id)
+    return item ? [item] : []
+  })
+  const quotedIds = new Set<string>()
+  for (const signal of history?.signals ?? []) {
+    for (const option of signal.options) for (const id of option.itemIds) quotedIds.add(id)
+    for (const id of signal.addOnIds) quotedIds.add(id)
+    for (const id of signal.pickedIds) quotedIds.add(id)
+    for (const group of signal.groups) for (const id of group) quotedIds.add(id)
+  }
+  const imported = used.some(item => item.hcpId)
+  const quoted = used.some(item => quotedIds.has(item.id))
+  if (quoted && imported) return "Grouped from this company's quotes and price book."
+  if (quoted) return "Grouped from this company's quotes."
+  if (imported) return 'Grouped from the imported price book.'
+  return "Grouped from this company's items."
+}
+
 /** Keep only item ids that belong to this company. Prices come from those items. */
 export function materialize(raw: unknown, items: ImportedItem[], jobs: ImportedJob[], history?: QuoteHistory): StoredDraft[] {
   const drafts = raw && typeof raw === 'object' && Array.isArray((raw as { drafts?: unknown }).drafts)
@@ -410,7 +432,7 @@ export function materialize(raw: unknown, items: ImportedItem[], jobs: ImportedJ
     if (!options.length) continue
     const addOnIds = itemIds(draft.addOnIds).filter((id, index, all) => byId.has(id) && all.indexOf(id) === index).slice(0, 30)
     const used = [...options.flatMap(option => option.items.map(line => line.catalogId)), ...addOnIds]
-    const evidence = evidenceFor(used, jobs, items, safeNote(draft.note, 'Grouped from the imported price book.'), history)
+    const evidence = evidenceFor(used, jobs, items, safeNote(draft.note, sourceNote(used, items, history)), history)
     out.push(asDraft({
       name: clip(draft.name, 120) || options[0]!.name,
       category: clip(draft.category, 80) || byId.get(options[0]!.items[0]!.catalogId)?.category || '',

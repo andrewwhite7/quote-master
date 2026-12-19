@@ -1,3 +1,4 @@
+import { discountProblem } from '../../shared/utils/linePricing'
 import type { AddOn, QuoteOption } from './types'
 
 /** Customer-facing quote content that is safe to send and approve. */
@@ -18,7 +19,9 @@ export function quoteContentProblem(q: { options?: QuoteOption[] | null, addOns?
       const itemName = typeof item.name === 'string' ? item.name.trim() : ''
       if (!itemName) return `Name every line item in ${label} before sending.`
       if (!Number.isFinite(item.qty) || item.qty <= 0) return `Use a quantity greater than zero in ${label}.`
-      if (!Number.isFinite(item.price) || item.price < 0) return `Negative prices aren't allowed in ${label}. Add discounts as a separate approved adjustment instead.`
+      if (!Number.isFinite(item.price) || item.price < 0) return `Negative prices aren't allowed in ${label}. Use Discount on the line item instead.`
+      const problem = discountProblem(item)
+      if (problem) return `${label}: ${problem}`
     }
   }
   if (Array.isArray(q.addOns) && q.addOns.some((item) => item && (!Number.isFinite(item.price) || item.price < 0))) return 'Optional extras cannot have negative prices.'

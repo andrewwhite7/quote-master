@@ -1,3 +1,4 @@
+import { lineNet } from '../../shared/utils/linePricing'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { balanceOf, paidTotal, statusOf } from '../../app/utils/payments'
@@ -194,7 +195,7 @@ function lineTotal(items: unknown): number {
     const qty = Number((item as { qty?: unknown }).qty)
     const price = Number((item as { price?: unknown }).price)
     if (!Number.isFinite(qty) || !Number.isFinite(price)) return sum
-    return sum + qty * price
+    return sum + lineNet({ qty, price, discount: item.discount })
   }, 0)
 }
 

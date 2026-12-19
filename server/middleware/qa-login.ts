@@ -1,3 +1,4 @@
+import { summitId, summitTech } from '../utils/summit'
 import process from 'node:process'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { AUTH_USER_PAGE_SIZE, findAuthUserByEmail, parseQaRole, productionQaSignIn, qaFailureStatus, qaTechEmail, techEmailIsOwner } from '../utils/qaLogin'
@@ -61,7 +62,7 @@ async function ensureQaTech(db: Db, orgId: string, email: string): Promise<{ err
   if (mErr) return { error: mErr.message }
   if ((ms ?? []).some((m) => m.org_id !== orgId)) return { error: 'tech user is on another company' }
   const { error } = await db.from('members').upsert(
-    { org_id: orgId, user_id: userId, role: 'tech', email, display_name: 'QA Technician', active: true },
+    { org_id: orgId, user_id: userId, role: 'tech', email, display_name: orgId === summitId ? summitTech : 'QA Technician', active: true },
     { onConflict: 'org_id,user_id' },
   )
   return error ? { error: error.message } : {}

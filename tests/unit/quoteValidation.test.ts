@@ -1,3 +1,4 @@
+import { optionPrice, snapshotProblem } from '../../server/utils/links'
 import { describe, expect, it } from 'vitest'
 import type { QuoteOption } from '../../app/utils/types'
 import { quoteContentProblem } from '../../app/utils/quoteValidation'
@@ -30,4 +31,18 @@ describe('quoteContentProblem', () => {
     expect(quoteContentProblem({ options: [option({ items: [{ id: 'i1', name: 'Work', qty: 0, price: 10 }] })] })).toMatch(/quantity/i)
     expect(quoteContentProblem({ options: [option({ items: [{ id: 'i1', name: 'Work', qty: 1, price: -100 }] })] })).toMatch(/negative/i)
   })
+})
+
+it.each([
+  ['amount', -1], ['amount', 20.01], ['amount', 0.001], ['percent', 101], ['percent', NaN],
+] as const)('rejects invalid %s discounts of %s before sending or approving', (type, value) => {
+  const o = option({ items: [{ id: 'i', name: 'Rollers', qty: 2, price: 10, discount: { type, value } }] })
+  expect(quoteContentProblem({ options: [o] })).toBeTruthy()
+  expect(snapshotProblem({ n: 1, o: [o], a: [] })).toBeTruthy()
+})
+
+it('rounds the percentage savings once across all units', () => {
+  const o = option({ items: [{ id: 'i', name: 'Rollers', qty: 3, price: 10.05, discount: { type: 'percent', value: 10 } }] })
+  expect(quoteContentProblem({ options: [o] })).toBeNull()
+  expect(optionPrice(o)).toBe(27.13)
 })

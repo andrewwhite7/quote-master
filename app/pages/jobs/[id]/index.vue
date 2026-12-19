@@ -220,6 +220,8 @@ async function confirmAgain() {
         </div>
       </div>
 
+      <UButton v-if="job.status === 'invoiced' && (can.revenue || job.assigneeId === session.member?.userId)" block size="lg" icon="i-lucide-credit-card"
+        :to="can.revenue ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }">View invoice &amp; charge card</UButton>
       <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" v-if="invoice && can.revenue" :invoice="invoice" />
 
       <template v-if="warrantyRecord || existingCoverage.length">
@@ -241,7 +243,6 @@ async function confirmAgain() {
         <div v-if="job.description" class="list-row" style="white-space:pre-line">{{ job.description }}</div>
         <div v-for="it in job.items" :key="it.id" class="list-row">
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
-          <span v-if="can.revenue" class="tabular">{{ money(it.qty * it.price) }}</span>
         </div>
         <div v-if="can.revenue" class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
       </div>
