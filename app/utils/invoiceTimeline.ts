@@ -30,7 +30,7 @@ export function recordInvoiceSend(invoice: Invoice, via: InvoiceSend['via']) {
 }
 
 /** Short, card-free reason for the timeline, from Stripe's decline code or message. */
-export function declineReason(code?: string) {
+export function declineReason(code?: string | null) {
   const known: Record<string, string> = {
     insufficient_funds: 'insufficient funds', card_declined: 'card declined', generic_decline: 'card declined',
     expired_card: 'expired card', incorrect_cvc: 'incorrect security code', invalid_cvc: 'incorrect security code',

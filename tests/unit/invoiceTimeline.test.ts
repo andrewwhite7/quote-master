@@ -48,6 +48,7 @@ it('records a card decline on the timeline without touching payments or status',
   }
   expect(declineReason('insufficient_funds')).toBe('insufficient funds')
   expect(declineReason()).toBe('card declined')
+  expect(declineReason(null)).toBe('card declined')
   recordCardDecline(invoice, declineReason('insufficient_funds'))
   const events = invoiceTimeline(invoice)
   expect(events.at(-1)?.label).toBe('Card charge declined — insufficient funds')
