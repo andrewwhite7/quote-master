@@ -32,7 +32,7 @@ const props = defineProps<{
   quote: SharedQuote
   /** 'device': handed over on your iPad/phone. 'link': the customer's own phone. */
   mode: 'device' | 'link'
-  approved?: { optionId: string, signedName: string, at: string, total: number } | null
+  approved?: { optionId: string, signedName: string, at: string, total: number, addOnIds?: string[] } | null
   /** Past its valid-for date: show the quote, but no signing. */
   expired?: boolean
   /** The customer or owner declined this quote. */
@@ -96,6 +96,17 @@ const selectedId = ref<string | undefined>(startingOptionId(props.approved?.opti
 const addOns = computed(() => q.value.a.filter((a) => a && typeof a.id === 'string'))
 const addOnSel = reactive<Record<string, boolean>>({})
 for (const a of addOns.value) addOnSel[a.id] = !!a.selected
+function syncApprovedAddOns() {
+  const ids = props.approved?.addOnIds
+  if (!props.approved || !Array.isArray(ids)) return
+  for (const a of addOns.value) addOnSel[a.id] = ids.includes(a.id)
+}
+syncApprovedAddOns()
+watch(() => props.approved, () => syncApprovedAddOns())
+const approvedAddOnNames = computed(() => {
+  if (!props.approved) return [] as string[]
+  return addOns.value.filter((a) => addOnSel[a.id]).map((a) => (typeof a.name === 'string' ? a.name.trim() : '')).filter(Boolean)
+})
 
 function addonPrice(id: string): number | null {
   const price = addOns.value.find((a) => a.id === id)?.price
@@ -153,6 +164,8 @@ const confirmation = computed(() => props.approved
   ? customerConfirmation({
       optionName: presented.value.find((o) => o.id === props.approved!.optionId)?.name,
       total: props.approved.total,
+      addOnNames: approvedAddOnNames.value,
+      addOnIds: props.approved.addOnIds,
       deposit: props.deposit,
       handoff: props.handoff,
       phone: q.value.b.phone,
@@ -437,6 +450,7 @@ function confirm() {
             :business-name="q.b.businessName"
             :phone="q.b.phone"
             :date="handoff?.scheduledDate"
+            :in-person="mode === 'device'"
           />
           <slot name="approved-actions" />
         </div>
@@ -523,11 +537,11 @@ function confirm() {
 
       <p v-if="financingNote" class="muted mt-3 text-sm">{{ financingNote }}</p>
 
-      <section v-if="addOns.length" class="addons">
-        <h2 class="step"><span>{{ presented.length > 1 ? '2' : '1' }}</span>Add anything else?</h2>
-        <label v-for="a in addOns" :key="a.id" class="addon" :class="{ on: addOnSel[a.id] }">
+      <section v-if="addOns.length" class="addons" :class="{ locked: !!approved }">
+        <h2 class="step"><span>{{ presented.length > 1 ? '2' : '1' }}</span>{{ approved ? 'Add-ons' : 'Add anything else?' }}</h2>
+        <label v-for="a in addOns" :key="a.id" class="addon" :class="{ on: addOnSel[a.id], locked: !!approved }">
           <input v-model="addOnSel[a.id]" type="checkbox" :disabled="!!approved">
-          <span class="box"><UIcon name="i-lucide-check" class="size-4" /></span>
+          <span class="box" aria-hidden="true"><UIcon name="i-lucide-check" class="size-4" /></span>
           <span class="addon-text">
             <strong>{{ a.name }}</strong>
             <span v-if="a.description">{{ a.description }}</span>
@@ -625,6 +639,7 @@ function confirm() {
           :business-name="q.b.businessName"
           :phone="q.b.phone"
           :date="handoff?.scheduledDate"
+          :in-person="mode === 'device'"
         />
         <p v-if="approved" class="sr-total tabular" data-testid="approval-total">{{ money(approved.total) }}</p>
         <div v-if="$slots['moment-actions']" class="moment-actions">
@@ -888,7 +903,9 @@ function confirm() {
   display: flex; align-items: center; gap: 14px; min-height: 48px; background: var(--color-surface); border-radius: var(--qm-radius-lg); padding: 12px 16px;
   border: 1px solid var(--line); margin-bottom: 10px; cursor: pointer; transition: border-color .15s, box-shadow .15s;
 }
+.addon.locked { cursor: default; opacity: .78; pointer-events: none; }
 .addon.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.addon.locked.on { border-color: var(--line); box-shadow: none; }
 .addon input { position: absolute; opacity: 0; pointer-events: none; }
 .box { flex: 0 0 26px; height: 26px; border-radius: 8px; border: 2px solid var(--ink-2); color: transparent; display: grid; place-items: center; font-weight: 900; font-size: var(--text-body); transition: all .15s; }
 .addon.on .box { background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); }

@@ -3,12 +3,15 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   ADD_TO_CALENDAR_LABEL,
+  addOnNote,
+  APPLE_OUTLOOK_CALENDAR_LABEL,
   appointmentIcs,
   arrivalBounds,
   confirmationCopyBlob,
   customerConfirmation,
   customerCopyIsSafe,
   googleCalendarUrl,
+  INCLUDES_ADDONS_LABEL,
   PAY_DEPOSIT_LABEL,
   publicHandoffFromRecords,
   publicPayPath,
@@ -109,6 +112,21 @@ describe('customer confirmation state', () => {
     expect(state.showPayDeposit).toBe(false)
     expect(state.next).toBe('')
   })
+
+  it('names chosen add-ons under the approved total, without prices', () => {
+    const named = customerConfirmation({
+      optionName: 'High-Cycle',
+      total: 678,
+      addOnNames: ['New rollers'],
+      addOnIds: ['rollers'],
+    })
+    expect(named.totalLabel).toBe('$678')
+    expect(named.addOnNote).toBe('Includes New rollers')
+    expect(named.addOnNote).not.toMatch(/\$/)
+    expect(addOnNote([], ['rollers'])).toBe(INCLUDES_ADDONS_LABEL)
+    expect(addOnNote(['New rollers', 'Tune-up'])).toBe('Includes New rollers, Tune-up')
+    expect(addOnNote([], [])).toBeNull()
+  })
 })
 
 describe('calendar links', () => {
@@ -183,9 +201,21 @@ describe('customer copy guardrails', () => {
     expect(card).toContain('ADD_TO_CALENDAR_LABEL')
     expect(card).toContain('GETTING_THERE_LABEL')
     expect(card).toContain('data-testid="pay-deposit"')
+    expect(card).toContain('data-testid="calendar-sheet"')
+    expect(card).toContain('APPLE_OUTLOOK_CALENDAR_LABEL')
+    expect(card).toContain('data-testid="calendar-ics"')
+    expect(card).toContain('class="row-btn"')
+    expect(card).toContain('max-width: 320px')
+    expect(card).toContain('text-wrap: balance')
+    expect(card).toContain('white-space: nowrap')
+    expect(card).toContain('inPerson')
     expect(card).not.toMatch(/Stripe|PayPal|Housecall|supplier/i)
     expect(card).not.toMatch(/money\(it\./)
     expect(quote).toContain('CustomerHandoff')
     expect(quote).toContain('data-testid="approval-total"')
+    expect(quote).toContain(':in-person="mode === \'device\'"')
+    expect(quote).toContain('locked: !!approved')
+    expect(quote).toContain('.addon.locked { cursor: default')
+    expect(APPLE_OUTLOOK_CALENDAR_LABEL).toBe('Apple Calendar / Outlook (.ics)')
   })
 })

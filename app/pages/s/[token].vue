@@ -10,7 +10,7 @@ import type { PublicHandoff } from '~/utils/customerHandoff'
 
 definePageMeta({ layout: false, colorMode: 'system' })
 
-interface Approved { optionId: string, signedName: string, at: string, total: number }
+interface Approved { optionId: string, signedName: string, at: string, total: number, addOnIds?: string[] }
 
 const route = useRoute()
 const token = String(route.params.token)

@@ -11,7 +11,7 @@ definePageMeta({ layout: false, colorMode: 'system' })
 
 const quote = ref<SharedQuote | null>(null)
 const error = ref(false)
-const approved = ref<{ optionId: string, signedName: string, at: string, total: number } | null>(null)
+const approved = ref<{ optionId: string, signedName: string, at: string, total: number, addOnIds?: string[] } | null>(null)
 const key = computed(() => quote.value && `qm.view.approved.${quote.value.n}.${quote.value.d}`)
 
 onMounted(async () => {
@@ -35,7 +35,7 @@ function approve(p: { optionId: string, addOnIds: string[], total: number, signe
     `Total ${money(p.total)}.`,
     `- ${p.signedName}${q.c.address ? ', ' + q.c.address : ''}`,
   ].join(' ')
-  approved.value = { optionId: p.optionId, signedName: p.signedName, total: p.total, at: new Date().toISOString() }
+  approved.value = { optionId: p.optionId, addOnIds: p.addOnIds, signedName: p.signedName, total: p.total, at: new Date().toISOString() }
   localStorage.setItem(key.value!, JSON.stringify(approved.value))
   const sms = textUrl(q.b.phone)
   if (sms) location.href = `${sms}?&body=${encodeURIComponent(body)}`

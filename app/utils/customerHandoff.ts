@@ -13,8 +13,10 @@ export const PAY_DEPOSIT_LABEL = 'Pay deposit'
 export const CONFIRMED_LABEL = 'Confirmed'
 export const ADD_TO_CALENDAR_LABEL = 'Add to calendar'
 export const GOOGLE_CALENDAR_LABEL = 'Google Calendar'
+export const APPLE_OUTLOOK_CALENDAR_LABEL = 'Apple Calendar / Outlook (.ics)'
 export const GETTING_THERE_LABEL = 'Getting there'
 export const RESCHEDULE_HINT = 'Need to reschedule? Call us.'
+export const INCLUDES_ADDONS_LABEL = 'Includes add-ons'
 
 const PAY_TOKEN = /^[A-Za-z0-9_-]{16,40}$/
 const PROVIDER_OR_SUPPLIER = /\b(stripe|paypal|square|housecall|supplier|liftmaster|chamberlain|clopay)\b/i
@@ -30,6 +32,7 @@ export interface CustomerConfirmation {
   option: string
   total: number
   totalLabel: string
+  addOnNote: string | null
   deposit: string | null
   depositDue: boolean
   payPath: string | null
@@ -93,6 +96,14 @@ export function confirmationDateLabel(date: string): string {
   return fromDayKey(date).toLocaleDateString('en-US', {
     weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
   })
+}
+
+/** Names of chosen add-ons, with no prices. Falls back when only ids are known. */
+export function addOnNote(names: unknown, addOnIds?: unknown): string | null {
+  const list = Array.isArray(names) ? names.map(storedText).filter(Boolean) : []
+  if (list.length) return `Includes ${list.join(', ')}`
+  const ids = Array.isArray(addOnIds) ? addOnIds.filter((id): id is string => typeof id === 'string' && !!id.trim()) : []
+  return ids.length ? INCLUDES_ADDONS_LABEL : null
 }
 
 /**
@@ -224,6 +235,8 @@ export function googleCalendarUrl(input: CalendarEventInput): string {
 export function customerConfirmation(input: {
   optionName?: unknown
   total?: unknown
+  addOnNames?: unknown
+  addOnIds?: unknown
   deposit?: DepositFact | null
   handoff?: PublicHandoff | null
   phone?: unknown
@@ -242,6 +255,7 @@ export function customerConfirmation(input: {
     option,
     total,
     totalLabel: money(total),
+    addOnNote: addOnNote(input.addOnNames, input.addOnIds),
     deposit,
     depositDue: due,
     payPath,
@@ -266,6 +280,7 @@ export function confirmationCopyBlob(state: CustomerConfirmation): string {
   return [
     state.option,
     state.totalLabel,
+    state.addOnNote,
     state.deposit,
     state.next,
     state.confirmedLabel,
