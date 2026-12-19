@@ -16,6 +16,7 @@ import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/pho
 import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
 import { sendAssignmentAlerts } from '~/utils/assignmentAlerts'
+import { clearLocalOrgCaches } from '~/utils/accountCache'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -577,6 +578,9 @@ export function closeStore(wipe = false) {
   inflight = null
   inflightKey = ''
   detach(wipe && holding)
+  // Org caches (team list, recent picks, …) are not under the per-person
+  // prefix detach() clears. Only a wipe — a real sign-out — drops them.
+  if (wipe) clearLocalOrgCaches()
   releaseTabLock()
   otherTab.value = false
   storeFailed.value = ''
@@ -942,7 +946,7 @@ export function useStore() {
   }
   /** Quotes a job can be made from: signed or explicitly approved. */
   const jobableQuotes = () => s.quotes.filter((q) => q.approval || q.status === 'approved')
-    .sort((a, b) => Number(!!b.approval || b.status === 'approved') - Number(!!a.approval || a.status === 'approved') || b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => Number(!!b.approval || b.status === 'approved') - Number(!!a.approval || a.status === 'approved') || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))
   const jobForQuote = (quoteId: string) => s.jobs.find((j) => j.quoteId === quoteId && j.status !== 'cancelled')
   /** Add a job made in the form. Saves (or links) its customer too. */
   function addJob(j: Job) {

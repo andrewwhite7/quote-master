@@ -26,6 +26,13 @@ const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === 
 const invoices = computed(() => c.value ? state.invoices.filter((i) => i.customerId === c.value!.id || jobs.value.some((j) => j.id === i.jobId)).sort((a, b) => b.number - a.number) : [])
 const paid = computed(() => invoices.value.reduce((s, i) => s + paymentsOf(i).reduce((t, p) => t + (Number(p.amount) || 0), 0), 0))
 const choosing = ref(false)
+watch([c, () => route.query.new], ([cust, isNew]) => {
+  if (!cust || isNew !== '1') return
+  choosing.value = true
+  const next = { ...route.query }
+  delete next.new
+  router.replace({ query: next })
+}, { immediate: true })
 
 // Edits here also update draft quotes for this customer, so the next send
 // uses the right phone/email. Sent and approved quotes keep what was on them.

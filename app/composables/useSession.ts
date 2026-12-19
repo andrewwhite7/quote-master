@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { clearBillingCache } from '~/composables/useCompanyBilling'
+import { clearLocalOrgCaches } from '~/utils/accountCache'
 import { isUnreachable, missingAuthResult } from '~/utils/boundedFetch'
 import type { Settings } from '~/utils/types'
 
@@ -140,6 +141,9 @@ export function useSession() {
       // local session so the app doesn't keep treating them as signed in.
       localStorage.removeItem(CACHE)
       clearBillingCache()
+      // Org caches such as qm.<org>.team hold names and emails. A failed
+      // refresh never calls signOut, so those copies stay for offline use (#389).
+      clearLocalOrgCaches()
       session.member = null
       session.reachError = false
     }

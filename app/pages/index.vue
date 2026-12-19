@@ -16,9 +16,11 @@ import type { StripeStatus } from '~/utils/stripeConnectStatus'
 import { listFollowUps, quoteFollowUpEnabled } from '~/utils/quoteFollowUp'
 import { tuneUpEnabled } from '~/utils/tuneUp'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
+import { todayEmptyCopy } from '~/utils/emptyState'
 
 const { state, confirmed, sync } = useStore()
 const { can, session } = useSession()
+const { show: openSearch } = useCommandPalette()
 const api = useApi()
 const toast = useAppToast()
 const supabase: SupabaseClient = useSupabaseClient()
@@ -150,7 +152,14 @@ const badgeFor = (j: { status?: string, scheduledDate?: string }) => {
   if (!j?.status || j.status === 'scheduled') return undefined
   return jobStatus(j as Parameters<typeof jobStatus>[0])
 }
-const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOnly.value ? 'No jobs assigned to you today' : 'No jobs scheduled today.')
+const todayEmpty = computed(() => todayEmptyCopy({
+  tech: isTech.value,
+  mineOnly: mineOnly.value,
+  unscheduled: unscheduled.value.length,
+}))
+function runTodayEmptyAction() {
+  if (todayEmpty.value.action?.label === 'Show everyone') showMine.value = false
+}
 
 // Open jobs (#400): only when the company switch is on, and only for a tech.
 const showOpen = computed(() => isTech.value && sync.status.techClaimEnabled === true)
@@ -206,6 +215,11 @@ async function claimJob(id: string) {
         <p class="hello">{{ greeting }}</p>
       </div>
     </header>
+    <button type="button" class="search-launch" data-testid="global-search" @click="openSearch">
+      <UIcon name="i-lucide-search" class="size-5" />
+      <span class="search-ph">{{ can.revenue ? 'Search customers, quotes, jobs, invoices' : 'Search customers, quotes, jobs' }}</span>
+      <kbd class="search-kbd">⌘K</kbd>
+    </button>
     <SignupAppPrompt />
 
     <!-- Techs: Next up is the first thing under the title, so it is on screen at 375 without scrolling. -->
@@ -288,23 +302,43 @@ async function claimJob(id: string) {
         <UIcon name="i-lucide-circle-check-big" class="size-6" />
         <span class="grow"><strong>All done for today</strong><span class="done-sub">Nice work. Every job on your list is finished.</span></span>
       </div>
-      <div class="list" data-testid="todays-jobs">
-        <NuxtLink v-for="j in (nextUp ? restJobs : todaysJobs)" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
-          <JobTime :window="j.arrivalWindow" />
-          <span class="grow">
-            <strong class="ellipsis" style="display:block">{{ customerName(j) }}</strong>
-            <span class="sub" style="display:block">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</span>
-          </span>
-          <span class="trail">
-            <span v-if="can.revenue && rowTotal(j) != null" class="tabular amt">{{ money(rowTotal(j) ?? 0) }}</span>
-            <StatusBadge v-if="badgeFor(j)" :status="badgeFor(j)!" />
-          </span>
-        </NuxtLink>
-        <div v-if="!todaysJobs.length" class="list-row none" data-testid="no-jobs">
-          <UIcon name="i-lucide-sun" class="size-5" />
-          <span class="grow">{{ emptyCopy }}</span>
-          <NuxtLink v-if="unscheduled.length && !isTech" to="/jobs?filter=unscheduled" class="none-link">See unscheduled ›</NuxtLink>
+      <div data-testid="todays-jobs">
+        <div v-if="todaysJobs.length" class="list">
+          <NuxtLink v-for="j in (nextUp ? restJobs : todaysJobs)" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
+            <JobTime :window="j.arrivalWindow" />
+            <span class="grow">
+              <strong class="ellipsis" style="display:block">{{ customerName(j) }}</strong>
+              <span class="sub" style="display:block">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</span>
+            </span>
+            <span class="trail">
+              <span v-if="can.revenue && rowTotal(j) != null" class="tabular amt">{{ money(rowTotal(j) ?? 0) }}</span>
+              <StatusBadge v-if="badgeFor(j)" :status="badgeFor(j)!" />
+            </span>
+          </NuxtLink>
         </div>
+        <EmptyState
+          v-else
+          :icon="todayEmpty.icon"
+          :title="todayEmpty.title"
+          data-testid="no-jobs"
+        >
+          {{ todayEmpty.body }}
+          <template v-if="todayEmpty.action" #action>
+            <UButton
+              v-if="todayEmpty.action.to"
+              :to="todayEmpty.action.to"
+              size="xl"
+              icon="i-lucide-calendar-plus"
+            >{{ todayEmpty.action.label }}</UButton>
+            <UButton
+              v-else
+              size="xl"
+              color="neutral"
+              variant="outline"
+              @click="runTodayEmptyAction"
+            >{{ todayEmpty.action.label }}</UButton>
+          </template>
+        </EmptyState>
       </div>
     </section>
 
@@ -366,6 +400,21 @@ async function claimJob(id: string) {
 .date { margin: 8px 4px 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-3); }
 .head .large-title { margin: 0 4px; }
 .hello { margin: 2px 4px 0; color: var(--ink-2); font-weight: 500; }
+.search-launch {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  min-height: 48px; margin: 12px 0 14px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--color-surface); color: var(--ink-3);
+  font: inherit; font-size: 16px; font-weight: 500; text-align: left;
+}
+.search-launch:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
+.search-ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-kbd {
+  flex: 0 0 auto; display: none; padding: 2px 7px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg);
+  font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-3);
+}
+@media (min-width: 768px) { .search-kbd { display: inline; } }
 
 .hero { margin: 4px 4px 16px; }
 .hero-k { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-3); }

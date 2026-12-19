@@ -16,6 +16,7 @@ import { money } from '~/utils/helpers'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
 import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, startingOptionId, type DepositFact } from '~/utils/estimatePresent'
+import { customerConfirmation, type PublicHandoff } from '~/utils/customerHandoff'
 import { callUrl } from '~/utils/phone'
 
 export interface ApprovePayload {
@@ -31,7 +32,7 @@ const props = defineProps<{
   quote: SharedQuote
   /** 'device': handed over on your iPad/phone. 'link': the customer's own phone. */
   mode: 'device' | 'link'
-  approved?: { optionId: string, signedName: string, at: string, total: number } | null
+  approved?: { optionId: string, signedName: string, at: string, total: number, addOnIds?: string[] } | null
   /** Past its valid-for date: show the quote, but no signing. */
   expired?: boolean
   /** The customer or owner declined this quote. */
@@ -46,6 +47,8 @@ const props = defineProps<{
    * Null means we looked and nothing was requested.
    */
   deposit?: DepositFact | null
+  /** Customer-safe schedule and pay-link fields after approval. */
+  handoff?: PublicHandoff | null
 }>()
 
 const emit = defineEmits<{ approve: [payload: ApprovePayload], decline: [] }>()
@@ -83,6 +86,7 @@ const q = computed(() => {
 })
 
 const presented = computed(() => presentOptions(q.value.o, q.value.b.presentOrder))
+const shownOptions = computed(() => presented.value.filter((opt) => !props.approved || opt.id === props.approved.optionId))
 const financingNote = computed(() => q.value.previewMonths && presented.value.some(o => o.total > 0)
   ? 'Monthly figure is an estimate only. Financing is offered through Wisetack via Housecall Pro; actual terms are set by prequalification and approval.'
   : '')
@@ -92,6 +96,17 @@ const selectedId = ref<string | undefined>(startingOptionId(props.approved?.opti
 const addOns = computed(() => q.value.a.filter((a) => a && typeof a.id === 'string'))
 const addOnSel = reactive<Record<string, boolean>>({})
 for (const a of addOns.value) addOnSel[a.id] = !!a.selected
+function syncApprovedAddOns() {
+  const ids = props.approved?.addOnIds
+  if (!props.approved || !Array.isArray(ids)) return
+  for (const a of addOns.value) addOnSel[a.id] = ids.includes(a.id)
+}
+syncApprovedAddOns()
+watch(() => props.approved, () => syncApprovedAddOns())
+const approvedAddOnNames = computed(() => {
+  if (!props.approved) return [] as string[]
+  return addOns.value.filter((a) => addOnSel[a.id]).map((a) => (typeof a.name === 'string' ? a.name.trim() : '')).filter(Boolean)
+})
 
 function addonPrice(id: string): number | null {
   const price = addOns.value.find((a) => a.id === id)?.price
@@ -145,6 +160,17 @@ const moment = computed(() => props.approved
       deposit: props.deposit,
     })
   : null)
+const confirmation = computed(() => props.approved
+  ? customerConfirmation({
+      optionName: presented.value.find((o) => o.id === props.approved!.optionId)?.name,
+      total: props.approved.total,
+      addOnNames: approvedAddOnNames.value,
+      addOnIds: props.approved.addOnIds,
+      deposit: props.deposit,
+      handoff: props.handoff,
+      phone: q.value.b.phone,
+    })
+  : null)
 
 const fmtDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 const validUntil = computed(() => expiryLabel(q.value.d, q.value.b.validDays || 30))
@@ -165,6 +191,7 @@ const dollars = (n: number) => money(n).replace('$', '')
 
 // ---------------- view switching ----------------
 const view = ref<'walk' | 'all'>(props.mode === 'device' && !props.approved && q.value.o.length > 1 ? 'walk' : 'all')
+watch(() => props.approved, (next) => { if (next) view.value = 'all' })
 const slide = ref(0)
 const slides = ref<HTMLElement>()
 
@@ -414,10 +441,17 @@ function confirm() {
     <main v-else class="wrap body">
       <div v-if="approved && !momentOpen" ref="approvedBanner" class="approved-banner" tabindex="-1">
         <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
-        <div>
+        <div class="approved-body">
           <strong>Approved by {{ approved.signedName }}</strong>
-          <div class="muted">{{ moment?.option }} · {{ money(approved.total) }} ·
-            {{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
+          <div class="muted">{{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
+          <CustomerHandoff
+            v-if="confirmation"
+            :state="confirmation"
+            :business-name="q.b.businessName"
+            :phone="q.b.phone"
+            :date="handoff?.scheduledDate"
+            :in-person="mode === 'device'"
+          />
           <slot name="approved-actions" />
         </div>
       </div>
@@ -453,9 +487,9 @@ function confirm() {
         <button v-if="!approved && !expired && !declined && !superseded" class="btn ghost sm no-print" @click="walk">One at a time</button>
       </div>
 
-      <div class="options" role="radiogroup" aria-label="Choose your option" data-testid="estimate-options" :class="[`n${Math.min(presented.length, 5)}`, { single: presented.length === 1 }]">
+      <div class="options" role="radiogroup" aria-label="Choose your option" data-testid="estimate-options" :class="[`n${Math.min(shownOptions.length, 5)}`, { single: shownOptions.length === 1 }]">
         <article
-          v-for="o in presented" :key="o.id"
+          v-for="o in shownOptions" :key="o.id"
           class="opt" :class="{ sel: o.id === selectedId, rec: o.recommended, dim: approved && o.id !== approved.optionId }"
         >
           <input
@@ -483,7 +517,7 @@ function confirm() {
               <span>{{ f }}</span>
             </li>
           </ul>
-          <div v-if="showBreakdown(o.id)" class="items">
+          <div v-if="!approved && showBreakdown(o.id)" class="items">
             <button type="button" class="items-toggle" @click.stop="openItems[o.id] = !openItems[o.id]">
               {{ openItems[o.id] ? 'Hide' : 'See' }} price breakdown <span :class="{ flip: openItems[o.id] }">⌄</span>
             </button>
@@ -503,16 +537,16 @@ function confirm() {
 
       <p v-if="financingNote" class="muted mt-3 text-sm">{{ financingNote }}</p>
 
-      <section v-if="addOns.length" class="addons">
-        <h2 class="step"><span>{{ presented.length > 1 ? '2' : '1' }}</span>Add anything else?</h2>
-        <label v-for="a in addOns" :key="a.id" class="addon" :class="{ on: addOnSel[a.id] }">
+      <section v-if="addOns.length" class="addons" :class="{ locked: !!approved }">
+        <h2 class="step"><span>{{ presented.length > 1 ? '2' : '1' }}</span>{{ approved ? 'Add-ons' : 'Add anything else?' }}</h2>
+        <label v-for="a in addOns" :key="a.id" class="addon" :class="{ on: addOnSel[a.id], locked: !!approved }">
           <input v-model="addOnSel[a.id]" type="checkbox" :disabled="!!approved">
-          <span class="box"><UIcon name="i-lucide-check" class="size-4" /></span>
+          <span class="box" aria-hidden="true"><UIcon name="i-lucide-check" class="size-4" /></span>
           <span class="addon-text">
             <strong>{{ a.name }}</strong>
             <span v-if="a.description">{{ a.description }}</span>
           </span>
-          <span v-if="addonPrice(a.id) != null" class="addon-price tabular">+{{ money(addonPrice(a.id)!) }}</span>
+          <span v-if="!approved && addonPrice(a.id) != null" class="addon-price tabular">+{{ money(addonPrice(a.id)!) }}</span>
         </label>
       </section>
 
@@ -595,15 +629,19 @@ function confirm() {
       data-testid="approval-moment"
     >
       <div class="moment-inner">
-        <svg class="moment-check" viewBox="0 0 72 72" aria-hidden="true">
-          <circle class="moment-ring" cx="36" cy="36" r="33" />
-          <path class="moment-mark" d="M22 37.5 31.5 47 50.5 26" />
-        </svg>
+        <CheckDraw />
         <h2 id="approval-title" ref="momentTitle" tabindex="-1">{{ moment.title }}</h2>
-        <p class="moment-option">{{ moment.option }}</p>
         <p class="moment-signed">{{ moment.signed }}</p>
-        <p v-if="moment.deposit" class="moment-deposit">{{ moment.deposit }}</p>
-        <p class="moment-next">{{ moment.next }}</p>
+        <CustomerHandoff
+          v-if="confirmation"
+          compact
+          :state="confirmation"
+          :business-name="q.b.businessName"
+          :phone="q.b.phone"
+          :date="handoff?.scheduledDate"
+          :in-person="mode === 'device'"
+        />
+        <p v-if="approved" class="sr-total tabular" data-testid="approval-total">{{ money(approved.total) }}</p>
         <div v-if="$slots['moment-actions']" class="moment-actions">
           <slot name="moment-actions" />
         </div>
@@ -865,7 +903,9 @@ function confirm() {
   display: flex; align-items: center; gap: 14px; min-height: 48px; background: var(--color-surface); border-radius: var(--qm-radius-lg); padding: 12px 16px;
   border: 1px solid var(--line); margin-bottom: 10px; cursor: pointer; transition: border-color .15s, box-shadow .15s;
 }
+.addon.locked { cursor: default; opacity: .78; pointer-events: none; }
 .addon.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.addon.locked.on { border-color: var(--line); box-shadow: none; }
 .addon input { position: absolute; opacity: 0; pointer-events: none; }
 .box { flex: 0 0 26px; height: 26px; border-radius: 8px; border: 2px solid var(--ink-2); color: transparent; display: grid; place-items: center; font-weight: 900; font-size: var(--text-body); transition: all .15s; }
 .addon.on .box { background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); }
@@ -877,7 +917,8 @@ function confirm() {
 .fine p { margin: 4px 0; }
 .fine a { color: var(--blue); font-weight: 600; }
 
-.approved-banner { display: flex; gap: 14px; align-items: center; background: var(--color-surface); border-radius: var(--qm-radius); border: 1px solid var(--line); padding: 16px 18px; margin-bottom: 22px; border-left: 5px solid var(--green); }
+.approved-banner { display: flex; gap: 14px; align-items: flex-start; background: var(--color-surface); border-radius: var(--qm-radius); border: 1px solid var(--line); padding: 16px 18px; margin-bottom: 22px; border-left: 5px solid var(--green); }
+.approved-body { flex: 1; min-width: 0; display: grid; gap: 12px; }
 .tick { flex: 0 0 38px; height: 38px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; font-weight: 900; }
 
 /* Sticky bar */
@@ -922,9 +963,8 @@ function confirm() {
 }
 .moment h2 { margin: 16px 0 0; font-size: clamp(32px, 8vw, 44px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
 .moment h2:focus { outline: 3px solid var(--blue); outline-offset: 4px; }
-.moment-option { margin: 10px 0 0; max-width: 100%; font-size: var(--qm-text-xl); font-weight: 700; overflow-wrap: anywhere; }
-.moment-signed, .moment-deposit, .moment-next { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
-.moment-next { margin-top: 14px; font-weight: 700; color: var(--ink); }
+.moment-signed { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
+.sr-total { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .moment-actions { width: min(100%, 320px); margin-top: 22px; }
 /* Schedule job is the action. See your quote stays, quieter, so it does not compete. */
 .moment-actions + .moment-done {
@@ -932,15 +972,6 @@ function confirm() {
   color: var(--ink-2); box-shadow: none; font-size: var(--text-body);
 }
 .moment-done { min-height: 48px; min-width: 180px; margin-top: 28px; padding: 0 22px; border-radius: var(--qm-radius-lg); background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); font-size: var(--qm-text-lg); }
-.moment-check { width: 72px; height: 72px; display: block; }
-.moment-ring { fill: var(--green); stroke: none; }
-.moment-mark { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 46; stroke-dashoffset: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .moment-check { animation: moment-pop 280ms ease-out; }
-  .moment-mark { stroke-dashoffset: 46; animation: moment-draw 280ms ease-out 80ms forwards; }
-}
-@keyframes moment-pop { from { transform: scale(.86); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes moment-draw { to { stroke-dashoffset: 0; } }
 
 html.dark .opt.sel {
   background: var(--color-surface-container); color: var(--ink); border-color: var(--color-success);
@@ -958,8 +989,6 @@ html.dark .opt.sel .features svg { color: var(--color-success); }
 html.dark .opt.sel .warranty { background: transparent; color: var(--color-success); box-shadow: inset 0 0 0 1px var(--color-outline); }
 html.dark .opt.sel .pick { background: var(--color-success); color: var(--color-on-success); }
 html.dark .opt.sel .chosen-check { background: var(--color-success); color: var(--color-on-success); }
-html.dark .moment-ring { fill: none; stroke: var(--color-success); stroke-width: 3; }
-html.dark .moment-mark { stroke: var(--color-success); }
 html.dark .moment h2 { color: var(--ink); }
 
 @media print {

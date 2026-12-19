@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { CatalogItem } from '~/utils/types'
 import { money, catalogPrice, variantHint } from '~/utils/helpers'
+import { pickerEmptyCopy } from '~/utils/emptyState'
 
 // allowCustom: false hides "Custom item" (techs can't set their own prices on quotes).
 const props = withDefaults(defineProps<{ title?: string, showPrices?: boolean, allowCustom?: boolean }>(), { showPrices: true, allowCustom: true })
 const emit = defineEmits<{ pick: [item: CatalogItem | null, variantId?: string], close: [] }>()
 const { state } = useStore()
+const { can } = useSession()
 const { recentIds, recordPick } = useRecentPicks()
 
 const search = ref('')
@@ -19,6 +21,17 @@ const list = computed(() => {
     (cat.value === 'All' || c.category === cat.value)
     && (!s || c.name.toLowerCase().includes(s) || c.variants?.some((v) => v.name.toLowerCase().includes(s))))
 })
+const catalogPickerEmpty = computed(() => pickerEmptyCopy({
+  kind: 'catalog',
+  total: state.catalog.length,
+  query: search.value,
+  hasFilters: cat.value !== 'All',
+  manage: can.manage,
+}))
+function resetCatalogPicker() {
+  search.value = ''
+  cat.value = 'All'
+}
 
 // Recently added (#129): the last few distinct items this person picked on
 // this device, newest first. Resolved against the live catalog so items
@@ -108,7 +121,23 @@ function tapRecent(c: CatalogItem) {
           </div>
         </template>
       </div>
-      <p v-if="!list.length" class="muted" style="text-align:center;padding:20px 0">Nothing matches "{{ search }}".</p>
+      <EmptyState v-if="!list.length" compact :icon="catalogPickerEmpty.icon" :title="catalogPickerEmpty.title">
+        {{ catalogPickerEmpty.body }}
+        <template v-if="catalogPickerEmpty.action" #action>
+          <UButton
+            v-if="catalogPickerEmpty.action.to"
+            :to="catalogPickerEmpty.action.to"
+            size="xl"
+          >{{ catalogPickerEmpty.action.label }}</UButton>
+          <UButton
+            v-else
+            size="xl"
+            color="neutral"
+            variant="outline"
+            @click="resetCatalogPicker"
+          >{{ catalogPickerEmpty.action.label }}</UButton>
+        </template>
+      </EmptyState>
     </div>
   </div>
 </template>

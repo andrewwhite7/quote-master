@@ -17,7 +17,7 @@ test('a covered company is not sent to the paywall', async ({ page }) => {
   if (probe.error) throw probe.error
   await page.goto('/')
   await expect(page).not.toHaveURL(/\/billing/)
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
   await page.goto('/settings')
   await expect(page).not.toHaveURL(/\/billing/)
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()

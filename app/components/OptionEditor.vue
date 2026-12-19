@@ -372,25 +372,42 @@ function onQty(it: LineItem, e: Event, done: boolean) {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 8px 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: var(--radius-full);
   border: 1px solid var(--line); background: var(--color-surface); color: var(--ink); font: inherit; font-size: var(--text-md); font-weight: 600; line-height: 1.3;
 }
-.quick { display: grid; gap: 4px; }
+.quick { display: grid; gap: 4px; min-width: 0; }
 .quick-lbl { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); padding-left: 2px; }
-/* One scrolling row, so the chips never push the editor down. */
-.quick-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+/* Phone: one scrolling row, so the chips never push the editor down (#120/#122).
+ * Hide the native scrollbar; a trailing fade marks overflow without clipping the page. */
+.quick-row {
+  flex-wrap: nowrap; overflow-x: auto; max-width: 100%; min-width: 0; padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.quick-row::-webkit-scrollbar { display: none; }
+@media (max-width: 767px) {
+  .quick-row {
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+  }
+}
+/* Tablet and desktop: wrap so every chip is fully visible and the row has no scrollbar. */
+@media (min-width: 768px) {
+  .quick-row { flex-wrap: wrap; overflow-x: visible; padding-bottom: 0; }
+}
 .chip-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-row .chip-btn { flex: 0 0 auto; min-height: 44px; white-space: nowrap; max-width: none; }
 .chip-btn.added { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }
 /* Dark mode contrast (WCAG AA). The default divider (#33415f) is only 1.5:1 on
  * the card, so editor controls use the outline token (3.2:1 on cards, 4.0:1 on
- * the page) for their boundaries, and placeholders are not faded further. */
-:global(html.dark) .opt-ed .chip-btn { color: var(--ink); }
-:global(html.dark) .opt-ed .chip-btn:not([aria-pressed="true"]):not(.added) { border-color: var(--md-sys-color-outline); }
-:global(html.dark) .opt-ed .input,
-:global(html.dark) .opt-ed .stepper-qty { border-color: var(--md-sys-color-outline); }
-:global(html.dark) .opt-ed .input::placeholder { opacity: 1; }
-:global(html.dark) .opt-ed .input.bare { border-color: transparent; }
-:global(html.dark) .opt-ed .add-line,
-:global(html.dark) .opt-ed .preset-btn { color: var(--ink); border: 1px solid var(--md-sys-color-outline); }
-:global(html.dark) .opt-ed .add-line { background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
+ * the page) for their boundaries, and placeholders are not faded further.
+ * Use html.dark (not :global(html.dark)) so Vue scopes the rule to the editor
+ * instead of compiling it onto <html> itself. */
+html.dark .opt-ed .chip-btn { color: var(--ink); }
+html.dark .opt-ed .chip-btn:not([aria-pressed="true"]):not(.added) { border-color: var(--md-sys-color-outline); }
+html.dark .opt-ed .input,
+html.dark .opt-ed .stepper-qty { border-color: var(--md-sys-color-outline); }
+html.dark .opt-ed .input::placeholder { opacity: 1; }
+html.dark .opt-ed .input.bare { border-color: transparent; }
+html.dark .opt-ed .add-line,
+html.dark .opt-ed .preset-btn { color: var(--ink); border: 1px solid var(--md-sys-color-outline); }
+html.dark .opt-ed .add-line { background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
 .terms { display: grid; grid-template-columns: 1fr; gap: 10px; }
 @media (min-width: 720px) { .terms { grid-template-columns: 1fr 1fr 1fr; } }
 .chip-btn[aria-pressed="true"] { background: var(--color-secondary-container); border-color: var(--ui-primary); color: var(--ui-primary); }

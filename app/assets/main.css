@@ -16,10 +16,15 @@
      The head script and the layout set --sidebar-w; everything else reads it. */
   --sidebar-open-w: 248px;
   --sidebar-w: var(--sidebar-open-w);
+  --split-list-w: 380px;
   /* Sticky top bars pad for the notch. While the update banner is up it
      takes that inset itself, and html.update-shown clears this so the bar
      underneath doesn't leave a second gap. */
   --topbar-safe: var(--safe-top);
+  /* Design-system motion: 150ms small changes, 250ms sheets, ease-out. */
+  --motion-fast: 150ms;
+  --motion-sheet: 250ms;
+  --motion-ease: ease-out;
   color-scheme: light;
 }
 html.update-shown { --topbar-safe: 0px; }
@@ -115,12 +120,18 @@ body:focus,
   html[data-sidebar="collapsed"] .page { padding-left: 64px; }
   html.sidebar-ready .main,
   html.sidebar-ready .sidebar { transition: margin-left .18s ease, width .18s ease; }
-  html.sidebar-ready .money-bar { transition: left .18s ease; }
+  html.sidebar-ready .money-bar,
+  html.sidebar-ready .actionbar { transition: left .18s ease; }
+  html[data-split-view] .actionbar,
+  html[data-split-view] .money-bar {
+    left: calc(var(--sidebar-w, var(--sidebar-open-w)) + var(--split-list-w, 380px));
+  }
 }
 @media (min-width: 1024px) and (prefers-reduced-motion: reduce) {
   html.sidebar-ready .main,
   html.sidebar-ready .sidebar,
-  html.sidebar-ready .money-bar { transition: none; }
+  html.sidebar-ready .money-bar,
+  html.sidebar-ready .actionbar { transition: none; }
 }
 .topbar .side { min-width: 72px; display: flex; gap: 4px; }
 .topbar .side.end { justify-content: flex-end; }
@@ -167,6 +178,7 @@ body:focus,
 }
 .list-row:last-child { border-bottom: 0; }
 .list-row:active { background: var(--bg); }
+.list-row.selected { background: color-mix(in srgb, var(--ui-primary) 12%, var(--color-surface)); }
 .list-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list-row .sub { font-size: var(--text-md); color: var(--ink-3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chev { color: var(--ink-3); font-size: var(--qm-text-xl); line-height: 1; }
@@ -258,6 +270,20 @@ html.dark .pills button.on::before { content: "\2713\00a0"; }
   position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + var(--tabbar) + 90px); transform: translateX(-50%);
   background: var(--color-on-surface); color: var(--color-surface); padding: 12px 18px; border-radius: var(--qm-radius-lg); font-weight: 600; z-index: 60;
   box-shadow: var(--qm-shadow-lg); animation: up .2s ease;
+}
+
+/* List → detail: a short fade. Nuxt waits for this before restoring scroll. */
+.list-detail-enter-active,
+.list-detail-leave-active {
+  transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+.list-detail-enter-from { opacity: 0; transform: translateX(8px); }
+.list-detail-leave-to { opacity: 0; transform: translateX(-6px); }
+@media (prefers-reduced-motion: reduce) {
+  .list-detail-enter-active,
+  .list-detail-leave-active { transition: none; }
+  .list-detail-enter-from,
+  .list-detail-leave-to { opacity: 1; transform: none; }
 }
 
 @media print {

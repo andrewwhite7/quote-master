@@ -8,7 +8,7 @@ test('templates list and editor fit and use one control per value', async ({ pag
   await page.goto('https://dev.squatchflow.com/qa-login')
   await page.getByLabel('QA passphrase').fill(passphrase!)
   await page.getByRole('button', { name: 'Sign in as QA' }).click()
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
 
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 })

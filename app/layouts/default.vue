@@ -2,10 +2,11 @@
 import { confirmationMessage } from '~/composables/useJobs'
 // The app shell for top-level screens (docs/DESIGN-SYSTEM.md §5):
 // phones and iPad portrait get a bottom tab bar; iPad landscape and desktop
-// (≥1024px) get a sidebar. Job and invoice detail also use this layout so the
-// sidebar stays on desktop; they set `meta.compactTabs: false` to keep the
-// phone / iPad-portrait stack (own top bar, back button, no tab bar). Other
-// detail screens (a quote…) still use no layout.
+// (≥1024px) get a sidebar. Job, quote, and customer detail also use this
+// layout so the sidebar stays on desktop; they set `meta.compactTabs: false`
+// to keep the phone / iPad-portrait stack (own top bar, back button, no tab
+// bar). At ≥1024px, SplitView puts Jobs, Quotes, and Customers lists beside
+// the selected record.
 import { navItems } from '~/utils/nav'
 import { homeLabel } from '~/utils/homeLabel'
 import { unscheduledJobs } from '~/utils/todayHome'
@@ -101,7 +102,9 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
     </aside>
 
     <div class="main">
-      <slot />
+      <SplitView>
+        <slot />
+      </SplitView>
     </div>
 
     <nav ref="tabbar" class="tabbar no-print" :class="{ 'compact-off': !showCompactTabs }" aria-label="Tabs">
@@ -121,6 +124,9 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 
 <style scoped>
 .shell, .main { min-width: 0; max-width: 100%; }
+@media (min-width: 1024px) {
+  .main:has(.split-view.wide) { height: calc(100dvh - var(--update-h, 0px)); overflow: hidden; }
+}
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
   display: flex; justify-content: center; gap: 4px;

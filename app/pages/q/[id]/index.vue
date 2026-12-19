@@ -18,7 +18,9 @@ import { quoteNeedsResend, releaseChase, stampQuoteContentEdit } from '~/utils/q
 import { MAX_RECIPIENTS, looksLikeEmail, normalizeRecipients } from '~/utils/recipients'
 
 // Detail screen: own bottom action bar instead of the tab bar.
-definePageMeta({ layout: false })
+// Default layout keeps the desktop sidebar; compactTabs stays off so phones
+// still get a full-screen quote with Back, matching jobs and customers.
+definePageMeta({ layout: 'default', compactTabs: false })
 
 const route = useRoute()
 const router = useRouter()
@@ -430,6 +432,10 @@ const markTotal = computed(() => {
   const o = q.value?.options.find((x) => x.id === markOptionId.value)
   return o ? optionTotal(o) + markExtras.value.reduce((t, a) => t + a.price, 0) : 0
 })
+const celebrateApproved = ref(false)
+watch(() => q.value?.approval?.at ?? '', (next, prev) => {
+  if (next && prev === '') celebrateApproved.value = true
+})
 function confirmMarkApproved() {
   if (!q.value || !markOptionId.value || !can.manage) return
   markApproved(q.value, markOptionId.value, { userId: session.member!.userId, name: myName.value })
@@ -499,7 +505,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </template>
 
       <div v-if="q.approval" class="card approved">
-        <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
+        <CheckDraw v-if="celebrateApproved" :size="36" />
+        <div v-else class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
         <div style="flex:1">
           <strong>{{ approvedOption?.name ?? 'Option removed' }} · {{ money(q.approval.total) }}</strong>
           <div class="muted" style="font-size:14px">
@@ -823,6 +830,10 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
   box-sizing: border-box;
 }
 .ab-inner { max-width: 1000px; margin: 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+@media (min-width: 1024px) {
+  .actionbar { left: var(--sidebar-w, var(--sidebar-open-w)); }
+}
+:global(html[data-split-view]) .actionbar { left: calc(var(--sidebar-w, var(--sidebar-open-w)) + var(--split-list-w, 380px)); }
 .ab-text { flex: 1 1 120px; min-width: 0; }
 /* Phone width: Send and Present get their own row, inset from the screen edge. */
 @media (max-width: 480px) {
