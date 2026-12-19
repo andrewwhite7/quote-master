@@ -10,6 +10,7 @@ import { hashOf } from '~/utils/esign'
 import { isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
+import { publicHandoffFromRecords } from '~/utils/customerHandoff'
 import { scheduledLabel } from '~/utils/jobs'
 import { SCHEDULE_TECH_ASSIGNEE, SCHEDULE_TECH_JOB } from '~/utils/scheduleSheet'
 import { reconcile } from '~/utils/sync'
@@ -44,6 +45,10 @@ const deposit = computed(() => {
 
 // The job this approval made. Schedule job opens the same sheet as the job page.
 const job = computed(() => q.value ? jobForQuote(q.value.id) : undefined)
+const handoff = computed(() => publicHandoffFromRecords({
+  job: job.value,
+  fallbackAddress: q.value?.customer.address,
+}))
 const scheduling = ref(false)
 function openSchedule() {
   doc.value?.closeMoment()
@@ -114,7 +119,7 @@ async function approve(p: ApprovePayload) {
 
 <template>
   <div v-if="q && shared && !problem">
-    <QuoteDocument ref="doc" :quote="shared" mode="device" :approved="q.approval" :expired="expired" :deposit="deposit" @approve="approve">
+    <QuoteDocument ref="doc" :quote="shared" mode="device" :approved="q.approval" :expired="expired" :deposit="deposit" :handoff="handoff" @approve="approve">
       <template #corner>
         <NuxtLink v-if="q.approval && job" :to="`/jobs/${job.id}`" class="exit no-print" aria-label="Done, go to the job" data-testid="present-done"><UIcon name="i-lucide-x" class="size-5" /></NuxtLink>
         <NuxtLink v-else :to="`/q/${q.id}`" class="exit no-print" aria-label="Back to editor"><UIcon name="i-lucide-x" class="size-5" /></NuxtLink>
