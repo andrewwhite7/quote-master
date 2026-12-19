@@ -37,3 +37,21 @@ it('shows the year only for older dates and avoids a second comma', () => {
   expect(stamp(current)).toBe('Jan 2, 9:05 AM')
   expect(stamp(current - 1)).toBe(`Jan 2, ${current - 1} at 9:05 AM`)
 })
+
+it('records a card decline on the timeline without touching payments or status', async () => {
+  const { declineReason, recordCardDecline } = await import('~/utils/invoiceTimeline')
+  const createdAt = '2026-01-01T12:00:00Z'
+  const invoice: Invoice = {
+    id: 'invoice', jobId: 'job', number: 1, createdAt, updatedAt: createdAt,
+    customer: { name: '', phone: '', email: '', address: '' },
+    serviceAddress: '', description: '', items: [], total: 100, status: 'unpaid',
+  }
+  expect(declineReason('insufficient_funds')).toBe('insufficient funds')
+  expect(declineReason()).toBe('card declined')
+  expect(declineReason(null)).toBe('card declined')
+  recordCardDecline(invoice, declineReason('insufficient_funds'))
+  const events = invoiceTimeline(invoice)
+  expect(events.at(-1)?.label).toBe('Card charge declined — insufficient funds')
+  expect(invoice.status).toBe('unpaid')
+  expect(invoice.payments).toBeUndefined()
+})

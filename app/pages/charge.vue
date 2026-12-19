@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { StripePaymentElement, StripeCheckoutLoadActionsSuccess } from '@stripe/stripe-js'
 import { money } from '~/utils/helpers'
+import { declineReason, recordCardDecline } from '~/utils/invoiceTimeline'
 
 interface Summary {
   number: number
@@ -20,7 +21,7 @@ const route = useRoute()
 const router = useRouter()
 const api = useApi()
 const { session } = useSession()
-const { sync } = useStore()
+const { sync, state } = useStore()
 const invoiceId = String(route.query.invoice || '')
 const jobId = String(route.query.job || '')
 const orgId = session.member?.orgId
@@ -158,6 +159,8 @@ async function confirmCard() {
     if (result.type === 'error') {
       message.value = result.error.message + ' Check the details or try another card.'
       if (result.error.code === 'paymentFailed') {
+        const found = state.invoices.find((i) => i.id === invoiceId)
+        if (found) { recordCardDecline(found, declineReason(result.error.paymentFailed.declineCode)); void sync.run() }
         if (result.error.paymentFailed.declineCode) message.value = 'Card declined. ' + message.value
         phase.value = 'entry'
         return
