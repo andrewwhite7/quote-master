@@ -254,6 +254,14 @@ export interface Settings extends FinancingSettings {
    * after 2 days. False hides the list. Nothing is emailed on its own.
    */
   quoteFollowUp?: boolean
+  /**
+   * Due for a tune-up list. Missing or true shows past customers whose last
+   * visit is near the interval, or whose warranty ends soon. False hides it.
+   * Nothing is emailed on its own.
+   */
+  tuneUpList?: boolean
+  /** Months between tune-ups. Missing = 12. Clamped to 1–36 when the list is built. */
+  tuneUpIntervalMonths?: number
   /** Short service-area text (city) shown on setup; informational. */
   serviceArea?: string
   /** Sales tax % entered in setup (informational; also written into the terms text). */

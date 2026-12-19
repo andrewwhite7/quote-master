@@ -27,7 +27,7 @@ export interface QuickAction {
 }
 
 export interface AttentionCard {
-  id: 'schedule' | 'follow-up' | 'needs-follow-up'
+  id: 'schedule' | 'follow-up' | 'needs-follow-up' | 'tune-up'
   title: string
   detail: string
   action: string
@@ -149,7 +149,7 @@ export function unscheduledNeedsLabel(n: unknown): string {
  * Next up card down. Needs follow-up is separate: it is the 2-day list, and
  * a tech sees it for the quotes they can already open.
  */
-export function attentionCards(opts: { office: boolean, unscheduled: number, waiting: number, needsFollowUp?: number }): AttentionCard[] {
+export function attentionCards(opts: { office: boolean, unscheduled: number, waiting: number, needsFollowUp?: number, tuneUps?: number }): AttentionCard[] {
   const cards: AttentionCard[] = []
   const unscheduled = count(opts.unscheduled)
   const waiting = count(opts.waiting)
@@ -181,6 +181,16 @@ export function attentionCards(opts: { office: boolean, unscheduled: number, wai
       detail: 'Sent at least 2 days ago, still no answer.',
       action: 'Review',
       to: '/quotes?followUp=needs',
+    })
+  }
+  const tuneUps = count(opts.tuneUps)
+  if (opts.office && tuneUps > 0) {
+    cards.push({
+      id: 'tune-up',
+      title: tuneUps === 1 ? '1 customer due for a tune-up' : `${tuneUps} customers due for a tune-up`,
+      detail: 'Last visit is near the interval, or a warranty ends soon.',
+      action: 'Review',
+      to: '/tune-up',
     })
   }
   return cards
