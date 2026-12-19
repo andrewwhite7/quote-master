@@ -215,6 +215,45 @@ function download() {
   a.click()
   URL.revokeObjectURL(a.href)
 }
+
+const exportBusy = ref(false)
+const exportMsg = ref('')
+const exportFailed = ref(false)
+async function exportMyData() {
+  if (!can.manage || exportBusy.value) return
+  exportBusy.value = true
+  exportMsg.value = ''
+  exportFailed.value = false
+  try {
+    const { data: { session: auth } } = await supabase.auth.getSession()
+    if (!auth?.access_token) throw new Error('Your session expired. Sign in again.')
+    const res = await fetch('/api/export', { headers: { Authorization: `Bearer ${auth.access_token}` } })
+    if (!res.ok) {
+      let message = 'Could not export your data. Try again.'
+      try {
+        const body = await res.json() as { statusMessage?: string, message?: string }
+        if (typeof body.statusMessage === 'string' && body.statusMessage) message = body.statusMessage
+        else if (typeof body.message === 'string' && body.message) message = body.message
+      } catch { /* a non-JSON error still uses the fallback */ }
+      throw new Error(message)
+    }
+    const blob = await res.blob()
+    const a = document.createElement('a')
+    const url = URL.createObjectURL(blob)
+    a.href = url
+    a.download = `squatchflow-data-${new Date().toISOString().slice(0, 10)}.zip`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1500)
+    exportMsg.value = 'Download started.'
+  } catch (e) {
+    exportFailed.value = true
+    exportMsg.value = e instanceof Error && e.message ? e.message : 'Could not export your data. Try again.'
+  } finally {
+    exportBusy.value = false
+  }
+}
 async function upload(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
   if (!f || !can.manage) return
@@ -624,6 +663,17 @@ async function setTechClaim(next: boolean) {
           Saving copies each price from the price book. Discarding a draft does not change your templates.
         </p>
         <UButton to="/template-drafts" size="xl" class="min-h-11">Review draft templates</UButton>
+      </UCard>
+    </template>
+
+    <template v-if="can.manage">
+      <h2 class="sec">Export my data</h2>
+      <UCard>
+        <p class="mb-3.5 text-sm text-muted">
+          Download one ZIP of your customers, price book, quotes, jobs, invoices, payments, and warranties. Photos and attachments are not included.
+        </p>
+        <UButton size="xl" class="min-h-11" icon="i-lucide-download" data-testid="export-my-data" :loading="exportBusy" :disabled="exportBusy" @click="exportMyData">Export my data</UButton>
+        <p v-if="exportMsg" class="mt-2 text-sm" :class="exportFailed ? 'font-semibold text-error' : 'text-muted'" :role="exportFailed ? 'alert' : 'status'">{{ exportMsg }}</p>
       </UCard>
     </template>
 

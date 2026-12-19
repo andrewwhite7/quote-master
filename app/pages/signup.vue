@@ -196,6 +196,7 @@ watch(code, (v, old) => {
       <p v-if="step === 'email' && purchaseUiAllowed()" class="fine" data-testid="trial-line">
         14-day free trial, $99/mo after. Card required to start. <NuxtLink to="/privacy" class="link">Privacy</NuxtLink>
       </p>
+      <p class="fine" data-testid="export-anytime">Export all your data anytime.</p>
       <p class="fine" data-testid="joining-line">Joining a team? Ask your owner or admin to invite the email you sign in with.</p>
       <NuxtLink to="/login" class="pw-link" data-testid="to-login">Already have an account? Sign in</NuxtLink>
     </div>
