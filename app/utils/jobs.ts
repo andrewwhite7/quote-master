@@ -81,11 +81,12 @@ export function dayLabel(key: string, today = dayKey()) {
 }
 
 /** Rough start time of an arrival window, for sorting a day's jobs. */
-export function windowStart(w: string) {
-  const m = w.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i)
+export function windowStart(w: unknown) {
+  const text = typeof w === 'string' ? w : ''
+  const m = text.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i)
   if (!m) return 24 * 60
   let h = Number(m[1]) % 12
-  const ampm = (m[3] ?? w.match(/am|pm/i)?.[0] ?? '').toLowerCase()
+  const ampm = (m[3] ?? text.match(/am|pm/i)?.[0] ?? '').toLowerCase()
   if (ampm === 'pm') h += 12
   else if (!ampm && h < 7) h += 12 // "1–3" means afternoon
   return h * 60 + Number(m[2] ?? 0)
@@ -97,8 +98,8 @@ export function windowStart(w: string) {
  * that is not a start–end pair falls back to the whole string as the start,
  * flagged `free` so the column can wrap it at a smaller size.
  */
-export function splitWindow(w: string): { start: string, end: string, free: boolean } {
-  const text = (w ?? '').trim()
+export function splitWindow(w: unknown): { start: string, end: string, free: boolean } {
+  const text = (typeof w === 'string' ? w : '').trim()
   const m = text.match(/^(\d{1,2})(?::(\d{2}))?\s*(?:am|pm)?\s*(?:[–—-]|to)\s*(\d{1,2})(?::(\d{2}))?\s*(?:am|pm)?$/i)
   if (!m) return { start: text, end: '', free: true }
   const t = (h: string, mm?: string) => `${Number(h)}:${mm ?? '00'}`
@@ -112,7 +113,8 @@ export function splitWindow(w: string): { start: string, end: string, free: bool
 export const showJobStatus = (j: Pick<Job, 'status' | 'scheduledDate'>) =>
   j.status !== 'scheduled'
 
-export const byWindow = (a: Job, b: Job) => windowStart(a.arrivalWindow) - windowStart(b.arrivalWindow)
+export const byWindow = (a: Pick<Job, 'arrivalWindow'>, b: Pick<Job, 'arrivalWindow'>) =>
+  windowStart(a?.arrivalWindow) - windowStart(b?.arrivalWindow)
 
 export interface JobGroup { key: string, label: string, jobs: Job[] }
 

@@ -26,6 +26,9 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Cancel' }).click()
+  // Leave the quote before aging it. The open editor can pull the aged row,
+  // keep its own un-aged copy, and upload today's send time back over it.
+  await page.goto('/quotes')
   // Wait until this device has finished uploading the send. A later upload
   // would put today's send time back and the quote would not be due yet.
   await expect.poll(async () => {
@@ -64,12 +67,29 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   const neverId = await insertAged(neverName, 0)
   const lostId = await insertAged(lostName, 0)
 
-  const { error: ageError } = await admin.from('quotes').update({
-    data: { ...base, status: 'sent', lastSentAt: sent, updatedAt: sent, followedUpAt: null, snoozeUntil: null, lostAt: null },
-    view_count: 2,
-    last_viewed_at: sent,
-  }).eq('org_id', team.orgId).eq('id', openedId)
-  expect(ageError).toBeNull()
+  async function ageOpened() {
+    const latest = await dbQuote(team.orgId, openedId)
+    const data = { ...(latest!.data as Record<string, unknown>), status: 'sent', lastSentAt: sent, updatedAt: sent, followedUpAt: null, snoozeUntil: null, lostAt: null }
+    const { error: ageError } = await admin.from('quotes').update({
+      data,
+      view_count: 2,
+      last_viewed_at: sent,
+    }).eq('org_id', team.orgId).eq('id', openedId)
+    expect(ageError).toBeNull()
+  }
+  await ageOpened()
+  // A late upload can still land after the age write. Put the aged send back
+  // if that happens, then confirm it stayed.
+  await expect.poll(async () => {
+    const row = await dbQuote(team.orgId, openedId)
+    if (row?.data?.lastSentAt !== sent || row?.view_count !== 2) {
+      await ageOpened()
+      return ''
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    const again = await dbQuote(team.orgId, openedId)
+    return again?.data?.lastSentAt === sent && again?.view_count === 2 ? sent : ''
+  }, { timeout: 20_000 }).toBe(sent)
 
   await page.goto('/')
   await expect(page.getByTestId('attention-needs-follow-up')).toContainText(/quote needs follow-up|quotes need follow-up/, { timeout: 20_000 })

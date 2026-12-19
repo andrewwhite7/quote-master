@@ -942,7 +942,7 @@ export function useStore() {
   }
   /** Quotes a job can be made from: signed or explicitly approved. */
   const jobableQuotes = () => s.quotes.filter((q) => q.approval || q.status === 'approved')
-    .sort((a, b) => Number(!!b.approval || b.status === 'approved') - Number(!!a.approval || a.status === 'approved') || b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => Number(!!b.approval || b.status === 'approved') - Number(!!a.approval || a.status === 'approved') || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))
   const jobForQuote = (quoteId: string) => s.jobs.find((j) => j.quoteId === quoteId && j.status !== 'cancelled')
   /** Add a job made in the form. Saves (or links) its customer too. */
   function addJob(j: Job) {
