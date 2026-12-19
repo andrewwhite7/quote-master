@@ -195,10 +195,10 @@ describe('sync chip layout (#174)', () => {
     // Lists (quotes, jobs, invoices, customers, Recently deleted) use .page.
     expect(css).toMatch(/\.page \{[^}]*var\(--syncchip-h, 0px\)/)
     for (const rel of [
-      '../../app/pages/quotes.vue',
-      '../../app/pages/jobs/index.vue',
+      '../../app/components/QuotesBoard.vue',
+      '../../app/components/JobsBoard.vue',
       '../../app/pages/invoices/index.vue',
-      '../../app/pages/customers/index.vue',
+      '../../app/components/CustomersBoard.vue',
       '../../app/pages/deleted.vue',
     ]) {
       expect(read(rel)).toContain('class="page"')
