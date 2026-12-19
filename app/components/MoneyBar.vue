@@ -41,4 +41,8 @@ useBarHeight(bar, '--actionbar-h')
   /* Same width the sidebar publishes (--sidebar-w is 0 when it is collapsed). */
   .money-bar { left: var(--sidebar-w, var(--sidebar-open-w)); bottom: 0; }
 }
+/* Split view: the list pane sits between the sidebar and the detail. */
+:global(html[data-split-view]) .money-bar {
+  left: calc(var(--sidebar-w, var(--sidebar-open-w)) + var(--split-list-w, 380px));
+}
 </style>
