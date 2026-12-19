@@ -16,6 +16,7 @@ import type { StripeStatus } from '~/utils/stripeConnectStatus'
 import { listFollowUps, quoteFollowUpEnabled } from '~/utils/quoteFollowUp'
 import { tuneUpEnabled } from '~/utils/tuneUp'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
+import { todayEmptyCopy } from '~/utils/emptyState'
 
 const { state, confirmed, sync } = useStore()
 const { can, session } = useSession()
@@ -151,7 +152,14 @@ const badgeFor = (j: { status?: string, scheduledDate?: string }) => {
   if (!j?.status || j.status === 'scheduled') return undefined
   return jobStatus(j as Parameters<typeof jobStatus>[0])
 }
-const emptyCopy = computed(() => isTech.value ? 'No jobs for you today' : mineOnly.value ? 'No jobs assigned to you today' : 'No jobs scheduled today.')
+const todayEmpty = computed(() => todayEmptyCopy({
+  tech: isTech.value,
+  mineOnly: mineOnly.value,
+  unscheduled: unscheduled.value.length,
+}))
+function runTodayEmptyAction() {
+  if (todayEmpty.value.action?.label === 'Show everyone') showMine.value = false
+}
 
 // Open jobs (#400): only when the company switch is on, and only for a tech.
 const showOpen = computed(() => isTech.value && sync.status.techClaimEnabled === true)
@@ -294,23 +302,43 @@ async function claimJob(id: string) {
         <UIcon name="i-lucide-circle-check-big" class="size-6" />
         <span class="grow"><strong>All done for today</strong><span class="done-sub">Nice work. Every job on your list is finished.</span></span>
       </div>
-      <div class="list" data-testid="todays-jobs">
-        <NuxtLink v-for="j in (nextUp ? restJobs : todaysJobs)" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
-          <JobTime :window="j.arrivalWindow" />
-          <span class="grow">
-            <strong class="ellipsis" style="display:block">{{ customerName(j) }}</strong>
-            <span class="sub" style="display:block">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</span>
-          </span>
-          <span class="trail">
-            <span v-if="can.revenue && rowTotal(j) != null" class="tabular amt">{{ money(rowTotal(j) ?? 0) }}</span>
-            <StatusBadge v-if="badgeFor(j)" :status="badgeFor(j)!" />
-          </span>
-        </NuxtLink>
-        <div v-if="!todaysJobs.length" class="list-row none" data-testid="no-jobs">
-          <UIcon name="i-lucide-sun" class="size-5" />
-          <span class="grow">{{ emptyCopy }}</span>
-          <NuxtLink v-if="unscheduled.length && !isTech" to="/jobs?filter=unscheduled" class="none-link">See unscheduled ›</NuxtLink>
+      <div data-testid="todays-jobs">
+        <div v-if="todaysJobs.length" class="list">
+          <NuxtLink v-for="j in (nextUp ? restJobs : todaysJobs)" :key="j.id" :to="`/jobs/${j.id}`" class="list-row tjob">
+            <JobTime :window="j.arrivalWindow" />
+            <span class="grow">
+              <strong class="ellipsis" style="display:block">{{ customerName(j) }}</strong>
+              <span class="sub" style="display:block">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</span>
+            </span>
+            <span class="trail">
+              <span v-if="can.revenue && rowTotal(j) != null" class="tabular amt">{{ money(rowTotal(j) ?? 0) }}</span>
+              <StatusBadge v-if="badgeFor(j)" :status="badgeFor(j)!" />
+            </span>
+          </NuxtLink>
         </div>
+        <EmptyState
+          v-else
+          :icon="todayEmpty.icon"
+          :title="todayEmpty.title"
+          data-testid="no-jobs"
+        >
+          {{ todayEmpty.body }}
+          <template v-if="todayEmpty.action" #action>
+            <UButton
+              v-if="todayEmpty.action.to"
+              :to="todayEmpty.action.to"
+              size="xl"
+              icon="i-lucide-calendar-plus"
+            >{{ todayEmpty.action.label }}</UButton>
+            <UButton
+              v-else
+              size="xl"
+              color="neutral"
+              variant="outline"
+              @click="runTodayEmptyAction"
+            >{{ todayEmpty.action.label }}</UButton>
+          </template>
+        </EmptyState>
       </div>
     </section>
 

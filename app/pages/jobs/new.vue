@@ -6,6 +6,7 @@ import { confirmationMessage } from '~/composables/useJobs'
 import type { Job, Quote } from '~/utils/types'
 import { pickDetails } from '~/utils/customers'
 import { money, optionTotal } from '~/utils/helpers'
+import { pickerEmptyCopy } from '~/utils/emptyState'
 
 definePageMeta({ layout: false })
 const route = useRoute()
@@ -39,6 +40,12 @@ const quotes = computed(() => {
   const s = search.value.trim().toLowerCase()
   return jobableQuotes().filter((q) => !jobForQuote(q.id) && (!s || [q.customer.name, q.title, String(q.number)].some((x) => x.toLowerCase().includes(s))))
 })
+const jobableCount = computed(() => jobableQuotes().filter((q) => !jobForQuote(q.id)).length)
+const quotePickerEmpty = computed(() => pickerEmptyCopy({
+  kind: 'quotes',
+  total: jobableCount.value,
+  query: search.value,
+}))
 const quoteTotal = (q: Quote) => {
   if (q.approval) return money(q.approval.total)
   const t = q.options.map(optionTotal)
@@ -122,7 +129,23 @@ async function save(j: Job, opts: { sendConfirmation: boolean }) {
               <span class="chip" :class="q.status" style="margin-top:4px">{{ q.status }}</span>
             </span>
           </button>
-          <div v-if="!quotes.length" class="list-row muted">No approved or sent quotes without a job.</div>
+          <EmptyState v-if="!quotes.length" compact :icon="quotePickerEmpty.icon" :title="quotePickerEmpty.title">
+            {{ quotePickerEmpty.body }}
+            <template v-if="quotePickerEmpty.action" #action>
+              <UButton
+                v-if="quotePickerEmpty.action.to"
+                :to="quotePickerEmpty.action.to"
+                size="xl"
+              >{{ quotePickerEmpty.action.label }}</UButton>
+              <UButton
+                v-else
+                size="xl"
+                color="neutral"
+                variant="outline"
+                @click="search = ''"
+              >{{ quotePickerEmpty.action.label }}</UButton>
+            </template>
+          </EmptyState>
         </div>
       </div>
     </div>

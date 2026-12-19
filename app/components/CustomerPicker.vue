@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SavedCustomer } from '~/utils/types'
+import { pickerEmptyCopy } from '~/utils/emptyState'
 
 const emit = defineEmits<{ pick: [c: SavedCustomer], new: [], close: [] }>()
 const { state } = useStore()
@@ -12,6 +13,11 @@ const list = computed(() => {
     .filter((c) => !s || [c.name, c.address, c.email].some((x) => x.toLowerCase().includes(s)) || (d.length >= 3 && c.phone.replace(/\D/g, '').includes(d)))
     .slice(0, 60)
 })
+const pickerEmpty = computed(() => pickerEmptyCopy({
+  kind: 'customers',
+  total: state.customers.length,
+  query: search.value,
+}))
 </script>
 
 <template>
@@ -33,7 +39,17 @@ const list = computed(() => {
           <UIcon name="i-lucide-chevron-right" class="chev size-5" />
         </button>
       </div>
-      <p v-if="!list.length" class="muted" style="text-align:center;padding:16px 0">{{ state.customers.length ? 'No match.' : 'No saved customers yet.' }}</p>
+      <EmptyState v-if="!list.length" compact :icon="pickerEmpty.icon" :title="pickerEmpty.title">
+        {{ pickerEmpty.body }}
+        <template v-if="pickerEmpty.action && pickerEmpty.action.label !== 'New customer'" #action>
+          <UButton
+            size="xl"
+            color="neutral"
+            variant="outline"
+            @click="search = ''"
+          >{{ pickerEmpty.action.label }}</UButton>
+        </template>
+      </EmptyState>
     </div>
   </div>
 </template>

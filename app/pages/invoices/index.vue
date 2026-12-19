@@ -4,6 +4,7 @@ import { invoiceSends } from '~/utils/invoiceTimeline'
 import { invoiceLabel } from '~/utils/jobs'
 import { balanceOf } from '~/utils/payments'
 import { INVOICE_STATUS } from '~/utils/status'
+import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -18,6 +19,22 @@ const invoices = computed(() => {
     && (!s || [i.customer.name, invoiceLabel(i.number), String(i.number)].some((x) => x.toLowerCase().includes(s))))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 })
+const invoicesKind = computed(() => listEmptyKind({
+  total: can.revenue ? state.invoices.length : 0,
+  visible: invoices.value.length,
+  query: search.value,
+  filtered: filter.value !== 'all',
+}))
+const invoicesEmpty = computed(() => emptyListCopy('invoices', can))
+const invoicesFiltered = computed(() => filteredEmptyCopy({
+  query: search.value,
+  noun: 'invoices',
+  hasFilters: filter.value !== 'all',
+}))
+function resetInvoiceFilters() {
+  search.value = ''
+  filter.value = 'all'
+}
 </script>
 
 <template>
@@ -31,11 +48,18 @@ const invoices = computed(() => {
       <div class="pills" style="margin:12px 0 14px" role="group" aria-label="Show">
         <button v-for="(label, f) in filters" :key="f" :class="{ on: filter === f }" :aria-pressed="filter === f" @click="filter = f">{{ label }}</button>
       </div>
-      <EmptyState v-if="!state.invoices.length" icon="i-lucide-receipt" title="No invoices yet">
-        Invoices show up here when a job is completed. Quick bill is for work you’ve already done.
-        <template #action><UButton to="/invoices/quick-bill" variant="outline" size="lg" icon="i-lucide-plus" class="new">Quick bill</UButton></template>
+      <EmptyState v-if="invoicesKind === 'empty'" :icon="invoicesEmpty.icon" :title="invoicesEmpty.title">
+        {{ invoicesEmpty.body }}
+        <template v-if="invoicesEmpty.action" #action>
+          <UButton :to="invoicesEmpty.action.to" size="xl" icon="i-lucide-plus">{{ invoicesEmpty.action.label }}</UButton>
+        </template>
       </EmptyState>
-      <p v-else-if="!invoices.length" class="no-match"><UIcon name="i-lucide-search-x" class="size-6" />No invoices match.</p>
+      <EmptyState v-else-if="invoicesKind === 'filtered'" :icon="invoicesFiltered.icon" :title="invoicesFiltered.title">
+        {{ invoicesFiltered.body }}
+        <template #action>
+          <UButton size="xl" color="neutral" variant="outline" @click="resetInvoiceFilters">{{ invoicesFiltered.actionLabel }}</UButton>
+        </template>
+      </EmptyState>
       <div v-else class="list">
         <NuxtLink v-for="i in invoices" :key="i.id" :to="`/invoices/${i.id}`" class="list-row">
           <span class="grow">
@@ -51,13 +75,14 @@ const invoices = computed(() => {
         </NuxtLink>
       </div>
     </template>
-    <p v-else class="muted">Invoices are available to owners and admins.</p>
+    <EmptyState v-else icon="i-lucide-receipt" title="Invoices stay with the office">
+      Owners and admins create invoices and record payments. Ask them if you need a bill sent.
+    </EmptyState>
   </div>
 </template>
 
 <style scoped>
 .new { flex: 0 0 auto; min-height: 44px; }
-.no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; margin: 0; }
 .amounts { flex: 0 1 auto; min-width: 0; display: grid; justify-items: end; text-align: right; overflow-wrap: anywhere; }
 .amounts span { color: var(--ink-3); font-size: var(--text-md); }
 </style>

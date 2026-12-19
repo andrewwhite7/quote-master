@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CatalogItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, catalogPrice, variantHint, uid, listedOptions } from '~/utils/helpers'
+import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 
 const { state } = useStore()
 const { can, session } = useSession()
@@ -57,6 +58,15 @@ function newTemplate() {
   state.templates.push(t)
   router.push(`/templates/${t.id}`)
 }
+const catalogVisible = computed(() => groups.value.reduce((n, [, items]) => n + items.length, 0))
+const catalogKind = computed(() => listEmptyKind({
+  total: state.catalog.length,
+  visible: catalogVisible.value,
+  query: search.value,
+}))
+const catalogEmpty = computed(() => emptyListCopy('pricebook', can))
+const catalogFiltered = computed(() => filteredEmptyCopy({ query: search.value, noun: 'pricebook items', hasFilters: false }))
+const templatesEmpty = computed(() => emptyListCopy('templates', can))
 </script>
 
 <template>
@@ -78,13 +88,17 @@ function newTemplate() {
       <template v-if="tab === 'items'">
         <UInput v-model="search" class="w-full" type="search" size="xl" icon="i-lucide-search" placeholder="Search items" />
 
-        <EmptyState v-if="!state.catalog.length" icon="i-lucide-book-open" title="Your pricebook is empty">
-          Add the parts, labor and packages you sell. Give an item options (sizes, grades) when the price depends on them.
+        <EmptyState v-if="catalogKind === 'empty'" :icon="catalogEmpty.icon" :title="catalogEmpty.title">
+          {{ catalogEmpty.body }}
+          <template v-if="catalogEmpty.action" #action>
+            <UButton v-if="session.member?.role === 'owner'" to="/settings#housecall-import" size="xl" color="neutral" variant="outline" class="min-h-11">Import from Housecall Pro</UButton>
+            <UButton size="xl" class="min-h-11" @click="creating = true">{{ catalogEmpty.action.label }}</UButton>
+          </template>
+        </EmptyState>
+        <EmptyState v-else-if="catalogKind === 'filtered'" :icon="catalogFiltered.icon" :title="catalogFiltered.title">
+          {{ catalogFiltered.body }}
           <template #action>
-            <div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px">
-              <UButton v-if="session.member?.role === 'owner'" to="/settings#housecall-import" size="xl" class="min-h-11">Import from Housecall Pro</UButton>
-              <UButton v-if="can.manage" size="xl" class="min-h-11" @click="creating = true">Add first item</UButton>
-            </div>
+            <UButton size="xl" color="neutral" variant="outline" class="min-h-11" @click="search = ''">{{ catalogFiltered.actionLabel }}</UButton>
           </template>
         </EmptyState>
 
@@ -121,9 +135,11 @@ function newTemplate() {
         <p class="muted" style="margin:0 4px 14px;font-size:15px">
           A template is a set of options that loads into a new quote in one tap. Build one here from your pricebook, or open any quote and use <strong>More → Save as template</strong>.
         </p>
-        <EmptyState v-if="!state.templates.length" icon="i-lucide-files" title="No templates yet">
-          A template is a set of options that loads into a new quote in one tap.
-          <template #action><UButton v-if="can.manage" size="xl" class="min-h-11" @click="newTemplate">New template</UButton></template>
+        <EmptyState v-if="!state.templates.length" :icon="templatesEmpty.icon" :title="templatesEmpty.title">
+          {{ templatesEmpty.body }}
+          <template v-if="templatesEmpty.action" #action>
+            <UButton size="xl" class="min-h-11" @click="newTemplate">{{ templatesEmpty.action.label }}</UButton>
+          </template>
         </EmptyState>
         <div v-else class="list">
           <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row template-row">
