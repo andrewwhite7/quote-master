@@ -1,6 +1,6 @@
 // The Jobs row's time column and status rule (issue #147).
 import { describe, expect, it } from 'vitest'
-import { showJobStatus, splitWindow } from '../../app/utils/jobs'
+import { showJobStatus, splitWindow, windowStart } from '../../app/utils/jobs'
 
 describe('splitWindow', () => {
   it('splits a start-end window', () => {
@@ -13,6 +13,15 @@ describe('splitWindow', () => {
     expect(splitWindow('9 AM')).toEqual({ start: '9 AM', end: '', free: true })
     expect(splitWindow('After 3 PM')).toEqual({ start: 'After 3 PM', end: '', free: true })
     expect(splitWindow('')).toEqual({ start: '', end: '', free: true })
+    expect(splitWindow(undefined)).toEqual({ start: '', end: '', free: true })
+  })
+})
+
+describe('windowStart', () => {
+  it('sorts a missing window last instead of throwing', () => {
+    expect(windowStart('8–10 AM')).toBe(8 * 60)
+    expect(windowStart('')).toBe(24 * 60)
+    expect(windowStart(undefined)).toBe(24 * 60)
   })
 })
 

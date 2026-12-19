@@ -74,7 +74,7 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   toast.show(`Scheduled · ${scheduledLabel(j)}`)
 }
 const total = computed(() => job.value ? jobTotal(job.value) : 0)
-const tel = computed(() => job.value ? callUrl(job.value.customer.phone) : '')
+const tel = computed(() => job.value ? callUrl(job.value.customer?.phone) : '')
 /** This job's own warranty record, once the work is completed. */
 const warrantyRecord = computed(() => job.value ? state.warranties.find((r) => r.id === warrantyIdForJob(job.value!.id)) : undefined)
 /** Coverage from earlier jobs on this same door — what a tech in the driveway needs before charging for a part. */
@@ -169,7 +169,7 @@ async function confirmAgain() {
   <div v-if="job">
     <header class="topbar">
       <div class="side"><UButton to="/jobs" variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn">Jobs</UButton></div>
-      <h1>{{ job.customer.name || 'Job' }}</h1>
+      <h1>{{ job.customer?.name || 'Job' }}</h1>
       <div class="side end">
         <UButton :to="`/jobs/${job.id}/edit`" variant="ghost" size="lg" icon="i-lucide-pencil" aria-label="Edit" class="min-h-[44px] min-w-[44px] justify-center" />
         <UButton variant="ghost" size="lg" icon="i-lucide-ellipsis" aria-label="More" class="min-h-[44px] min-w-[44px] justify-center" @click="more = true" />
@@ -214,7 +214,7 @@ async function confirmAgain() {
         <div class="assignee">Assigned to <strong>{{ job.assigneeName || 'Unassigned' }}</strong></div>
         <div class="actions">
           <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
-          <a v-if="tel" :href="textUrl(job.customer.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
+          <a v-if="tel" :href="textUrl(job.customer?.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
           <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
           <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
@@ -295,7 +295,7 @@ async function confirmAgain() {
         <div class="sheet-head"><h2>Job</h2><UButton variant="ghost" @click="more = false">Done</UButton></div>
         <div class="list">
           <button class="list-row" :disabled="!canConfirm || sending" @click="confirmAgain">
-            <span class="grow"><strong>{{ job.confirmation ? 'Send confirmation again' : 'Send confirmation email' }}</strong><div class="sub">{{ canConfirm ? job.customer.email : 'Needs a date and the customer’s email' }}</div></span>
+            <span class="grow"><strong>{{ job.confirmation ? 'Send confirmation again' : 'Send confirmation email' }}</strong><div class="sub">{{ canConfirm ? job.customer?.email : 'Needs a date and the customer’s email' }}</div></span>
           </button>
           <button v-if="!job.invoiceId && job.status !== 'cancelled'" class="list-row" @click="more = false; setStatus('cancelled')"><span class="grow"><strong style="color:var(--red)">Cancel job</strong><div class="sub">Keeps it in the list as Cancelled</div></span></button>
           <button v-if="can.manage" class="list-row" @click="remove"><span class="grow"><strong style="color:var(--red)">Delete job</strong><div class="sub">For mistakes and test jobs{{ job.invoiceId ? '. Its invoice is deleted too' : '' }}. Owners and admins only.</div></span></button>
