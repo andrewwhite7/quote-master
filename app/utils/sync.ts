@@ -1296,7 +1296,7 @@ export class Sync {
       const known = list.filter((x) => pos.has(x.id)).sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
       list.splice(0, list.length, ...known, ...list.filter((x) => !pos.has(x.id)))
     }
-    if (table === 'quotes') this.s.quotes.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    if (table === 'quotes') this.s.quotes.sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))
     // What the server added/removed isn't a local deletion.
     this.remember(table)
   }

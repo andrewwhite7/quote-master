@@ -1,11 +1,13 @@
 // What a customer's link shows. Public (no account), so it returns only the
-// sent snapshot (no costs), the approval, and a deposit fact if an invoice
-// already has one. It also records the view.
+// sent snapshot (no costs), the approval, a deposit fact if an invoice
+// already has one, and after approval the customer-safe schedule / pay-link
+// fields. It also records the view.
 //
 // Views by signed-in team members, repeat opens from the same device within
 // 30 minutes, and ?preview=1 aren't counted.
 import { previewMonths } from '../../../../app/utils/financing'
 import { depositFactFromInvoice, publicCustomerQuote } from '../../../../app/utils/estimatePresent'
+import { publicHandoffFromRecords } from '../../../../app/utils/customerHandoff'
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token') ?? ''
   if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw createError({ statusCode: 404, statusMessage: 'Quote not found' })
@@ -59,18 +61,41 @@ export default defineEventHandler(async (event) => {
   // Deposit lives on the invoice, which already exists in the database.
   // A missing invoice is "nothing requested", not a made-up amount.
   let deposit: { amount: number, due: number } | null = null
-  const { data: invRows, error: invError } = await db.from('invoices').select('data').eq('org_id', link.org_id).eq('deleted', false).eq('data->>quoteId', link.quote_id)
+  let invoiceId = ''
+  const { data: invRows, error: invError } = await db.from('invoices').select('id, data').eq('org_id', link.org_id).eq('deleted', false).eq('data->>quoteId', link.quote_id)
   if (!invError && Array.isArray(invRows)) {
     for (const row of invRows) {
-      const fact = depositFactFromInvoice((row as { data?: unknown } | null)?.data)
-      if (fact) { deposit = fact; break }
+      const rec = row as { id?: string, data?: unknown } | null
+      if (!invoiceId && typeof rec?.id === 'string') invoiceId = rec.id
+      const fact = depositFactFromInvoice(rec?.data)
+      if (fact) { deposit = fact; invoiceId = typeof rec?.id === 'string' ? rec.id : invoiceId; break }
     }
+  }
+  // Schedule and pay-link fields are read-only extras for the approved
+  // confirmation. Unapproved links stay as they were.
+  let handoff = null as ReturnType<typeof publicHandoffFromRecords> | null
+  if (approval) {
+    const { data: jobRows } = await db.from('jobs').select('data').eq('org_id', link.org_id).eq('deleted', false).eq('data->>quoteId', link.quote_id).limit(5)
+    const jobs = Array.isArray(jobRows) ? jobRows.map((row) => (row as { data?: unknown }).data).filter((d) => d && typeof d === 'object') as Array<Record<string, unknown>> : []
+    const job = jobs.find((j) => j.status !== 'cancelled') ?? jobs[0]
+    let payToken: string | null = null
+    if (invoiceId) {
+      const { data: payLink } = await db.from('invoice_links').select('token, revoked').eq('org_id', link.org_id).eq('invoice_id', invoiceId).maybeSingle()
+      if (payLink && !payLink.revoked && typeof payLink.token === 'string') payToken = payLink.token
+    }
+    const snapCustomer = (snap as { c?: { address?: unknown } }).c
+    handoff = publicHandoffFromRecords({
+      job,
+      payToken,
+      fallbackAddress: snapCustomer?.address,
+    })
   }
   return {
     quote: publicCustomerQuote({ ...snap, previewMonths: previewMonths(settings), b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } }),
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
     deposit,
+    handoff,
     declined,
     superseded: !approval && superseded,
     expiresAt: quoteLinkExpiresAt(link),

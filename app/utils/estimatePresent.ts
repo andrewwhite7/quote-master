@@ -249,6 +249,6 @@ export function approvalMoment(input: {
     option: option || 'the option you chose',
     signed: signedName ? `Approved by ${signedName}` : 'Approved',
     deposit: depositStatus(input.deposit),
-    next: "We'll be in touch to schedule",
+    next: "We'll text or call to lock in your time",
   }
 }
