@@ -363,6 +363,30 @@ async function setTechClaim(next: boolean) {
           @update:model-value="s.quoteFollowUp = $event === true"
         />
       </UCard>
+
+      <h2 class="sec">Tune-ups</h2>
+      <UCard>
+        <USwitch
+          :model-value="s.tuneUpList !== false"
+          :ui="{ root: 'min-h-11 items-center' }"
+          label="Due for a tune-up"
+          description="Show past customers whose last visit is near the interval, or whose warranty ends within 30 days. You send each reminder yourself. Nothing goes out on its own."
+          data-testid="tune-up-switch"
+          @update:model-value="s.tuneUpList = $event === true"
+        />
+        <UFormField label="Interval (months)" class="mt-3">
+          <UInput
+            :model-value="String(s.tuneUpIntervalMonths ?? 12)"
+            type="number"
+            min="1"
+            max="36"
+            size="xl"
+            class="w-full"
+            data-testid="tune-up-interval"
+            @update:model-value="s.tuneUpIntervalMonths = Math.min(36, Math.max(1, Math.round(Number($event) || 12)))"
+          />
+        </UFormField>
+      </UCard>
     </template>
 
     <template v-if="can.manage">

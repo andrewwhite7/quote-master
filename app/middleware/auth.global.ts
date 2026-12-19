@@ -21,4 +21,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (session.member && (to.path === '/login' || to.path === '/signup')) return navigateTo('/')
   const reportsHome = techReportsRedirect(to.path, session.member?.role)
   if (reportsHome) return navigateTo(reportsHome)
+  const tuneUpHome = techTuneUpRedirect(to.path, session.member?.role)
+  if (tuneUpHome) return navigateTo(tuneUpHome)
 })
