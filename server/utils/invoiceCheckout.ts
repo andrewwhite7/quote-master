@@ -87,7 +87,7 @@ export async function invoiceCheckout(event: H3Event, link: { org_id: string, in
     payment_intent_data: { metadata: { orgId: link.org_id, invoiceId: link.invoice_id, invoiceNumber: String(row.number) }, description: `INV-${row.number}` },
     ...(staff ? {
       ui_mode: 'elements' as const,
-      payment_method_types: ['card' as const],
+      allowed_payment_method_types: ['card' as const],
     } : {
       success_url: `${back}?paid=1&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${back}?canceled=1`,

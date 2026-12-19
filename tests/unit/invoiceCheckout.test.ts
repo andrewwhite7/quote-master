@@ -31,10 +31,11 @@ describe('invoice checkout', () => {
   it.each([[100, 'balance'], [20, 'deposit'], [12.34, 'custom']] as const)('charges %s via connected card fields', async (amount, kind) => {
     await start(amount, kind)
     expect(sessions.create).toHaveBeenCalledWith(expect.objectContaining({
-      ui_mode: 'elements', payment_method_types: ['card'],
+      ui_mode: 'elements', allowed_payment_method_types: ['card'],
       metadata: expect.objectContaining({ orgId: 'company', invoiceId: 'invoice', amount: String(amount * 100), kind }),
       line_items: [expect.objectContaining({ price_data: expect.objectContaining({ unit_amount: amount * 100 }) })],
     }), expect.objectContaining({ stripeAccount: 'acct_company', idempotencyKey: expect.any(String) }))
+    expect(sessions.create.mock.calls[0]![0]).not.toHaveProperty('payment_method_types')
   })
   it.each([[0.49, 'custom'], [101, 'custom'], [19, 'deposit'], [99, 'balance']] as const)('rejects invalid %s %s', async (amount, kind) => {
     await expect(start(amount, kind)).rejects.toBeDefined()
