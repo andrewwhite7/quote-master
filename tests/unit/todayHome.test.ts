@@ -123,6 +123,8 @@ describe('attentionCards', () => {
       },
     ])
     expect(attentionCards({ office: true, unscheduled: 1, waiting: 1, needsFollowUp: 1 }).map((c) => c.id)).toEqual(['schedule', 'follow-up', 'needs-follow-up'])
+    expect(attentionCards({ office: true, unscheduled: 0, waiting: 0, tuneUps: 2 }).map((c) => c.id)).toEqual(['tune-up'])
+    expect(attentionCards({ office: false, unscheduled: 0, waiting: 0, tuneUps: 2 })).toEqual([])
     expect(unscheduledNeedsLabel(14)).toBe('14 jobs need scheduling')
     expect(attentionCards({ office: true, unscheduled: 14, waiting: 0 })[0]?.title).toBe(unscheduledNeedsLabel(14))
   })

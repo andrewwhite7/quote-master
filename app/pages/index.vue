@@ -14,6 +14,7 @@ import { jobStatus } from '~/utils/status'
 import { homeLabel } from '~/utils/homeLabel'
 import type { StripeStatus } from '~/utils/stripeConnectStatus'
 import { listFollowUps, quoteFollowUpEnabled } from '~/utils/quoteFollowUp'
+import { tuneUpEnabled } from '~/utils/tuneUp'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 
 const { state, confirmed, sync } = useStore()
@@ -108,11 +109,27 @@ const followUps = computed(() => listFollowUps(
   },
   quoteFollowUpEnabled(state.settings),
 ))
+const tuneUpCount = ref(0)
+async function loadTuneUps() {
+  const member = session.member
+  if (!member || isTech.value || !tuneUpEnabled(state.settings)) {
+    tuneUpCount.value = 0
+    return
+  }
+  try {
+    const result = await api<{ rows?: unknown[] }>(`/api/tune-up/list?orgId=${encodeURIComponent(member.orgId)}`, 'GET')
+    tuneUpCount.value = Array.isArray(result.rows) ? result.rows.length : 0
+  } catch {
+    tuneUpCount.value = 0
+  }
+}
+watch(() => [session.member?.orgId, session.member?.role, state.settings.tuneUpList, state.settings.tuneUpIntervalMonths], () => { void loadTuneUps() }, { immediate: true })
 const cards = computed(() => attentionCards({
   office: !isTech.value,
   unscheduled: unscheduled.value.length,
   waiting: stats.value.waiting,
   needsFollowUp: followUps.value.opened.length + followUps.value.never.length,
+  tuneUps: tuneUpCount.value,
 }))
 
 const now = new Date()

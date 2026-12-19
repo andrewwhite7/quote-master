@@ -30,6 +30,7 @@ export function navItems(can: { manage: boolean, revenue: boolean }, homeLabel: 
       { to: '/reports', label: 'Reports', icon: 'i-lucide-chart-column', side: true, more: true, hint: 'Close rate, ticket, option mix', match: starts('/reports') },
     ] : []),
     ...(can.manage ? [
+      { to: '/tune-up', label: 'Due for a tune-up', icon: 'i-lucide-calendar-clock', side: true, more: true, hint: 'Past customers due for a visit', match: starts('/tune-up') },
       { to: '/pricebook', label: 'Pricebook', icon: 'i-lucide-book-open', side: true, more: true, hint: 'Items, prices and templates', match: starts('/pricebook', '/templates') },
     ] : []),
     { to: '/spring-calculator', label: 'Spring calculator', icon: 'i-lucide-calculator', side: true, more: true, hint: 'Torsion springs: fit and cycle life', match: starts('/spring-calculator') },
