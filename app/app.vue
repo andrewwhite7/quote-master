@@ -13,6 +13,7 @@
   <UApp v-else :toaster="toaster">
     <UpdateBanner />
     <SyncChip />
+    <CommandPalette v-if="session.member" />
     <NuxtLayout>
       <NuxtPage :page-key="(route) => pageKeyFor(storeGen, route)" />
     </NuxtLayout>
