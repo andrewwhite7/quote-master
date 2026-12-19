@@ -7,7 +7,7 @@ withDefaults(defineProps<{ icon: string, title: string, compact?: boolean }>(), 
 <template>
   <div class="card empty-state" :class="{ compact }" role="status">
     <span class="es-ico" aria-hidden="true"><UIcon :name="icon" :class="compact ? 'size-6' : 'size-7'" /></span>
-    <h2>{{ title }}</h2>
+    <p class="es-title">{{ title }}</p>
     <p v-if="$slots.default" class="es-copy"><slot /></p>
     <div v-if="$slots.action" class="es-act"><slot name="action" /></div>
   </div>
@@ -42,13 +42,14 @@ withDefaults(defineProps<{ icon: string, title: string, compact?: boolean }>(), 
   height: 48px;
   margin-bottom: 10px;
 }
-.empty-state h2 {
+.es-title {
   font-size: var(--qm-text-xl);
+  font-weight: 700;
   margin: 0 0 6px;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.compact h2 { font-size: var(--qm-text-lg, 18px); }
+.compact .es-title { font-size: var(--qm-text-lg, 18px); }
 .es-copy {
   margin: 0 auto 18px;
   max-width: 36ch;
