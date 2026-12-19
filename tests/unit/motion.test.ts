@@ -14,6 +14,7 @@ import {
   isListPath,
   listDetailPageTransition,
   motionAllowed,
+  nextCelebrateApproved,
   prefersReducedMotion,
   splitDetailSwapTransition,
 } from '../../app/utils/motion'
@@ -64,6 +65,17 @@ describe('list → detail navigation', () => {
   it('swaps the split-view detail pane unless reduced motion is on', () => {
     expect(splitDetailSwapTransition(false)).toEqual({ name: 'split-swap', duration: MOTION_FAST_MS })
     expect(splitDetailSwapTransition(true)).toBe(false)
+  })
+})
+
+describe('office Approved celebration', () => {
+  it('plays only when the same quote just gained an approval', () => {
+    expect(nextCelebrateApproved(false, ['q1', '2026-12-19T12:00:00.000Z'], undefined)).toBe(false)
+    expect(nextCelebrateApproved(false, ['q1', ''], ['q1', ''])).toBe(false)
+    expect(nextCelebrateApproved(false, ['q1', '2026-12-19T12:00:00.000Z'], ['q1', ''])).toBe(true)
+    expect(nextCelebrateApproved(true, ['q1', '2026-12-19T12:00:00.000Z'], ['q1', '2026-12-19T12:00:00.000Z'])).toBe(true)
+    expect(nextCelebrateApproved(true, ['q2', '2026-12-18T12:00:00.000Z'], ['q1', '2026-12-19T12:00:00.000Z'])).toBe(false)
+    expect(nextCelebrateApproved(true, [undefined, ''], ['q1', '2026-12-19T12:00:00.000Z'])).toBe(false)
   })
 })
 
@@ -133,8 +145,11 @@ describe('celebration wiring', () => {
     expect(pay).toContain('<CelebrationBurst :animate="celebratePaid" />')
     expect(pay).toContain('data-testid="pay-paid-amount"')
     const charge = readFileSync(join(root, 'app/pages/charge.vue'), 'utf8')
-    expect(charge).toContain('<CheckDraw v-if="info?.status === \'paid\'"')
-    expect(charge).toContain('<CelebrationBurst v-if="info?.status === \'paid\'" />')
+    expect(charge).toContain('<CheckDraw :size="56" />')
+    expect(charge).toContain('<CelebrationBurst />')
+    expect(charge).toContain('Paid {{ money(info!.amount!) }} by card')
+    const editor = readFileSync(join(root, 'app/pages/q/[id]/index.vue'), 'utf8')
+    expect(editor).toContain('() => [q.value?.id, q.value?.approval?.at ?? \'\'] as const')
     const receipt = pay.slice(pay.indexOf('data-testid="pay-receipt"'), pay.indexOf('v-else-if="confirming"'))
     expect(receipt).toContain('Paid in full')
     expect(receipt).not.toMatch(/Stripe|Housecall|supplier/i)

@@ -16,6 +16,7 @@ import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sy
 import { textUrl } from '~/utils/phone'
 import { quoteNeedsResend, releaseChase, stampQuoteContentEdit } from '~/utils/quoteFollowUp'
 import { MAX_RECIPIENTS, looksLikeEmail, normalizeRecipients } from '~/utils/recipients'
+import { nextCelebrateApproved } from '~/utils/motion'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 // Default layout keeps the desktop sidebar; compactTabs stays off so phones
@@ -433,10 +434,8 @@ const markTotal = computed(() => {
   return o ? optionTotal(o) + markExtras.value.reduce((t, a) => t + a.price, 0) : 0
 })
 const celebrateApproved = ref(false)
-watch(() => q.value, (quote, prevQuote) => {
-  // Skip the first hydrate so a later visit to an already-approved quote stays still.
-  if (!prevQuote) return
-  if (quote?.approval?.at && !prevQuote.approval?.at) celebrateApproved.value = true
+watch(() => [q.value?.id, q.value?.approval?.at ?? ''] as const, (next, prev) => {
+  celebrateApproved.value = nextCelebrateApproved(celebrateApproved.value, next, prev)
 })
 function confirmMarkApproved() {
   if (!q.value || !markOptionId.value || !can.manage) return

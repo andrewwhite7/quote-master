@@ -71,6 +71,26 @@ export function listDetailPageTransition(
   return { name: LIST_DETAIL_TRANSITION_NAME, mode: 'out-in', duration: MOTION_FAST_MS }
 }
 
+export type ApprovalCelebrateWatch = readonly [id: string | undefined, approvedAt: string]
+
+/**
+ * Office quote editor: play the Approved check only when this quote just
+ * gained an approval. A quote-id change (first hydrate or split-view swap)
+ * stays still, even if the newly shown quote is already approved.
+ */
+export function nextCelebrateApproved(
+  current: boolean,
+  next: ApprovalCelebrateWatch,
+  prev: ApprovalCelebrateWatch | undefined,
+): boolean {
+  const [id, approvedAt] = next
+  const prevId = prev?.[0]
+  const prevApprovedAt = prev?.[1] ?? ''
+  if (id !== prevId) return false
+  if (id && approvedAt && !prevApprovedAt) return true
+  return current
+}
+
 /** Split-view detail pane swap. False under reduced motion. */
 export function splitDetailSwapTransition(
   reducedMotion = prefersReducedMotion(),
