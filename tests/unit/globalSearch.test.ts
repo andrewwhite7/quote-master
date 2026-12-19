@@ -141,7 +141,8 @@ describe('searchCompany grouping and actions', () => {
 
     const action = next.find((g) => g.id === 'actions')?.hits.find((h) => h.id === 'action-quote-for-c3')
     const kept = rememberCustomerHit(highlighted ?? null, action)
-    expect(kept?.customerId).toBe('c3')
+    expect(kept).toEqual({ id: 'c3', title: 'Jordan Blake' })
+    expect(rememberCustomerHit(kept, action)).toBe(kept)
     expect(searchCompany(data, 'jordan', kept).find((g) => g.id === 'actions')?.hits.some((h) => h.to === '/customers/c3?new=1')).toBe(true)
   })
 

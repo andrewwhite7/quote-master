@@ -28,6 +28,15 @@ export interface SearchGroup {
   hits: SearchHit[]
 }
 
+/** Stable customer identity for "New quote for …". Primitives only, so a
+ *  remembered customer can be stored in a Vue ref without retriggering search. */
+export interface RememberedCustomer {
+  id: string
+  title: string
+}
+
+export type CustomerHint = SearchHit | RememberedCustomer
+
 export interface SearchSource {
   customers: SavedCustomer[]
   quotes: Quote[]
@@ -149,28 +158,56 @@ function actionHits(query: string, customer?: { id: string, name: string }): Sea
   return hits
 }
 
-/**
- * Pick the customer a "New quote for …" action should use: the highlighted
- * row when it is (or belongs to) a customer, otherwise the first customer match.
- */
+function rememberedFromHit(hit: SearchHit): RememberedCustomer | null {
+  if (hit.kind === 'action' || !hit.customerId) return null
+  return { id: hit.customerId, title: text(hit.customerName) || hit.title }
+}
+
+function asRemembered(value?: CustomerHint | null): RememberedCustomer | null {
+  if (!value) return null
+  if ('kind' in value) return rememberedFromHit(value)
+  const id = text(value.id)
+  if (!id) return null
+  return { id, title: text(value.title) || 'this customer' }
+}
+
+function sameCustomer(a: RememberedCustomer | null, b: RememberedCustomer | null) {
+  return a?.id === b?.id && a?.title === b?.title
+}
+
 /**
  * Remember the last non-action row that belongs to a customer.
  * Hovering or arrowing onto "New quote for <Customer>" must not drop that
  * customer, or the action id changes and Enter opens a quote for someone else.
+ * Returns the previous object when id and title are unchanged so a Vue ref
+ * assignment cannot restart search.
  */
-export function rememberCustomerHit(previous: SearchHit | null, active?: SearchHit | null): SearchHit | null {
-  if (active && active.kind !== 'action' && active.customerId) return active
-  return previous
+export function rememberCustomerHit(
+  previous: CustomerHint | null,
+  active?: SearchHit | null,
+): RememberedCustomer | null {
+  const kept = asRemembered(previous)
+  const next = active ? rememberedFromHit(active) : null
+  const prior = previous && !('kind' in previous) ? previous : kept
+  if (!next) return prior
+  if (sameCustomer(kept, next)) return prior
+  return next
 }
 
+/**
+ * Pick the customer a "New quote for …" action should use: the highlighted
+ * row when it is (or belongs to) a customer, otherwise the first customer match.
+ */
 export function customerForAction(
   groups: SearchGroup[],
-  highlighted?: SearchHit | null,
+  highlighted?: CustomerHint | null,
 ): { id: string, name: string } | undefined {
-  if (highlighted?.customerId) {
+  if (highlighted && 'customerId' in highlighted && highlighted.customerId) {
     return { id: highlighted.customerId, name: text(highlighted.customerName) || highlighted.title }
   }
-  if (highlighted?.kind === 'customer') {
+  const remembered = asRemembered(highlighted)
+  if (remembered) return { id: remembered.id, name: remembered.title }
+  if (highlighted && 'kind' in highlighted && highlighted.kind === 'customer') {
     return { id: highlighted.id.replace(/^customer-/, ''), name: highlighted.title }
   }
   const first = groups.find((g) => g.id === 'customer')?.hits[0]
@@ -178,7 +215,9 @@ export function customerForAction(
   return undefined
 }
 
-export function searchCompany(source: SearchSource, query: string, highlighted?: SearchHit | null): SearchGroup[] {
+/** Entity matches only. Independent of the remembered customer so Actions can
+ *  change without rebuilding customer/quote/job/invoice rows. */
+export function searchEntities(source: SearchSource, query: string): SearchGroup[] {
   const q = norm(query)
   const customers = Array.isArray(source.customers) ? source.customers : []
   const quotes = Array.isArray(source.quotes) ? source.quotes : []
@@ -281,7 +320,16 @@ export function searchCompany(source: SearchSource, query: string, highlighted?:
     if (jobHits.length) groups.push({ id: 'job', label: 'Jobs', hits: jobHits })
     if (invoiceHits.length) groups.push({ id: 'invoice', label: 'Invoices', hits: invoiceHits })
   }
+  return groups
+}
 
+export function withActionGroups(
+  entityGroups: SearchGroup[],
+  query: string,
+  highlighted?: CustomerHint | null,
+): SearchGroup[] {
+  const q = norm(query)
+  const groups = entityGroups.slice()
   const forCustomer = q ? customerForAction(groups, highlighted) : undefined
   const actions = actionHits(query, forCustomer)
   if (actions.length) {
@@ -292,6 +340,10 @@ export function searchCompany(source: SearchSource, query: string, highlighted?:
     else groups.push(actionGroup)
   }
   return groups
+}
+
+export function searchCompany(source: SearchSource, query: string, highlighted?: CustomerHint | null): SearchGroup[] {
+  return withActionGroups(searchEntities(source, query), query, highlighted)
 }
 
 export function flattenHits(groups: SearchGroup[]): SearchHit[] {

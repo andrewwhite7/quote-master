@@ -3,7 +3,7 @@
 // 1Password pattern: search on top, grouped rows, keyboard). Phones: a
 // full-screen sheet (Notion / Linktree: search + Cancel, grouped results).
 // Visual language stays SquatchFlow: Inter, surface, hairline, 44px rows.
-import { flattenHits, isTypingTarget, rememberCustomerHit, searchCompany, type SearchHit } from '~/utils/globalSearch'
+import { flattenHits, isTypingTarget, rememberCustomerHit, searchEntities, withActionGroups, type RememberedCustomer, type SearchHit } from '~/utils/globalSearch'
 
 const { open, show, hide } = useCommandPalette()
 const { state } = useStore()
@@ -12,7 +12,7 @@ const router = useRouter()
 
 const query = ref('')
 const activeId = ref('')
-const lastCustomerHit = ref<SearchHit | null>(null)
+const lastCustomer = ref<RememberedCustomer | null>(null)
 const input = ref<HTMLInputElement>()
 const phone = ref(false)
 const list = ref<HTMLElement>()
@@ -25,7 +25,10 @@ const source = computed(() => ({
   revenue: can.revenue,
 }))
 
-const groups = computed(() => searchCompany(source.value, query.value, lastCustomerHit.value))
+// Entity rows depend only on the query and store data. Actions read the
+// remembered customer, so highlighting a row cannot rebuild entity hits.
+const entityGroups = computed(() => searchEntities(source.value, query.value))
+const groups = computed(() => withActionGroups(entityGroups.value, query.value, lastCustomer.value))
 const hits = computed(() => flattenHits(groups.value))
 
 watch(hits, (rows) => {
@@ -35,10 +38,12 @@ watch(hits, (rows) => {
 
 watch([hits, activeId], () => {
   const active = hits.value.find((h) => h.id === activeId.value) ?? null
-  lastCustomerHit.value = rememberCustomerHit(lastCustomerHit.value, active)
+  const next = rememberCustomerHit(lastCustomer.value, active)
+  if (next?.id === lastCustomer.value?.id && next?.title === lastCustomer.value?.title) return
+  lastCustomer.value = next
 })
 
-watch(query, () => { lastCustomerHit.value = null })
+watch(query, () => { lastCustomer.value = null }, { flush: 'sync' })
 
 function applyPhone() {
   phone.value = window.matchMedia('(max-width: 767px)').matches
@@ -89,7 +94,7 @@ watch(open, async (on) => {
   if (!on) {
     query.value = ''
     activeId.value = ''
-    lastCustomerHit.value = null
+    lastCustomer.value = null
     return
   }
   await nextTick()
