@@ -16,6 +16,7 @@ import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/pho
 import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
 import { sendAssignmentAlerts } from '~/utils/assignmentAlerts'
+import { clearLocalOrgCaches } from '~/utils/accountCache'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -577,6 +578,9 @@ export function closeStore(wipe = false) {
   inflight = null
   inflightKey = ''
   detach(wipe && holding)
+  // Org caches (team list, recent picks, …) are not under the per-person
+  // prefix detach() clears. Only a wipe — a real sign-out — drops them.
+  if (wipe) clearLocalOrgCaches()
   releaseTabLock()
   otherTab.value = false
   storeFailed.value = ''
