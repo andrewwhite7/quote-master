@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Invoice, Job, Quote, SavedCustomer } from '../../app/utils/types'
-import { customerForAction, flattenHits, isTypingTarget, searchCompany, type SearchSource } from '../../app/utils/globalSearch'
+import { customerForAction, flattenHits, isTypingTarget, rememberCustomerHit, searchCompany, type SearchSource } from '../../app/utils/globalSearch'
 
 const customer = (o: Partial<SavedCustomer> & { id: string }): SavedCustomer => ({
   name: 'Jordan Hale',
@@ -138,6 +138,11 @@ describe('searchCompany grouping and actions', () => {
     expect(customerForAction(first, highlighted)?.id).toBe('c3')
     const next = searchCompany(data, 'jordan', highlighted)
     expect(next.find((g) => g.id === 'actions')?.hits.some((h) => h.to === '/customers/c3?new=1')).toBe(true)
+
+    const action = next.find((g) => g.id === 'actions')?.hits.find((h) => h.id === 'action-quote-for-c3')
+    const kept = rememberCustomerHit(highlighted ?? null, action)
+    expect(kept?.customerId).toBe('c3')
+    expect(searchCompany(data, 'jordan', kept).find((g) => g.id === 'actions')?.hits.some((h) => h.to === '/customers/c3?new=1')).toBe(true)
   })
 
   it('ranks a prefix match above a later substring', () => {

@@ -153,6 +153,16 @@ function actionHits(query: string, customer?: { id: string, name: string }): Sea
  * Pick the customer a "New quote for …" action should use: the highlighted
  * row when it is (or belongs to) a customer, otherwise the first customer match.
  */
+/**
+ * Remember the last non-action row that belongs to a customer.
+ * Hovering or arrowing onto "New quote for <Customer>" must not drop that
+ * customer, or the action id changes and Enter opens a quote for someone else.
+ */
+export function rememberCustomerHit(previous: SearchHit | null, active?: SearchHit | null): SearchHit | null {
+  if (active && active.kind !== 'action' && active.customerId) return active
+  return previous
+}
+
 export function customerForAction(
   groups: SearchGroup[],
   highlighted?: SearchHit | null,
