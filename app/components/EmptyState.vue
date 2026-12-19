@@ -7,7 +7,7 @@ withDefaults(defineProps<{ icon: string, title: string, compact?: boolean }>(), 
 <template>
   <div class="card empty-state" :class="{ compact }" role="status">
     <span class="es-ico" aria-hidden="true"><UIcon :name="icon" :class="compact ? 'size-6' : 'size-7'" /></span>
-    <p class="es-title">{{ title }}</p>
+    <h2 class="es-title">{{ title }}</h2>
     <p v-if="$slots.default" class="es-copy"><slot /></p>
     <div v-if="$slots.action" class="es-act"><slot name="action" /></div>
   </div>

@@ -23,7 +23,7 @@ test('QA passphrase signs in to the QA company in under 10 seconds, no email', a
   await page.getByLabel('QA passphrase').fill(QA_SECRET)
   await page.getByRole('button', { name: 'Sign in as QA' }).click()
   await expect(page).toHaveURL('/')
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
   expect(Date.now() - started).toBeLessThan(10_000)
   // Signed in as the QA owner, inside the QA company only.
   const m = await page.evaluate(() => JSON.parse(localStorage.getItem('qm.membership') || 'null'))
@@ -79,7 +79,7 @@ test.describe('email account routing', () => {
     const result = await verified
     expect((await result.json()).user.id).toBe(original.user_id)
     await expect(page).toHaveURL('/')
-    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
     const memberships = await admin.from('members').select('user_id, org_id').eq('email', QA_EMAIL)
     expect(memberships.data).toEqual([original])
     await page.screenshot({ path: info.outputPath('auth-existing.png') })
@@ -180,5 +180,5 @@ test('QA sign-in works in a browser that already has the app’s offline cache',
   await expect(page.getByLabel('QA passphrase')).toBeVisible()
   await page.getByLabel('QA passphrase').fill(QA_SECRET)
   await page.getByRole('button', { name: 'Sign in as QA' }).click()
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
 })

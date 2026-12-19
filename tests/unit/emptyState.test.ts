@@ -126,8 +126,7 @@ describe('EmptyState', () => {
       { icon: 'i-lucide-files', title: 'No templates yet' },
       { default: 'Save a common repair once and reuse it on every estimate.', action: 'New template' },
     )
-    expect(view.root.querySelector('.es-title')?.textContent).toBe('No templates yet')
-    expect(view.root.querySelector('h1, h2, h3')).toBeNull()
+    expect(view.root.querySelector('h2.es-title')?.textContent).toBe('No templates yet')
     expect(view.root.textContent).toContain('Save a common repair once and reuse it on every estimate.')
     expect(view.root.querySelector('button')?.textContent).toBe('New template')
     expect(view.root.querySelector('.empty-state')?.classList.contains('compact')).toBe(false)
