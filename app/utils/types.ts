@@ -352,6 +352,9 @@ export interface Deposit {
 
 export interface InvoiceSend { at: string, via: 'email' | 'shared' }
 
+/** A card charge that was declined. Plain-language reason only, never card details. */
+export interface CardDecline { at: string, reason: string }
+
 export interface Invoice {
   id: string
   /** Proposed by the device; the server keeps it if free or gives the next one. */
@@ -380,6 +383,8 @@ export interface Invoice {
   /** Card payments that came in after it was already paid (refund one in Stripe). */
   stripeDuplicates?: Array<{ sessionId: string, paymentIntentId: string | null, amount: number, at: string }>
   sends?: InvoiceSend[]
+  /** Declined in-app card charges, oldest first. Not payments. */
+  declines?: CardDecline[]
   /** Latest send for older clients. Legacy copies are not sends. */
   lastSentAt?: string
   lastSentVia?: 'email' | 'shared' | 'copied'
