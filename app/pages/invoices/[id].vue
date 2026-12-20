@@ -204,7 +204,10 @@ function pay() {
         </div>
         <UButton v-if="inv.status !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
         <div v-else class="paid-banner">
-          <CheckDraw v-if="celebratePaid" :size="36" />
+          <div v-if="celebratePaid" class="celebrate-mark">
+            <CelebrationBurst />
+            <CheckDraw :size="36" />
+          </div>
           <UIcon v-else name="i-lucide-badge-check" class="size-6" /> Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
           <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
         </div>
@@ -343,6 +346,7 @@ function pay() {
 .sheet-cta { min-height: 54px; }
 .del-btn { margin-top: 28px; min-height: 44px; }
 .paid-banner { padding: 16px; border-radius: var(--qm-radius-lg); background: var(--green-soft); color: var(--green); font-size: var(--qm-text-xl); font-weight: 800; text-align: center; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.celebrate-mark { position: relative; display: grid; place-items: center; }
 .paid-banner .paid-sub { flex: 1 0 100%; }
 .paid-sub { font-size: var(--text-md); font-weight: 600; margin-top: 4px; }
 .methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }

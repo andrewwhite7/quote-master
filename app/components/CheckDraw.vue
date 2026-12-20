@@ -44,7 +44,8 @@ withDefaults(defineProps<{
   .check-draw.is-animated { animation: check-draw-pop var(--motion-fast, 150ms) ease-out; }
   .check-draw.is-animated .check-draw-mark {
     stroke-dashoffset: 46;
-    animation: check-draw-stroke var(--motion-sheet, 250ms) ease-out var(--motion-fast, 150ms) forwards;
+    /* Draw with the pop so the whole mark finishes inside 250ms. */
+    animation: check-draw-stroke var(--motion-sheet, 250ms) ease-out forwards;
   }
 }
 @keyframes check-draw-pop {

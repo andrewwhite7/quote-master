@@ -137,6 +137,17 @@ const view = computed(() => {
     paidAt: inv.paid?.at || '',
   }
 })
+/** Animate the check only when this visit is the moment the invoice becomes paid. */
+const celebratePaid = ref(false)
+const sawOpenInvoice = ref(false)
+watch(view, (next) => {
+  if (!next) return
+  if (next.status !== 'paid') {
+    sawOpenInvoice.value = true
+    return
+  }
+  if (sawOpenInvoice.value || confirming.value || route.query.paid === '1') celebratePaid.value = true
+}, { immediate: true })
 </script>
 
 <template>
@@ -182,7 +193,10 @@ const view = computed(() => {
 
           <!-- Paid in full: a receipt. No way to pay again, and no per-line prices. -->
           <div v-if="view?.status === 'paid'" class="paid-receipt" role="status" data-testid="pay-receipt">
-            <CheckDraw />
+            <div class="celebrate-mark">
+              <CelebrationBurst :animate="celebratePaid" />
+              <CheckDraw :animate="celebratePaid" />
+            </div>
             <h2 class="paid-headline">Paid in full</h2>
             <p class="paid-amount" data-testid="pay-paid-amount">{{ money(view.paid) }}</p>
             <p class="thanks">Thank you.</p>
@@ -275,6 +289,7 @@ h1 { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; co
 .pay-btn { margin-top: 20px; min-height: 60px; font-size: var(--qm-text-xl); font-weight: 800; border-radius: var(--qm-radius-lg); }
 .pay-btn:disabled { opacity: .7; }
 .paid-receipt { margin-top: 22px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.celebrate-mark { position: relative; display: grid; place-items: center; }
 .paid-headline { margin: 14px 0 0; font-size: var(--qm-text-2xl); font-weight: 800; letter-spacing: -.02em; color: var(--green); text-wrap: balance; }
 .paid-amount { margin: 6px 0 0; font-size: clamp(32px, 10vw, 40px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: var(--ink); font-variant-numeric: tabular-nums; }
 .thanks { margin: 8px 0 0; color: var(--ink-2); font-size: var(--text-body); }
