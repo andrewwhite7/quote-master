@@ -653,6 +653,7 @@ async function setTechClaim(next: boolean) {
       <h2 id="housecall-import" class="sec">Import from Housecall Pro</h2>
       <HcpCustomerImport />
       <HcpPricebookImport />
+      <HcpJobImport />
     </template>
 
     <template v-if="can.manage">
