@@ -6,7 +6,7 @@ import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedu
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
 import type { Job, JobStatus } from '~/utils/types'
-import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobTotal, scheduledLabel, weekdayName } from '~/utils/jobs'
+import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import { reconcile } from '~/utils/sync'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
@@ -73,7 +73,8 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   }
   toast.show(`Scheduled · ${scheduledLabel(j)}`)
 }
-const total = computed(() => job.value ? jobTotal(job.value) : 0)
+const total = computed(() => job.value ? jobDisplayTotal(job.value) : 0)
+const historical = computed(() => jobHistorical(job.value))
 const tel = computed(() => job.value ? callUrl(job.value.customer?.phone) : '')
 /** This job's own warranty record, once the work is completed. */
 const warrantyRecord = computed(() => job.value ? state.warranties.find((r) => r.id === warrantyIdForJob(job.value!.id)) : undefined)
@@ -245,6 +246,8 @@ async function confirmAgain() {
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
         </div>
         <div v-if="can.revenue" class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
+        <div v-if="can.revenue && historical?.invoiceNumber" class="list-row" data-testid="job-hist-invoice"><span class="grow muted">Imported invoice</span><strong class="tabular">#{{ historical.invoiceNumber }}</strong></div>
+        <div v-if="can.revenue && historical" class="list-row muted" data-testid="job-imported">Imported from Housecall Pro history</div>
       </div>
 
       <div class="section-title">Photos</div>

@@ -30,6 +30,29 @@ export const ARRIVAL_WINDOWS = ['8–10 AM', '10 AM–12 PM', '12–2 PM', '2–
 
 export const jobTotal = (j: Pick<Job, 'items'>) => itemsTotal(Array.isArray(j?.items) ? j.items : [])
 
+/**
+ * Imported Housecall Pro history for display only (never billing). Returns
+ * nothing when the job isn't imported or the data is missing/stripped (techs).
+ */
+export function jobHistorical(j: Pick<Job, 'historical'> | null | undefined) {
+  const h = j?.historical
+  if (!h || typeof h !== 'object') return null
+  const cents = Number(h.totalCents)
+  const invoiceNumber = typeof h.invoiceNumber === 'string' ? h.invoiceNumber.trim() : ''
+  return { totalCents: Number.isFinite(cents) ? cents : null, invoiceNumber }
+}
+
+/**
+ * Total to show on Owner screens, in dollars. Live line items win; an
+ * imported job with no live total falls back to its historical total.
+ */
+export function jobDisplayTotal(j: Pick<Job, 'items' | 'historical'>) {
+  const live = jobTotal(j)
+  if (live !== 0) return live
+  const cents = jobHistorical(j)?.totalCents
+  return cents == null ? live : cents / 100
+}
+
 /** YYYY-MM-DD for a date in this device's time zone. */
 export function dayKey(d = new Date()) {
   const p = (n: number) => String(n).padStart(2, '0')

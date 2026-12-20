@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { dayKey, groupJobs, jobTotal, showJobStatus } from '~/utils/jobs'
+import { dayKey, groupJobs, jobDisplayTotal, jobHistorical, showJobStatus } from '~/utils/jobs'
 import { jobStatus } from '~/utils/status'
 import { money } from '~/utils/helpers'
 import { unscheduledJobs, unscheduledNeedsLabel } from '~/utils/todayHome'
@@ -82,7 +82,8 @@ function resetJobFilters() {
             <div class="sub">{{ [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ') }}</div>
           </span>
           <span style="text-align:right">
-            <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px">{{ money(jobTotal(j)) }}</div>
+            <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px">{{ money(jobDisplayTotal(j)) }}</div>
+            <div v-if="can.revenue && jobHistorical(j)" class="imported" data-testid="job-imported">Imported<template v-if="jobHistorical(j)?.invoiceNumber"> · #{{ jobHistorical(j)?.invoiceNumber }}</template></div>
             <StatusBadge v-if="showJobStatus(j)" :status="jobStatus(j)" class="mt-1" />
           </span>
         </NuxtLink>
@@ -92,6 +93,7 @@ function resetJobFilters() {
 </template>
 
 <style scoped>
+.imported { font-size: 12px; color: var(--muted); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new { flex: 0 0 auto; }
 .count { color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500; letter-spacing: 0; }
 .today-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--blue); }
