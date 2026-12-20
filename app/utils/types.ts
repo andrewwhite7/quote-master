@@ -321,6 +321,12 @@ export interface Job {
    * the job's data (no SQL column); warranty coverage counts from this date.
    */
   completedAt?: string
+  /**
+   * Set on completed jobs imported from Housecall Pro job history. Money is
+   * integer cents. The HCP invoice number is only a reference: no invoice row
+   * exists, and nothing is sent or charged.
+   */
+  historical?: { source: 'hcp', externalId: string, invoiceNumber: string, totalCents: number, batch: string }
   /** Booking confirmation email. */
   confirmation?: (ConfirmationResult | { status?: undefined, to: string }) & { at: string }
   /** When the person ticked "Send confirmation email" at schedule time and it hasn't gone out yet. Cleared once sent. */
