@@ -249,3 +249,40 @@ as $$
 $$;
 revoke all on function public.hcp_job_batches() from public, anon;
 grant execute on function public.hcp_job_batches() to authenticated;
+
+-- Techs see imported jobs (no assignee) but never historical revenue or HCP
+-- invoice numbers. Strip `historical` on the way out; keep the saved copy when
+-- a tech edits the job so those fields are not wiped. Grants are unchanged.
+create or replace function public.job_without_money(value jsonb)
+returns jsonb
+language plpgsql immutable
+set search_path = public
+as $$
+declare
+  clean jsonb := public.without_costs(value) - 'invoiceId' - 'historical';
+  item jsonb;
+  items_result jsonb := '[]'::jsonb;
+begin
+  for item in select entry.item_data
+    from jsonb_array_elements(coalesce(clean -> 'items', '[]'::jsonb)) as entry(item_data)
+  loop
+    items_result := items_result || jsonb_build_array((item - 'cost' - 'discount') || jsonb_build_object('price', 0));
+  end loop;
+  return jsonb_set(clean, '{items}', items_result);
+end
+$$;
+
+create or replace function public.merge_job_private(old_data jsonb, new_data jsonb)
+returns jsonb
+language plpgsql immutable
+set search_path = public
+as $$
+declare
+  result jsonb := public.job_without_money(new_data);
+begin
+  result := jsonb_set(result, '{items}', public.merge_line_private(old_data -> 'items', result -> 'items', true));
+  if old_data ? 'invoiceId' then result := result || jsonb_build_object('invoiceId', old_data -> 'invoiceId'); end if;
+  if old_data ? 'historical' then result := result || jsonb_build_object('historical', old_data -> 'historical'); end if;
+  return result;
+end
+$$;
