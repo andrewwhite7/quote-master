@@ -195,7 +195,13 @@ onBeforeUnmount(() => {
   <main class="page">
     <h1 class="text-xl font-bold mb-3">Charge card · Invoice {{ info?.number }}</h1>
     <div class="card p-4 space-y-4" aria-live="polite">
-      <h2 v-if="phase === 'success'" class="text-2xl font-bold text-success">Paid {{ money(info!.amount!) }} by card</h2>
+      <div v-if="phase === 'success'">
+        <div v-if="info?.status === 'paid'" class="celebrate-mark">
+          <CelebrationBurst />
+          <CheckDraw :size="56" />
+        </div>
+        <h2 class="text-2xl font-bold text-success">Paid {{ money(info!.amount!) }} by card</h2>
+      </div>
       <p v-if="phase === 'duplicate'" class="warn-box">Extra payment received. Do not charge again. Contact the office for a Stripe refund.</p>
       <p v-if="info && !busy" class="capitalize">{{ info.status }} · {{ money(info.balance) }} still due</p>
       <p v-if="!online" class="warn-box">Card payments need a connection. Reconnect to continue.</p>
@@ -230,3 +236,7 @@ onBeforeUnmount(() => {
     </div>
   </main>
 </template>
+
+<style scoped>
+.celebrate-mark { position: relative; display: grid; place-items: center; margin: 0 auto 10px; width: 56px; }
+</style>

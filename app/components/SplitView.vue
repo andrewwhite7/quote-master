@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { SPLIT_EMPTY } from '~/utils/splitView'
+import { splitDetailSwapTransition } from '~/utils/motion'
 
 // Wide screens keep the list beside the detail. Narrow screens render only
 // the current route, so phone and iPad portrait stay list → full-screen detail.
-const { wide, kind, pane, listWidth } = useSplitView()
+const { wide, kind, pane, listWidth, selectedId } = useSplitView()
 const empty = computed(() => (kind.value ? SPLIT_EMPTY[kind.value] : null))
 const listLabel = computed(() => kind.value === 'jobs' ? 'Jobs' : kind.value === 'quotes' ? 'Quotes' : 'Customers')
 const showList = computed(() => !!kind.value && (wide.value || pane.value === 'list'))
 const showDetail = computed(() => !!kind.value && (wide.value || pane.value === 'detail'))
+const detailSwapKey = computed(() => selectedId.value || 'empty')
+const swap = computed(() => splitDetailSwapTransition())
+const swapName = computed(() => (swap.value ? swap.value.name : ''))
+const swapCss = computed(() => !!swap.value)
 
 watch([kind, wide, listWidth], () => {
   if (!import.meta.client) return
@@ -37,10 +42,20 @@ onUnmounted(() => {
       <CustomersBoard v-else />
     </aside>
     <section v-if="showDetail" class="split-detail" :aria-label="pane === 'detail' ? undefined : `${listLabel} detail`">
-      <slot v-if="pane === 'detail'" />
-      <div v-else-if="empty" class="split-empty">
-        <EmptyState :icon="empty.icon" :title="empty.title">{{ empty.body }}</EmptyState>
-      </div>
+      <Transition v-if="wide" :name="swapName" :css="swapCss">
+        <div :key="detailSwapKey" class="split-detail-pane">
+          <slot v-if="pane === 'detail'" />
+          <div v-else-if="empty" class="split-empty">
+            <EmptyState :icon="empty.icon" :title="empty.title">{{ empty.body }}</EmptyState>
+          </div>
+        </div>
+      </Transition>
+      <template v-else>
+        <slot v-if="pane === 'detail'" />
+        <div v-else-if="empty" class="split-empty">
+          <EmptyState :icon="empty.icon" :title="empty.title">{{ empty.body }}</EmptyState>
+        </div>
+      </template>
     </section>
   </div>
   <slot v-else />
@@ -49,7 +64,27 @@ onUnmounted(() => {
 <style scoped>
 .split-view { min-width: 0; max-width: 100%; }
 .split-list, .split-detail { min-width: 0; max-width: 100%; }
+.split-detail-pane { min-width: 0; max-width: 100%; }
 .split-empty { padding: calc(var(--safe-top) + 24px) 16px 24px; }
+
+.split-swap-enter-active,
+.split-swap-leave-active {
+  transition: opacity var(--motion-fast, 150ms) var(--motion-ease, ease-out);
+}
+.split-swap-enter-from,
+.split-swap-leave-to { opacity: 0; }
+.split-swap-leave-active {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .split-swap-enter-active,
+  .split-swap-leave-active { transition: none; }
+  .split-swap-enter-from,
+  .split-swap-leave-to { opacity: 1; }
+}
 
 @media (min-width: 1024px) {
   .split-view.wide {
@@ -67,6 +102,7 @@ onUnmounted(() => {
     border-right: 1px solid var(--line);
   }
   .split-detail {
+    position: relative;
     overflow: auto;
     overscroll-behavior: contain;
     min-width: 0;

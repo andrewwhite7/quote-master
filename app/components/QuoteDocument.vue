@@ -629,7 +629,10 @@ function confirm() {
       data-testid="approval-moment"
     >
       <div class="moment-inner">
-        <CheckDraw />
+        <div class="celebrate-mark">
+          <CelebrationBurst />
+          <CheckDraw />
+        </div>
         <h2 id="approval-title" ref="momentTitle" tabindex="-1">{{ moment.title }}</h2>
         <p class="moment-signed">{{ moment.signed }}</p>
         <CustomerHandoff
@@ -961,6 +964,7 @@ function confirm() {
   min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 48px);
   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
 }
+.celebrate-mark { position: relative; display: grid; place-items: center; }
 .moment h2 { margin: 16px 0 0; font-size: clamp(32px, 8vw, 44px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
 .moment h2:focus { outline: 3px solid var(--blue); outline-offset: 4px; }
 .moment-signed { margin: 6px 0 0; font-size: var(--text-body); color: var(--ink-2); }
