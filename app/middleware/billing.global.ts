@@ -1,4 +1,4 @@
-import { billingAccessDecision, billingGateTarget, isUngatedPath } from '~/utils/billingAccess'
+import { billingAccessConfirmed, billingAccessDecision, billingGateTarget, isUngatedPath } from '~/utils/billingAccess'
 import { isNativeApp } from '~/utils/nativeApp'
 
 // Comped, active, and trialing companies use the app. past_due is allowed
@@ -14,7 +14,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!member) return
   const billing = useCompanyBilling()
   const read = await billing.read(member.orgId)
-  const ok = billingAccessDecision(read, billing.cached(member.orgId))
-  const target = billingGateTarget(to.path, ok, isNativeApp())
+  const cached = billing.cached(member.orgId)
+  const ok = billingAccessDecision(read, cached)
+  const confirmed = billingAccessConfirmed(read, cached)
+  const target = billingGateTarget(to.path, ok, isNativeApp(), confirmed)
   if (target) return navigateTo(target)
 })

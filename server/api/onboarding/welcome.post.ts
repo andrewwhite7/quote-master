@@ -21,11 +21,12 @@ export default defineEventHandler(async (event) => {
   }
 
   // The claim checks the persisted QA flag, even if a redirect inbox is configured.
-  await sendEmail({
-    orgId, qaSandbox: false, platformWelcome: true,
-    fromName: 'SquatchFlow', replyTo: 'support@squatchflow.com', to: user.email,
-    subject: 'Welcome to SquatchFlow',
-    text: `Welcome to SquatchFlow! Your company is set up.
+  try {
+    await sendEmail({
+      orgId, qaSandbox: false, platformWelcome: true,
+      fromName: 'SquatchFlow', replyTo: 'support@squatchflow.com', to: user.email,
+      subject: 'Welcome to SquatchFlow',
+      text: `Welcome to SquatchFlow! Your company is set up.
 
 You have a 14-day free trial. After that, we’ll charge $99/month to your card on file.
 
@@ -34,7 +35,16 @@ You have a 14-day free trial. After that, we’ll charge $99/month to your card 
 3. Get the app: Open https://app.squatchflow.com on your phone and choose Add to Home Screen from your browser menu.
 
 https://app.squatchflow.com`,
-  })
+    })
+  } catch (err) {
+    console.error('[welcome] send failed', { orgId, err })
+    // Leave sent_at unset and drop the claim so a later retry is not burned
+    // by the 23-hour window. last_attempt_at still rate-limits to once a minute.
+    const { error: resetError } = await db.from('owner_welcomes')
+      .update({ claimed_at: null }).eq('org_id', orgId).is('sent_at', null)
+    if (resetError) console.error('[welcome] Could not reset claim after send failure', { orgId })
+    return { done: false }
+  }
   const { error: saveError } = await db.from('owner_welcomes')
     .update({ sent_at: new Date().toISOString() }).eq('org_id', orgId)
   if (saveError) console.error('[welcome] Could not record delivery', { orgId })

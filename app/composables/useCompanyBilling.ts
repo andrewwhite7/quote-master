@@ -66,15 +66,15 @@ export function useCompanyBilling() {
     memory = { orgId, at: Date.now(), row }
     try {
       // A confirmed "no row" is stored as an empty record so a later failed
-      // read does not open the app. The first read, with nothing saved, still
-      // fails open (see billingAccessDecision).
+      // read does not open the app. The first read, with nothing saved, stays
+      // unknown: app pages fail open, /billing does not treat that as access.
       localStorage.setItem(billingCacheKey(orgId), serializeBilling(row ?? emptyBilling()))
     } catch {
       // Private mode, or storage full. The in-memory read still works.
     }
   }
 
-  async function read(orgId: string, force = false): Promise<BillingRead> {
+  async function readOnce(orgId: string, force = false): Promise<BillingRead> {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       const saved = cached(orgId)
       return saved ? { ok: true, row: saved } : { ok: false }
@@ -91,6 +91,15 @@ export function useCompanyBilling() {
     } catch {
       return { ok: false }
     }
+  }
+
+  async function read(orgId: string, force = false): Promise<BillingRead> {
+    const first = await readOnce(orgId, force)
+    if (first.ok || cached(orgId)) return first
+    // A brand-new company has no snapshot. One retry keeps a timed-out first
+    // read from looking like "unknown" on the way out of onboarding.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return first
+    return readOnce(orgId, true)
   }
 
   // The server confirmed redemption. Don't depend on a second network round trip.

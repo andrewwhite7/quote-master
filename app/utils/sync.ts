@@ -28,6 +28,7 @@ import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity,
 import { warrantyIdForJob } from './warranty'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
+import { requestOwnerWelcome } from './ownerWelcome'
 
 type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices' | 'equipment' | 'photos' | 'warranties'
 /** Tables whose rows get a number from the server (proposed by the device). */
@@ -1603,9 +1604,10 @@ export class Sync {
       }
     }
     this.saveMeta()
+    // Retry a queued welcome after onboarding. Do not wait for an exact
+    // settings fingerprint: a pull can rewrite key order and skip the send.
     if (this.meta.welcomeRetryAt !== undefined && this.meta.welcomeRetryAt <= Date.now()
-      && this.s.settings.onboarding?.finished && this.gate()
-      && this.meta.settings === fp(JSON.stringify(this.companySettings()))) {
+      && this.s.settings.onboarding?.finished && this.gate()) {
       void this.requestOwnerWelcome()
     }
   }
@@ -1616,23 +1618,26 @@ export class Sync {
     this.saveMeta()
   }
 
+  /** POST the welcome now. Finish calls this after settings have synced. */
+  async sendOwnerWelcome() {
+    if (!this.s.settings.onboarding?.finished) return
+    if (this.meta.welcomeRetryAt === undefined) this.queueOwnerWelcome()
+    await this.requestOwnerWelcome()
+  }
+
   private async requestOwnerWelcome() {
     this.meta.welcomeRetryAt = Date.now() + 65_000
     this.saveMeta()
     try {
       const { data } = await this.db.auth.getSession()
       if (!data.session || !this.gate()) return
-      const res = await $fetch<{ done?: boolean } | undefined>('/api/onboarding/welcome', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${data.session.access_token}` },
-        body: { orgId: this.orgId },
-      })
+      const res = await requestOwnerWelcome(this.orgId, data.session.access_token)
       // Keep the retry timer unless the server says the welcome is finished.
-      if (res?.done === false) return
+      if (!res.done) return
       delete this.meta.welcomeRetryAt
       this.saveMeta()
-    } catch {
-      // Retry on a later sync without blocking the owner's work.
+    } catch (err) {
+      console.error('[welcome] owner welcome retry failed', err)
     }
   }
 
