@@ -42,6 +42,14 @@ export function jobHistorical(j: Pick<Job, 'historical'> | null | undefined) {
   return { totalCents: Number.isFinite(cents) ? cents : null, invoiceNumber }
 }
 
+/** Imported HCP job already completed in history (never needs invoicing here). */
+export const isImportedCompleted = (j: Pick<Job, 'status' | 'historical'> | null | undefined) =>
+  j?.status === 'completed' && !!j.historical && typeof j.historical === 'object'
+
+/** Belongs under the /jobs Open tab. */
+export const isOpenJob = (j: Pick<Job, 'status' | 'historical'>) =>
+  j.status !== 'paid' && j.status !== 'cancelled' && !isImportedCompleted(j)
+
 /**
  * Total to show on Owner screens, in dollars. Live line items win; an
  * imported job with no live total falls back to its historical total.
