@@ -58,7 +58,10 @@ export async function sendEmail(opts: {
   to: string | string[]
   subject: string
   html?: string
-  platformWelcome?: boolean
+  /** Send as SquatchFlow (`welcomeFrom()`), not as the company. */
+  platformFrom?: boolean
+  /** Optional Resend idempotency key. Only the one-time owner welcome should set this. */
+  idempotencyKey?: string
   text: string
   fromName: string
   replyTo?: string
@@ -100,12 +103,12 @@ export async function sendEmail(opts: {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json',
-      ...(opts.platformWelcome ? { 'Idempotency-Key': `welcome/${opts.orgId}` } : {}),
+      ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
     },
     signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({
       // Quotes in a display name break some mail apps; strip them.
-      from: opts.platformWelcome ? welcomeFrom() : `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
+      from: opts.platformFrom ? welcomeFrom() : `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
       to: Array.isArray(opts.to) ? opts.to : [opts.to],
       subject: opts.subject,
       html: opts.html,

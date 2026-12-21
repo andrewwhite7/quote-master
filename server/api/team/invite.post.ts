@@ -54,7 +54,7 @@ export default defineEventHandler(async (event) => {
     const mailed = await sendEmail({
       orgId,
       qaSandbox: org.qaSandbox,
-      platformWelcome: true,
+      platformFrom: true,
       fromName: 'SquatchFlow',
       replyTo: 'support@squatchflow.com',
       to: email,
