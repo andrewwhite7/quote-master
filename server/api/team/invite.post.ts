@@ -1,7 +1,11 @@
 // Add someone to the team. Creates their account if they don't have one
 // (sign-ups are otherwise closed), then they sign in with an email code.
+// After a successful add, send a SquatchFlow invite email. Delivery is
+// best-effort: a missing key, a skip, or a send failure still leaves the
+// person on the team so the owner can text or share the sign-in link.
 //
 // Body: { orgId, email, role: 'admin' | 'tech', displayName? }
+// → { ok: true, userId, emailSent }
 export default defineEventHandler(async (event) => {
   const body = await readBody<{ orgId?: string, email?: string, role?: string, displayName?: string }>(event)
   const orgId = body?.orgId
@@ -43,5 +47,25 @@ export default defineEventHandler(async (event) => {
   }, { onConflict: 'org_id,user_id' })
   if (error) throw createError({ statusCode: 500, statusMessage: error.message })
 
-  return { ok: true, userId }
+  let emailSent = false
+  try {
+    const org = await getOrg(orgId)
+    const mail = teamInviteEmail({ company: org.business, role, email, origin: appOrigin(event) })
+    const mailed = await sendEmail({
+      orgId,
+      qaSandbox: org.qaSandbox,
+      platformFrom: true,
+      fromName: 'SquatchFlow',
+      replyTo: 'support@squatchflow.com',
+      to: email,
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
+    })
+    emailSent = mailed.delivery === 'sent'
+  } catch (err) {
+    console.error('[team-invite] send failed', { orgId, err })
+  }
+
+  return { ok: true, userId, emailSent }
 })

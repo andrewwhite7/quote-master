@@ -23,7 +23,7 @@ export default defineEventHandler(async (event) => {
   // The claim checks the persisted QA flag, even if a redirect inbox is configured.
   try {
     await sendEmail({
-      orgId, qaSandbox: false, platformWelcome: true,
+      orgId, qaSandbox: false, platformFrom: true, idempotencyKey: `welcome/${orgId}`,
       fromName: 'SquatchFlow', replyTo: 'support@squatchflow.com', to: user.email,
       subject: 'Welcome to SquatchFlow',
       text: `Welcome to SquatchFlow! Your company is set up.
