@@ -62,19 +62,55 @@ export function companyHasAccess(row: Pick<CompanyBilling, 'comped' | 'compTrial
   return false
 }
 
+export type BillingReadResult = { ok: true, row: CompanyBilling | null } | { ok: false }
+
+/** allowed / denied when we know; unknown when the read failed and nothing is cached. */
+export type BillingAccessState = 'allowed' | 'denied' | 'unknown'
+
+/**
+ * A successful read is authoritative, including "no billing row". A saved
+ * snapshot is used when the read fails. With neither, access is unknown.
+ */
+export function billingAccessState(
+  read: BillingReadResult,
+  cached: CompanyBilling | null,
+  now = Date.now(),
+): BillingAccessState {
+  if (read.ok) return companyHasAccess(read.row, now) ? 'allowed' : 'denied'
+  if (cached) return companyHasAccess(cached, now) ? 'allowed' : 'denied'
+  return 'unknown'
+}
+
 /**
  * A failed read must not lock a garage that has no signal and no saved
  * answer. A saved "no" still locks. A successful read is authoritative,
- * including "no billing row".
+ * including "no billing row". Unknown stays open so a paying company is
+ * not bounced to /billing on a transient hiccup.
  */
 export function billingAccessDecision(
-  read: { ok: true, row: CompanyBilling | null } | { ok: false },
+  read: BillingReadResult,
   cached: CompanyBilling | null,
   now = Date.now(),
 ): boolean {
-  if (read.ok) return companyHasAccess(read.row, now)
-  if (cached) return companyHasAccess(cached, now)
-  return true
+  return billingAccessState(read, cached, now) !== 'denied'
+}
+
+/** True only when a successful read or a saved snapshot grants access. */
+export function billingAccessConfirmed(
+  read: BillingReadResult,
+  cached: CompanyBilling | null,
+  now = Date.now(),
+): boolean {
+  return billingAccessState(read, cached, now) === 'allowed'
+}
+
+/**
+ * After onboarding, a brand-new company must land on /billing unless access
+ * is confirmed. Unknown (failed first read, no cache) is treated as no access
+ * so a slow connection cannot flash Today.
+ */
+export function postOnboardingDestination(state: BillingAccessState): '/' | '/billing' {
+  return state === 'allowed' ? '/' : '/billing'
 }
 
 /** Customer pages and sign-in stay reachable. `/settings` is not included. */
@@ -93,12 +129,20 @@ function isPurchasePath(path: string): boolean {
  * An inactive company goes to `/billing`. On the web that page is the paywall.
  * On native it is the status screen, so a purchase path never continues to
  * checkout. An active company leaves `/billing` for home.
+ * `confirmedAccess` must be true before leaving `/billing`. Fail-open
+ * (`hasAccess` true because the read is unknown) keeps a new company on the
+ * paywall instead of yanking them to Today.
  */
-export function billingGateTarget(path: string, hasAccess: boolean, native: boolean): '/' | '/billing' | null {
+export function billingGateTarget(
+  path: string,
+  hasAccess: boolean,
+  native: boolean,
+  confirmedAccess = hasAccess,
+): '/' | '/billing' | null {
   if (isUngatedPath(path)) return null
-  if (native && isPurchasePath(path)) return hasAccess ? '/' : '/billing'
+  if (native && isPurchasePath(path)) return confirmedAccess ? '/' : '/billing'
   if (!hasAccess && path !== '/billing') return '/billing'
-  if (hasAccess && path === '/billing') return '/'
+  if (confirmedAccess && path === '/billing') return '/'
   return null
 }
 

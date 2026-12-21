@@ -6,6 +6,7 @@
 // organizations.settings.onboarding so a refresh or a second device resumes on
 // the same step.
 import { endSignIn, initStore, useStore } from '~/composables/useStore'
+import { billingAccessState, postOnboardingDestination } from '~/utils/billingAccess'
 import { BRAND_SWATCHES, SQUATCHFLOW_BRAND } from '~/utils/brand'
 import { LOGO_TYPES, uploadLogo } from '~/utils/logo'
 import { purchaseUiAllowed } from '~/utils/nativeApp'
@@ -226,9 +227,16 @@ async function finish() {
   store.sync.queueOwnerWelcome()
   if (session.member) session.member.wizardUnfinished = false
   await store.sync.run()
-  await afterWizardFinished(session.member?.orgId ?? '')
+  // Fire the welcome from finish itself. The sync-tail retry stays as backup
+  // if this POST fails or settings have not landed yet.
+  await store.sync.sendOwnerWelcome()
+  const orgId = session.member?.orgId ?? ''
+  await afterWizardFinished(orgId)
   pendingAppPrompt.value = true
-  await router.replace('/')
+  const billing = useCompanyBilling()
+  const read = orgId ? await billing.read(orgId, true) : { ok: false as const }
+  const dest = postOnboardingDestination(billingAccessState(read, orgId ? billing.cached(orgId) : null))
+  await router.replace(dest)
 }
 
 const pct = computed(() => Math.round((step.value / TOTAL) * 100))

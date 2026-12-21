@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   BILLING_GRACE_MS,
   DEFAULT_TRIAL_DAYS,
+  billingAccessConfirmed,
   billingAccessDecision,
+  billingAccessState,
   billingFromCache,
   billingGateTarget,
+  postOnboardingDestination,
   billingStatusLabel,
   cancelsOnLabel,
   checkoutBlockedStatus,
@@ -89,6 +92,35 @@ describe('company access gate', () => {
     expect(billingAccessDecision({ ok: false }, null)).toBe(true)
     expect(billingAccessDecision({ ok: true, row: null }, allowed)).toBe(false)
     expect(billingAccessDecision({ ok: true, row: allowed }, denied)).toBe(true)
+  })
+
+  it('sends a brand-new org to /billing when the first read fails or the row is missing', () => {
+    expect(billingAccessState({ ok: false }, null)).toBe('unknown')
+    expect(billingAccessConfirmed({ ok: false }, null)).toBe(false)
+    expect(postOnboardingDestination(billingAccessState({ ok: false }, null))).toBe('/billing')
+    expect(billingAccessState({ ok: true, row: null }, null)).toBe('denied')
+    expect(postOnboardingDestination(billingAccessState({ ok: true, row: null }, null))).toBe('/billing')
+    expect(billingAccessState({ ok: true, row: emptyBilling() }, null)).toBe('denied')
+    // Fail-open still keeps an unknown visit on an app page, but /billing stays put.
+    expect(billingGateTarget('/', true, false, false)).toBeNull()
+    expect(billingGateTarget('/billing', true, false, false)).toBeNull()
+  })
+
+  it('never treats a paying, comped, trialing, or offline cached company as locked', () => {
+    const paying = row({ status: 'active' })
+    const trialing = row({ status: 'trialing' })
+    const comped = row({ comped: true })
+    for (const allowed of [paying, trialing, comped]) {
+      expect(billingAccessState({ ok: false }, allowed)).toBe('allowed')
+      expect(billingAccessDecision({ ok: false }, allowed)).toBe(true)
+      expect(billingAccessConfirmed({ ok: false }, allowed)).toBe(true)
+      expect(billingGateTarget('/', true, false, true)).toBeNull()
+      expect(billingGateTarget('/settings', true, false, true)).toBeNull()
+      expect(postOnboardingDestination(billingAccessState({ ok: true, row: allowed }, null))).toBe('/')
+    }
+    // Offline with a saved grant: the cached row is the read result.
+    expect(billingAccessState({ ok: true, row: paying }, paying)).toBe('allowed')
+    expect(billingGateTarget('/billing', true, false, true)).toBe('/')
   })
 
   it('keeps sign-in and customer links open, and gates the app', () => {
