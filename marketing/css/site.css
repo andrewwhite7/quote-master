@@ -46,6 +46,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+[id] { scroll-margin-top: 88px; }
 html, body { margin: 0; padding: 0; }
 body {
   font-family: var(--font);
@@ -218,6 +219,16 @@ h3 { font-size: clamp(24px, 2vw, 26px); line-height: 1.25; }
 }
 .forest h2, .forest h3, .forest p { color: #fff; }
 .forest .lede, .forest .support, .forest .eyebrow { color: rgba(255,255,255,0.78); }
+.forest .workspace,
+.forest .workspace .workspace-bar,
+.forest .workspace strong,
+.forest .workspace b,
+.forest .workspace .chip { color: var(--ink); }
+.forest .workspace p,
+.forest .workspace .muted,
+.forest .workspace .anno,
+.forest .workspace .row { color: var(--muted); }
+.forest .workspace .chip-on { color: var(--cta); }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 16px; }
 .tab {
   min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.28);
@@ -281,7 +292,7 @@ h3 { font-size: clamp(24px, 2vw, 26px); line-height: 1.25; }
 .field { display: grid; gap: 6px; }
 .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
 .field input, .field select {
-  min-height: 44px; border: 1px solid var(--hairline); border-radius: 12px; padding: 0 10px; background: #fff;
+  min-height: 44px; border: 1px solid rgba(20, 22, 19, 0.46); border-radius: 12px; padding: 0 10px; background: #fff;
 }
 .readouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .readout { background: var(--stone); border-radius: 12px; padding: 10px; }
@@ -296,8 +307,11 @@ h3 { font-size: clamp(24px, 2vw, 26px); line-height: 1.25; }
   :root { --gutter: 16px; --section: 56px; }
   h1 { font-size: 40px; }
   h2 { font-size: 30px; }
-  .nav-desktop, .header-actions .text-link, .header-actions .btn-primary { display: none; }
+  .nav-desktop, .header-actions .text-link { display: none; }
+  .header-actions .btn-primary { min-height: 44px; padding: 8px 12px; font-size: 14px; white-space: nowrap; }
   .menu-toggle { display: inline-flex; }
+  .calc-stage { display: flex; flex-direction: column; }
+  .calc-stage .readouts { order: -1; position: sticky; top: 80px; z-index: 2; background: #fff; padding-bottom: 8px; }
   .hero-grid, .chapter, .import-card, .panel, .footer-grid, .index-grid, .strip-row, .check-cols, .calc-grid {
     grid-template-columns: 1fr;
   }

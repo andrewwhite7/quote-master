@@ -14,6 +14,13 @@
       mobileNav.classList.remove('open')
       menuBtn.setAttribute('aria-expanded', 'false')
     }))
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !mobileNav.classList.contains('open')) return
+      mobileNav.classList.remove('open')
+      menuBtn.setAttribute('aria-expanded', 'false')
+      menuBtn.setAttribute('aria-label', 'Open menu')
+      menuBtn.focus()
+    })
   }
 
   $$('[data-faq]').forEach((item) => {
@@ -54,14 +61,15 @@
         path.style.animation = ''
       }
     }
+    const onChange = () => {
+      renderTotal()
+      if (!chips.hidden) reset()
+    }
 
     $$('input[name="tier"]', present).forEach((input) => {
-      input.addEventListener('change', () => {
-        renderTotal()
-        if (!chips.hidden) signedLabel.textContent = 'Signed · ' + selected().replace(/^\w/, (c) => c.toUpperCase())
-      })
+      input.addEventListener('change', onChange)
     })
-    extraBox && extraBox.addEventListener('change', renderTotal)
+    extraBox && extraBox.addEventListener('change', onChange)
     $('[data-present-sign]', present).addEventListener('click', sign)
     $('[data-present-reset]', present).addEventListener('click', reset)
     pad.addEventListener('click', sign)
@@ -139,6 +147,7 @@
         ipptEl.textContent = '—'
         turnsEl.textContent = '—'
         cycEl.textContent = '—'
+        noteEl.textContent = 'Enter a length to calculate IPPT, turns, and cycles.'
         return
       }
       ipptEl.textContent = r.ippt.toFixed(2)
