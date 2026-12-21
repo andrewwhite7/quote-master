@@ -6,7 +6,7 @@ import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedu
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
 import type { Job, JobStatus } from '~/utils/types'
-import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
+import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, isImportedCompleted, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import { reconcile } from '~/utils/sync'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
@@ -124,7 +124,7 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
     case 'in_progress': return can.revenue
       ? { label: 'Complete & invoice', icon: 'i-lucide-check', color: 'success', run: completeAndInvoice }
       : { label: 'Mark completed', icon: 'i-lucide-check', color: 'success', run: () => setStatus('completed') }
-    case 'completed': return can.revenue ? { label: 'Create invoice', icon: 'i-lucide-receipt', color: 'success', run: completeAndInvoice } : null
+    case 'completed': return can.revenue && !isImportedCompleted(j) ? { label: 'Create invoice', icon: 'i-lucide-receipt', color: 'success', run: completeAndInvoice } : null
     case 'invoiced': return can.revenue ? { label: 'Record payment', icon: 'i-lucide-banknote', color: 'success', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) } : null
     case 'cancelled': return { label: 'Reopen job', icon: 'i-lucide-rotate-ccw', color: 'secondary', run: () => setStatus('scheduled') }
     default: return null

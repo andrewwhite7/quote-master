@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { dayKey, groupJobs, jobDisplayTotal, jobHistorical, showJobStatus } from '~/utils/jobs'
+import { dayKey, groupJobs, jobDisplayTotal, isOpenJob, jobHistorical, showJobStatus } from '~/utils/jobs'
 import { jobStatus } from '~/utils/status'
 import { money } from '~/utils/helpers'
 import { unscheduledJobs, unscheduledNeedsLabel } from '~/utils/todayHome'
@@ -20,7 +20,7 @@ const unscheduledCount = computed(() => unscheduledJobs(state.jobs).length)
 const groups = computed(() => {
   const s = search.value.trim().toLowerCase()
   const list = state.jobs.filter((j) =>
-    (show.value === 'unscheduled' ? unscheduledJobs([j]).length > 0 : show.value === 'all' || (j.status !== 'paid' && j.status !== 'cancelled'))
+    (show.value === 'unscheduled' ? unscheduledJobs([j]).length > 0 : show.value === 'all' || isOpenJob(j))
     && (!s || [j.customer?.name, j.serviceAddress, j.description, j.assigneeName].some((x) => (x ?? '').toLowerCase().includes(s))))
   return groupJobs(list, today)
 })
