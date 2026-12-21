@@ -26,6 +26,15 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Link ready')).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Cancel' }).click()
+  // Wait until this device has finished uploading the send. Leaving the quote
+  // before that upload lands lets the next page pull the old draft back.
+  await expect.poll(async () => {
+    const first = (await dbQuote(team.orgId, openedId))?.data?.lastSentAt
+    if (typeof first !== 'string' || !first) return ''
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    const second = (await dbQuote(team.orgId, openedId))?.data?.lastSentAt
+    return first === second ? first : ''
+  }, { timeout: 20_000 }).not.toBe('')
   // Leave the quote before aging it. The open editor can pull the aged row,
   // keep its own un-aged copy, and upload today's send time back over it.
   // Leaving also saves the customer link (`customerId`) onto the quote.
