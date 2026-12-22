@@ -385,7 +385,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     const d = defaultPricebook(!!m.onboarded)
     s.catalog = d.catalog
     s.templates = d.templates
-  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId)
+  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId, () => { void sendJobFinishedNotifications(db, m.orgId, true) })
   // A copy already on this device, or the company row from sign-in, is this
   // tenant's record. Otherwise the form waits for the settings pull.
   const hadSettings = read<Settings>(k('settings')) !== null || m.orgSettings !== undefined
@@ -409,7 +409,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     // Any signed-in member, including a tech who marked a job complete, kicks
     // job-finished delivery. Later syncs also flush quiet-hours holds. The
     // response is counts only, so a tech never receives invoice totals.
-    void sendJobFinishedNotifications(db, m.orgId)
+    if (!uploadedJobs) void sendJobFinishedNotifications(db, m.orgId)
   }))
 
   for (const c of COLLECTIONS) {

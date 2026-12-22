@@ -65,7 +65,7 @@ describe('flushJobFinishedNotifications', () => {
       name: 'QA', business: 'QA Doors', qaSandbox: false,
       settings: { notifyJobFinished: false },
     })
-    rpc.mockResolvedValue({ data: [{ job_id: 'job-1', attempts: 1 }], error: null })
+    rpc.mockResolvedValue({ data: [{ job_id: 'job-1', schedule_key: '', attempts: 1 }], error: null })
     const updates: Array<Record<string, unknown>> = []
     from.mockImplementation((table: string) => {
       const builder: Record<string, unknown> = {

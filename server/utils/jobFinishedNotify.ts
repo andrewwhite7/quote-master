@@ -340,10 +340,11 @@ async function invoiceMailForJob(o: {
 async function markRow(
   orgId: string,
   jobId: string,
+  scheduleKey: string,
   patch: { status: string, outcome?: string | null, sent_at?: string | null },
 ) {
   await adminClient().from('customer_notifications').update(patch).match({
-    org_id: orgId, job_id: jobId, kind: JOB_FINISHED_KIND, schedule_key: '',
+    org_id: orgId, job_id: jobId, kind: JOB_FINISHED_KIND, schedule_key: scheduleKey,
   })
 }
 
@@ -458,7 +459,7 @@ export async function flushJobFinishedNotifications(o: {
     p_limit: JOB_FINISHED_RUN_CAP,
   })
   if (error) throw Object.assign(new Error('Couldn’t check for finished-job emails'), { statusCode: 500 })
-  const rows = (claimed ?? []) as Array<{ job_id: string, attempts: number }>
+  const rows = (claimed ?? []) as Array<{ job_id: string, schedule_key: string, attempts: number }>
 
   for (const r of rows) {
     try {
@@ -473,11 +474,11 @@ export async function flushJobFinishedNotifications(o: {
           attempts: Math.max(0, r.attempts - 1),
           outcome: 'quiet-hours',
           claimed_at: null,
-        }).match({ org_id: o.orgId, job_id: r.job_id, kind: JOB_FINISHED_KIND, schedule_key: '' })
+        }).match({ org_id: o.orgId, job_id: r.job_id, kind: JOB_FINISHED_KIND, schedule_key: r.schedule_key })
         out.held++
         continue
       }
-      await markRow(o.orgId, r.job_id, {
+      await markRow(o.orgId, r.job_id, r.schedule_key, {
         status: res.status,
         outcome: res.reason ?? null,
         sent_at: res.status === 'sent' || res.status === 'redirected' ? new Date().toISOString() : null,
@@ -492,11 +493,11 @@ export async function flushJobFinishedNotifications(o: {
           attempts: Math.max(0, r.attempts - 1),
           outcome: reason,
           claimed_at: null,
-        }).match({ org_id: o.orgId, job_id: r.job_id, kind: JOB_FINISHED_KIND, schedule_key: '' })
+        }).match({ org_id: o.orgId, job_id: r.job_id, kind: JOB_FINISHED_KIND, schedule_key: r.schedule_key })
         out.failed++
         break
       }
-      await markRow(o.orgId, r.job_id, {
+      await markRow(o.orgId, r.job_id, r.schedule_key, {
         status: r.attempts >= 3 ? 'failed' : 'pending',
         outcome: reason,
       })

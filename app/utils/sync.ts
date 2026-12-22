@@ -468,6 +468,7 @@ export class Sync {
      * else's, nothing is pulled or pushed (#210). Empty skips the check.
      */
     private sessionUserId = '',
+    private afterJobUpload?: () => void,
   ) {
     this.meta = this.readMeta()
     // A failed park (storage full) leaves the role as 'manager' and the state
@@ -971,7 +972,14 @@ export class Sync {
           saveMark('pull:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
           saveMark('push:start')
-          await this.push()
+          // Let related warranties and invoices upload before delivery. A
+          // later sync error must not strand a committed completion.
+          try {
+            await this.push()
+          } finally {
+            if (this.jobUploadCommitted && !this.stopped) this.afterJobUpload?.()
+            this.jobUploadCommitted = false
+          }
           saveMark('push:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
           this.status.state = 'idle'
@@ -1040,6 +1048,7 @@ export class Sync {
   /** True once this run has entered push. noteOnline does not abort an upload. */
   private inPush = false
   /** True once job rows were sent to the server. The store reads and clears it to decide whether to deliver assignment emails. */
+  private jobUploadCommitted = false
   jobsPushed = false
   private onOnline = () => { void this.noteOnline() }
   private onlineListening = false
@@ -1499,6 +1508,7 @@ export class Sync {
         // The server skipped these: its copy is newer than the one they were
         // based on. Download again (rewinding the pull a little so the newer
         // copy is surely included), combine, and upload in the same run.
+        if (table === 'jobs' && data.length) this.jobUploadCommitted = true
         const saved = new Set(data.map((r) => r.id))
         const skipped = hasRev(table) ? rows.filter((row) => !saved.has(row.id) && !this.refusedThisPush.has(row.id)) : []
         if (skipped.length && this.staleRetries < 3) {
