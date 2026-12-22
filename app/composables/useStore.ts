@@ -16,6 +16,7 @@ import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/pho
 import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
 import { sendAssignmentAlerts } from '~/utils/assignmentAlerts'
+import { sendJobFinishedNotifications } from '~/utils/jobFinishedNotify'
 import { clearLocalOrgCaches } from '~/utils/accountCache'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -405,6 +406,10 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     const uploadedJobs = syncer.jobsPushed
     syncer.jobsPushed = false
     if (canManage && uploadedJobs) void sendAssignmentAlerts(db, m.orgId)
+    // Any signed-in member, including a tech who marked a job complete, kicks
+    // job-finished delivery. Later syncs also flush quiet-hours holds. The
+    // response is counts only, so a tech never receives invoice totals.
+    void sendJobFinishedNotifications(db, m.orgId)
   }))
 
   for (const c of COLLECTIONS) {
