@@ -93,7 +93,7 @@ function assertSubscriptionReady(qaSandbox: boolean) {
   }
 }
 
-export async function startCompanyCheckout(event: H3Event, orgId: string): Promise<string> {
+export async function startCompanyCheckout(event: H3Event, orgId: string, code?: string): Promise<string> {
   const { user } = await requireBillingManager(event, orgId)
   const org = await getOrg(orgId)
   assertSubscriptionReady(org.qaSandbox)
@@ -105,31 +105,50 @@ export async function startCompanyCheckout(event: H3Event, orgId: string): Promi
   // instead of refusing Checkout and leaving them on the paywall.
   const blocked = checkoutBlockedStatus(billing)
   // incomplete still has a subscription. Send them to the portal, not a second Checkout.
+  if (code && (step === 'portal' || blocked === 'incomplete')) {
+    throw createError({ statusCode: 409, statusMessage: 'Manage your existing subscription first.' })
+  }
   if (step === 'portal' || blocked === 'incomplete') return startBillingPortal(event, orgId, '/billing')
   if (step === 'current' || blocked === 'active' || blocked === 'trialing') {
     throw createError({ statusCode: 409, statusMessage: 'This company already has a subscription. Use Manage billing to change it.' })
   }
 
   const s = stripe()
+  // Only Stripe can consume a promotion atomically and enforce its duration.
+  // Never turn a one-invoice discount into permanent company access.
+  let promotionId: string | null = null
+  if (code) {
+    const promotions = await s.promotionCodes.list({ code, active: true }).catch(() => {
+      throw createError({ statusCode: 502, statusMessage: 'Could not check code. Try again later.' })
+    })
+    const match = promotions.data.find(p => p.active && p.max_redemptions === 1 && p.times_redeemed === 0
+      && (!p.expires_at || p.expires_at * 1000 > Date.now())
+      && !p.customer_account && (!p.customer || idOf(p.customer) === billing?.stripeCustomerId))
+    if (!match) throw createError({ statusCode: 400, statusMessage: 'This code is invalid, expired or already used.' })
+    promotionId = match.id
+  }
+
   if (row?.checkout_session_id) {
-    try {
-      const prev = await s.checkout.sessions.retrieve(row.checkout_session_id)
-      if (prev.status === 'open' && prev.url && prev.mode === 'subscription') return prev.url
-    } catch {
-      // The previous session is gone. Start a new one.
+    const prev = await s.checkout.sessions.retrieve(row.checkout_session_id).catch((error) => {
+      if (error.code === 'resource_missing') return null
+      throw createError({ statusCode: 502, statusMessage: 'Could not check subscription. Try again later.' })
+    })
+    if (prev?.status === 'open' && prev.mode === 'subscription') {
+      if (prev.url && idOf(prev.discounts?.[0]?.promotion_code) === promotionId) return prev.url
+      // Switching offers must not leave two payable sessions open.
+      await s.checkout.sessions.expire(prev.id)
     }
   }
 
-  const trial = shouldGrantTrial(billing, stripeTrialDays())
+  const trial = promotionId ? null : shouldGrantTrial(billing, stripeTrialDays())
   const origin = appOrigin(event)
   const customerId = billing?.stripeCustomerId || null
   const email = isEmail(user.email) ? user.email : undefined
   const session = await s.checkout.sessions.create({
     mode: 'subscription',
     line_items: [{ price: stripePriceId(), quantity: 1 }],
-    // Always collect a card, including during the trial, so the plan can
-    // start on its own when the trial ends.
-    payment_method_collection: 'always',
+    payment_method_collection: promotionId ? 'if_required' : 'always',
+    ...(promotionId ? { discounts: [{ promotion_code: promotionId }] } : {}),
     client_reference_id: orgId,
     ...(customerId ? { customer: customerId } : email ? { customer_email: email } : {}),
     metadata: { orgId, kind: 'company_subscription' },
