@@ -151,3 +151,21 @@ test('the toggle off sends nothing', async ({ request, team }) => {
   await request.post('/api/jobs/job-finished', { headers: { Authorization: `Bearer ${token}` }, data: { orgId: team.orgId } })
   expect(finishedTo(email)).toHaveLength(0)
 })
+
+test('Change status → Completed sends without invoicing and allows a logged resend', async ({ page, team }) => {
+  await enableFinishedMail(team.orgId)
+  const id = `job-status-${Date.now()}`
+  const email = `finish-${id}@example.com`
+  expect((await admin.from('jobs').insert({ org_id: team.orgId, id, data: jobData(id) })).error).toBeNull()
+  await page.goto(`/jobs/${id}`)
+  await page.getByRole('button', { name: 'Change status' }).click()
+  await page.getByRole('button', { name: 'Completed', exact: true }).click()
+  const sent = page.getByText('Job finished email · sent', { exact: true })
+  await expect(sent).toHaveCount(1, { timeout: 20000 })
+  expect(finishedTo(email)).toHaveLength(1)
+  expect(finishedTo(email)[0]!.text).not.toContain('/pay/')
+  await page.getByRole('button', { name: 'More', exact: true }).first().click()
+  await page.getByText('Resend job finished email').click()
+  await expect(sent).toHaveCount(2, { timeout: 20000 })
+  expect(finishedTo(email)).toHaveLength(2)
+})
