@@ -13,6 +13,7 @@ interface JobData {
   description?: string
   scheduledDate?: string
   arrivalWindow?: string
+  assigneeName?: string
 }
 
 function longDate(key: string) {
@@ -44,9 +45,11 @@ export default defineEventHandler(async (event) => {
   const name = (job.customer?.name ?? '').trim()
   const when = job.arrivalWindow?.trim()
   const where = job.serviceAddress?.trim()
+  const tech = typeof job.assigneeName === 'string' ? job.assigneeName.trim() : ''
   const rows: Array<[string, string]> = [
     ['Date', date],
     ...(when ? [['Arrival window', when] as [string, string]] : []),
+    ...(tech ? [['Technician', tech] as [string, string]] : []),
     ...(where ? [['Address', where] as [string, string]] : []),
     ...(job.description?.trim() ? [['Work', job.description.trim()] as [string, string]] : []),
   ]
