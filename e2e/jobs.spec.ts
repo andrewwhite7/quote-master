@@ -123,6 +123,7 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   const longMonday = new Date(`${monday}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
   expect(mail.text).toContain(`Date: ${longMonday}`)
   expect(mail.text).toContain('Arrival window: 8–10 AM')
+  expect(mail.text).toContain(`Technician: ${techName}`)
   expect(mail.text).toContain('Address: 12 Oak Ln, Garland')
 
   await expect.poll(async () => (await dbRow('jobs', team.orgId, jobId))?.data.assigneeId).toBe(tech.id)

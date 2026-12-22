@@ -56,8 +56,8 @@ const list = computed(() => sortForRegister(searchWarranties(state.warranties, s
         <UIcon name="i-lucide-search-x" class="size-6" />
         No warranty records match — check the phone number, or add a record manually.
       </div>
-      <div v-else class="list">
-        <NuxtLink v-for="r in list" :key="r.id" :to="`/warranties/${r.id}`" class="list-row wrow">
+      <div v-else class="wstack">
+        <NuxtLink v-for="r in list" :key="r.id" :to="`/warranties/${r.id}`" class="list-row card wrow">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ r.customer.name || 'No name' }}</strong>
             <div class="sub">{{ [r.serviceAddress, `Installed ${dayLabel(r.startDate)}`].filter(Boolean).join(' · ') }}</div>
@@ -75,7 +75,9 @@ const list = computed(() => sortForRegister(searchWarranties(state.warranties, s
 <style scoped>
 .no-match { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); padding: 30px; text-align: center; }
 .chev { flex: 0 0 auto; color: var(--ink-3); }
-.wrow { align-items: flex-start; }
+.wstack { display: flex; flex-direction: column; gap: 12px; }
+.wrow { align-items: flex-start; min-height: 56px; border-bottom: 1px solid var(--line); border-radius: var(--qm-radius-lg); }
+.wrow:active { background: var(--bg); }
 .wrow .sub { white-space: normal; }
 .claim-flag { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; white-space: nowrap; }
 .section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }

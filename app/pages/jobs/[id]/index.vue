@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { finishedMailRevision } from '~/utils/jobFinishedNotify'
 import { confirmationDetail, confirmationLabel } from '~/utils/jobs'
 import { confirmationMessage } from '~/composables/useJobs'
 import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedule } from '~/utils/scheduleSheet'
@@ -140,6 +141,59 @@ function pick(s: JobStatus) {
   setStatus(s)
 }
 
+interface FinishedMail {
+  status: string
+  outcome: string | null
+  created_at: string
+  claimed_at: string | null
+  sent_at: string | null
+}
+const api = useApi()
+const finishedJob = computed(() => can.revenue && !historical.value && job.value &&
+  ['completed', 'invoiced', 'paid'].includes(job.value.status) ? job.value.id : undefined)
+const history = ref<FinishedMail[]>([])
+const mailError = ref('')
+const resending = ref(false)
+const latestStatus = computed(() => history.value[0]?.status)
+const reasons: Record<string, string> = {
+  'quiet-hours': 'Waiting for quiet hours to end',
+  'type-off': 'Job finished emails are turned off',
+  'no-email': 'Missing or invalid customer email',
+  'qa-sandbox': 'QA Sandbox has no email redirect',
+  'qa-redirected': 'Redirected to the QA inbox',
+}
+let requestId = 0
+async function loadMail(resend = false) {
+  const id = ++requestId
+  const jobId = finishedJob.value
+  const orgId = session.member?.orgId
+  if (!jobId || !orgId) return
+  if (resend) {
+    more.value = false
+    resending.value = true
+  }
+  try {
+    const rows = await api<FinishedMail[]>('/api/jobs/finished-history', 'POST', {
+      orgId, jobId, resendAfter: resend ? history.value[0]?.created_at ?? null : undefined,
+    })
+    if (id === requestId) {
+      history.value = rows
+      mailError.value = ''
+      if (resend) toast.show('Job finished email · ' + (rows[0]?.outcome || rows[0]?.status || 'Check history'))
+    }
+  } catch (e) {
+    if (id === requestId) mailError.value = (e as Error).message
+  } finally {
+    if (resend) resending.value = false
+  }
+}
+watch([finishedJob, () => session.member?.orgId], () => {
+  history.value = []
+  mailError.value = ''
+  void loadMail()
+}, { immediate: true })
+watch(finishedMailRevision, () => { if (!resending.value) void loadMail() })
+
 // ---- more
 const more = ref(false)
 const sending = ref(false)
@@ -262,7 +316,17 @@ async function confirmAgain() {
           <StatusBadge :status="INVOICE_STATUS[invoice.status]" />
         </NuxtLink>
         <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
-        <div v-if="!quote && !invoice && !job.confirmation" class="list-row muted">Nothing linked yet</div>
+        <template v-if="finishedJob">
+          <div v-if="mailError || !history.length" class="list-row muted">
+            Job finished email · {{ mailError || 'No send recorded yet. Check sync.' }}
+          </div>
+          <div v-for="row in history" :key="row.created_at" class="list-row">
+            <span class="grow"><strong>Job finished email · {{ row.status }}</strong>
+              <div class="sub">{{ row.outcome ? (reasons[row.outcome] || row.outcome) + ' · ' : '' }}{{ new Date(row.sent_at || row.claimed_at || row.created_at).toLocaleString() }}</div>
+            </span>
+          </div>
+        </template>
+        <div v-if="!finishedJob && !quote && !invoice && !job.confirmation" class="list-row muted">Nothing linked yet</div>
       </div>
     </div>
 
@@ -297,6 +361,9 @@ async function confirmAgain() {
         <div class="grab" />
         <div class="sheet-head"><h2>Job</h2><UButton variant="ghost" @click="more = false">Done</UButton></div>
         <div class="list">
+          <button v-if="finishedJob" class="list-row" :disabled="latestStatus === 'sending' || resending" @click="loadMail(true)">
+            <span class="grow"><strong>Resend job finished email</strong><div class="sub">{{ latestStatus === 'pending' ? 'Retry queued email' : job.customer?.email }}</div></span>
+          </button>
           <button class="list-row" :disabled="!canConfirm || sending" @click="confirmAgain">
             <span class="grow"><strong>{{ job.confirmation ? 'Send confirmation again' : 'Send confirmation email' }}</strong><div class="sub">{{ canConfirm ? job.customer?.email : 'Needs a date and the customer’s email' }}</div></span>
           </button>
