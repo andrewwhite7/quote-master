@@ -13,7 +13,7 @@ const error = ref('')
 const adding = ref(false)
 const form = reactive({ email: '', name: '', role: 'tech' as 'tech' | 'admin' })
 const busy = ref(false)
-const added = ref<{ email: string } | null>(null)
+const added = ref<{ email: string, emailSent: boolean } | null>(null)
 const editing = ref<Row | null>(null)
 
 const loginLink = (email: string) => `${location.origin}/login?email=${encodeURIComponent(email)}`
@@ -42,8 +42,8 @@ async function invite() {
   busy.value = true
   error.value = ''
   try {
-    await api('/api/team/invite', 'POST', { orgId: me.orgId, email: form.email, role: form.role, displayName: form.name })
-    added.value = { email: form.email.trim().toLowerCase() }
+    const result = await api<{ ok: true, userId: string, emailSent?: boolean }>('/api/team/invite', 'POST', { orgId: me.orgId, email: form.email, role: form.role, displayName: form.name })
+    added.value = { email: form.email.trim().toLowerCase(), emailSent: result.emailSent === true }
     form.email = ''
     form.name = ''
     form.role = 'tech'
@@ -137,7 +137,8 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
           <div class="done">
             <div class="tick"><UIcon name="i-lucide-check" class="size-7" /></div>
             <strong>{{ added.email }} is on the team.</strong>
-            <p class="muted">Send them the sign-in link. They open it, enter their email, and type the code we email them.</p>
+            <p v-if="added.emailSent" class="muted">An invite email was sent to {{ added.email }}. You can also text or share the sign-in link below.</p>
+            <p v-else class="muted">Text or share the sign-in link below. They open it, enter their email, and type the code we email them.</p>
             <UButton block size="xl" class="min-h-12" icon="i-lucide-share" @click="shareLink(added.email)">Text or share sign-in link</UButton>
             <UButton block size="lg" variant="ghost" color="neutral" @click="added = null">Add someone else</UButton>
           </div>

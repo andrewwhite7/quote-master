@@ -11,7 +11,7 @@ const mailTo = (addr: string) => existsSync(OUTBOX)
   : []
 
 test('needs follow-up lists opened and never-opened quotes, and the email stays a preview', async ({ page, team }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   const email = `follow-${rand()}@example.com`
   const phone = '469-555-0199'
   const openedName = `Opened ${rand()}`
@@ -37,7 +37,23 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
   }, { timeout: 20_000 }).not.toBe('')
   // Leave the quote before aging it. The open editor can pull the aged row,
   // keep its own un-aged copy, and upload today's send time back over it.
+  // Leaving also saves the customer link (`customerId`) onto the quote.
   await page.goto('/quotes')
+  // The link route stamps lastSentAt on the server, then this device stamps a
+  // slightly later lastSentAt and uploads it. Aging before that upload lands
+  // lets the dirty local copy win the merge and put today's send time back.
+  // Sync uploads are debounced 1200ms, so the stable window has to be longer.
+  await expect.poll(async () => {
+    const first = await dbQuote(team.orgId, openedId)
+    const sentAt = first?.data?.lastSentAt
+    const customerId = first?.data?.customerId
+    if (typeof sentAt !== 'string' || !sentAt || typeof customerId !== 'string' || !customerId) return ''
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    const second = await dbQuote(team.orgId, openedId)
+    return second?.data?.lastSentAt === sentAt && second?.data?.customerId === customerId ? sentAt : ''
+  }, { timeout: 20_000 }).not.toBe('')
+  await page.goto('/settings')
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
 
   const saved = await dbQuote(team.orgId, openedId)
   const base = { ...(saved!.data as Record<string, unknown>) }
@@ -49,7 +65,8 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
       status: 'sent',
       lastSentAt: sent,
       updatedAt: sent,
-      customer: { ...(base.customer as object), name, phone, email },
+      customer: { ...(base.customer as object), name, phone: `469-555-${String(1000 + Math.floor(Math.random() * 9000))}`, email: `${name.replace(/\s+/g, '-').toLowerCase()}@example.com` },
+      customerId: undefined,
       followedUpAt: null,
       snoozeUntil: null,
       lostAt: null,
@@ -86,7 +103,7 @@ test('needs follow-up lists opened and never-opened quotes, and the email stays 
       await ageOpened()
       return ''
     }
-    await new Promise((resolve) => setTimeout(resolve, 700))
+    await new Promise((resolve) => setTimeout(resolve, 1500))
     const again = await dbQuote(team.orgId, openedId)
     return again?.data?.lastSentAt === sent && again?.view_count === 2 ? sent : ''
   }, { timeout: 20_000 }).toBe(sent)
