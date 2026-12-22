@@ -57,6 +57,12 @@ function later() {
   if (!stopped) timer = setTimeout(() => check(), 3000)
 }
 
+function checkoutFailed(reason: string, error?: unknown) {
+  const { message: detail, code } = (error ?? {}) as { message?: string, code?: string }
+  message.value = [reason, detail || (typeof error === 'string' ? error : ''), code && `(${code})`].filter(Boolean).join(' ')
+  phase.value = 'resume'
+}
+
 async function check(mount = false, cancel = false) {
   if (stopped) return
   clearTimeout(timer)
@@ -103,26 +109,26 @@ async function check(mount = false, cancel = false) {
     return
   }
   phase.value = 'loading'
+  let failure = 'Stripe.js failed to load.'
   try {
     const { loadStripe } = await import('@stripe/stripe-js/pure')
     const stripe = await loadStripe(result.key!, result.stripeAccount ? { stripeAccount: result.stripeAccount } : {})
-    if (!stripe || !result.secret) throw new Error()
+    if (!stripe) return checkoutFailed(failure)
+    if (!result.secret) return checkoutFailed('The checkout session is missing its client secret.')
+    failure = 'Stripe rejected the checkout session.'
     const checkout = stripe.initCheckoutElementsSdk({ clientSecret: result.secret })
     const loaded = await checkout.loadActions()
-    if (loaded.type !== 'success') throw new Error()
+    if (loaded.type === 'error') return checkoutFailed(failure, loaded.error)
     if (stopped) return
     actions = loaded.actions
+    failure = 'Stripe could not mount the card form.'
     element = checkout.createPaymentElement()
-    element.on('loaderror', () => {
-      message.value = 'Stripe could not load the card form. Check your connection and try again.'
-      phase.value = 'resume'
-    })
+    element.on('loaderror', ({ error }) => checkoutFailed(failure, error))
     phase.value = 'entry'
     await nextTick()
     element.mount(host.value!)
-  } catch {
-    message.value = 'Stripe could not open. Reconnect and retry, or cancel and use a pay link.'
-    phase.value = 'resume'
+  } catch (e) {
+    checkoutFailed(failure, e)
   }
 }
 
