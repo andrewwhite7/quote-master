@@ -10,6 +10,14 @@ import { LOGO_TYPES, removeLogo, uploadLogo } from '~/utils/logo'
 import { isNativeApp } from '~/utils/nativeApp'
 import { companyDetailsLoading } from '~/utils/seedGuard'
 import { TECH_CLAIM_OFFLINE_HINT, settleTechClaim, techClaimIsOffline, techClaimSwitchDisabled } from '~/utils/techClaimSetting'
+import {
+  DEFAULT_QUIET_HOURS_END,
+  DEFAULT_QUIET_HOURS_START,
+  DEFAULT_TIME_ZONE,
+  isIanaTimeZone,
+  readNotificationSettings,
+  reviewUrlProblem,
+} from '../../shared/utils/customerNotifications'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
 const { session, can, signOut } = useSession()
@@ -285,6 +293,59 @@ const PRESENT_ORDERS = [
   { value: 'low-high', label: 'Good first' },
   { value: 'as-built', label: 'As I arrange' },
 ] as const
+
+// Customer emails: owner/admin only. Missing keys show the product defaults
+// without writing them until someone changes a control.
+const TIME_ZONES = [
+  { value: 'America/New_York', label: 'Eastern' },
+  { value: 'America/Chicago', label: 'Central' },
+  { value: 'America/Denver', label: 'Mountain' },
+  { value: 'America/Phoenix', label: 'Arizona' },
+  { value: 'America/Los_Angeles', label: 'Pacific' },
+  { value: 'America/Anchorage', label: 'Alaska' },
+  { value: 'Pacific/Honolulu', label: 'Hawaii' },
+] as const
+const notify = computed(() => readNotificationSettings(s))
+const timeZoneChoices = computed(() => {
+  const current = typeof s.timeZone === 'string' ? s.timeZone : ''
+  if (current && isIanaTimeZone(current) && !TIME_ZONES.some(z => z.value === current)) {
+    return [...TIME_ZONES, { value: current, label: current }]
+  }
+  return [...TIME_ZONES]
+})
+const timeZoneProblem = computed(() => {
+  const raw = s.timeZone
+  if (raw == null || raw === '') return ''
+  return isIanaTimeZone(raw) ? '' : `That timezone isn't recognized. Emails will use ${DEFAULT_TIME_ZONE} until you pick one.`
+})
+const reviewUrlDraft = ref(typeof s.reviewUrl === 'string' ? s.reviewUrl : '')
+const reviewUrlError = ref('')
+watch(() => [sync.status.settingsReady, s.reviewUrl] as const, () => {
+  if (!reviewUrlError.value) reviewUrlDraft.value = typeof s.reviewUrl === 'string' ? s.reviewUrl : ''
+})
+function setNotifyFlag(key: 'notifyJobBooked' | 'notifyDayBefore' | 'notifyJobFinished', on: boolean) {
+  if (!can.manage) return
+  s[key] = on
+}
+function setQuietHours(key: 'quietHoursStart' | 'quietHoursEnd', value: string) {
+  if (!can.manage) return
+  s[key] = value
+}
+function setTimeZone(value: string) {
+  if (!can.manage) return
+  s.timeZone = value
+}
+function onTimeZoneChange(e: Event) {
+  setTimeZone((e.target as HTMLSelectElement).value)
+}
+function saveReviewUrl() {
+  if (!can.manage) return
+  const problem = reviewUrlProblem(reviewUrlDraft.value)
+  reviewUrlError.value = problem ?? ''
+  if (problem) return
+  s.reviewUrl = reviewUrlDraft.value.trim()
+}
+watch(reviewUrlDraft, () => { saveReviewUrl() })
 const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg-muted', error: 'bg-error' } as Record<string, string>)[sync.status.state] ?? 'bg-success')
 
 // Owner/admin only. The database refuses a tech write even if this switch is forced on.
@@ -425,6 +486,74 @@ async function setTechClaim(next: boolean) {
             @update:model-value="s.tuneUpIntervalMonths = Math.min(36, Math.max(1, Math.round(Number($event) || 12)))"
           />
         </UFormField>
+      </UCard>
+
+      <h2 class="sec">Customer emails</h2>
+      <UCard>
+        <div class="grid gap-4">
+          <p class="text-sm text-muted">Nothing sends until you turn a switch on. Automatic emails wait through quiet hours and go out in the morning.</p>
+          <USwitch
+            :model-value="notify.notifyJobBooked"
+            :ui="{ root: 'min-h-11 items-center' }"
+            label="Job booked confirmation"
+            description="Email the customer when a job is booked. Off until you turn it on. A later update will let you uncheck it for one job."
+            data-testid="notify-job-booked"
+            @update:model-value="setNotifyFlag('notifyJobBooked', $event === true)"
+          />
+          <USwitch
+            :model-value="notify.notifyDayBefore"
+            :ui="{ root: 'min-h-11 items-center' }"
+            label="Day-before appointment reminder"
+            description="Email the customer the morning before the visit. Off until you turn it on."
+            data-testid="notify-day-before"
+            @update:model-value="setNotifyFlag('notifyDayBefore', $event === true)"
+          />
+          <USwitch
+            :model-value="notify.notifyJobFinished"
+            :ui="{ root: 'min-h-11 items-center' }"
+            label="Job finished email"
+            description="Email the customer when the job is finished. If a Google review link is saved, that same email includes one review button. Every finished customer is asked. There is no rating filter."
+            data-testid="notify-job-finished"
+            @update:model-value="setNotifyFlag('notifyJobFinished', $event === true)"
+          />
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Quiet hours start">
+              <UInput
+                :model-value="s.quietHoursStart || DEFAULT_QUIET_HOURS_START"
+                type="time"
+                size="xl"
+                class="w-full"
+                data-testid="quiet-hours-start"
+                @update:model-value="setQuietHours('quietHoursStart', String($event || DEFAULT_QUIET_HOURS_START))"
+              />
+            </UFormField>
+            <UFormField label="Quiet hours end">
+              <UInput
+                :model-value="s.quietHoursEnd || DEFAULT_QUIET_HOURS_END"
+                type="time"
+                size="xl"
+                class="w-full"
+                data-testid="quiet-hours-end"
+                @update:model-value="setQuietHours('quietHoursEnd', String($event || DEFAULT_QUIET_HOURS_END))"
+              />
+            </UFormField>
+          </div>
+          <p class="text-sm text-muted">Automatic emails wait until quiet hours end. Default is 9:00 PM to 8:00 AM in the company timezone.</p>
+          <UFormField label="Company timezone">
+            <select
+              class="input min-h-11 w-full"
+              :value="isIanaTimeZone(s.timeZone) ? s.timeZone : DEFAULT_TIME_ZONE"
+              data-testid="company-timezone"
+              @change="onTimeZoneChange"
+            >
+              <option v-for="zone in timeZoneChoices" :key="zone.value" :value="zone.value">{{ zone.label }}</option>
+            </select>
+          </UFormField>
+          <p v-if="timeZoneProblem" class="text-sm font-semibold text-error" role="alert">{{ timeZoneProblem }}</p>
+          <UFormField label="Google review link"><UInput v-model="reviewUrlDraft" size="xl" class="w-full" data-testid="review-url" @blur="saveReviewUrl" /></UFormField>
+          <p v-if="reviewUrlError" class="text-sm font-semibold text-error" role="alert" data-testid="review-url-error">{{ reviewUrlError }}</p>
+          <p v-else class="text-sm text-muted">Leave blank to omit the review button. Use the direct Google write-a-review link for this company.</p>
+        </div>
       </UCard>
     </template>
 

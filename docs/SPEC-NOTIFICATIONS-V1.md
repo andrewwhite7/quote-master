@@ -50,14 +50,17 @@ notification. Those jobs were finished in the old system.
 
 ---
 
-## 2. The four emails
+## 2. The three emails
+
+CEO product decisions (Dec 22, 2026) replace the earlier four-email plan.
+Job finished and the Google review link are **one** email. There is no
+second review-request message and no review gating.
 
 | Email | Status | v1 channel |
 | --- | --- | --- |
-| Job booked | **Exists.** Extend the current confirmation. Do not add a second booking email. | Email, only when a person asks (same checkbox and "Send confirmation email" as today). |
+| Job booked | **Exists.** Extend the current confirmation. Do not add a second booking email. | Email, automatic when the company turns it on. A later slice lets the office uncheck it for one job. |
 | Day-before reminder | **New.** | Email, automatic when the company turns it on. |
-| Job finished | **New.** | Email, automatic when the company turns it on. |
-| Review request | **New.** | Email, automatic when the company turns it on. Same day, every finished customer. |
+| Job finished | **New.** | Email, automatic when the company turns it on. When a review URL is set, this same email includes one direct review button. |
 
 Quote sent, quote approved, paid receipt, On my way, and tune-up stay as
 they are. They are not part of this v1.
@@ -89,7 +92,9 @@ after the job is saved, because they ticked the confirmation box or tapped
 Send confirmation email. Still requires a date. Still refuses a cancelled job.
 
 **Change:** add the assigned tech's name when `assigneeName` is non-empty.
-Leave the send optional. Do not start emailing every booking on its own.
+When `notifyJobBooked` is on, send automatically after the job is saved
+with a date. A later slice lets the office uncheck that send for one job.
+Until the company turns the switch on, keep today's person-triggered send.
 
 Reschedule: sending again is still a person tapping Send. A new date does
 not by itself mail the customer.
@@ -162,31 +167,26 @@ change writes a pending row; a worker sends it. The worker can be the
 same cron, plus an immediate kick from the app after sync when the device
 is online, so "same day" does not wait for the next hour.
 
-### 3.4 Review request — new
+### 3.4 Review button on the job-finished email
 
-**Trigger:** the same first completion as job finished, same calendar day
-in the company's timezone.
+There is no separate review-request email. The job-finished message
+includes one **Leave a Google review** button when `reviewUrl` is set.
 
 Rules, from the research and from Google / FTC guidance cited there:
 
-- Send to **every** customer with an email whose job finished. No
+- Ask **every** customer with an email whose job finished. No
   "how did we do?" screen. No star filter. No NPS. That is review gating.
 - No discount, gift, or other incentive for a review.
-- One review request per job.
-- The link is the company's direct Google review URL (§4.4). If that
-  setting is blank, skip and record `no-review-link`. Do not fall back to
-  a search page, and do not hard-code TrueSafe's URL into another
-  company's mail.
+- One job-finished email per job, with at most one review button.
+- The link is the company's direct Google review URL (§5). If that
+  setting is blank, send the job-finished email without the button. Do
+  not fall back to a search page, and do not hard-code TrueSafe's URL
+  into another company's mail.
 
-Job finished and review request are two emails. Do not merge them: the
-finished mail carries the invoice and Pay now, and a pay ask plus a review
-ask in one message buries both.
+If completion happens during quiet hours, hold the job-finished email
+until quiet hours end.
 
-If completion happens during quiet hours, hold the review request until
-quiet hours end. If that is the next morning, send it then and record that
-it left the same-day window. Do not drop it.
-
-Imported history never gets a review request.
+Imported history never gets a job-finished email.
 
 ---
 
@@ -252,31 +252,23 @@ Body:
   **View invoice** when Pay is not available. Item names, total, amount
   paid, balance. No per-line prices.
 - Company phone
+- **Review:** when `reviewUrl` is set, one button **Leave a Google review**
+  at the bottom, pointing at that URL. No star rating widget, no
+  "if you were happy", no incentive. When the URL is blank, omit the
+  button.
 
 The portal link shows that customer's other quotes, invoices, and
 warranties, not only this job. That is the existing page. Say "your
 warranty" on the button; the page title can stay "Your paperwork".
 
-### 4.4 Review request
-
-Subject: `Thanks from <business>`
-
-Body (draft — Andrew confirms the wording, §10):
-
-- Thanks for having us out
-- One button **Leave a Google review** pointing at the company's
-  `reviewUrl`
-- Company phone, so a problem can come back to the shop
-- No star rating widget, no "if you were happy", no incentive
-
-`reviewUrl` is a new company setting. For TrueSafe only, the value to
-enter is the website config link
+`reviewUrl` is a company setting. For TrueSafe only, the value to enter
+is the website config link
 `https://g.page/r/CUKhGHsgGj3yEAE/review`. Other companies paste their own
 Google "write a review" link. The app does not read the website repo at
 send time.
 
-Validate `reviewUrl` as `https` and at most 500 characters. Reject
-`javascript:` and non-https.
+Validate a non-empty `reviewUrl` as `http` or `https` and at most 500
+characters. Reject `javascript:` and other schemes.
 
 ---
 
@@ -288,18 +280,17 @@ Techs do not see the controls.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `notifyJobBooked` | unused for auto-send | Booking stays person-triggered. No new switch required for v1. |
+| `notifyJobBooked` | `false` | Automatic job-booked confirmation |
 | `notifyDayBefore` | `false` | Automatic day-before email |
-| `notifyJobFinished` | `false` | Automatic job-finished email |
-| `notifyReviewRequest` | `false` | Automatic review request |
+| `notifyJobFinished` | `false` | Automatic job-finished email, including the review button when `reviewUrl` is set |
 | `notifyChannel.<type>` | `email` | Reserved for #280. v1 writes and reads `email` only. |
 | `quietHoursStart` | `21:00` | Local time, inclusive |
 | `quietHoursEnd` | `08:00` | Local time, exclusive |
 | `timeZone` | `America/Chicago` | IANA zone. TrueSafe is in Texas; agreement mail already prints Central. |
 | `reviewUrl` | `''` | Direct Google review link |
 
-Defaults are **off** for the three new automatic emails so merging the
-code does not mail real customers. Andrew turns a type on per company
+Defaults are **off** for every automatic email so merging the code does
+not mail real customers. An owner or admin turns a type on per company
 after QA.
 
 `timeZone` must be a real IANA name. Invalid values fall back to
@@ -317,17 +308,17 @@ live into the synced `state.settings`.
 
 ## 6. Quiet hours
 
-Automatic mail (day-before, job finished, review request) does not send
+Automatic mail (job booked, day-before, job finished) does not send
 while the company's local time is inside quiet hours. Default 9:00 PM to
 8:00 AM, matching the product default already written on #280 for texts.
-That default is a product choice, not a legal opinion. Andrew confirms it.
+That default is a product choice, not a legal opinion.
 
 A message held for quiet hours stays pending and sends on the first run
 after quiet hours end, if the job is still eligible (not cancelled, still
 has an email, type still on).
 
-Job booked is **not** held. A person chose to send it, including in the
-evening.
+A person-triggered confirmation (the switch still off, office taps Send)
+is **not** held. An automatic job-booked send follows quiet hours.
 
 Day-before reminders should be scheduled for the morning after quiet hours
 end (default 8:00 AM local), so the cron does not enqueue a pile of mail
@@ -411,7 +402,7 @@ idempotency):
 create table public.customer_notifications (
   org_id uuid not null references public.organizations(id) on delete cascade,
   job_id text not null,
-  kind text not null check (kind in ('day_before', 'job_finished', 'review_request')),
+  kind text not null check (kind in ('job_booked', 'day_before', 'job_finished')),
   -- Day-before: the scheduledDate (YYYY-MM-DD). Others: ''.
   schedule_key text not null default '',
   status text not null default 'pending'
@@ -429,14 +420,15 @@ RLS on, no client policies, same as `job_assignment_alerts`. Claim with an
 atomic update so two cron runs cannot send twice. Give up after 3 failed
 attempts.
 
-Job booked keeps using `job.confirmation` on the job record. Do not move
-it into this table in v1.
+Job booked may keep using `job.confirmation` on the job record for the
+person-triggered path. Automatic booked sends can use this table with
+kind `job_booked`.
 
-A trigger on `jobs` inserts `job_finished` and `review_request` when status
-first becomes completed, invoiced, or paid, the job is not deleted, and
-`historical` is absent. The day-before rows are inserted by the cron when
-it finds tomorrow's jobs, so a job booked after the reminder window does
-not get a stale row.
+A trigger on `jobs` inserts `job_finished` when status first becomes
+completed, invoiced, or paid, the job is not deleted, and `historical` is
+absent. There is no `review_request` row. The day-before rows are
+inserted by the cron when it finds tomorrow's jobs, so a job booked after
+the reminder window does not get a stale row.
 
 Settings keys in §5 need no SQL migration: they live in
 `organizations.settings`.
@@ -447,29 +439,21 @@ Settings keys in §5 need no SQL migration: they live in
 
 Do not guess these. Build slices that depend on an unanswered item wait.
 
-1. **What to send.** Confirm the four emails in §2, and that v1 does not
-   add On my way, receipts, or quote follow-ups.
-2. **Job booked.** Keep the current "send only if someone ticks the box"
-   behavior, and only add the tech name? Or mail every booking
-   automatically?
-3. **How soon.** Day-before reminder at 8:00 AM company time the day
-   before — yes or no? Job finished and review request as soon as the job
-   is saved complete, held only for quiet hours — yes or no?
-4. **Quiet hours.** Is 9:00 PM–8:00 AM company time the right default for
-   email? Company timezone default `America/Chicago`?
-5. **Review-link wording.** Approve or rewrite the §4.4 draft. Confirm
-   the button goes straight to
-   `https://g.page/r/CUKhGHsgGj3yEAE/review` for TrueSafe, and that other
-   companies paste their own link in Settings.
-6. **Two emails on completion.** Job finished and review request as two
-   messages the same day — yes or no?
-7. **Warranty link.** Is the existing customer portal acceptable as the
+CEO decisions on Dec 22, 2026 answered the product questions for this
+build: three automatic emails, all off by default, quiet hours
+21:00–08:00, timezone `America/Chicago`, blank review URL, and one
+job-finished email that carries the review button when a URL is set.
+
+Still open:
+
+1. **Warranty link.** Is the existing customer portal acceptable as the
    warranty link for v1, given there is no certificate page?
-8. **Defaults.** New automatic emails start **off** for every company
-   until an owner turns them on — yes or no?
-9. **Vercel plan and Resend plan.** Hourly cron needs Pro. Automatic mail
+2. **Vercel plan and Resend plan.** Hourly cron needs Pro. Automatic mail
    needs a Resend plan that is not the 100/day Free cap, because sign-in
    codes share the account. Who confirms both dashboards?
+3. **Review-button wording.** Confirm the job-finished button label
+   **Leave a Google review**, and that TrueSafe pastes
+   `https://g.page/r/CUKhGHsgGj3yEAE/review` in Settings.
 
 ---
 
@@ -508,7 +492,7 @@ review URL.
 
 **Acceptance criteria:**
 
-- [ ] Owner/admin can turn each automatic type on or off, set quiet hours, timezone, and review URL. A tech cannot.
+- [ ] Owner/admin can turn each of the three automatic types on or off, set quiet hours, timezone, and review URL. A tech cannot.
 - [ ] Missing settings mean automatic types are off, quiet hours 21:00–08:00, timezone `America/Chicago`, blank review URL.
 - [ ] Helper returns skip for QA Sandbox with no redirect, and never calls Resend in that case.
 - [ ] With `EMAIL_REDIRECT_TO` set, the helper's send path uses `sendEmail` and does not address the customer.
@@ -525,7 +509,7 @@ skip rules, and QA behavior.
 
 - [ ] Confirmation with an assignee includes that name. Unassigned jobs look as they do today, with no Technician row.
 - [ ] Still skipped when the customer has no email. Still redirected or skipped for the QA Sandbox.
-- [ ] No second booking email and no automatic send on save.
+- [ ] No second booking email. Automatic send waits until `notifyJobBooked` is on in a later slice; this slice keeps the current person-triggered send.
 - [ ] Existing confirmation tests updated. Outbox e2e covers the tech row.
 
 ### Slice 3 — Day-before reminder and cron
@@ -558,24 +542,25 @@ Pay rules as the invoice email. Depends on slice 1.
 - [ ] Tech marking a job complete still results in a server send; the tech client does not get invoice totals back.
 - [ ] QA Sandbox redirect/skip rules hold. Imported history sends nothing.
 
-### Slice 5 — Review request email
+### Slice 5 — Review button on the job-finished email
 
-**What:** Same-day review request in §4.4, every finished customer with an
-email, direct `reviewUrl`, no gating, no incentive. Depends on slices 1
-and 4. Wording waits on Andrew (§10 item 5).
+**What:** Fold the review ask into the job-finished email from slice 4.
+When `reviewUrl` is set, add one direct **Leave a Google review** button
+at the bottom. No second email, no gating, no incentive. Depends on
+slices 1 and 4.
 
 **Acceptance criteria:**
 
-- [ ] Every Sandbox job that finishes with the type on and a review URL set sends one review request, including jobs that also got a job-finished email.
-- [ ] Blank review URL skips and records `no-review-link`. The mail never contains a hard-coded TrueSafe URL for a company that did not save one.
+- [ ] Every Sandbox job that finishes with the type on and a review URL set gets one job-finished email that includes the review button.
+- [ ] Blank review URL still sends the job-finished email and omits the button. The mail never contains a hard-coded TrueSafe URL for a company that did not save one.
 - [ ] Copy has no star filter, no "if you were happy", and no discount or gift.
 - [ ] Quiet hours hold the send until morning. Cancelled and imported jobs send nothing.
-- [ ] Second completion save does not send a second request.
+- [ ] Second completion save does not send a second job-finished email.
 
 ### Slice 6 — Job page status (optional, after 3–5)
 
-**What:** On the job page, office-only lines for reminder, job finished,
-and review request: sent, redirected, skipped, or held, with the time.
+**What:** On the job page, office-only lines for booked, reminder, and
+job finished: sent, redirected, skipped, or held, with the time.
 Same idea as the existing confirmation line.
 
 **Acceptance criteria:**

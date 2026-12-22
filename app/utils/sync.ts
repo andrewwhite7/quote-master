@@ -28,6 +28,7 @@ import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity,
 import { warrantyIdForJob } from './warranty'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
+import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
 import { requestOwnerWelcome } from './ownerWelcome'
 
 type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices' | 'equipment' | 'photos' | 'warranties'
@@ -1121,7 +1122,14 @@ export class Sync {
     this.status.settingsReady = true
     this.s.settings.nextNumber = Math.max(this.s.settings.nextNumber || 0, org.next_quote_number)
     this.s.settings.nextInvoiceNumber = Math.max(this.s.settings.nextInvoiceNumber || 0, org.next_invoice_number ?? 0)
-    const remote = (org.settings ?? {}) as Partial<Settings>
+    const remoteRaw = (org.settings ?? {}) as Partial<Settings>
+    // Techs cannot view customer notification settings. Drop those keys on pull
+    // so they never land in this device's company settings.
+    const remote = (this.canManage ? remoteRaw : stripNotificationSettings({ ...remoteRaw } as Record<string, unknown>)) as Partial<Settings>
+    if (!this.canManage) {
+      for (const key of NOTIFICATION_SETTING_KEYS) delete this.s.settings[key]
+
+    }
     const hasRemote = Object.keys(remote).length > 0
     const localDirty = fp(JSON.stringify(this.companySettings())) !== this.meta.settings
     if (hasRemote && (first || !localDirty)) {
