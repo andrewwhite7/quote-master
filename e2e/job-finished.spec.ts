@@ -118,10 +118,15 @@ test('a tech marking a job complete can kick delivery and does not get invoice t
   const { db, token } = await userClient(tech.email)
   const id = `job-tech-${Date.now()}`
   const email = `finish-${id}@example.com`
-  expect((await db.from('jobs').upsert({
-    org_id: team.orgId, id,
-    data: jobData(id, { status: 'completed', assigneeId: tech.id, customer: { name: 'Tech Finish', email } }),
-  }, { onConflict: 'org_id,id' })).error).toBeNull()
+  // Techs cannot write jobs through the table; they use tech_upsert_job.
+  const started = jobData(id, { status: 'in_progress', assigneeId: tech.id, customer: { name: 'Tech Finish', email } })
+  const created = await db.rpc('tech_upsert_job', { p_org_id: team.orgId, p_id: id, p_data: started, p_rev: 0 })
+  expect(created.error).toBeNull()
+  const rev = (created.data as Array<{ rev: number }> | null)?.[0]?.rev ?? 0
+  const completed = await db.rpc('tech_upsert_job', {
+    p_org_id: team.orgId, p_id: id, p_data: { ...started, status: 'completed' }, p_rev: rev,
+  })
+  expect(completed.error).toBeNull()
   const res = await request.post('/api/jobs/job-finished', { headers: { Authorization: `Bearer ${token}` }, data: { orgId: team.orgId } })
   expect(res.status()).toBe(200)
   const body = await res.json() as Record<string, unknown>
