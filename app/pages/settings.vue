@@ -15,6 +15,7 @@ import {
   DEFAULT_QUIET_HOURS_START,
   DEFAULT_TIME_ZONE,
   isIanaTimeZone,
+  isNotificationShipped,
   readNotificationSettings,
   reviewUrlProblem,
 } from '../../shared/utils/customerNotifications'
@@ -305,7 +306,12 @@ const TIME_ZONES = [
   { value: 'America/Anchorage', label: 'Alaska' },
   { value: 'Pacific/Honolulu', label: 'Hawaii' },
 ] as const
-const notify = computed(() => readNotificationSettings(s))
+const notify = computed(() => {
+  const n = readNotificationSettings(s)
+  // A kind with no sender yet always shows off, whatever is stored.
+  if (!isNotificationShipped('day_before')) n.notifyDayBefore = false
+  return n
+})
 const timeZoneChoices = computed(() => {
   const current = typeof s.timeZone === 'string' ? s.timeZone : ''
   if (current && isIanaTimeZone(current) && !TIME_ZONES.some(z => z.value === current)) {
@@ -325,6 +331,7 @@ watch(() => [sync.status.settingsReady, s.reviewUrl] as const, () => {
 })
 function setNotifyFlag(key: 'notifyJobBooked' | 'notifyDayBefore' | 'notifyJobFinished', on: boolean) {
   if (!can.manage) return
+  if (key === 'notifyDayBefore' && !isNotificationShipped('day_before')) return
   s[key] = on
 }
 function setQuietHours(key: 'quietHoursStart' | 'quietHoursEnd', value: string) {
@@ -502,9 +509,10 @@ async function setTechClaim(next: boolean) {
           />
           <USwitch
             :model-value="notify.notifyDayBefore"
+            :disabled="!isNotificationShipped('day_before')"
             :ui="{ root: 'min-h-11 items-center' }"
             label="Day-before appointment reminder"
-            description="Email the customer the morning before the visit. Off until you turn it on."
+            :description="isNotificationShipped('day_before') ? 'Email the customer the morning before the visit. Off until you turn it on.' : 'Coming soon. This email is not sending yet, so the switch is off.'"
             data-testid="notify-day-before"
             @update:model-value="setNotifyFlag('notifyDayBefore', $event === true)"
           />
