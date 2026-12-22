@@ -244,5 +244,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.page { padding-top: calc(var(--topbar-safe) + var(--space-3)); }
 .celebrate-mark { position: relative; display: grid; place-items: center; margin: 0 auto 10px; width: 56px; }
 </style>
