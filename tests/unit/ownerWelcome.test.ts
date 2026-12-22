@@ -61,7 +61,7 @@ it('sends plain platform mail only to the authenticated owner', async () => {
   expect(request.headers).toMatchObject({ 'Idempotency-Key': `welcome/${orgId}` })
   const mail = JSON.parse(String(request.body))
   expect(mail).toMatchObject({
-    from: 'SquatchFlow <quotes@truesafegaragedoors.com>', reply_to: 'support@squatchflow.com',
+    from: 'SquatchFlow <no-reply@squatchflow.com>', reply_to: 'support@squatchflow.com',
     to: [owner.email], subject: 'Welcome to SquatchFlow',
   })
   for (const phrase of ['14-day free trial', '$99/month', 'card on file', '/quotes?new=1', '/settings#stripe', 'Add to Home Screen']) {
