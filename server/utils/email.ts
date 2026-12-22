@@ -1,14 +1,36 @@
 import process from 'node:process'
 import { createError } from 'h3'
 
-// Sends email through Resend (the same account as sign-in codes), from the
-// verified truesafegaragedoors.com domain. RESEND_API_KEY is set in Vercel.
-const FROM_ADDRESS = 'quotes@truesafegaragedoors.com'
+// Sends email through Resend (the same account as sign-in codes). Every sender
+// is on squatchflow.com, which must be a verified sending domain in Resend.
+// RESEND_API_KEY is set in Vercel. No tenant sends from another company's domain.
+const DEFAULT_FROM_ADDRESS = 'no-reply@squatchflow.com'
 
-/** Welcome sender. Set WELCOME_EMAIL_FROM to an address on a domain verified in Resend; otherwise the verified FROM_ADDRESS is used. */
+function cleanAddress(value: string | undefined): string {
+  return value?.trim().replace(/[\s"<>]/g, '') ?? ''
+}
+
+/** Sender address for all company email. Set EMAIL_FROM_ADDRESS to override the squatchflow.com default. */
+export function emailFromAddress(): string {
+  return cleanAddress(process.env.EMAIL_FROM_ADDRESS) || DEFAULT_FROM_ADDRESS
+}
+
+/** Company email sender: the company name as display name on the shared platform address. */
+export function companyFrom(fromName: string): string {
+  // Quotes in a display name break some mail apps; strip them.
+  const name = fromName.replace(/["<>\r\n]/g, '').trim() || 'SquatchFlow'
+  return `${name} <${emailFromAddress()}>`
+}
+
+/** Welcome sender. Set WELCOME_EMAIL_FROM to override; otherwise the shared squatchflow.com sender is used. */
 export function welcomeFrom(): string {
-  const address = process.env.WELCOME_EMAIL_FROM?.trim().replace(/[\s"<>]/g, '') || FROM_ADDRESS
+  const address = cleanAddress(process.env.WELCOME_EMAIL_FROM) || emailFromAddress()
   return `SquatchFlow <${address}>`
+}
+
+/** Owner alert sender. OWNER_ALERT_FROM is used as written when set; otherwise the shared squatchflow.com sender. */
+export function ownerAlertFrom(): string {
+  return process.env.OWNER_ALERT_FROM?.trim() || `SquatchFlow <${emailFromAddress()}>`
 }
 
 export interface EmailAttachment { filename: string, content: Buffer | Uint8Array }
@@ -107,8 +129,7 @@ export async function sendEmail(opts: {
     },
     signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({
-      // Quotes in a display name break some mail apps; strip them.
-      from: opts.platformFrom ? welcomeFrom() : `${opts.fromName.replace(/["<>]/g, '')} <${FROM_ADDRESS}>`,
+      from: opts.platformFrom ? welcomeFrom() : companyFrom(opts.fromName),
       to: Array.isArray(opts.to) ? opts.to : [opts.to],
       subject: opts.subject,
       html: opts.html,

@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { ownerAlertFrom } from './email'
 import { adminClient } from './team'
 
 type Alert =
@@ -13,14 +14,14 @@ export function ownerAlertsEnabled() {
 function transports(subject: string, text: string) {
   const env = process.env
   const to = env.OWNER_ALERT_EMAIL?.trim()
-  const from = env.OWNER_ALERT_FROM?.trim()
+  const from = ownerAlertFrom()
   const key = env.RESEND_API_KEY?.trim()
   const sid = env.TWILIO_ACCOUNT_SID?.trim()
   const token = env.TWILIO_AUTH_TOKEN?.trim()
   const mobile = env.OWNER_ALERT_MOBILE?.trim()
   const sender = env.TWILIO_FROM_NUMBER?.trim()
   const sends: Partial<Record<'email' | 'sms', (id: string) => Promise<Response>>> = {}
-  if (to && from && key) {
+  if (to && key) {
     sends.email = id => fetch('https://api.resend.com/emails', {
       method: 'POST', signal: AbortSignal.timeout(5000),
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': id },
