@@ -7,10 +7,12 @@ const expire = vi.fn()
 let handler: (event: unknown) => Promise<unknown>
 let job: Record<string, unknown>
 let invoice: Record<string, unknown>
+let route: { kind: string }
 
 beforeEach(async () => {
   vi.stubEnv('STRIPE_PUBLISHABLE_KEY', 'pk_test_example')
   vi.stubGlobal('stripeTestMode', () => true)
+  route = { kind: 'connected' }
   job = { assigneeId: 'me', invoiceId: 'assigned' }
   invoice = { jobId: 'job', total: 80 }
   const db = { from: (table: string) => {
@@ -29,6 +31,7 @@ beforeEach(async () => {
     caller: () => ({ role: 'tech', user: { id: 'me' } }), adminClient: () => db,
     isUuid: () => true, createError: (e: unknown) => e, publicInvoice, toCents,
     stripeForOrg: () => ({ client: { checkout: { sessions: { retrieve, expire } } } }),
+    orgPaymentRoute: () => route,
     acct: () => ({}), getOrg: () => ({}), stripeKey: () => '', qaSandboxChargeRefusal: () => null,
   }
   for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value)
@@ -36,6 +39,19 @@ beforeEach(async () => {
   body.action = 'status'
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.clearAllMocks() })
+
+describe('company without Stripe', () => {
+  it('reports stripe_not_connected on load and never reaches Stripe', async () => {
+    route = { kind: 'none' }
+    body.action = 'status'
+    await expect(handler({})).resolves.toMatchObject({ state: 'stripe_not_connected' })
+    expect(retrieve).not.toHaveBeenCalled()
+  })
+  it('keeps the flow for a connected company', async () => {
+    retrieve.mockResolvedValue({ status: 'open', metadata, client_secret: 'example', amount_total: 2000 })
+    await expect(handler({})).resolves.toMatchObject({ state: 'open' })
+  })
+})
 
 const metadata = { invoiceId: 'assigned', orgId: 'org', entry: 'staff', balance: '8000' }
 describe('assigned technician card collection', () => {

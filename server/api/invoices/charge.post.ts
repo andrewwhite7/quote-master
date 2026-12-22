@@ -29,6 +29,9 @@ export default defineEventHandler(async (event) => {
     if (paid) return { ...info, state: 'paid', amount: paid.amount }
     if (row.data.stripeDuplicates?.some((p: { sessionId: string }) => p.sessionId === attempt)) return { ...info, state: 'duplicate' }
   }
+  // A company that can't take cards through Stripe gets a distinct state on
+  // load, so staff are never offered card entry that would only return a 409.
+  if ((await orgPaymentRoute(orgId)).kind === 'none') return { ...info, state: 'stripe_not_connected' }
   const key = process.env.STRIPE_PUBLISHABLE_KEY?.trim()
   const configured = key?.startsWith(stripeTestMode() ? 'pk_test_' : 'pk_live_')
   if (action === 'start') {

@@ -9,7 +9,7 @@ interface Summary {
   balance: number
   due: number
   previous: string | null
-  state: 'ready' | 'created' | 'open' | 'pending' | 'paid' | 'duplicate' | 'changed'
+  state: 'ready' | 'created' | 'open' | 'pending' | 'paid' | 'duplicate' | 'changed' | 'stripe_not_connected'
   key?: string
   stripeAccount?: string
   secret?: string
@@ -20,7 +20,7 @@ interface Summary {
 const route = useRoute()
 const router = useRouter()
 const api = useApi()
-const { session } = useSession()
+const { session, can } = useSession()
 const { sync, state } = useStore()
 const invoiceId = String(route.query.invoice || '')
 const jobId = String(route.query.job || '')
@@ -28,7 +28,7 @@ const orgId = session.member?.orgId
 const back = invoiceId ? `/invoices/${invoiceId}` : `/jobs/${jobId}`
 const storageKey = `charge:${orgId}:${back}`
 const info = ref<Summary>()
-const phase = ref<'loading' | 'choose' | 'entry' | 'processing' | 'checking' | 'resume' | 'success' | 'error' | 'duplicate'>('loading')
+const phase = ref<'loading' | 'choose' | 'entry' | 'processing' | 'checking' | 'resume' | 'success' | 'error' | 'duplicate' | 'unavailable'>('loading')
 const message = ref('')
 const amount = ref<number>()
 const email = ref('')
@@ -82,6 +82,12 @@ async function check(mount = false, cancel = false) {
     message.value = ''
     remember(result.previous!)
     return later()
+  }
+  if (result.state === 'stripe_not_connected') {
+    message.value = ''
+    remember('')
+    phase.value = 'unavailable'
+    return
   }
   if (result.state === 'paid' || result.state === 'duplicate') {
     phase.value = result.state === 'paid' ? 'success' : 'duplicate'
@@ -222,6 +228,12 @@ onBeforeUnmount(() => {
           <input v-model.number="amount" class="input" type="number" min="0.50" step="0.01" inputmode="decimal" :max="info.balance">
         </label>
         <UButton block size="xl" :disabled="!online || !valid" @click="start">Enter card securely</UButton>
+      </template>
+      <template v-if="phase === 'unavailable'">
+        <p data-testid="stripe-not-connected">Connect Stripe in Settings to take cards here. You can still send a pay link or record a payment.</p>
+        <NuxtLink v-if="can.manage" to="/settings" class="btn soft block min-h-11" data-testid="charge-settings">Settings → Payments</NuxtLink>
+        <NuxtLink v-if="invoiceId" :to="back" class="btn soft block min-h-11" data-testid="charge-send-link">Send pay link</NuxtLink>
+        <NuxtLink v-if="invoiceId" :to="`${back}?pay=1`" class="btn soft block min-h-11" data-testid="charge-record">Record payment</NuxtLink>
       </template>
       <template v-if="phase === 'resume'">
         <p>{{ info?.state === 'changed' ? 'Invoice changed. Cancel this checkout and verify the balance.' : 'Stripe still has an open checkout. Checking automatically. Continue this checkout or cancel it before starting another.' }}</p>
