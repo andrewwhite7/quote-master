@@ -262,6 +262,23 @@ export interface Settings extends FinancingSettings {
   tuneUpList?: boolean
   /** Months between tune-ups. Missing = 12. Clamped to 1–36 when the list is built. */
   tuneUpIntervalMonths?: number
+  /**
+   * Automatic customer emails. Missing or false = off. Nothing sends until
+   * an owner or admin turns the switch on.
+   */
+  notifyJobBooked?: boolean
+  notifyDayBefore?: boolean
+  notifyJobFinished?: boolean
+  /** Reserved for #280. v1 is email only. */
+  notifyChannel?: { job_booked?: 'email', day_before?: 'email', job_finished?: 'email' }
+  /** Local quiet-hours start, inclusive. Missing = 21:00. */
+  quietHoursStart?: string
+  /** Local quiet-hours end, exclusive. Missing = 08:00. */
+  quietHoursEnd?: string
+  /** IANA timezone. Missing or invalid = America/Chicago. */
+  timeZone?: string
+  /** Direct Google review link. Blank = job-finished email has no review button. */
+  reviewUrl?: string
   /** Short service-area text (city) shown on setup; informational. */
   serviceArea?: string
   /** Sales tax % entered in setup (informational; also written into the terms text). */

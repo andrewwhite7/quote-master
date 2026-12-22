@@ -16,6 +16,14 @@ export interface OrgSettings extends FinancingSettings {
   brand?: string
   /** Public URL of the company logo in the 'logos' bucket. */
   logo?: string
+  notifyJobBooked?: boolean
+  notifyDayBefore?: boolean
+  notifyJobFinished?: boolean
+  notifyChannel?: { job_booked?: 'email', day_before?: 'email', job_finished?: 'email' }
+  quietHoursStart?: string
+  quietHoursEnd?: string
+  timeZone?: string
+  reviewUrl?: string
 }
 
 /**
