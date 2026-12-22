@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="page">
+  <main class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <h1 class="text-xl font-bold mb-3">Charge card · Invoice {{ info?.number }}</h1>
     <div class="card p-4 space-y-4" aria-live="polite">
       <div v-if="phase === 'success'">
