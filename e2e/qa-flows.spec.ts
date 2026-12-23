@@ -405,7 +405,7 @@ for (const vp of VIEWPORTS) {
           await expect(page.getByRole('link', { name: /No Features/ })).toBeVisible()
           await page.getByRole('button', { name: 'New quote' }).first().click()
           await expect(page.getByRole('heading', { name: 'New quote' })).toBeVisible()
-          await expect(page.getByText('Spring Replacement')).toBeVisible()
+          await expect(page.getByText('Spring Replacement').first()).toBeVisible()
           await page.getByRole('button', { name: 'Cancel' }).click()
           await openPricebook(page, vp.shell)
           await expect(page.getByRole('link', { name: /Spring Replacement/ })).toBeVisible()
