@@ -215,7 +215,7 @@ function textCustomer() {
   const sms = textUrl(q.value!.customer.phone)
   if (sms) location.href = `${sms}?&body=${encodeURIComponent(body)}`
 }
-// Sent by the server from quotes@truesafegaragedoors.com (replies come to the
+// Sent by the server from no-reply@squatchflow.com (replies come to the
 // business email). No signal: falls back to the phone's mail app.
 const emailing = ref(false)
 async function emailCustomer(to: string[]) {

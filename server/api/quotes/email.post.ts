@@ -1,4 +1,4 @@
-// Email a quote to the customer from quotes@truesafegaragedoors.com, with a
+// Email a quote to the customer from no-reply@squatchflow.com, with a
 // button to their link. Replies go to the business email.
 //
 // Body: { orgId, quoteId, snapshot, to }  →  { ok, url }

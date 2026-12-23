@@ -10,6 +10,21 @@
 export const NOTIFICATION_KINDS = ['job_booked', 'day_before', 'job_finished'] as const
 export type NotificationKind = typeof NOTIFICATION_KINDS[number]
 
+/**
+ * Which kinds have a real sender wired in this release. Settings only shows a
+ * live switch for a kind with a sender. Flip `sender` to a file path in the
+ * same PR that ships the sender (see tests/unit/customerNotificationSenders.test.ts).
+ */
+export const NOTIFICATION_SENDERS: Record<NotificationKind, { sender: string | null }> = {
+  job_booked: { sender: 'server/api/jobs/confirm.post.ts' },
+  day_before: { sender: null },
+  job_finished: { sender: 'server/api/jobs/job-finished.post.ts' },
+}
+
+export function isNotificationShipped(kind: NotificationKind): boolean {
+  return NOTIFICATION_SENDERS[kind].sender !== null
+}
+
 export const DEFAULT_QUIET_HOURS_START = '21:00'
 export const DEFAULT_QUIET_HOURS_END = '08:00'
 export const DEFAULT_TIME_ZONE = 'America/Chicago'

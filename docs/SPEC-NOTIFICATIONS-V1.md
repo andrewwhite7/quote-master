@@ -22,7 +22,7 @@ a second booking email.
 
 | Piece | Where | What it does today |
 | --- | --- | --- |
-| Resend sender | `server/utils/email.ts` | `sendEmail()` posts to Resend from `quotes@truesafegaragedoors.com`, with the company name as the display name. `emailLayout()`, `button()`, `esc()`, `usd()`. Every call requires `orgId` and `qaSandbox`. |
+| Resend sender | `server/utils/email.ts` | `sendEmail()` posts to Resend from `no-reply@squatchflow.com`, with the company name as the display name. `emailLayout()`, `button()`, `esc()`, `usd()`. Every call requires `orgId` and `qaSandbox`. |
 | Dev / Preview redirect | `planOutboundEmail()` in the same file; `ENVIRONMENTS.md` | When `EMAIL_REDIRECT_TO` is set, every message goes to that one inbox and the subject becomes `[TEST to <real address>] …`. Never set that variable in Production. |
 | QA Sandbox | same | A `qa_sandbox` company never emails the original recipient. Redirect when `EMAIL_REDIRECT_TO` is set; otherwise skip. History records `redirected` or `skipped`, not `emailed`. |
 | Test outbox | `EMAIL_OUTBOX_DIR` | Unit and Playwright tests write JSON instead of calling Resend. Never set in Vercel. |
