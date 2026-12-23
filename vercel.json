@@ -2,7 +2,7 @@
   "framework": "nuxtjs",
   "buildCommand": "npm run build",
   "outputDirectory": ".output",
-  "crons": [{ "path": "/api/cron/customer-notifications", "schedule": "0 14 * * *" }],
+  "crons": [{ "path": "/api/cron/customer-notifications", "schedule": "0 * * * *" }],
   "headers": [
     {
       "source": "/(.*)",
