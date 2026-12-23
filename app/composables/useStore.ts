@@ -241,7 +241,7 @@ export function initStore(m: Membership): Promise<void> {
   if (state && holding && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role) return Promise.resolve()
   if (!state && otherTab.value && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role && tabClaimPending()) return Promise.resolve()
   if (inflight && inflightKey === key) return inflight
-  if (hydratingKey === key) return Promise.resolve()
+  if (hydratingKey === key) return beginRun ?? Promise.resolve()
   // begin() already failed for this person. Retrying every 10 s (refreshMembership) would only repeat it.
   if (storeFailed.value && !state && currentOrg === m.orgId && currentUser === m.userId) return Promise.resolve()
   inflightKey = key
@@ -336,7 +336,8 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
       adoptLocalData(m)
       // Move this person's data into IndexedDB on first start, then load it.
       await activateUser(m.orgId, m.userId)
-      if (gen !== generation) return
+      // The tab lock can be lost while loading (onLost does not bump generation).
+      if (gen !== generation || !holding || otherTab.value) return
       beginStore(m, db, gen)
     } catch (err) {
       console.error('Could not open the saved data on this device', err)

@@ -146,6 +146,9 @@ export async function migrateUser(org: string, user: string, opts: MigrateOption
  * opened throws: showing an empty app over data that exists would be worse.
  */
 export async function activateUser(org: string, user: string, opts: MigrateOptions = {}): Promise<boolean> {
+  // Queued commits and sign-out wipes from the previous person must be on disk
+  // before this person's rows are opened or migrated, or a late wipe could hit them.
+  await flushLocalDb()
   deactivateLocalDb()
   const prefix = prefixOf(org, user)
   const moved = localStorage.getItem(idbFlagKey(org, user)) === '1'
@@ -163,7 +166,9 @@ export async function activateUser(org: string, user: string, opts: MigrateOptio
   } catch (e) {
     cache.clear()
     activePrefix = ''
-    if (moved) throw e
+    // Re-read the marker: migrateUser may have set it just before the failure,
+    // and the old keys may already be gone. A flagged person must never fall back.
+    if (moved || localStorage.getItem(idbFlagKey(org, user)) === '1') throw e
     console.warn('Could not move saved data to IndexedDB; using localStorage', e)
     return false
   }
