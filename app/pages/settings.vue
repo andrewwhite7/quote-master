@@ -509,10 +509,9 @@ async function setTechClaim(next: boolean) {
           />
           <USwitch
             :model-value="notify.notifyDayBefore"
-            :disabled="!isNotificationShipped('day_before')"
             :ui="{ root: 'min-h-11 items-center' }"
             label="Day-before appointment reminder"
-            :description="isNotificationShipped('day_before') ? 'Email the customer the morning before the visit. Off until you turn it on.' : 'Coming soon. This email is not sending yet, so the switch is off.'"
+            description="Email the customer the morning before the visit. Off until you turn it on."
             data-testid="notify-day-before"
             @update:model-value="setNotifyFlag('notifyDayBefore', $event === true)"
           />

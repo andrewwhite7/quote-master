@@ -17,7 +17,7 @@ export type NotificationKind = typeof NOTIFICATION_KINDS[number]
  */
 export const NOTIFICATION_SENDERS: Record<NotificationKind, { sender: string | null }> = {
   job_booked: { sender: 'server/api/jobs/confirm.post.ts' },
-  day_before: { sender: null },
+  day_before: { sender: 'server/utils/dayBeforeNotify.ts' },
   job_finished: { sender: 'server/api/jobs/job-finished.post.ts' },
 }
 
@@ -150,7 +150,7 @@ export function minutesOf(hhmm: string): number {
   return (h ?? 0) * 60 + (m ?? 0)
 }
 
-interface ZoneParts {
+export interface ZoneParts {
   year: number
   month: number
   day: number
@@ -185,7 +185,7 @@ function pad(n: number): string {
   return String(n).padStart(2, '0')
 }
 
-function ymdOf(parts: ZoneParts): string {
+export function ymdOf(parts: ZoneParts): string {
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`
 }
 
@@ -205,7 +205,7 @@ export function zonedLocalToUtc(timeZone: string, ymd: string, hhmm: string): Da
   return new Date(utc)
 }
 
-function addCalendarDays(ymd: string, days: number): string {
+export function addCalendarDays(ymd: string, days: number): string {
   const [year, month, day] = ymd.split('-').map(Number)
   const next = new Date(Date.UTC(year!, month! - 1, day! + days))
   return `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`
