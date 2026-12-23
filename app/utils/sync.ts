@@ -30,6 +30,7 @@ import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
 import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
 import { requestOwnerWelcome } from './ownerWelcome'
+import { dget, dset } from './localDb'
 
 type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices' | 'equipment' | 'photos' | 'warranties'
 /** Tables whose rows get a number from the server (proposed by the device). */
@@ -1693,9 +1694,9 @@ export class Sync {
     if (!local) return
     try {
       const key = this.metaKey + '.parked'
-      const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
+      const parked = JSON.parse(dget(key) || '[]') as unknown[]
       parked.push({ table, id, at: new Date().toISOString(), data: local })
-      localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
+      dset(key, JSON.stringify(parked.slice(-50)))
     } catch { /* storage full: the toast still tells them */ }
     const q = local as unknown as { number?: number, customer?: { name?: string }, scheduledDate?: string, serviceAddress?: string }
     const who = q.customer?.name?.trim()
@@ -1822,9 +1823,9 @@ export class Sync {
     const notes = (local.claims ?? []).map((c) => c.note).filter(Boolean)
     try {
       const key = this.metaKey + '.parked'
-      const parked = JSON.parse(localStorage.getItem(key) || '[]') as unknown[]
+      const parked = JSON.parse(dget(key) || '[]') as unknown[]
       parked.push({ table: 'warranties', id, at: new Date().toISOString(), data: JSON.parse(JSON.stringify(local)) })
-      localStorage.setItem(key, JSON.stringify(parked.slice(-50)))
+      dset(key, JSON.stringify(parked.slice(-50)))
     } catch { /* storage full: the notice still names the notes */ }
     const jobId = local.jobId ?? ''
     const i = list.findIndex((w) => w.id === id)
@@ -2073,7 +2074,7 @@ export class Sync {
 
   private readMeta(): Meta {
     try {
-      const m = JSON.parse(localStorage.getItem(this.metaKey) || 'null')
+      const m = JSON.parse(dget(this.metaKey) || 'null')
       if (m?.synced) {
         // Devices that synced before customers existed: start customers fresh.
         if (!m.synced.customers) { m.synced.customers = {}; delete m.lastPull.customers }
@@ -2092,6 +2093,25 @@ export class Sync {
     return { first: true, lastPull: {}, rev: {}, base: {}, synced: { quotes: {}, customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {}, warranties: {} }, settings: '' }
   }
 
+  /**
+   * A write to the device failed: localStorage threw (full or blocked), or an
+   * IndexedDB commit failed after the edit was queued. Tell the person once.
+   */
+  storageFailed(e: unknown) {
+    if (this.saveFailed) return
+    this.saveFailed = true
+    // Sticky: the person must keep the app open, so the message stays until dismissed.
+    this.notify(
+      isQuotaError(e)
+        ? 'Phone storage is full. Keep the app open until this change uploads, or it could be lost.'
+        : "Couldn't save this change on the phone. Keep the app open until it uploads, or it could be lost.",
+      true,
+    )
+  }
+
+  /** A queued write reached the device after a failure: the next failure may notify again. */
+  storageOk() { this.saveFailed = false }
+
   private saveMeta() {
     // stop() does not cancel the request on browsers without AbortSignal.any
     // (Safari before 17.4). The run can still reach here; writing the log
@@ -2109,7 +2129,7 @@ export class Sync {
       // stop() or a lost lock can land while flush() is writing. Check again
       // immediately before the log, or a stale log lands under the new holder.
       if (!this.logWritable()) return
-      localStorage.setItem(this.metaKey, JSON.stringify({ ...this.meta, base: this.dirtyBases() }))
+      dset(this.metaKey, JSON.stringify({ ...this.meta, base: this.dirtyBases() }))
       this.saveFailed = false
     } catch (e) {
       // Storage is full (QuotaExceededError) or blocked. Nothing here may
@@ -2119,16 +2139,7 @@ export class Sync {
       // Only a real quota error says storage is full. Any other failure gets
       // its own accurate notice: it is never silent, because the edit lives
       // only in memory until it uploads.
-      if (!this.saveFailed) {
-        this.saveFailed = true
-        // Sticky: the person must keep the app open, so the message stays until dismissed.
-        this.notify(
-          isQuotaError(e)
-            ? 'Phone storage is full. Keep the app open until this change uploads, or it could be lost.'
-            : "Couldn't save this change on the phone. Keep the app open until it uploads, or it could be lost.",
-          true,
-        )
-      }
+      this.storageFailed(e)
       // Breadcrumb so QA can confirm the cause: error name, message, and how
       // much localStorage holds (keys + values, 2 bytes per UTF-16 unit).
       const err = e as { name?: unknown, message?: unknown } | null
