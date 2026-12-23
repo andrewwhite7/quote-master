@@ -239,8 +239,14 @@ async function provideTeam({ browser }: { browser: Browser }, use: (team: Team) 
   await page.goto('/settings')
   await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
   // Saved like a phone going to the background, so the snapshot is complete.
-  await page.evaluate(() => dispatchEvent(new Event('pagehide')))
-  await ctx.storageState({ path: team.statePath })
+  // The lists live in IndexedDB now (#208), so give the queued commit a moment to land.
+  await page.evaluate(async () => {
+    dispatchEvent(new Event('pagehide'))
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  })
+  // indexedDB: true carries the lists too. localStorage alone would hand a new
+  // device the `.idb` marker with no data behind it.
+  await ctx.storageState({ path: team.statePath, indexedDB: true })
   await ctx.close()
 
   await use(team)

@@ -8,6 +8,7 @@
 // the dev database for real: nothing here stubs those requests.
 import { test as base, type Page } from '@playwright/test'
 import { test, expect, admin, newQuote, dbQuote, confirmClosedDay, holds } from './fixtures'
+import { idbReplace, idbRows, plantRows } from './localData'
 
 const QA_SECRET = 'e2e-only-qa-passphrase-not-a-real-one'
 const VIEWPORTS = [
@@ -137,18 +138,30 @@ async function openPricebook(page: Page, shell: Shell) {
 
 type Snap = Record<string, string | null>
 
+// localStorage keys as they are, plus every IndexedDB row (the lists and the
+// sync log, #208) under an `idb:` prefix.
 async function storageSnapshot(page: Page): Promise<Snap> {
-  return page.evaluate(() => {
-    const out: Record<string, string | null> = {}
+  const out: Snap = await page.evaluate(() => {
+    const ls: Record<string, string | null> = {}
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)
-      if (key) out[key] = localStorage.getItem(key)
+      if (key) ls[key] = localStorage.getItem(key)
     }
-    return out
+    return ls
   })
+  for (const [key, value] of Object.entries(await idbRows(page))) out[`idb:${key}`] = value
+  return out
 }
 
 async function restoreAndReload(page: Page, snap: Snap) {
+  const rows: Record<string, string> = {}
+  const ls: Snap = {}
+  for (const [key, value] of Object.entries(snap)) {
+    if (key.startsWith('idb:')) rows[key.slice(4)] = value as string
+    else ls[key] = value
+  }
+  await idbReplace(page, rows)
+  snap = ls
   // Wait for the main frame to navigate. A plain 'load' listener can resolve
   // on the page that is already open, and the assertion then runs before the reload.
   const navigated = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame())
@@ -171,16 +184,12 @@ async function restoreAndReload(page: Page, snap: Snap) {
 
 /**
  * Stored owner templates and drafts with the shapes that used to crash startup.
- * Runs in the page, before the app boots when installed as an init script.
- * One shot per document load so a later restore is left alone.
+ * Takes the person's current IndexedDB rows and returns them with the bad
+ * shapes added. plantRows (an init script) puts them in before the app boots.
  */
-function writeBadData(which: string) {
-  if (sessionStorage.getItem('e2e-bad-data') === which) return
-  sessionStorage.setItem('e2e-bad-data', which)
-  const member = JSON.parse(localStorage.getItem('qm.membership') || 'null')
-  const prefix = `qm.${member.orgId}.${member.userId}.`
-  const templates = JSON.parse(localStorage.getItem(prefix + 'templates') || '[]')
-  const quotes = JSON.parse(localStorage.getItem(prefix + 'quotes') || '[]')
+function badRows(rows: Record<string, string>, prefix: string, which: string): Record<string, string> {
+  const templates = JSON.parse(rows[prefix + 'templates'] || '[]')
+  const quotes = JSON.parse(rows[prefix + 'quotes'] || '[]')
   while (templates.length < 3) templates.push({ id: `e2e-tpl-${templates.length}`, name: `Extra template ${templates.length}`, options: [{ id: 'keep', name: 'Keep', items: [] }] })
   const now = new Date().toISOString()
   const draft = (id: string, name: string, options: unknown) => {
@@ -198,8 +207,7 @@ function writeBadData(which: string) {
   if (want('draft-without-options')) quotes.unshift(draft('e2e-no-options', 'Odd Draft', 'omit'))
   if (want('null-option')) quotes.unshift(draft('e2e-null-option', 'Null Option', [null]))
   if (want('option-without-features')) quotes.unshift(draft('e2e-no-features', 'No Features', [{ id: 'o1', name: 'Bare option' }]))
-  localStorage.setItem(prefix + 'templates', JSON.stringify(templates))
-  localStorage.setItem(prefix + 'quotes', JSON.stringify(quotes))
+  return { ...rows, [prefix + 'templates']: JSON.stringify(templates), [prefix + 'quotes']: JSON.stringify(quotes) }
 }
 
 async function openedOrRecoverable(page: Page) {
@@ -385,7 +393,9 @@ for (const vp of VIEWPORTS) {
         // One boot with every bad shape at once: a draft with no options, a
         // template with no options, a null option, and an option with no features.
         // The init script runs before the app reads storage.
-        await page.addInitScript(writeBadData, 'all')
+        const member = await page.evaluate(() => JSON.parse(localStorage.getItem('qm.membership') || 'null'))
+        const prefix = `qm.${member.orgId}.${member.userId}.`
+        await page.addInitScript(plantRows, { rows: badRows(await idbRows(page), prefix, 'all'), tag: 'bad-data' })
         await page.reload()
         const mode = await openedOrRecoverable(page)
         if (mode === 'today') {
@@ -412,18 +422,13 @@ for (const vp of VIEWPORTS) {
         const beforeFail = await storageSnapshot(page)
         // The previous page writes its good sync log on the way out, so the
         // broken log has to be planted after that, before the app reads it.
-        await page.addInitScript(() => {
-          if (sessionStorage.getItem('e2e-break-sync') !== '1') return
-          sessionStorage.removeItem('e2e-break-sync')
-          const member = JSON.parse(localStorage.getItem('qm.membership') || 'null')
-          if (!member) return
-          const key = `qm.${member.orgId}.${member.userId}.sync`
-          const meta = JSON.parse(localStorage.getItem(key) || 'null')
-          if (!meta || !meta.synced) return
-          meta.synced.quotes = null
-          localStorage.setItem(key, JSON.stringify(meta))
-        })
-        await page.evaluate(() => sessionStorage.setItem('e2e-break-sync', '1'))
+        // The log lives in IndexedDB, which an init script cannot write in time,
+        // so the broken copy goes in through plantRows (moved in on the way up).
+        const rowsNow = await idbRows(page)
+        const meta = JSON.parse(rowsNow[`${prefix}sync`] || 'null')
+        expect(meta?.synced).toBeTruthy()
+        meta.synced.quotes = null
+        await page.addInitScript(plantRows, { rows: { ...rowsNow, [`${prefix}sync`]: JSON.stringify(meta) }, tag: 'break-sync' })
         await page.reload()
         await expect(page.getByRole('heading', { name: /couldn't be opened/ })).toBeVisible()
         await expect(page.getByText('Nothing was deleted')).toBeVisible()
