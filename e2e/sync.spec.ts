@@ -1,4 +1,5 @@
 import { test, expect, admin, newQuote, dbQuote, pull, newDevice, skipServiceWorker, holds } from './fixtures'
+import { idbRows } from './localData'
 
 
 test('works offline and uploads when signal comes back', async ({ page, context, team }) => {
@@ -112,8 +113,8 @@ test('an edit made before an app restart still merges with another device’s ed
   await skipServiceWorker(page)
   await page.context().setOffline(true)
   await page.getByPlaceholder('469-555-0100').fill('214-555-0123')
-  // The debounced save has landed once the phone is in storage.
-  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some((k) => (localStorage.getItem(k) ?? '').includes('214-555-0123')))).toBe(true)
+  // The debounced save has landed once the phone is in storage (IndexedDB since #208).
+  await expect.poll(async () => Object.values(await idbRows(page)).some((v) => v.includes('214-555-0123'))).toBe(true)
 
   // Device B saves a different field of the same quote meanwhile.
   const other = await newDevice(browser, team.statePath, use)
