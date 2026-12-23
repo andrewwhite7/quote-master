@@ -34,6 +34,7 @@ const amount = ref<number>()
 const email = ref('')
 const online = ref(true)
 const host = ref<HTMLElement>()
+const opening = ref(false)
 let element: StripePaymentElement | undefined
 let actions: StripeCheckoutLoadActionsSuccess | undefined
 let timer: ReturnType<typeof setTimeout>
@@ -41,6 +42,7 @@ let stopped = false
 let attempt = ''
 const request = (action: string, extra = {}) => api<Summary>('/api/invoices/charge', 'POST', { orgId, invoiceId, jobId, attempt, action, ...extra })
 const busy = computed(() => ['loading', 'processing', 'checking'].includes(phase.value))
+const statusText = computed(() => opening.value ? 'Opening secure card form…' : phase.value === 'checking' ? 'Still confirming with Stripe. Checking automatically. Do not charge again.' : 'Checking invoice…')
 const valid = computed(() => typeof amount.value === 'number' && info.value && amount.value >= 0.5 && amount.value <= info.value.balance && Number(amount.value.toFixed(2)) === amount.value)
 
 function remember(id: string) {
@@ -66,6 +68,7 @@ function checkoutFailed(reason: string, error?: unknown) {
 async function check(mount = false, cancel = false) {
   if (stopped) return
   clearTimeout(timer)
+  if (mount) opening.value = true
   phase.value = attempt ? 'checking' : 'loading'
   let result: Summary
   try {
@@ -129,6 +132,7 @@ async function check(mount = false, cancel = false) {
     actions = loaded.actions
     failure = 'Stripe could not mount the card form.'
     element = checkout.createPaymentElement()
+    element.on('ready', () => { opening.value = false })
     element.on('loaderror', ({ error }) => checkoutFailed(failure, error))
     phase.value = 'entry'
     await nextTick()
@@ -140,6 +144,7 @@ async function check(mount = false, cancel = false) {
 
 async function start() {
   if (busy.value || !online.value || !valid.value) return
+  opening.value = true
   phase.value = 'loading'
   message.value = ''
   const { balance, due, previous } = info.value!
@@ -184,6 +189,8 @@ async function confirmCard() {
   await check()
 }
 
+watch(phase, (value) => { if (value !== 'loading' && value !== 'checking' && value !== 'entry') opening.value = false })
+
 function updateOnline() { online.value = navigator.onLine }
 onMounted(async () => {
   updateOnline()
@@ -215,11 +222,13 @@ onBeforeUnmount(() => {
         <h2 class="text-2xl font-bold text-success">Paid {{ money(info!.amount!) }} by card</h2>
       </div>
       <p v-if="phase === 'duplicate'" class="warn-box">Extra payment received. Do not charge again. Contact the office for a Stripe refund.</p>
-      <p v-if="info && !busy" class="capitalize">{{ info.status }} · {{ money(info.balance) }} still due</p>
+      <p v-if="info" class="capitalize">{{ info.status }} · {{ money(info.balance) }} still due</p>
       <p v-if="!online" class="warn-box">Card payments need a connection. Reconnect to continue.</p>
-      <p v-if="busy" role="status"><UIcon name="i-lucide-loader-circle" class="animate-spin" />
-        {{ phase === 'processing' ? 'Processing payment…' : phase === 'checking' ? 'Still confirming with Stripe. Checking automatically. Do not charge again.' : 'Checking invoice…' }}
+      <p v-if="busy && phase !== 'processing'" role="status" class="flex items-center gap-2 min-h-6">
+        <UIcon name="i-lucide-loader-circle" class="animate-spin size-5 shrink-0" aria-hidden="true" />
+        <span>{{ statusText }}</span>
       </p>
+      <p v-else-if="phase === 'processing'" role="status" class="sr-only">Processing payment…</p>
       <p v-if="message && !busy && phase !== 'success'" role="alert" class="warn-box">{{ message }}</p>
       <template v-if="phase === 'choose' && info && info.status !== 'paid'">
         <UButton variant="soft" @click="amount = info.balance">Full balance {{ money(info.balance) }}</UButton>
@@ -242,8 +251,12 @@ onBeforeUnmount(() => {
       </template>
       <form v-show="phase === 'entry' || phase === 'processing'" class="space-y-4" @submit.prevent="confirmCard">
         <label v-if="info?.needsEmail" class="field">Customer email<input v-model="email" type="email" required class="input"></label>
+        <div v-if="opening" class="flex items-center justify-center gap-2 min-h-24 rounded-lg muted" role="status">
+          <UIcon name="i-lucide-loader-circle" class="animate-spin size-5 shrink-0" aria-hidden="true" />
+          <span>Opening secure card form…</span>
+        </div>
         <div ref="host" />
-        <UButton type="submit" block size="xl" :disabled="!online || busy" :loading="busy">Charge {{ money(info?.amount || 0) }}</UButton>
+        <UButton type="submit" block size="xl" :disabled="!online || busy || opening" :loading="phase === 'processing'">Charge {{ money(info?.amount || 0) }}</UButton>
       </form>
       <template v-if="phase === 'entry' || phase === 'resume'">
         <UButton variant="ghost" :disabled="!online" @click="check(false, true)">Cancel checkout</UButton>
