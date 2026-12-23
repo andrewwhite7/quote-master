@@ -30,7 +30,7 @@ import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
 import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
 import { requestOwnerWelcome } from './ownerWelcome'
-import { dget, dset } from './localDb'
+import { dget, dset, flushLocalDb } from './localDb'
 
 type Table = 'quotes' | 'catalog_items' | 'templates' | 'customers' | 'jobs' | 'invoices' | 'equipment' | 'photos' | 'warranties'
 /** Tables whose rows get a number from the server (proposed by the device). */
@@ -2131,6 +2131,10 @@ export class Sync {
       if (!this.logWritable()) return
       dset(this.metaKey, JSON.stringify({ ...this.meta, base: this.dirtyBases() }))
       this.saveFailed = false
+      // Start the IndexedDB commit in this turn. A write that only begins in
+      // pagehide is dropped when Chromium unloads the document (Save, then
+      // history.back() after a full load of the edit page).
+      void flushLocalDb()
     } catch (e) {
       // Storage is full (QuotaExceededError) or blocked. Nothing here may
       // throw into the caller: the edit stays in memory, still counts as

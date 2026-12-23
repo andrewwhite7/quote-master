@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import type { Job } from '~/utils/types'
 import { reconcile } from '~/utils/sync'
+import { flushLocalDb } from '~/utils/localDb'
 
 definePageMeta({ layout: false })
 const route = useRoute()
 const router = useRouter()
-const { state } = useStore()
+const { state, sync } = useStore()
 const toast = useAppToast()
 const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
 
-function save(j: Job) {
+async function save(j: Job) {
   // Update in place: the job screen holds a reference to this object.
   if (job.value) reconcile(job.value as unknown as Record<string, unknown>, j as unknown as Record<string, unknown>)
+  // The lists watcher is async, and router.back() after a full load of this
+  // page unloads the document. Chromium drops IndexedDB writes that only
+  // start in pagehide, so persist and wait for the commit before leaving.
+  sync.persist()
+  await flushLocalDb()
   toast.show('Saved')
   router.back()
 }

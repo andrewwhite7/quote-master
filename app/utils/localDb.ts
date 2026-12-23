@@ -14,7 +14,9 @@
 // delay (write-behind). Lists and the sync log written in the same turn
 // always land in the same transaction, so a crash can never leave the log
 // ahead of the lists. The queue is flushed on hide, pagehide, tab handoff and
-// sign-out (flushLocalDb).
+// sign-out (flushLocalDb). A write that only starts in pagehide does not
+// survive a document unload in Chromium, so a save that then navigates away
+// must await flushLocalDb first.
 //
 // Where IndexedDB cannot be used and this person has not been moved yet, every
 // call falls through to localStorage, exactly as before.

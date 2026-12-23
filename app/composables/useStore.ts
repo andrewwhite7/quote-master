@@ -431,7 +431,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   sync.status.settingsReady = hadSettings
   bindWrites({
     syncRun: () => sync?.run(),
-    persist: () => sync?.persist(),
+    persist: () => { sync?.persist(); void flushLocalDb() },
   })
   const syncer = sync
   onLocalDbWrite({ fail: (e) => syncer.storageFailed(e), ok: () => syncer.storageOk() })
