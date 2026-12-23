@@ -54,6 +54,7 @@ function remember(id: string) {
 }
 
 function later() {
+  opening.value = false
   phase.value = 'checking'
   clearTimeout(timer)
   if (!stopped) timer = setTimeout(() => check(), 3000)
@@ -68,7 +69,7 @@ function checkoutFailed(reason: string, error?: unknown) {
 async function check(mount = false, cancel = false) {
   if (stopped) return
   clearTimeout(timer)
-  if (mount) opening.value = true
+  opening.value = mount
   phase.value = attempt ? 'checking' : 'loading'
   let result: Summary
   try {
