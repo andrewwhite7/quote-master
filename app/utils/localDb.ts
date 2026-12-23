@@ -27,11 +27,13 @@ export const DATA_NAMES = [
 
 const DB_NAME = 'qm-data'
 const STORE = 'kv'
-/** Delay that lets a burst of saves share one transaction. */
-const COALESCE_MS = 75
 const RETRY_MS = 5000
 
 let dbp: Promise<IDBDatabase> | null = null
+/** The open connection once known, so a flush can start its transaction in the same turn. */
+let dbSync: IDBDatabase | null = null
+/** Async chain items (open-then-commit) that have not created their transaction yet. */
+let notStarted = 0
 /** `qm.<org>.<user>.` of the person whose data is loaded, or '' while localStorage is used. */
 let activePrefix = ''
 const cache = new Map<string, string>()
@@ -59,8 +61,9 @@ function openDb(): Promise<IDBDatabase> {
     req.onsuccess = () => {
       const db = req.result
       // Another tab upgrading or the browser reclaiming the file: reopen next time.
-      db.onversionchange = () => { db.close(); if (dbp === p) dbp = null }
-      db.onclose = () => { if (dbp === p) dbp = null }
+      db.onversionchange = () => { db.close(); if (dbp === p) { dbp = null; dbSync = null } }
+      db.onclose = () => { if (dbp === p) { dbp = null; dbSync = null } }
+      dbSync = db
       resolve(db)
     }
     req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'))
@@ -217,7 +220,9 @@ export function dwipe(org: string, user: string): Promise<void> {
   if (!idbSupported()) return Promise.resolve()
   // Commit what other keys still wait for first, then the delete, in order.
   void flushLocalDb()
+  notStarted++
   chain = chain.then(async () => {
+    notStarted--
     try {
       const db = await openDb()
       const tx = db.transaction(STORE, 'readwrite')
@@ -234,28 +239,42 @@ export function onLocalDbWrite(handlers: { fail: (e: unknown) => void, ok: () =>
   onOk = handlers?.ok ?? null
 }
 
+let microtaskQueued = false
+/**
+ * Writes made in the same synchronous turn share one transaction: the commit
+ * is queued as a microtask, so there is no timer window in which a navigation
+ * or pagehide could drop them.
+ */
 function schedule() {
-  if (timer) return
-  timer = setTimeout(() => { timer = undefined; void flushLocalDb() }, COALESCE_MS)
+  if (microtaskQueued) return
+  microtaskQueued = true
+  queueMicrotask(() => { microtaskQueued = false; void flushLocalDb() })
+}
+
+function startCommit(db: IDBDatabase, batch: Map<string, string | null>): Promise<void> {
+  const tx = db.transaction(STORE, 'readwrite')
+  const store = tx.objectStore(STORE)
+  for (const [k, v] of batch) {
+    if (v === null) store.delete(k)
+    else store.put(v, k)
+  }
+  return done(tx)
 }
 
 async function commit(batch: Map<string, string | null>) {
   try {
-    const db = await openDb()
-    const tx = db.transaction(STORE, 'readwrite')
-    const store = tx.objectStore(STORE)
-    for (const [k, v] of batch) {
-      if (v === null) store.delete(k)
-      else store.put(v, k)
-    }
-    await done(tx)
+    await startCommit(await openDb(), batch)
     if (failing) { failing = false; onOk?.() }
   } catch (e) {
-    // Keep the data: put it back unless a newer write already replaced it.
-    for (const [k, v] of batch) if (!pending.has(k)) pending.set(k, v)
-    if (!failing) { failing = true; onFail?.(e) }
-    if (!timer) timer = setTimeout(() => { timer = undefined; void flushLocalDb() }, RETRY_MS)
+    commitFailed(batch, e)
   }
+}
+
+function commitFailed(batch: Map<string, string | null>, e: unknown) {
+  // Keep the data: put it back unless a newer write already replaced it.
+  for (const [k, v] of batch) if (!pending.has(k)) pending.set(k, v)
+  if (!failing) { failing = true; onFail?.(e) }
+  if (!timer) timer = setTimeout(() => { timer = undefined; void flushLocalDb() }, RETRY_MS)
 }
 
 /**
@@ -268,7 +287,20 @@ export function flushLocalDb(): Promise<void> {
   if (pending.size) {
     const batch = new Map(pending)
     pending.clear()
-    chain = chain.then(() => commit(batch))
+    if (dbSync && notStarted === 0) {
+      // Open the transaction in this turn, so a pagehide right after still commits.
+      // Transactions run in creation order, so this stays behind earlier ones.
+      let started: Promise<void>
+      try { started = startCommit(dbSync, batch) } catch (e) { started = Promise.reject(e) }
+      const prev = chain
+      chain = prev.then(() => started).then(
+        () => { if (failing) { failing = false; onOk?.() } },
+        e => commitFailed(batch, e),
+      )
+    } else {
+      notStarted++
+      chain = chain.then(() => { notStarted--; return commit(batch) })
+    }
   }
   return chain
 }
@@ -284,6 +316,9 @@ export async function resetLocalDbForTests() {
   onFail = null
   onOk = null
   chain = Promise.resolve()
+  notStarted = 0
+  microtaskQueued = false
+  dbSync = null
   if (dbp) { try { (await dbp).close() } catch { /* never opened */ } }
   dbp = null
 }
