@@ -152,7 +152,11 @@ async function redeem() {
   busy.value = redeeming.value = true
   error.value = ''
   try {
-    await api('/api/billing/redeem-code', 'POST', { orgId: member.orgId, code: code.value.trim() })
+    const result = await api<{ comped: true } | { url: string }>('/api/billing/redeem-code', 'POST', { orgId: member.orgId, code: code.value.trim() })
+    if ('url' in result) {
+      location.href = result.url
+      return
+    }
     code.value = ''
     billing.rememberComp(member.orgId)
     redeemed.value = true
