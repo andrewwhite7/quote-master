@@ -83,11 +83,13 @@ export function snapshotProblem(s: Snapshot): string | null {
       if (!item.name.trim()) return `Name every line item in ${label} before sending.`
       if (!Number.isFinite(item.qty) || item.qty <= 0) return `Use a quantity greater than zero in ${label}.`
       if (!Number.isFinite(item.price) || item.price < 0) return `Negative prices aren't allowed in ${label}. Use Discount on the line item instead.`
+      if (item.price > 1_000_000) return `A price in ${label} can't be more than $1,000,000.`
       const problem = discountProblem(item)
       if (problem) return problem
     }
   }
   if (s.a.some((item) => !Number.isFinite(item.price) || item.price < 0)) return 'Optional extras cannot have negative prices.'
+  if (s.a.some((item) => item.price > 1_000_000)) return 'Optional extras cannot be more than $1,000,000.'
   return null
 }
 

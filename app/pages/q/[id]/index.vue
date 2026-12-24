@@ -10,7 +10,7 @@ import { unpricedLinesOnQuote } from '~/utils/starter'
 import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
-import { quoteContentProblem } from '~/utils/quoteValidation'
+import { quoteContentProblem, quoteIsZeroTotal } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 import { textUrl } from '~/utils/phone'
@@ -120,11 +120,21 @@ const linkUrl = ref('')
 const linkState = ref<'idle' | 'making' | 'ready' | 'offline' | 'error'>('idle')
 const linkErr = ref('')
 
+const confirmingZero = ref(false)
 function openSend() {
   if (quoteProblem.value) {
     say(quoteProblem.value)
     return
   }
+  if (quoteIsZeroTotal(q.value) && !confirmingZero.value) {
+    confirmingZero.value = true
+    return
+  }
+  confirmingZero.value = false
+  sending.value = true
+}
+function confirmZeroSend() {
+  confirmingZero.value = false
   sending.value = true
 }
 
@@ -632,6 +642,16 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
             </button>
           </div>
         </template>
+      </div>
+    </div>
+
+    <div v-if="confirmingZero" class="sheet-backdrop" @click.self="confirmingZero = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="zero-send-h" data-testid="zero-send-warning">
+        <div class="grab" />
+        <h2 id="zero-send-h">Send a $0 quote?</h2>
+        <p>Every option on this quote totals $0. The customer will see a $0 estimate.</p>
+        <button class="btn primary block" style="min-height:54px" data-testid="zero-send-confirm" @click="confirmZeroSend">Send anyway</button>
+        <button class="btn block" style="margin-top:8px" @click="confirmingZero = false">Keep editing</button>
       </div>
     </div>
 

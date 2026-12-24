@@ -544,7 +544,7 @@ async function setTechClaim(next: boolean) {
         </UFormField>
       </UCard>
 
-      <h2 class="sec">Customer emails</h2>
+      <h2 id="customer-emails" class="sec">Customer emails</h2>
       <UCard>
         <div class="grid gap-4">
           <p class="text-sm text-muted">Nothing sends until you turn a switch on. Automatic emails wait through quiet hours and go out in the morning.</p>
@@ -552,7 +552,7 @@ async function setTechClaim(next: boolean) {
             :model-value="notify.notifyJobBooked"
             :ui="{ root: 'min-h-11 items-center' }"
             label="Job booked confirmation"
-            description="Email the customer when a job is booked. Off until you turn it on. A later update will let you uncheck it for one job."
+            description="Email the customer when a job is booked. Off until you turn it on. When it is on, scheduling a job sends the confirmation automatically."
             data-testid="notify-job-booked"
             @update:model-value="setNotifyFlag('notifyJobBooked', $event === true)"
           />

@@ -1,24 +1,25 @@
 <script setup lang="ts">
-import { finishedMailRevision } from '~/utils/jobFinishedNotify'
+import { finishedMailRevision, sendJobFinishedNotifications } from '~/utils/jobFinishedNotify'
+import { readNotificationSettings } from '../../../../shared/utils/customerNotifications'
 import { confirmationDetail, confirmationLabel } from '~/utils/jobs'
 import { confirmationMessage } from '~/composables/useJobs'
 import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedule } from '~/utils/scheduleSheet'
 // The job screen. Made for a driveway: the next step is one big button.
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
-import type { Job, JobStatus } from '~/utils/types'
+import type { ConfirmationResult, Job, JobStatus } from '~/utils/types'
 import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, isImportedCompleted, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import { reconcile } from '~/utils/sync'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
-import { balanceOf, depositDue } from '~/utils/payments'
+import { balanceOf, depositDue, statusOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { currentCoverageForEquipment, warrantyIdForJob } from '~/utils/warranty'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
-const { state, invoiceJob, deleteJob, ensureWarrantiesForJob } = useStore()
+const { state, sync, invoiceJob, deleteJob, ensureWarrantiesForJob } = useStore()
 const { can, session } = useSession()
 const { sendConfirmation, requestConfirmation, deliverRequested } = useJobs()
 const toast = useAppToast()
@@ -53,17 +54,26 @@ async function queueConfirmation(jobId: string) {
   if (r.status === 'sent' || r.status === 'redirected' || r.status === 'skipped') toast.show(`Scheduled · ${confirmationMessage(r)}`)
   else if (r.status === 'queued') toast.show('Scheduled · confirmation will send when the job has synced')
   else if (r.status === 'failed') toast.show(`Scheduled · ${r.message}`)
+  else if (r.status === 'none') {
+    const job = state.jobs.find((x) => x.id === jobId)
+    toast.show(job?.confirmation ? confirmationMessage(job.confirmation as ConfirmationResult) : 'Could not send the confirmation email')
+  }
+}
+function bookedAutoSend() {
+  return readNotificationSettings(state.settings).notifyJobBooked
 }
 async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   scheduling.value = false
   const j = job.value
   if (!j) return
+  const firstSchedule = !j.scheduledDate
   const problem = scheduleAssigneeProblem(session.member?.role, session.member?.userId ?? '', j.assigneeId ?? '', next.assigneeId ?? '')
   if (problem) { toast.show(problem); return }
   // Update in place: this screen holds a reference to the stored object, so the
   // existing store watch persists it and the sync queue uploads it.
   reconcile(j as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>)
-  if (opts.sendConfirmation) {
+  const auto = firstSchedule && bookedAutoSend() && canSendScheduleConfirmation(j.customer.email)
+  if (opts.sendConfirmation || auto) {
     toast.show(`Scheduled · ${scheduledLabel(j)}`)
     await queueConfirmation(j.id)
     return
@@ -102,6 +112,12 @@ function setStatus(s: JobStatus) {
 }
 function completeAndInvoice() {
   const inv = invoiceJob(job.value!)
+  const orgId = session.member?.orgId
+  // Complete & invoice lands on invoiced. Kick delivery after the job uploads
+  // so the finished email is not left as "No send recorded yet."
+  void sync.run().finally(() => {
+    if (orgId) void sendJobFinishedNotifications(useSupabaseClient(), orgId, true)
+  })
   router.push(`/invoices/${inv.id}`)
 }
 
@@ -193,6 +209,14 @@ watch([finishedJob, () => session.member?.orgId], () => {
   void loadMail()
 }, { immediate: true })
 watch(finishedMailRevision, () => { if (!resending.value) void loadMail() })
+watch(finishedJob, async (id) => {
+  if (!id || !session.member?.orgId) return
+  await loadMail()
+  if (history.value.length) return
+  await sync.run().catch(() => {})
+  await sendJobFinishedNotifications(useSupabaseClient(), session.member.orgId, true)
+  await loadMail()
+})
 
 // ---- more
 const more = ref(false)
@@ -313,7 +337,7 @@ async function confirmAgain() {
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="invoice && can.revenue" :to="`/invoices/${invoice.id}`" class="list-row">
           <span class="grow"><strong>Invoice {{ invoiceLabel(invoice.number) }}</strong><div class="sub">{{ money(invoice.total) }}</div></span>
-          <StatusBadge :status="INVOICE_STATUS[invoice.status]" />
+          <StatusBadge :status="INVOICE_STATUS[statusOf(invoice)]" />
         </NuxtLink>
         <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
         <template v-if="finishedJob">

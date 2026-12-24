@@ -145,6 +145,17 @@ export function formatPercent(rate: number | null): string {
   return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`
 }
 
+/** "1 point under target" / "2.5 points over target". */
+export function versusTarget(share: number | null, target: number): string {
+  if (share == null) return 'No approved quotes'
+  const pts = Math.round((share - target) * 1000) / 10
+  if (pts === 0) return 'On target'
+  const n = Math.abs(pts)
+  const amount = Number.isInteger(n) ? String(n) : n.toFixed(1)
+  const unit = n === 1 ? 'point' : 'points'
+  return pts > 0 ? `${amount} ${unit} over target` : `${amount} ${unit} under target`
+}
+
 export function validDaysOf(settings: unknown): number {
   const raw = settings && typeof settings === 'object' ? (settings as { validDays?: unknown }).validDays : undefined
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : Number.NaN

@@ -1,7 +1,7 @@
 import { optionPrice, snapshotProblem } from '../../server/utils/links'
 import { describe, expect, it } from 'vitest'
 import type { QuoteOption } from '../../app/utils/types'
-import { quoteContentProblem } from '../../app/utils/quoteValidation'
+import { amountProblem, quoteContentProblem, quoteIsZeroTotal } from '../../app/utils/quoteValidation'
 
 const option = (overrides: Partial<QuoteOption> = {}): QuoteOption => ({
   id: 'o1', tier: 'Good', name: 'Repair', features: [],
@@ -12,6 +12,14 @@ const option = (overrides: Partial<QuoteOption> = {}): QuoteOption => ({
 describe('quoteContentProblem', () => {
   it('allows a named zero-dollar line item', () => {
     expect(quoteContentProblem({ options: [option()] })).toBeNull()
+    expect(quoteIsZeroTotal({ options: [option()] })).toBe(true)
+    expect(quoteIsZeroTotal({ options: [option({ items: [{ id: 'i1', name: 'Diagnostic', qty: 1, price: 10 }] })] })).toBe(false)
+  })
+
+  it('rejects a line price over $1,000,000', () => {
+    expect(amountProblem(1_000_000)).toBeNull()
+    expect(amountProblem(1_000_000.01)).toMatch(/1,000,000/)
+    expect(quoteContentProblem({ options: [option({ items: [{ id: 'i1', name: 'Work', qty: 1, price: 999_999_999 }] })] })).toMatch(/1,000,000/)
   })
 
   it('requires an option and real work content', () => {

@@ -102,7 +102,7 @@ const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value
       <div class="sheet" role="alertdialog" aria-labelledby="delete-customer-list-h">
         <div class="grab" />
         <h2 id="delete-customer-list-h">Delete {{ pendingDelete.name || 'this customer' }}?</h2>
-        <p>Their saved customer and equipment records will be removed. Quotes and work history stay.</p>
+        <p>Their saved customer and equipment records will be removed. Quotes and work history stay. You can restore this customer from Recently deleted within 30 days.</p>
         <button class="btn danger block" style="min-height:54px" @click="confirmRemove">Delete customer</button>
         <button class="btn block" style="margin-top:8px" @click="pendingDelete = null">Keep customer</button>
       </div>
