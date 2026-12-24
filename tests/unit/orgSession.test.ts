@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pickMembership, queryOrgId, signInQuery } from '../../app/utils/orgSession'
+import { pickMembership, queryOrgId, sameActiveOrg, signInQuery } from '../../app/utils/orgSession'
 import type { Membership } from '../../app/composables/useSession'
 
 function member(orgId: string, orgName = orgId): Membership {
@@ -23,6 +23,14 @@ describe('pickMembership', () => {
   it('falls back to the oldest membership', () => {
     expect(pickMembership(list)?.orgId).toBe('org-old')
     expect(pickMembership([])).toBeNull()
+  })
+})
+
+describe('sameActiveOrg', () => {
+  it('drops a response that belongs to a company the user already left', () => {
+    expect(sameActiveOrg('org-a', 'org-a')).toBe(true)
+    expect(sameActiveOrg('org-a', 'org-b')).toBe(false)
+    expect(sameActiveOrg('org-a', null)).toBe(false)
   })
 })
 

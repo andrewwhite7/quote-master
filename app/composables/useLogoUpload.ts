@@ -55,17 +55,22 @@ export function useLogoUpload(
     message.value = ''
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      localStorage.setItem(currentKey(), '{}')
+      const startedKey = currentKey()
+      const startedSettings = currentSettings()
+      const startedSync = currentSync()
+      localStorage.setItem(startedKey, '{}')
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('Logo upload timed out. Try again.')), 45000)
       })
       const url = await Promise.race([upload(image), timeout])
       if (disposed) return
-      localStorage.setItem(currentKey(), JSON.stringify({ url, old: currentSettings().logo }))
-      currentSettings().logo = url
+      // A company switch mid-upload must not write Org A's logo into Org B.
+      if (currentKey() !== startedKey) return
+      localStorage.setItem(startedKey, JSON.stringify({ url, old: startedSettings.logo }))
+      startedSettings.logo = url
       pending.value = true
       file = undefined
-      currentSync().changed()
+      startedSync.changed()
     } catch (err) {
       message.value = err instanceof Error ? err.message : 'Logo upload failed. Try again.'
     } finally {

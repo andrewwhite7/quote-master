@@ -3,6 +3,11 @@ import type { Membership } from '~/composables/useSession'
 export const ACTIVE_ORG_KEY = 'qm.activeOrgId'
 export const MEMBERSHIPS_KEY = 'qm.memberships'
 
+/** True when a finished request still belongs to the company on screen. */
+export function sameActiveOrg(capturedOrgId: string, currentOrgId?: string | null): boolean {
+  return !!capturedOrgId && capturedOrgId === currentOrgId
+}
+
 /** Query values from Vue Router can be a string or a list. */
 export function queryOrgId(raw: unknown): string {
   const value = Array.isArray(raw) ? raw[0] : raw

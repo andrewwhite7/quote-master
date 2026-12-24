@@ -195,9 +195,10 @@ export function useSession() {
     const next = session.memberships.find((m) => m.orgId === orgId)
     if (!next) return session.member
     if (session.member?.orgId === orgId && session.member.userId === next.userId) return session.member
+    const { closeStore, flushPendingSaves, initStore } = await import('~/composables/useStore')
+    await flushPendingSaves()
     applyActive(next, session.memberships)
     clearBillingCache()
-    const { closeStore, initStore } = await import('~/composables/useStore')
     closeStore(false)
     await initStore(next)
     return next

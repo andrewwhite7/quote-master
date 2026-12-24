@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const closeStore = vi.fn()
 const initStore = vi.fn(async () => {})
-vi.mock('../../app/composables/useStore', () => ({ closeStore, initStore }))
-vi.mock('~/composables/useStore', () => ({ closeStore, initStore }))
+const flushPendingSaves = vi.fn(async () => {})
+vi.mock('../../app/composables/useStore', () => ({ closeStore, initStore, flushPendingSaves }))
+vi.mock('~/composables/useStore', () => ({ closeStore, initStore, flushPendingSaves }))
 
 const USER = 'user-1'
 const ORG_A = 'org-old'
@@ -55,6 +56,7 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { onLine: true })
   closeStore.mockClear()
   initStore.mockClear()
+  flushPendingSaves.mockClear()
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -97,6 +99,8 @@ describe('useSession multi-company', () => {
     expect(next?.orgId).toBe(ORG_B)
     expect(api.session.member?.orgName).toBe('Invited Co')
     expect(mem.get('qm.activeOrgId')).toBe(ORG_B)
+    expect(flushPendingSaves).toHaveBeenCalledOnce()
+    expect(flushPendingSaves.mock.invocationCallOrder[0]).toBeLessThan(closeStore.mock.invocationCallOrder[0]!)
     expect(closeStore).toHaveBeenCalledWith(false)
     expect(initStore).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_B }))
   })

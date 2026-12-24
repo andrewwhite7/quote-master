@@ -31,11 +31,11 @@ test.describe('multi-company invite', () => {
       await expect(page).toHaveURL('/')
       await page.goto('/settings')
       await expect(page.getByTestId('company-switcher')).toBeVisible()
-      await expect(page.getByTestId(`company-switch-${org.id}`)).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByTestId(`company-switch-${org.id}`)).toHaveAttribute('aria-pressed', 'true')
       await expect(page.getByText(`E2E invited ${stamp}`).first()).toBeVisible()
 
       await page.getByTestId(`company-switch-${team.orgId}`).click()
-      await expect(page.getByTestId(`company-switch-${team.orgId}`)).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByTestId(`company-switch-${team.orgId}`)).toHaveAttribute('aria-pressed', 'true')
     } finally {
       await admin.from('organizations').delete().eq('id', org.id)
     }

@@ -19,6 +19,7 @@ import {
   readNotificationSettings,
   reviewUrlProblem,
 } from '../../shared/utils/customerNotifications'
+import { sameActiveOrg } from '~/utils/orgSession'
 
 const storeApi = shallowRef(useStore())
 function rebindStore() {
@@ -26,25 +27,16 @@ function rebindStore() {
 }
 const sync = computed(() => storeApi.value.sync)
 const s = computed(() => storeApi.value.state.settings)
-const { session, can, signOut, switchOrg } = useSession()
+const { session, can, signOut } = useSession()
 const api = useApi()
 const toast = useAppToast()
 const supabase: SupabaseClient = useSupabaseClient()
 const router = useRouter()
 const me = computed(() => session.member!)
 const msg = ref('')
-const switchingOrg = ref(false)
-const multiCompany = computed(() => session.memberships.length > 1)
-async function onSwitchOrg(orgId: string) {
-  if (!multiCompany.value || switchingOrg.value || orgId === session.member?.orgId) return
-  switchingOrg.value = true
-  try {
-    await switchOrg(orgId)
-    rebindStore()
-    await refreshOrgScoped()
-  } finally {
-    switchingOrg.value = false
-  }
+async function onCompanySwitched() {
+  rebindStore()
+  await refreshOrgScoped()
 }
 function setFinancingApr(value: string | number | null | undefined) {
   s.value.financingApr = clampApr(value)
@@ -58,12 +50,15 @@ const companyLoading = computed(() => companyDetailsLoading(sync.value.status.se
 const profile = reactive({ display_name: me.value.displayName, phone: '', bio: '' })
 const profileMsg = ref('')
 async function loadProfile() {
+  const orgId = me.value.orgId
+  const userId = me.value.userId
   profile.display_name = me.value.displayName
   profile.phone = ''
   profile.bio = ''
   profileMsg.value = ''
   const { data } = await supabase.from('members').select('display_name, phone, bio')
-    .eq('org_id', me.value.orgId).eq('user_id', me.value.userId).maybeSingle()
+    .eq('org_id', orgId).eq('user_id', userId).maybeSingle()
+  if (!sameActiveOrg(orgId, me.value.orgId) || me.value.userId !== userId) return
   if (data) Object.assign(profile, data)
 }
 onMounted(() => { void loadProfile() })
@@ -404,8 +399,9 @@ async function loadTechClaim() {
     techClaim.value = false
     return
   }
-  const { data, error } = await supabase.from('organizations').select('tech_claim_enabled').eq('id', me.value.orgId).maybeSingle()
-  if (techClaimTouched || error || !data) return
+  const orgId = me.value.orgId
+  const { data, error } = await supabase.from('organizations').select('tech_claim_enabled').eq('id', orgId).maybeSingle()
+  if (!sameActiveOrg(orgId, me.value.orgId) || techClaimTouched || error || !data) return
   techClaim.value = (data as { tech_claim_enabled?: boolean }).tech_claim_enabled === true
 }
 onMounted(async () => {
@@ -467,28 +463,8 @@ async function setTechClaim(next: boolean) {
           <div class="break-words text-sm text-muted">{{ me.email }} · {{ roleName[me.role] }} · {{ me.orgName }}</div>
         </div>
       </div>
-      <div v-if="multiCompany" class="grid gap-2 p-4" data-testid="company-switcher">
-        <strong class="block">Company</strong>
-        <p class="text-sm text-muted">This account belongs to more than one company. Pick which one to open.</p>
-        <div class="grid gap-2" role="listbox" aria-label="Company">
-          <button
-            v-for="company in session.memberships"
-            :key="company.orgId"
-            type="button"
-            class="flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left"
-            :class="company.orgId === me.orgId ? 'border-primary bg-primary/10' : 'border-default'"
-            :aria-selected="company.orgId === me.orgId"
-            :disabled="switchingOrg"
-            :data-testid="`company-switch-${company.orgId}`"
-            @click="onSwitchOrg(company.orgId)"
-          >
-            <span class="min-w-0 flex-1">
-              <strong class="block break-words">{{ company.orgName || 'Company' }}</strong>
-              <span class="text-sm text-muted">{{ roleName[company.role] }}</span>
-            </span>
-            <UIcon v-if="company.orgId === me.orgId" name="i-lucide-check" class="size-5 shrink-0 text-primary" />
-          </button>
-        </div>
+      <div v-if="session.memberships.length > 1" class="p-4">
+        <CompanySwitcher @switched="onCompanySwitched" />
       </div>
       <NuxtLink to="/team" class="flex min-h-14 items-center gap-3 p-4">
         <UIcon name="i-lucide-users" class="size-5 shrink-0 text-primary" />

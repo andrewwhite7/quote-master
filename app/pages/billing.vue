@@ -14,6 +14,7 @@ definePageMeta({ layout: false, colorMode: 'light' })
 const native = isNativeApp()
 
 const { session, load, signOut } = useSession()
+const multiCompany = computed(() => session.memberships.length > 1)
 const { sync } = useStore()
 const billing = useCompanyBilling()
 const api = useApi()
@@ -113,12 +114,9 @@ async function confirmSubscription() {
   confirming.value = false
 }
 
-onMounted(async () => {
+async function openBilling() {
   if (native) {
     void recheck()
-    void CapApp.addListener('resume', () => { void recheck() }).then((handle) => {
-      resumeHandle = handle
-    })
     return
   }
   if (await allowed()) {
@@ -127,6 +125,20 @@ onMounted(async () => {
   }
   await loadSummary()
   if (awaitingConfirm.value) await confirmSubscription()
+}
+
+onMounted(async () => {
+  if (native) {
+    void CapApp.addListener('resume', () => { void recheck() }).then((handle) => {
+      resumeHandle = handle
+    })
+  }
+  await openBilling()
+})
+
+watch(() => session.member?.orgId, async (orgId, prev) => {
+  if (!orgId || orgId === prev) return
+  await openBilling()
 })
 
 function onPageShow(e: PageTransitionEvent) {
@@ -235,6 +247,7 @@ async function doSignOut() {
         <button class="btn primary block" type="button" :disabled="checking" @click="recheck">
           {{ checking ? 'Checking…' : 'Check again' }}
         </button>
+        <CompanySwitcher v-if="multiCompany" />
         <button class="btn block" type="button" @click="doSignOut">Sign out</button>
       </div>
     </div>
@@ -296,6 +309,7 @@ async function doSignOut() {
           {{ busy && !redeeming ? 'Starting…' : 'Subscribe' }}
         </button>
         <button v-if="manager && awaitingConfirm && !confirming" :disabled="busy" class="btn primary block big" type="button" @click="confirmSubscription">Check again</button>
+        <CompanySwitcher v-if="multiCompany" />
         <button class="btn block big" type="button" :disabled="busy" @click="doSignOut">Sign out</button>
       </div>
     </div>
