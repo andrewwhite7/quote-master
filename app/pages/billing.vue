@@ -15,7 +15,6 @@ const native = isNativeApp()
 
 const { session, load, signOut } = useSession()
 const multiCompany = computed(() => session.memberships.length > 1)
-const { sync } = useStore()
 const billing = useCompanyBilling()
 const api = useApi()
 const route = useRoute()
@@ -208,11 +207,18 @@ async function openPortal() {
 }
 
 async function doSignOut() {
+  // Read the live store here: CompanySwitcher can replace it while this page stays mounted.
+  const liveSync = () => {
+    try { return useStore().sync } catch { return null }
+  }
   if (native) {
     try {
-      await sync.run()
-      if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
-      closeStore(true)
+      const sync = liveSync()
+      if (sync) {
+        await sync.run()
+        if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+        closeStore(true)
+      }
     } catch {
       // Store never started. Still sign out.
     }
@@ -221,9 +227,12 @@ async function doSignOut() {
     return
   }
   if (busy.value) return
-  await sync.run()
-  if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
-  closeStore(true)
+  const sync = liveSync()
+  if (sync) {
+    await sync.run()
+    if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+    closeStore(true)
+  }
   await signOut()
   await router.replace('/login')
 }
