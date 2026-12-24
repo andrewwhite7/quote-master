@@ -269,6 +269,8 @@ watch(showSign, (open) => {
   }
 })
 const confirmingDecline = ref(false)
+const barEl = ref<HTMLElement | null>(null)
+useBarHeight(barEl, '--quote-bar-h')
 const signedName = ref(q.value.c.name)
 const pad = ref<{ toDataURL: () => string | undefined, clear: () => void, empty: boolean, applyTypedName: (name: string) => boolean }>()
 const padEmpty = ref(true)
@@ -559,7 +561,7 @@ function confirm() {
       </section>
     </main>
 
-    <div v-if="view === 'all' && presented.length && !approved && !expired && !declined && !superseded" class="bar no-print">
+    <div v-if="view === 'all' && presented.length && !approved && !expired && !declined && !superseded" ref="barEl" class="bar no-print">
       <div class="wrap bar-inner">
         <div class="bar-text">
           <template v-if="selected">
@@ -775,7 +777,7 @@ function confirm() {
 .steps button.on::before { width: 28px; background: var(--navy); }
 
 /* ---------- Overview ---------- */
-.body { padding: 26px 16px calc(var(--safe-bottom) + 130px); }
+.body { padding: 26px 16px calc(var(--quote-bar-h, calc(var(--safe-bottom) + 130px)) + 28px); }
 .expired-banner { margin: 0 0 20px; padding: 18px; border-radius: var(--qm-radius-lg); background: var(--gold-soft); color: var(--gold-ink); }
 .expired-banner p { margin: 6px 0 12px; }
 .declined-banner { margin: 0 0 20px; padding: 18px; border-radius: var(--qm-radius-lg); background: var(--red-soft); color: var(--red); }
@@ -929,7 +931,7 @@ function confirm() {
 .addon-text span { font-size: var(--text-md); color: var(--ink-3); }
 .addon-price { font-weight: 700; color: var(--navy); }
 
-.fine { margin-top: 34px; color: var(--ink-3); font-size: var(--qm-text-sm); line-height: 1.6; text-align: center; max-width: 560px; margin-left: auto; margin-right: auto; }
+.fine { margin-top: 34px; color: var(--ink-2); font-size: var(--qm-text-sm); line-height: 1.6; text-align: center; max-width: 560px; margin-left: auto; margin-right: auto; }
 .fine p { margin: 4px 0; }
 .fine a { color: var(--blue); font-weight: 600; }
 
@@ -941,7 +943,7 @@ function confirm() {
 .bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
   padding: 12px 16px calc(var(--safe-bottom) + 12px);
-  background: color-mix(in srgb, var(--color-surface) 92%, transparent); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px);
+  background: var(--color-surface);
   border-top: 1px solid var(--line);
 }
 .bar-inner { display: flex; align-items: center; gap: 10px; }
@@ -958,6 +960,8 @@ function confirm() {
   .bar-total { display: none; }
   .bar-cta { padding: 0 12px; min-width: 0; }
   .bar-decline { padding: 0 10px; }
+  /* Keep terms in normal flow above the action row so they never sit under Decline / Choose an option. */
+  .fine { margin-bottom: 8px; }
 }
 
 .typed-sig { width: 100%; margin-top: 10px; min-height: 44px; justify-content: center; }

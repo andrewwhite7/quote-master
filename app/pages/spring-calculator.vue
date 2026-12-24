@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Torsion-spring calculator (#222). Tech-facing and internal; never shown to
 // customers. Math lives in ~/utils/spring.
-import { DOOR_HEIGHTS, DRUM_PRESETS, INSIDE_DIAMETERS, SPRING_CALIBRATION, WIRE_SIZES, balancedWeight, designTurns, evaluateSpring, formatFeet, pctOfNeed, sizeSprings, springsByWire, wireLabel } from '~/utils/spring'
+import { DOOR_HEIGHTS, DRUM_PRESETS, INSIDE_DIAMETERS, SPRING_CALIBRATION, WIRE_SIZES, balancedWeight, designTurns, evaluateSpring, formatFeet, isPositiveMeasure, pctOfNeed, sizeSprings, springsByWire, wireLabel } from '~/utils/spring'
 
 const mode = ref<'size' | 'measure'>('size')
 const weight = ref<number | null>(150)
@@ -15,7 +15,7 @@ const sizeId = ref<number | 'all'>(2)
 
 const turns = computed(() => height.value && drum.value ? designTurns(height.value, drum.value) : 0)
 const sizing = computed(() => {
-  if (!weight.value || !height.value || !drum.value) return null
+  if (!isPositiveMeasure(weight.value) || !isPositiveMeasure(height.value) || !isPositiveMeasure(drum.value)) return null
   return sizeSprings(
     { weight: weight.value, height: height.value, drumDiameter: drum.value },
     { counts: count.value === 'both' ? [2, 1] : [count.value], insideDiameters: sizeId.value === 'all' ? INSIDE_DIAMETERS : [sizeId.value] },
@@ -23,10 +23,14 @@ const sizing = computed(() => {
 })
 const wireList = computed(() => sizing.value ? springsByWire(sizing.value.options) : { rows: [], belowFloor: false })
 const measured = computed(() => {
-  if (!length.value || !turns.value || !drum.value) return null
+  if (!isPositiveMeasure(length.value) || !isPositiveMeasure(turns.value) || !isPositiveMeasure(drum.value)) return null
   const r = evaluateSpring({ wire: wire.value, insideDiameter: id.value, length: length.value }, turns.value)
+  if (!isPositiveMeasure(r.ippt)) return null
   return { ...r, one: Math.round(balancedWeight(r.ippt, drum.value, turns.value)), two: Math.round(balancedWeight(r.ippt * 2, drum.value, turns.value)) }
 })
+const nonPositive = (n: number | null) => typeof n === 'number' && Number.isFinite(n) && n <= 0
+const weightHint = computed(() => nonPositive(weight.value) ? 'Enter a door weight greater than 0.' : '')
+const lengthHint = computed(() => nonPositive(length.value) ? 'Enter a spring length greater than 0.' : '')
 const cyc = (n: number) => n < 1000 ? 'Under 1,000' : n >= SPRING_CALIBRATION.maxCycles ? `${SPRING_CALIBRATION.maxCycles.toLocaleString()}+` : n.toLocaleString()
 const fmt = (n: number) => String(Number(n.toFixed(3)))
 </script>
@@ -45,6 +49,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
 
     <div class="list" style="margin-top:12px">
       <label v-if="mode === 'size'" class="list-row"><span class="grow">Door weight (lb)</span><input v-model.number="weight" type="number" inputmode="decimal" class="num" min="1"></label>
+      <p v-if="mode === 'size' && weightHint" class="muted hint" role="status">{{ weightHint }}</p>
       <label class="list-row">
         <span class="grow">Door height (ft)</span>
         <select v-model.number="height" class="num"><option v-for="h in DOOR_HEIGHTS" :key="h" :value="h">{{ formatFeet(h) }}</option></select>
@@ -67,6 +72,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
         <label class="list-row"><span class="grow">Wire size (in)</span><select v-model.number="wire" class="num"><option v-for="w in WIRE_SIZES" :key="w" :value="w">{{ wireLabel(w) }}</option></select></label>
         <label class="list-row"><span class="grow">Inside diameter (in)</span><select v-model.number="id" class="num"><option v-for="i in INSIDE_DIAMETERS" :key="i" :value="i">{{ i }}</option></select></label>
         <label class="list-row"><span class="grow">Length (in)</span><input v-model.number="length" type="number" inputmode="decimal" class="num" min="1" step="0.25"></label>
+        <p v-if="lengthHint" class="muted hint" role="status">{{ lengthHint }}</p>
       </template>
     </div>
 
@@ -99,6 +105,7 @@ const fmt = (n: number) => String(Number(n.toFixed(3)))
 
 <style scoped>
 .num { width: 120px; min-height: 44px; text-align: right; background: transparent; color: inherit; font: inherit; }
+.hint { margin: 8px 4px 0; font-size: 13px; }
 .list-row .sub.spring-sub { white-space: normal; overflow: visible; text-overflow: clip; }
 .cycles { text-align: right; font-weight: 600; }
 </style>
