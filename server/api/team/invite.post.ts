@@ -9,15 +9,24 @@
 export default defineEventHandler(async (event) => {
   const body = await readBody<{ orgId?: string, email?: string, role?: string, displayName?: string }>(event)
   const orgId = body?.orgId
+
+  // Auth and office/owner role first. A Tech (or a caller who is not on this
+  // team) always gets 403, even when the email or role in the body is invalid.
+  let me: { role: string }
+  if (isUuid(orgId)) {
+    me = await requireManager(event, orgId)
+  } else {
+    await requireOffice(event, 'Only owners and admins can manage the team')
+    throw createError({ statusCode: 400, statusMessage: 'Missing company' })
+  }
+
   const email = String(body?.email ?? '').trim().toLowerCase()
   const role = body?.role
   const displayName = String(body?.displayName ?? '').trim().slice(0, 80)
 
-  if (!isUuid(orgId)) throw createError({ statusCode: 400, statusMessage: 'Missing company' })
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw createError({ statusCode: 400, statusMessage: 'Enter a valid email' })
   if (role !== 'admin' && role !== 'tech') throw createError({ statusCode: 400, statusMessage: 'Role must be admin or tech' })
 
-  const me = await requireManager(event, orgId)
   // Only an owner can create other admins.
   if (role === 'admin' && me.role !== 'owner') throw createError({ statusCode: 403, statusMessage: 'Only the owner can add admins' })
 

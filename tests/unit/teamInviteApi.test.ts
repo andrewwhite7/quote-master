@@ -47,6 +47,7 @@ async function setup(opts: {
   vi.stubGlobal('isUuid', () => true)
   vi.stubGlobal('createError', (e: { statusCode: number, statusMessage: string }) => Object.assign(new Error(e.statusMessage), e))
   vi.stubGlobal('requireManager', async () => ({ user: { id: 'owner' }, role: opts.role ?? 'owner' }))
+  vi.stubGlobal('requireOffice', async () => ({ user: { id: 'owner' }, role: opts.role ?? 'owner', orgId }))
   vi.stubGlobal('adminClient', () => ({
     auth: { admin: { createUser, listUsers: vi.fn() } },
     from: () => members,
@@ -135,6 +136,7 @@ it('sends team invites from SquatchFlow without the owner-welcome idempotency ke
   vi.stubGlobal('isUuid', () => true)
   vi.stubGlobal('createError', (e: { statusCode: number, statusMessage: string }) => Object.assign(new Error(e.statusMessage), e))
   vi.stubGlobal('requireManager', async () => ({ user: { id: 'owner' }, role: 'owner' }))
+  vi.stubGlobal('requireOffice', async () => ({ user: { id: 'owner' }, role: 'owner', orgId }))
   vi.stubGlobal('getOrg', async () => ({ business: 'North Ridge Doors', qaSandbox: false }))
   vi.stubGlobal('appOrigin', () => 'https://dev.squatchflow.com')
   vi.stubGlobal('sendEmail', sendEmail)
@@ -170,3 +172,41 @@ it('sends team invites from SquatchFlow without the owner-welcome idempotency ke
   expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).to).toEqual(['mike@example.com'])
   expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body)).to).toEqual(['pat@example.com'])
 })
+
+it('returns 403 for a Tech before validating an invalid email', async () => {
+  vi.resetModules()
+  const requireManager = vi.fn(async () => {
+    throw Object.assign(new Error('Only owners and admins can manage the team'), { statusCode: 403 })
+  })
+  vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
+  vi.stubGlobal('readBody', async () => ({ orgId, email: 'not-an-email', role: 'tech', displayName: 'Pat' }))
+  vi.stubGlobal('isUuid', () => true)
+  vi.stubGlobal('createError', (e: { statusCode: number, statusMessage: string }) => Object.assign(new Error(e.statusMessage), e))
+  vi.stubGlobal('requireManager', requireManager)
+  vi.stubGlobal('requireOffice', async () => ({ user: { id: 'tech' }, role: 'tech', orgId }))
+  vi.stubGlobal('adminClient', () => ({ auth: { admin: {} }, from: () => ({}) }))
+
+  const { default: invite } = await import('../../server/api/team/invite.post')
+  const result = await invite({} as never).catch((e: unknown) => ({ error: e }))
+  expect(requireManager).toHaveBeenCalled()
+  expect(result).toMatchObject({ error: { statusCode: 403 } })
+})
+
+it('returns 403 for a Tech even when the company id is missing', async () => {
+  vi.resetModules()
+  const requireOffice = vi.fn(async () => {
+    throw Object.assign(new Error('Only owners and admins can manage the team'), { statusCode: 403 })
+  })
+  vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
+  vi.stubGlobal('readBody', async () => ({ email: 'not-an-email', role: 'tech' }))
+  vi.stubGlobal('isUuid', () => false)
+  vi.stubGlobal('createError', (e: { statusCode: number, statusMessage: string }) => Object.assign(new Error(e.statusMessage), e))
+  vi.stubGlobal('requireManager', async () => ({ user: { id: 'tech' }, role: 'tech' }))
+  vi.stubGlobal('requireOffice', requireOffice)
+
+  const { default: invite } = await import('../../server/api/team/invite.post')
+  const result = await invite({} as never).catch((e: unknown) => ({ error: e }))
+  expect(requireOffice).toHaveBeenCalled()
+  expect(result).toMatchObject({ error: { statusCode: 403 } })
+})
+

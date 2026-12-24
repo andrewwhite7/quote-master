@@ -87,10 +87,17 @@ export function designTurns(heightIn: number, drumDiameter: number): number {
   return Math.ceil(travel * 2) / 2 + 0.5
 }
 
+/** True when `n` is a finite number greater than 0. */
+export function isPositiveMeasure(n: unknown): n is number {
+  return typeof n === 'number' && Number.isFinite(n) && n > 0
+}
+
 /** Inch-pounds of torque per turn of one spring. */
 export function ippt(wire: number, insideDiameter: number, length: number): number {
+  if (!isPositiveMeasure(wire) || !isPositiveMeasure(insideDiameter) || !isPositiveMeasure(length)) return 0
   const meanDiameter = insideDiameter + wire
   const coils = length / wire - DEAD_COILS
+  if (!(coils > 0)) return 0
   return (RATE_K * wire ** 4) / (meanDiameter * coils)
 }
 
@@ -128,6 +135,9 @@ export interface SpringSpec { wire: number, insideDiameter: number, length: numb
 export interface SpringResult extends SpringSpec { ippt: number, stress: number, cycles: number }
 
 export function evaluateSpring(spec: SpringSpec, turns: number): SpringResult {
+  if (!isPositiveMeasure(spec.wire) || !isPositiveMeasure(spec.insideDiameter) || !isPositiveMeasure(spec.length) || !isPositiveMeasure(turns)) {
+    return { ...spec, ippt: 0, stress: 0, cycles: 0 }
+  }
   const i = ippt(spec.wire, spec.insideDiameter, spec.length)
   const s = peakStress(spec.wire, spec.insideDiameter, i, turns)
   return { ...spec, ippt: round(i, 2), stress: Math.round(s), cycles: cycleLife(spec.wire, s) }
@@ -162,6 +172,9 @@ const MAX_LENGTH = 60
 const MAX_OFF_PCT = 3
 
 export function sizeSprings(door: DoorInput, opts: { counts?: (1 | 2)[], targetCycles?: number, insideDiameters?: readonly number[], wires?: readonly number[] } = {}): SizingResult {
+  if (!isPositiveMeasure(door.weight) || !isPositiveMeasure(door.height) || !isPositiveMeasure(door.drumDiameter)) {
+    return { turns: 0, requiredIppt: 0, options: [] }
+  }
   const turns = designTurns(door.height, door.drumDiameter)
   const need = requiredIppt(door.weight, door.drumDiameter, turns)
   const build = (ids: readonly number[]) => {

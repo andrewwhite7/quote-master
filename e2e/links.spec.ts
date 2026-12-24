@@ -151,6 +151,31 @@ test('editing a sent quote blocks the stale customer link until it is re-sent', 
   await expect(customer.getByText('Approved by Changed Mind')).toBeVisible()
 })
 
+test('owner quotes list shows Approved after the customer signs and the tab is focused', async ({ page, browser, team }, info) => {
+  const id = await newQuote(page)
+  await page.getByPlaceholder('Jane Smith').fill('Focus Refresh')
+  const url = await sendLink(page)
+  await page.goto('/quotes')
+  const row = page.locator('.qline', { hasText: 'Focus Refresh' })
+  await expect(row.getByText('Sent')).toBeVisible()
+
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const customer = await customerPhone(browser, use)
+  await customer.goto(url)
+  await signAndApprove(customer)
+  await expect(customer.getByText('Approved by Focus Refresh')).toBeVisible()
+  await expect.poll(async () => (await dbQuote(team.orgId, id))?.status).toBe('approved')
+
+  await expect(async () => {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect(row.getByText('Approved')).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
+  await customer.context().close()
+})
+
 test('customer can decline, and a declined link cannot be approved afterward', async ({ page, browser, team }, info) => {
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Decline Person')

@@ -5,8 +5,9 @@ import { showsExpiredBadge } from '~/utils/expiry'
 import { QUOTE_STATUS } from '~/utils/status'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
 import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
+import { bindFocusRefresh } from '~/utils/focusRefresh'
 
-const { state, newQuote, deleteQuote } = useStore()
+const { state, newQuote, deleteQuote, sync } = useStore()
 const { can } = useSession()
 const route = useRoute()
 const router = useRouter()
@@ -106,6 +107,16 @@ function startPicked() {
   router.push(`/q/${q.id}`)
 }
 watch(choosing, (open) => { if (!open) picked.value = undefined })
+
+// Customer approval lands on the server while this list is open. Pull on
+// return-to-tab / window focus so Sent becomes Approved without a full reload.
+let stopFocusRefresh: (() => void) | undefined
+onMounted(() => {
+  stopFocusRefresh = bindFocusRefresh(() => { void sync.run() }, {
+    shouldSkip: () => editing.value || choosing.value || !!pendingDelete.value,
+  })
+})
+onBeforeUnmount(() => { stopFocusRefresh?.() })
 </script>
 
 <template>

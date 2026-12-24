@@ -10,11 +10,31 @@ interface Row { user_id: string, email: string, display_name: string, role: Role
 const rows = ref<Row[]>([])
 const loading = ref(true)
 const error = ref('')
+const inviteError = ref('')
+const memberSheetError = ref('')
 const adding = ref(false)
 const form = reactive({ email: '', name: '', role: 'tech' as 'tech' | 'admin' })
 const busy = ref(false)
 const added = ref<{ email: string, emailSent: boolean } | null>(null)
 const editing = ref<Row | null>(null)
+
+function openAdd() {
+  inviteError.value = ''
+  added.value = null
+  adding.value = true
+}
+function closeAdd() {
+  adding.value = false
+  inviteError.value = ''
+}
+function openMember(r: Row) {
+  memberSheetError.value = ''
+  editing.value = r
+}
+function closeMember() {
+  editing.value = null
+  memberSheetError.value = ''
+}
 
 const loginLink = (email: string) => `${location.origin}/login?email=${encodeURIComponent(email)}&org=${encodeURIComponent(me.orgId)}`
 const roleLabel: Record<Role, string> = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
@@ -40,7 +60,7 @@ const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.t
 
 async function invite() {
   busy.value = true
-  error.value = ''
+  inviteError.value = ''
   try {
     const result = await api<{ ok: true, userId: string, emailSent?: boolean }>('/api/team/invite', 'POST', { orgId: me.orgId, email: form.email, role: form.role, displayName: form.name })
     added.value = { email: form.email.trim().toLowerCase(), emailSent: result.emailSent === true }
@@ -49,7 +69,7 @@ async function invite() {
     form.role = 'tech'
     await refresh()
   } catch (e) {
-    error.value = (e as Error).message
+    inviteError.value = (e as Error).message
   } finally {
     busy.value = false
   }
@@ -58,13 +78,13 @@ async function invite() {
 async function update(r: Row, patch: { role?: 'admin' | 'tech', active?: boolean }) {
   if (patch.active === false && !confirm(`Remove ${r.display_name || r.email}'s access? Their quotes stay. You can turn access back on later.`)) return
   busy.value = true
-  error.value = ''
+  memberSheetError.value = ''
   try {
     await api('/api/team/member', 'PATCH', { orgId: me.orgId, userId: r.user_id, ...patch })
-    editing.value = null
+    closeMember()
     await refresh()
   } catch (e) {
-    error.value = (e as Error).message
+    memberSheetError.value = (e as Error).message
   } finally {
     busy.value = false
   }
@@ -88,7 +108,7 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
     <header class="topbar">
       <div class="side"><UButton to="/settings" variant="ghost" color="neutral" size="lg" icon="i-lucide-chevron-left" class="back-btn">Settings</UButton></div>
       <h1>Team</h1>
-      <div class="side end"><UButton v-if="can.manage" size="lg" icon="i-lucide-user-plus" class="min-h-11" @click="adding = true; added = null">Add</UButton></div>
+      <div class="side end"><UButton v-if="can.manage" size="lg" icon="i-lucide-user-plus" class="min-h-11" @click="openAdd">Add</UButton></div>
     </header>
 
     <div class="page">
@@ -96,7 +116,7 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
 
       <div class="list" style="margin-top:8px">
         <div v-if="loading && !rows.length" class="list-row muted">Loading…</div>
-        <button v-for="r in rows" :key="r.user_id" class="list-row" :class="{ off: !r.active }" :disabled="!can.manage || !canEdit(r)" @click="editing = r">
+        <button v-for="r in rows" :key="r.user_id" class="list-row" :class="{ off: !r.active }" :disabled="!can.manage || !canEdit(r)" @click="openMember(r)">
           <span class="avatar">{{ (r.display_name || r.email).slice(0, 1).toUpperCase() }}</span>
           <span class="grow">
             <div class="name-line"><strong class="name">{{ r.display_name || r.email }}</strong><span v-if="r.user_id === me.userId" class="muted you"> (you)</span></div>
@@ -111,10 +131,10 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
     </div>
 
     <!-- Add someone -->
-    <div v-if="adding" class="sheet-backdrop" @click.self="adding = false">
+    <div v-if="adding" class="sheet-backdrop" @click.self="closeAdd">
       <div class="sheet">
         <div class="grab" />
-        <div class="sheet-head"><h2>Add to team</h2><UButton variant="ghost" color="neutral" @click="adding = false">Close</UButton></div>
+        <div class="sheet-head"><h2>Add to team</h2><UButton variant="ghost" color="neutral" @click="closeAdd">Close</UButton></div>
 
         <template v-if="!added">
           <form style="display:grid;gap:14px" @submit.prevent="invite">
@@ -128,7 +148,7 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
               </div>
               <p class="muted" style="font-size:13px;margin:6px 2px 0">{{ roleHelp[form.role] }}</p>
             </div>
-            <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
+            <UAlert v-if="inviteError" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="inviteError" />
             <UButton type="submit" block size="xl" class="min-h-12" :loading="busy" :disabled="!validEmail || busy">{{ busy ? 'Adding…' : 'Add to team' }}</UButton>
           </form>
         </template>
@@ -147,10 +167,10 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
     </div>
 
     <!-- Edit someone -->
-    <div v-if="editing" class="sheet-backdrop" @click.self="editing = null">
+    <div v-if="editing" class="sheet-backdrop" @click.self="closeMember">
       <div class="sheet">
         <div class="grab" />
-        <div class="sheet-head"><h2>{{ editing.display_name || editing.email }}</h2><UButton variant="ghost" color="neutral" @click="editing = null">Done</UButton></div>
+        <div class="sheet-head"><h2>{{ editing.display_name || editing.email }}</h2><UButton variant="ghost" color="neutral" @click="closeMember">Done</UButton></div>
         <p class="muted" style="margin:0 0 14px">{{ editing.email }}</p>
         <template v-if="editing.active">
           <div class="field" style="margin-bottom:16px">
@@ -167,7 +187,7 @@ const canEdit = (r: Row) => r.user_id !== me.userId && r.role !== 'owner' && (me
           <p>This person can't sign in or see anything. Their past quotes are kept.</p>
           <UButton block size="xl" class="min-h-12" icon="i-lucide-user-check" :disabled="busy" @click="update(editing, { active: true })">Give access again</UButton>
         </template>
-        <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" class="mt-3" />
+        <UAlert v-if="memberSheetError" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="memberSheetError" class="mt-3" />
       </div>
     </div>
   </div>
