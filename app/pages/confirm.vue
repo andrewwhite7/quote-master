@@ -12,6 +12,7 @@ const handledTokens = new Set<string>()
 // URL on load; we wait for the session, check team membership, and continue.
 import { useFinishSignIn } from '~/composables/useFinishSignIn'
 import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStore'
+import { queryOrgId, signInQuery } from '~/utils/orgSession'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -34,7 +35,8 @@ onMounted(async () => {
   // Removed from the address bar first, so it isn't left in history.
   const tokenHash = String(route.query.token_hash ?? '')
   if (tokenHash && route.query.type === 'magiclink') {
-    history.replaceState(null, '', '/confirm')
+    const kept = new URLSearchParams(signInQuery({ next: route.query.next, org: route.query.org })).toString()
+    history.replaceState(null, '', kept ? `/confirm?${kept}` : '/confirm')
     suspendForSignIn()
     // A thrown error (network) is handled like a refused token: say so and
     // put the previous person's store back.
@@ -63,7 +65,7 @@ onMounted(async () => {
     }
   }
 
-  const message = await finishSignIn(route.query.next)
+  const message = await finishSignIn(route.query.next, queryOrgId(route.query.org))
   if (message) return fail(message)
 })
 
@@ -71,7 +73,7 @@ function fail(msg: string) {
   const friendly = /signups not allowed|not allowed for this instance/i.test(msg)
     ? 'Sign-ups are not open yet. Ask your admin to add your email, then try again.'
     : msg
-  router.replace({ path: '/login', query: { error: friendly } })
+  router.replace({ path: '/login', query: signInQuery({ error: friendly, org: route.query.org, email: route.query.email, next: route.query.next }) })
 }
 </script>
 

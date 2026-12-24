@@ -21,7 +21,7 @@ import {
 } from '../../shared/utils/customerNotifications'
 
 const { state, sync, exportAll, importAll, resetTemplates } = useStore()
-const { session, can, signOut } = useSession()
+const { session, can, signOut, switchOrg } = useSession()
 const api = useApi()
 const toast = useAppToast()
 const supabase: SupabaseClient = useSupabaseClient()
@@ -29,6 +29,18 @@ const router = useRouter()
 const me = session.member!
 const s = state.settings
 const msg = ref('')
+const switchingOrg = ref(false)
+const multiCompany = computed(() => session.memberships.length > 1)
+async function onSwitchOrg(orgId: string) {
+  if (!multiCompany.value || switchingOrg.value || orgId === session.member?.orgId) return
+  switchingOrg.value = true
+  try {
+    await switchOrg(orgId)
+    await router.replace('/settings')
+  } finally {
+    switchingOrg.value = false
+  }
+}
 function setFinancingApr(value: string | number | null | undefined) {
   s.financingApr = clampApr(value)
 }
@@ -242,7 +254,7 @@ async function exportMyData() {
   try {
     const { data: { session: auth } } = await supabase.auth.getSession()
     if (!auth?.access_token) throw new Error('Your session expired. Sign in again.')
-    const res = await fetch('/api/export', { headers: { Authorization: `Bearer ${auth.access_token}` } })
+    const res = await fetch(`/api/export?orgId=${encodeURIComponent(me.orgId)}`, { headers: { Authorization: `Bearer ${auth.access_token}` } })
     if (!res.ok) {
       let message = 'Could not export your data. Try again.'
       try {
@@ -421,6 +433,29 @@ async function setTechClaim(next: boolean) {
         <div class="min-w-0 flex-1">
           <strong class="block break-words">{{ profile.display_name || me.email }}</strong>
           <div class="break-words text-sm text-muted">{{ me.email }} · {{ roleName[me.role] }} · {{ me.orgName }}</div>
+        </div>
+      </div>
+      <div v-if="multiCompany" class="grid gap-2 p-4" data-testid="company-switcher">
+        <strong class="block">Company</strong>
+        <p class="text-sm text-muted">This account belongs to more than one company. Pick which one to open.</p>
+        <div class="grid gap-2" role="listbox" aria-label="Company">
+          <button
+            v-for="company in session.memberships"
+            :key="company.orgId"
+            type="button"
+            class="flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left"
+            :class="company.orgId === me.orgId ? 'border-primary bg-primary/10' : 'border-default'"
+            :aria-selected="company.orgId === me.orgId"
+            :disabled="switchingOrg"
+            :data-testid="`company-switch-${company.orgId}`"
+            @click="onSwitchOrg(company.orgId)"
+          >
+            <span class="min-w-0 flex-1">
+              <strong class="block break-words">{{ company.orgName || 'Company' }}</strong>
+              <span class="text-sm text-muted">{{ roleName[company.role] }}</span>
+            </span>
+            <UIcon v-if="company.orgId === me.orgId" name="i-lucide-check" class="size-5 shrink-0 text-primary" />
+          </button>
         </div>
       </div>
       <NuxtLink to="/team" class="flex min-h-14 items-center gap-3 p-4">

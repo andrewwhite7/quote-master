@@ -50,7 +50,7 @@ export default defineEventHandler(async (event) => {
   let emailSent = false
   try {
     const org = await getOrg(orgId)
-    const mail = teamInviteEmail({ company: org.business, role, email, origin: appOrigin(event) })
+    const mail = teamInviteEmail({ company: org.business, role, email, origin: appOrigin(event), orgId })
     const mailed = await sendEmail({
       orgId,
       qaSandbox: org.qaSandbox,

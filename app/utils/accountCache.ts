@@ -51,7 +51,7 @@ const ORG_LEVEL_NAMES = new Set([
 export function isSignOutOrgCacheKey(key: string): boolean {
   if (!key.startsWith('qm.') || KEEP_ON_SIGN_OUT.has(key)) return false
   if (key.startsWith('qm.view.')) return false
-  if (key === 'qm.membership' || key === 'qm.recentPicks') return true
+  if (key === 'qm.membership' || key === 'qm.memberships' || key === 'qm.activeOrgId' || key === 'qm.recentPicks') return true
   if (LEGACY_COMPANY_KEYS.has(key)) return true
   if (key.startsWith('qm.billing.') || key.startsWith('qm.logoUpload.') || key.startsWith('qm.gs.hidden.') || key.startsWith('qm.agreement.')) return true
   const parts = key.split('.')

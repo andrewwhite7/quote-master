@@ -2,8 +2,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { H3Event } from 'h3'
 import { ExportError, runExport, type ExportDb } from '../utils/dataExport'
 
-// Owner and admin only. The company is the caller's membership, never a
-// company id on the request. Reads use that user's RLS client.
+// Owner and admin only. A company id on the request is accepted only when
+// the caller has an active membership there. Reads use that user's RLS client.
 
 function bearerToken(event: H3Event): string {
   const token = getHeader(event, 'authorization')?.match(/^Bearer (\S+)$/i)?.[1]
@@ -37,8 +37,10 @@ export default defineEventHandler(async (event) => {
   const token = bearerToken(event)
   const db = userClient(token)
   const user = await signedInUser(db, token)
+  const claimed = getQuery(event).orgId
+  const preferredOrgId = typeof claimed === 'string' ? claimed : undefined
   try {
-    const zip = await runExport(db as unknown as ExportDb, user.id)
+    const zip = await runExport(db as unknown as ExportDb, user.id, preferredOrgId)
     const day = new Date().toISOString().slice(0, 10)
     setHeader(event, 'content-type', 'application/zip')
     setHeader(event, 'content-disposition', `attachment; filename="squatchflow-data-${day}.zip"`)

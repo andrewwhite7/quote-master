@@ -7,6 +7,7 @@ import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStor
 import { isNativeApp } from '~/utils/nativeApp'
 import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
 import { useFinishSignIn } from '~/composables/useFinishSignIn'
+import { queryOrgId, signInQuery } from '~/utils/orgSession'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -15,6 +16,7 @@ const finishSignIn = useFinishSignIn()
 const route = useRoute()
 
 const email = ref(String(route.query.email ?? localStorage.getItem('qm.lastEmail') ?? ''))
+const inviteOrg = computed(() => queryOrgId(route.query.org))
 const code = ref('')
 const password = ref('')
 const step = ref<'email' | 'code' | 'password'>('email')
@@ -154,7 +156,7 @@ async function verify() {
 }
 
 async function finish() {
-  const message = await finishSignIn(route.query.next)
+  const message = await finishSignIn(route.query.next, inviteOrg.value)
   busy.value = false
   if (message) {
     error.value = message
@@ -168,6 +170,7 @@ async function google() {
   googleError.value = ''
   appleError.value = ''
   const next = String(route.query.next ?? '/')
+  const confirmQuery = new URLSearchParams(signInQuery({ next, org: inviteOrg.value })).toString()
   // Google refuses OAuth inside the Capacitor WebView (disallowed_useragent).
   // Native: open the system browser and return via com.squatchflow.app://confirm
   // (handled by deepLinks.client.ts → /confirm). Web: normal redirect.
@@ -175,7 +178,7 @@ async function google() {
     const { data, error: e } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${NATIVE_OAUTH_REDIRECT}?next=${encodeURIComponent(next)}`,
+        redirectTo: `${NATIVE_OAUTH_REDIRECT}?${confirmQuery}`,
         skipBrowserRedirect: true,
       },
     })
@@ -198,7 +201,7 @@ async function google() {
   }
   const { error: e } = await supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: `${location.origin}/confirm?next=${encodeURIComponent(next)}` },
+    options: { redirectTo: `${location.origin}/confirm?${confirmQuery}` },
   })
   if (e) { busy.value = false; error.value = e.message }
 }
@@ -213,10 +216,11 @@ async function apple() {
   googleError.value = ''
   appleError.value = ''
   const next = String(route.query.next ?? '/')
+  const confirmQuery = new URLSearchParams(signInQuery({ next, org: inviteOrg.value })).toString()
   if (!native.value) {
     const { error: e } = await supabase.auth.signInWithOAuth({
       provider: 'apple',
-      options: { redirectTo: `${location.origin}/confirm?next=${encodeURIComponent(next)}` },
+      options: { redirectTo: `${location.origin}/confirm?${confirmQuery}` },
     })
     if (e) { busy.value = false; error.value = e.message }
     return

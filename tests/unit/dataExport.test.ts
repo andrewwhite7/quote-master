@@ -415,7 +415,21 @@ it('round-trips a zip of the csv files', () => {
   expect(unzipStored(packed)).toEqual({ 'customers.csv': '\uFEFFid,name\r\n', 'notes.csv': 'héllo' })
 })
 
-it('does not take a company id from the request or use the service role', () => {
+it('exports the requested company only when the caller belongs to it', async () => {
+  const db = scripted({
+    members: [
+      member(ORG, USER, 'owner', '2020-01-01T00:00:00.000Z'),
+      member('org-new', USER, 'admin', '2024-01-01T00:00:00.000Z'),
+    ],
+    tables: books(),
+  })
+  await expect(companyForUser(db, USER, 'org-new')).resolves.toEqual({ orgId: 'org-new', role: 'admin' })
+  await expect(companyForUser(db, USER, 'org-other')).rejects.toMatchObject({ statusCode: 403, message: 'That company is not yours' })
+  await expect(companyForUser(db, USER)).resolves.toEqual({ orgId: ORG, role: 'owner' })
+})
+
+it('does not use the service role for export', () => {
   const src = readFileSync(new URL('../../server/api/export.get.ts', import.meta.url), 'utf8')
-  expect(src).not.toMatch(/getQuery|readBody|adminClient|secretKey|serviceRole|orgId/)
+  expect(src).not.toMatch(/adminClient|secretKey|serviceRole/)
+  expect(src).toMatch(/getQuery/)
 })

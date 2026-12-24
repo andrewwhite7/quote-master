@@ -172,7 +172,7 @@ async function draftFromBook() {
   error.value = ''
   notice.value = ''
   try {
-    const result = await api<{ created: number }>('/api/template-drafts', 'POST')
+    const result = await api<{ created: number }>('/api/template-drafts', 'POST', { orgId: session.member?.orgId })
     if (!result.created) notice.value = 'No template pattern stood out from the imported items.'
     await load()
   } catch (err) {
