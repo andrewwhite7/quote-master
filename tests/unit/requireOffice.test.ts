@@ -1,6 +1,6 @@
 import { createError, type H3Event } from 'h3'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { requireOffice } from '../../server/utils/team'
+import { claimedOfficeOrgId, requireOffice } from '../../server/utils/team'
 
 const ORG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const ORG_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -59,6 +59,17 @@ it('rejects a company the caller does not belong to', async () => {
 
 it('rejects a non-UUID company id instead of falling back to the oldest membership', async () => {
   await expect(requireOffice({ query: { orgId: 'not-a-company' } } as H3Event)).rejects.toMatchObject({
+    statusCode: 403,
+    statusMessage: 'That company is not yours',
+  })
+})
+
+it('reads a claimed company from the x-org-id header when the query has none', async () => {
+  await expect(claimedOfficeOrgId({ query: {}, headers: { 'x-org-id': 'not-a-uuid' } } as unknown as H3Event)).resolves.toBe('not-a-uuid')
+})
+
+it('rejects a non-UUID x-org-id header instead of falling back to the oldest membership', async () => {
+  await expect(requireOffice({ query: {}, headers: { 'x-org-id': 'not-a-uuid' } } as unknown as H3Event)).rejects.toMatchObject({
     statusCode: 403,
     statusMessage: 'That company is not yours',
   })

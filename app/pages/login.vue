@@ -286,7 +286,7 @@ watch(code, (v, old) => {
         </label>
         <p v-if="missingEmail" id="login-missing" class="note" role="status">No account exists for {{ missingEmail }}. Sign up to get started.</p>
         <p v-if="missingEmail" class="note-sub">Joining a team? Ask your admin to invite this email.</p>
-        <NuxtLink v-if="missingEmail" :to="{ path: '/signup', query: { email: missingEmail } }" class="btn primary block big signup" data-testid="to-signup">Sign up</NuxtLink>
+        <NuxtLink v-if="missingEmail" :to="{ path: '/signup', query: { email: missingEmail, ...(inviteOrg ? { org: inviteOrg } : {}) } }" class="btn primary block big signup" data-testid="to-signup">Sign up</NuxtLink>
         <button class="btn block big" :class="missingEmail ? 'ghost' : 'primary'" :disabled="!validEmail || busy || !!missingEmail">{{ busy ? 'Sending…' : 'Email me a sign-in code' }}</button>
       </form>
 
@@ -335,7 +335,7 @@ watch(code, (v, old) => {
         {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
       </p>
       <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
-      <NuxtLink v-if="step === 'email' && !missingEmail" to="/signup" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
+      <NuxtLink v-if="step === 'email' && !missingEmail" :to="inviteOrg ? { path: '/signup', query: { org: inviteOrg } } : '/signup'" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
     </div>
   </div>
 </template>

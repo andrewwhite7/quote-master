@@ -58,7 +58,7 @@ function claimedOrgIdValue(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim() : ''
 }
 
-async function claimedOfficeOrgId(event: H3Event): Promise<string> {
+export async function claimedOfficeOrgId(event: H3Event): Promise<string> {
   const queryId = claimedOrgIdValue(getQuery(event).orgId)
   if (queryId) return queryId
   const headerId = claimedOrgIdValue(getHeader(event, 'x-org-id'))

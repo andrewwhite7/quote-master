@@ -425,11 +425,12 @@ it('exports the requested company only when the caller belongs to it', async () 
   })
   await expect(companyForUser(db, USER, 'org-new')).resolves.toEqual({ orgId: 'org-new', role: 'admin' })
   await expect(companyForUser(db, USER, 'org-other')).rejects.toMatchObject({ statusCode: 403, message: 'That company is not yours' })
+  await expect(companyForUser(db, USER, 'not-a-uuid')).rejects.toMatchObject({ statusCode: 403, message: 'That company is not yours' })
   await expect(companyForUser(db, USER)).resolves.toEqual({ orgId: ORG, role: 'owner' })
 })
 
 it('does not use the service role for export', () => {
   const src = readFileSync(new URL('../../server/api/export.get.ts', import.meta.url), 'utf8')
   expect(src).not.toMatch(/adminClient|secretKey|serviceRole/)
-  expect(src).toMatch(/getQuery/)
+  expect(src).toMatch(/claimedOfficeOrgId/)
 })
