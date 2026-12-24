@@ -4,7 +4,7 @@ import { confirmationMessage } from '~/composables/useJobs'
 // Scheduling is a later, optional step on the job the approval already made.
 // A failed or skipped schedule never changes the approval.
 import { applyOptionalSchedule, refusalToSchedule } from '~/utils/approvalSchedule'
-import { previewMonths } from '~/utils/financing'
+import { financingPreviewFields } from '~/utils/financing'
 import { toShared } from '~/utils/share'
 import { hashOf } from '~/utils/esign'
 import { isExpired } from '~/utils/expiry'
@@ -30,7 +30,7 @@ const SCHEDULE_KEPT = 'Couldn’t save the schedule. The approval still stands.'
 const expired = computed(() => !!q.value && isExpired(q.value.createdAt, state.settings.validDays))
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 const problem = computed(() => q.value ? quoteContentProblem(q.value) : null)
-const shared = computed(() => q.value && { ...toShared(q.value, state.settings), previewMonths: previewMonths(state.settings) })
+const shared = computed(() => q.value && { ...toShared(q.value, state.settings), ...financingPreviewFields(state.settings) })
 const deposit = computed(() => {
   const id = q.value?.id
   const invoices = state.invoices

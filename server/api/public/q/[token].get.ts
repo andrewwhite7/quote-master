@@ -5,7 +5,7 @@
 //
 // Views by signed-in team members, repeat opens from the same device within
 // 30 minutes, and ?preview=1 aren't counted.
-import { previewMonths } from '../../../../app/utils/financing'
+import { financingPreviewFields } from '../../../../app/utils/financing'
 import { depositFactFromInvoice, publicCustomerQuote } from '../../../../app/utils/estimatePresent'
 import { publicHandoffFromRecords } from '../../../../app/utils/customerHandoff'
 export default defineEventHandler(async (event) => {
@@ -91,7 +91,7 @@ export default defineEventHandler(async (event) => {
     })
   }
   return {
-    quote: publicCustomerQuote({ ...snap, previewMonths: previewMonths(settings), b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } }),
+    quote: publicCustomerQuote({ ...snap, ...financingPreviewFields(settings), b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } }),
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
     deposit,
