@@ -262,10 +262,9 @@ async function doInit(m: Membership) {
       sanitizeTechState(state)
       sync?.persist()
     }
-  } else if (state && holding && !sameUser) {
-    // Another person is signing in. Save the previous person's lists and
-    // outbox under their own key first, so nothing they did offline is lost
-    // and none of it reaches the new person's session.
+  } else if (state && holding && (!sameUser || currentOrg !== m.orgId)) {
+    // Another person, or the same person opening another company. Save the
+    // outgoing lists first so a debounced edit is not dropped on detach.
     sync?.persist()
   }
   // The queued writes must be on disk before the lock moves: the next holder
@@ -617,6 +616,16 @@ function detach(wipe: boolean) {
   state = null
   sync = null
   applyBrand(null)
+}
+
+/**
+ * Write any debounced collection edits for the open company, then wait until
+ * IndexedDB has them. Call this before closing or switching the store.
+ */
+export async function flushPendingSaves() {
+  if (!state || !holding) return
+  sync?.persist()
+  await flushLocalDb()
 }
 
 /** Stop syncing (sign-out). With wipe, removes this company's data from the device. A paused tab never wipes: the holder owns what's stored. */

@@ -78,6 +78,39 @@ it('shows an interrupted upload once, and does not call a replaced logo interrup
   replaced.scope.stop()
 })
 
+it('does not write a finished logo into another company after a switch', async () => {
+  vi.useFakeTimers()
+  const data = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key),
+    setItem: (key: string, value: string) => data.set(key, value),
+    removeItem: (key: string) => data.delete(key),
+  })
+  let orgKey = 'qm.logoUpload.org-a.user'
+  const settingsA = { logo: 'logo-a' }
+  const settingsB = { logo: 'logo-b' }
+  const status = reactive({ settingsPending: false, lastSynced: 'yesterday' })
+  const sync = { status, changed() { status.settingsPending = true }, run: vi.fn() } as unknown as Sync
+  let finish: (url: string) => void = () => {}
+  const upload = vi.fn(() => new Promise<string>((resolve) => { finish = resolve }))
+  const scope = effectScope()
+  const page = scope.run(() => useLogoUpload(
+    () => orgKey,
+    () => (orgKey.includes('org-a') ? settingsA : settingsB),
+    sync,
+    upload,
+    vi.fn(),
+  ))!
+  void page.start({} as File)
+  orgKey = 'qm.logoUpload.org-b.user'
+  finish('logo-from-a')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(settingsA.logo).toBe('logo-a')
+  expect(settingsB.logo).toBe('logo-b')
+  expect(localStorage.getItem('qm.logoUpload.org-b.user')).toBeFalsy()
+  scope.stop()
+})
+
 it('releases a stalled upload and retries with the same file', async () => {
   const { mount, settings } = setup()
   const page = mount()

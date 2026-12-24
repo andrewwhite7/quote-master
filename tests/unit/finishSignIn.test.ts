@@ -23,7 +23,18 @@ describe('verified sign-in', () => {
     const member = { role: 'tech', orgId: 'existing' }
     const { finish, replace, load } = setup(member)
     await finish('/signup')
-    expect(load).toHaveBeenCalledWith({ afterSignIn: true })
+    expect(load).toHaveBeenCalledWith({ afterSignIn: true, preferredOrgId: undefined })
+    expect(endSignIn).toHaveBeenCalledBefore(initStore)
+    expect(initStore).toHaveBeenCalledWith(member)
+    expect(initStore).toHaveBeenCalledBefore(replace)
+    expect(replace).toHaveBeenCalledWith('/')
+  })
+
+  it('opens the invited company when the sign-in link names it', async () => {
+    const member = { role: 'tech', orgId: 'invited' }
+    const { finish, load, replace } = setup(member)
+    await finish('/', 'invited')
+    expect(load).toHaveBeenCalledWith({ afterSignIn: true, preferredOrgId: 'invited' })
     expect(endSignIn).toHaveBeenCalledBefore(initStore)
     expect(initStore).toHaveBeenCalledWith(member)
     expect(initStore).toHaveBeenCalledBefore(replace)

@@ -14,7 +14,7 @@ definePageMeta({ layout: false, colorMode: 'light' })
 const native = isNativeApp()
 
 const { session, load, signOut } = useSession()
-const { sync } = useStore()
+const multiCompany = computed(() => session.memberships.length > 1)
 const billing = useCompanyBilling()
 const api = useApi()
 const route = useRoute()
@@ -113,12 +113,9 @@ async function confirmSubscription() {
   confirming.value = false
 }
 
-onMounted(async () => {
+async function openBilling() {
   if (native) {
     void recheck()
-    void CapApp.addListener('resume', () => { void recheck() }).then((handle) => {
-      resumeHandle = handle
-    })
     return
   }
   if (await allowed()) {
@@ -127,6 +124,20 @@ onMounted(async () => {
   }
   await loadSummary()
   if (awaitingConfirm.value) await confirmSubscription()
+}
+
+onMounted(async () => {
+  if (native) {
+    void CapApp.addListener('resume', () => { void recheck() }).then((handle) => {
+      resumeHandle = handle
+    })
+  }
+  await openBilling()
+})
+
+watch(() => session.member?.orgId, async (orgId, prev) => {
+  if (!orgId || orgId === prev) return
+  await openBilling()
 })
 
 function onPageShow(e: PageTransitionEvent) {
@@ -196,11 +207,18 @@ async function openPortal() {
 }
 
 async function doSignOut() {
+  // Read the live store here: CompanySwitcher can replace it while this page stays mounted.
+  const liveSync = () => {
+    try { return useStore().sync } catch { return null }
+  }
   if (native) {
     try {
-      await sync.run()
-      if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
-      closeStore(true)
+      const sync = liveSync()
+      if (sync) {
+        await sync.run()
+        if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+        closeStore(true)
+      }
     } catch {
       // Store never started. Still sign out.
     }
@@ -209,9 +227,12 @@ async function doSignOut() {
     return
   }
   if (busy.value) return
-  await sync.run()
-  if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
-  closeStore(true)
+  const sync = liveSync()
+  if (sync) {
+    await sync.run()
+    if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+    closeStore(true)
+  }
   await signOut()
   await router.replace('/login')
 }
@@ -235,6 +256,7 @@ async function doSignOut() {
         <button class="btn primary block" type="button" :disabled="checking" @click="recheck">
           {{ checking ? 'Checking…' : 'Check again' }}
         </button>
+        <CompanySwitcher v-if="multiCompany" />
         <button class="btn block" type="button" @click="doSignOut">Sign out</button>
       </div>
     </div>
@@ -296,6 +318,7 @@ async function doSignOut() {
           {{ busy && !redeeming ? 'Starting…' : 'Subscribe' }}
         </button>
         <button v-if="manager && awaitingConfirm && !confirming" :disabled="busy" class="btn primary block big" type="button" @click="confirmSubscription">Check again</button>
+        <CompanySwitcher v-if="multiCompany" />
         <button class="btn block big" type="button" :disabled="busy" @click="doSignOut">Sign out</button>
       </div>
     </div>

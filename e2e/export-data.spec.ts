@@ -112,11 +112,13 @@ test('an owner downloads a ZIP of this company only', async ({ page, team }, tes
 
     const { token } = await userClient(team.owner.email)
     const hijack = await page.request.get(`/api/export?orgId=${otherId}`, { headers: { Authorization: `Bearer ${token}` } })
-    expect(hijack.status()).toBe(200)
-    expect(hijack.headers()['content-type']).toContain('application/zip')
-    const hijacked = unzipStored(Buffer.from(await hijack.body()))
-    expect(Object.values(hijacked).join('\n')).not.toContain(secret)
-    expect(hijacked['customers.csv']).toContain(mine)
+    expect(hijack.status()).toBe(403)
+    const own = await page.request.get(`/api/export?orgId=${team.orgId}`, { headers: { Authorization: `Bearer ${token}` } })
+    expect(own.status()).toBe(200)
+    expect(own.headers()['content-type']).toContain('application/zip')
+    const exported = unzipStored(Buffer.from(await own.body()))
+    expect(Object.values(exported).join('\n')).not.toContain(secret)
+    expect(exported['customers.csv']).toContain(mine)
   } finally {
     if (otherId) await admin.from('organizations').delete().eq('id', otherId)
   }

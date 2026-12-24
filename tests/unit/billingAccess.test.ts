@@ -77,6 +77,8 @@ describe('company access gate', () => {
   it('sends an inactive native company to the status screen, not checkout', () => {
     expect(billingGateTarget('/', false, true)).toBe('/billing')
     expect(billingGateTarget('/settings', false, true)).toBe('/billing')
+    expect(billingGateTarget('/settings', false, false)).toBe('/billing')
+    expect(billingGateTarget('/billing', true, false, true)).toBe('/')
     expect(billingGateTarget('/subscribe', false, true)).toBe('/billing')
     expect(billingGateTarget('/billing/checkout', false, true)).toBe('/billing')
     expect(billingGateTarget('/billing', false, true)).toBeNull()

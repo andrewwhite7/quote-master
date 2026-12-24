@@ -36,7 +36,7 @@ function closeMember() {
   memberSheetError.value = ''
 }
 
-const loginLink = (email: string) => `${location.origin}/login?email=${encodeURIComponent(email)}`
+const loginLink = (email: string) => `${location.origin}/login?email=${encodeURIComponent(email)}&org=${encodeURIComponent(me.orgId)}`
 const roleLabel: Record<Role, string> = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 const roleIcon: Record<Role, string> = { owner: 'i-lucide-crown', admin: 'i-lucide-shield', tech: 'i-lucide-wrench' }
 const roleHelp: Record<Role, string> = {
