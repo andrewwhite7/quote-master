@@ -21,9 +21,11 @@ export const paidTotal = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) 
 export const balanceOf = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => Math.max(0, round2(inv.total - paidTotal(inv)))
 export const isPaid = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => paidTotal(inv) >= round2(inv.total) - 0.005
 export const statusOf = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>): Invoice['status'] => {
+  // A $0 invoice has nothing to collect. Label it Paid so a $0 balance is not "Unpaid".
+  if (isPaid(inv)) return 'paid'
   const paid = paidTotal(inv)
   if (paid <= 0) return 'unpaid'
-  return isPaid(inv) ? 'paid' : 'partial'
+  return 'partial'
 }
 
 /** What the customer was asked to put down. Capped at the total; never negative. */

@@ -100,6 +100,11 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   await page.goto('/jobs/new')
   await page.getByPlaceholder('Jane Smith').fill('Sidebar Bar')
   await page.getByPlaceholder(/Broken spring/).fill('Invoice this')
+  // A $0 invoice is Paid and has no Payment bar. Give this job a real total.
+  await page.getByRole('button', { name: '+ Add item' }).click()
+  await page.getByRole('button', { name: /Custom item/ }).click()
+  await page.getByRole('textbox', { name: 'Item name' }).last().fill('Service call')
+  await page.getByRole('spinbutton', { name: 'Price' }).last().fill('240')
   await page.getByRole('button', { name: 'Create job' }).click()
   await confirmClosedDay(page)
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)

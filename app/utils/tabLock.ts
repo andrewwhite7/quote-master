@@ -494,7 +494,12 @@ export function releaseTabLock() {
 /** "Use here": ask the holder to flush and step aside, then wait until we have the lock. */
 export async function useHere() {
   if (!wantedOrg || takingOver.value) return
-  if (holdsTabLock()) return
+  // A previous takeover can hold the lock while the pause screen is still up
+  // (store start aborted). Treat that as success so the caller can resume.
+  if (holdsTabLock()) {
+    otherTab.value = false
+    return
+  }
   takingOver.value = true
   handoffFailed.value = false
   try {
@@ -513,6 +518,7 @@ export async function useHere() {
       }
       if (!holdsTabLock()) await sleep(50)
     }
+    if (holdsTabLock()) otherTab.value = false
     handoffFailed.value = !holdsTabLock()
   } finally {
     takingOver.value = false

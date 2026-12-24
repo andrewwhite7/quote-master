@@ -3,6 +3,7 @@ import type { FinancingPreviewTerms } from '~/utils/financing'
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, itemsTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 import { restoreLine } from '~/utils/lineUndo'
+import { amountProblem } from '~/utils/quoteValidation'
 import { visibleFeatures } from '~/utils/features'
 import { bulletSuggestions } from '~/utils/bulletSuggestions'
 import { addonChips, nextOptionName, isDuplicateChipTap, type AddonChip, type LastChipAdd } from '~/utils/quickAddons'
@@ -270,7 +271,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
               <input :value="it.qty" class="input qty tabular" aria-label="Quantity" :inputmode="can.manage ? 'decimal' : 'numeric'" @input="onQty(it, $event, false)" @change="onQty(it, $event, true)">
               <button type="button" class="step-btn" aria-label="Increase quantity" @click="it.qty = Math.floor(it.qty) + 1"><UIcon name="i-lucide-plus" class="size-4" /></button>
             </div>
-            <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
+            <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" :aria-invalid="amountProblem(it.price) ? 'true' : undefined" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
+            <p v-if="can.manage && amountProblem(it.price)" class="price-problem" role="alert">{{ amountProblem(it.price) }}</p>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
             <label v-if="can.manage && state.settings.showMargins" class="mini cost"><span>Cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
             <div v-if="it.qty > 1 || it.discount" class="line-total tabular" data-testid="line-total" :aria-label="`Line total ${money(itemsTotal([it]))}`">{{ money(itemsTotal([it])) }}</div>
@@ -424,6 +426,7 @@ html.dark .opt-ed .add-line { background: var(--color-secondary-container); colo
 .qty { text-align: center; padding: 10px 4px; }
 .cost .input { color: var(--ink-2); }
 .price-ro { min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); font-weight: 700; }
+.price-problem { margin: 0; color: var(--red); font-size: 13px; font-weight: 600; }
 /* qty x price, only when it differs from the price */
 .line-total { flex: 0 0 auto; min-height: 44px; display: flex; align-items: center; margin-left: auto; font-weight: 700; color: var(--ink); white-space: nowrap; }
 .feats { display: grid; gap: 2px; min-width: 0; }

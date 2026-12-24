@@ -9,6 +9,8 @@ import { toShared } from '~/utils/share'
 import { hashOf } from '~/utils/esign'
 import { isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
+import { readNotificationSettings } from '../../../../shared/utils/customerNotifications'
+import { canSendScheduleConfirmation } from '~/utils/scheduleSheet'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import { publicHandoffFromRecords } from '~/utils/customerHandoff'
 import { scheduledLabel } from '~/utils/jobs'
@@ -91,8 +93,10 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
     return
   }
   toast.show(`Scheduled · ${scheduledLabel(j)}`)
-  // The in-sheet checkbox is an explicit opt-in. Save alone does not email.
-  if (!opts.sendConfirmation) return
+  // The in-sheet checkbox is an explicit opt-in. When Job booked confirmation
+  // is on, the first schedule sends automatically.
+  const auto = !j.confirmation && readNotificationSettings(state.settings).notifyJobBooked && canSendScheduleConfirmation(j.customer.email)
+  if (!opts.sendConfirmation && !auto) return
   try {
     requestConfirmation(j.id)
     const r = await deliverRequested(j.id)

@@ -4,14 +4,14 @@ import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, P
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
-import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
+import { applyPayment, depositAmountFor, paymentProblem, statusOf } from '~/utils/payments'
 import { defaultPricebook, initialCompanySettings } from '~/utils/seedGuard'
 import { applyBrand } from '~/utils/brand'
 import { activateUser, deactivateLocalDb, dget, dset, dwipe, flushLocalDb, idbFlagKey, onLocalDbWrite } from '~/utils/localDb'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import { ensureWarrantyRecord, reconcileWarrantyState } from '~/utils/warranty'
 import { dayKey } from '~/utils/jobs'
-import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
+import { claimTab, confirmStillHolder, handoffTab, holdsTabLock, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
 import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
 import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
 import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
@@ -336,7 +336,10 @@ function begin(m: Membership, db: SupabaseClient, gen: number) {
       // Move this person's data into IndexedDB on first start, then load it.
       await activateUser(m.orgId, m.userId)
       // The tab lock can be lost while loading (onLost does not bump generation).
-      if (gen !== generation || !holding || otherTab.value) return
+      // otherTab stays true until beginStore finishes, including a Use here
+      // takeover: aborting on that flag left the pause screen up with the lock
+      // already held, so later Use here clicks did nothing.
+      if (gen !== generation || !holding) return
       beginStore(m, db, gen)
     } catch (err) {
       console.error('Could not open the saved data on this device', err)
@@ -404,6 +407,8 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   storeGen.value++
 
   migrateWarranties(s)
+  settleInvoiceStatus(s)
+  settleJobs(s)
   // The company's brand color, now and whenever it syncs from another device.
   stops.push(watch(() => s.settings.brand, applyBrand, { immediate: true }))
 
@@ -542,7 +547,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   })
   // Quotes written before Customers existed (or on a device that hasn't seen
   // the customer yet) get linked to a saved customer. Runs after every sync.
-  const link = () => { if (!holding || !state) return; linkUnsavedCustomers(s); settleJobs(s); reconcileWarranties(s) }
+  const link = () => { if (!holding || !state) return; linkUnsavedCustomers(s); settleInvoiceStatus(s); settleJobs(s); reconcileWarranties(s) }
   stops.push(watch(() => sync?.status.lastSynced, link))
   sync.run().then(link)
 
@@ -628,6 +633,20 @@ export async function flushPendingSaves() {
   await flushLocalDb()
 }
 
+/**
+ * After Use here takes the lock, start the store if a previous takeover held
+ * the lock but left the pause screen up. Safe to call when already running.
+ */
+export function resumePausedStore() {
+  const m = lastMembership
+  if (!m || !holdsTabLock()) return
+  if (state && holding) {
+    otherTab.value = false
+    return
+  }
+  begin(m, useSupabaseClient(), generation)
+}
+
 /** Stop syncing (sign-out). With wipe, removes this company's data from the device. A paused tab never wipes: the holder owns what's stored. */
 export function closeStore(wipe = false) {
   signingIn = false
@@ -701,12 +720,22 @@ export function linkUnsavedCustomers(s: State) {
  * A job's invoice was paid on another device, but that device's copy of the
  * job hadn't uploaded (or was overwritten): the invoice is the source of truth.
  */
+/** Persist the payment-derived status, including $0 invoices that have nothing due. */
+function settleInvoiceStatus(s: State) {
+  for (const inv of s.invoices) {
+    const next = statusOf(inv)
+    if (inv.status === next) continue
+    inv.status = next
+    inv.updatedAt = new Date().toISOString()
+  }
+}
+
 function settleJobs(s: State) {
   for (const j of s.jobs) {
     if (!j.invoiceId) continue
     const inv = s.invoices.find((i) => i.id === j.invoiceId)
-    if (inv?.status === 'paid' && j.status !== 'paid') j.status = 'paid'
-    else if (inv && inv.status !== 'paid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed')) j.status = 'invoiced'
+    if (inv && statusOf(inv) === 'paid' && j.status !== 'paid') j.status = 'paid'
+    else if (inv && statusOf(inv) !== 'paid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed')) j.status = 'invoiced'
   }
 }
 
@@ -1032,9 +1061,10 @@ export function useStore() {
       total: Math.round(itemsTotal(items) * 100) / 100,
       payments: [],
     }
+    inv.status = statusOf(inv)
     s.invoices.unshift(inv)
     j.invoiceId = inv.id
-    j.status = 'invoiced'
+    j.status = inv.status === 'paid' ? 'paid' : 'invoiced'
     j.updatedAt = now
     ensureWarrantiesForJob(j)
     return s.invoices[0]!

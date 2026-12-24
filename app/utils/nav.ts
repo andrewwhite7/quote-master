@@ -37,7 +37,7 @@ export function navItems(can: { manage: boolean, revenue: boolean }, homeLabel: 
     { to: '/team', label: 'Team', icon: 'i-lucide-users-round', side: true, more: true, hint: can.manage ? 'Add techs, change roles' : 'Who is on the team', match: starts('/team') },
     { to: '/warranties', label: 'Warranties', icon: 'i-lucide-shield-check', side: true, more: true, hint: 'Coverage lookup and claims', match: starts('/warranties') },
     { to: '/settings', label: 'Settings', icon: 'i-lucide-settings', side: true, more: true, hint: 'Business, brand, appearance, sync', match: starts('/settings', '/template-drafts') },
-    { to: '/deleted', label: 'Recently deleted', icon: 'i-lucide-trash-2', side: true, more: true, hint: 'Bring back a quote', match: starts('/deleted') },
+    { to: '/deleted', label: 'Recently deleted', icon: 'i-lucide-trash-2', side: true, more: true, hint: 'Bring back deleted items', match: starts('/deleted') },
   ]
   return [
     { to: '/', label: homeLabel, icon: 'i-lucide-house', tab: true, side: true, match: (p) => p === '/' },
