@@ -290,6 +290,8 @@ export interface Settings extends FinancingSettings {
 /** What a shared link carries. Costs and internal fields are stripped. */
 export interface SharedQuote {
   previewMonths?: FinancingTerm
+  previewApr?: number
+  previewAprMax?: number
   v: 1
   n: number
   d: string

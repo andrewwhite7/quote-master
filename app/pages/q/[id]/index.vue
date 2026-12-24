@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { hasDiscount } from '../../../../shared/utils/linePricing'
-import { previewMonths } from '~/utils/financing'
+import { previewFinancing } from '~/utils/financing'
 import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/utils/types'
 import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
@@ -583,7 +583,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </p>
       <div class="opts">
         <OptionEditor
-          :preview-months="previewMonths(state.settings)"
+          :financing="previewFinancing(state.settings)"
           v-for="(o, i) in q.options" :key="o.id" :option="o" :index="i" :count="q.options.length" :start-open="fresh.has(o.id)"
           @remove="q.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)" @highlight="onlyRecommend(o.id)"
         />

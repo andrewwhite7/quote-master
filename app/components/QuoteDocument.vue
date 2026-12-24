@@ -13,6 +13,7 @@
 // the ribbon marks the one option you recommend.
 import type { SharedQuote } from '~/utils/types'
 import { money } from '~/utils/helpers'
+import { financingFromQuote, formatFinancingNote } from '~/utils/financing'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
 import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, startingOptionId, type DepositFact } from '~/utils/estimatePresent'
@@ -87,8 +88,9 @@ const q = computed(() => {
 
 const presented = computed(() => presentOptions(q.value.o, q.value.b.presentOrder))
 const shownOptions = computed(() => presented.value.filter((opt) => !props.approved || opt.id === props.approved.optionId))
-const financingNote = computed(() => q.value.previewMonths && presented.value.some(o => o.total > 0)
-  ? 'Monthly figure is an estimate only. Financing is offered through Wisetack via Housecall Pro; actual terms are set by prequalification and approval.'
+const financing = computed(() => financingFromQuote(q.value))
+const financingNote = computed(() => financing.value && presented.value.some(o => o.total > 0)
+  ? formatFinancingNote(financing.value)
   : '')
 
 // One option is already the customer's choice. More than one waits for a tap.
@@ -398,7 +400,7 @@ function confirm() {
             <h2 class="big-name">{{ o.name }}</h2>
             <p v-if="o.tagline" class="big-tag">{{ o.tagline }}</p>
             <div class="big-price tabular"><sup>$</sup>{{ dollars(o.total) }}</div>
-            <FinancingPreview :total="o.total" :months="q.previewMonths" />
+            <FinancingPreview :total="o.total" :months="financing?.months" :apr="financing?.apr" :apr-max="financing?.aprMax" />
             <div v-if="o.warranty" class="warranty big-w"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
             </div>
             <div class="big-detail">
@@ -425,7 +427,7 @@ function confirm() {
         </div>
       </div>
 
-      <p v-if="financingNote" class="wrap muted mt-3 text-sm">{{ financingNote }}</p>
+      <p v-if="financingNote" class="wrap financing-note">{{ financingNote }}</p>
 
       <div class="wrap walk-nav no-print">
         <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)"><UIcon name="i-lucide-chevron-left" class="size-5" />Back</button>
@@ -509,7 +511,7 @@ function confirm() {
           <h3>{{ o.name }}</h3>
           <p v-if="o.tagline" class="tagline">{{ o.tagline }}</p>
           <div class="price tabular" data-testid="option-price"><sup>$</sup>{{ dollars(o.total) }}</div>
-          <FinancingPreview :total="o.total" :months="q.previewMonths" />
+          <FinancingPreview :total="o.total" :months="financing?.months" :apr="financing?.apr" :apr-max="financing?.aprMax" />
           <div v-if="o.warranty" class="warranty"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" /><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-3 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>{{ o.warranty }}</div>
           <ul v-if="o.benefits.length" class="features">
             <li v-for="(f, i) in o.benefits" :key="i">
@@ -535,7 +537,7 @@ function confirm() {
         </article>
       </div>
 
-      <p v-if="financingNote" class="muted mt-3 text-sm">{{ financingNote }}</p>
+      <p v-if="financingNote" class="financing-note">{{ financingNote }}</p>
 
       <section v-if="addOns.length" class="addons" :class="{ locked: !!approved }">
         <h2 class="step"><span>{{ presented.length > 1 ? '2' : '1' }}</span>{{ approved ? 'Add-ons' : 'Add anything else?' }}</h2>
@@ -706,7 +708,7 @@ function confirm() {
 
 /* ---------- Walkthrough ---------- */
 /* Extra bottom space so card CTAs clear the fixed walk-nav (incl. safe-area). */
-.walk { padding-bottom: calc(var(--safe-bottom) + 160px); }
+.walk { padding-bottom: calc(var(--safe-bottom) + 220px); }
 .walk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 20px 20px 4px; }
 .see-all .short { display: none; }
 .walk-count { font-size: var(--qm-text-2xl); font-weight: 800; letter-spacing: -.02em; margin-top: 2px; }
@@ -753,7 +755,8 @@ function confirm() {
 }
 .big-name { font-size: clamp(32px, 5vw, 44px); font-weight: 800; letter-spacing: -.03em; margin-top: 6px; line-height: 1.05; }
 .big-tag { font-size: var(--qm-text-xl); color: var(--ink-2); margin: 10px 0 0; line-height: 1.4; }
-.big-price { font-size: clamp(56px, 9vw, 76px); font-weight: 800; letter-spacing: -.04em; color: var(--navy); line-height: 1; margin: 24px 0 22px; }
+.big-price { font-size: clamp(56px, 9vw, 76px); font-weight: 800; letter-spacing: -.04em; color: var(--navy); line-height: 1; margin: 24px 0 8px; }
+.big-main :deep(.financing-preview) { margin: 0 0 12px; color: var(--ink-2); }
 .big-price sup { font-size: .42em; vertical-align: top; position: relative; top: .2em; margin-right: 3px; }
 .big-features { list-style: none; padding: 20px 0 0; margin: 0 0 18px; display: grid; gap: 14px; border-top: 1px solid var(--line-2); }
 .big-features li { display: flex; gap: 12px; align-items: flex-start; font-size: var(--qm-text-xl); line-height: 1.35; }
@@ -818,8 +821,8 @@ function confirm() {
   .big { padding: 24px 20px 18px; border-radius: var(--qm-radius-xl); }
   .big-name { font-size: var(--qm-text-3xl); }
   .big-tag { font-size: var(--text-body); margin-top: 6px; }
-  .big-price { font-size: var(--text-display); margin: 16px 0 14px; }
-  .big-w { font-size: var(--text-body); margin: -4px 0 14px; }
+  .big-price { font-size: var(--text-display); margin: 16px 0 8px; }
+  .big-w { font-size: var(--text-body); margin: 8px 0 14px; }
   .big-features { padding-top: 14px; gap: 10px; margin-bottom: 12px; }
   .big-features li { font-size: var(--text-body); }
   .big-features svg { width: 21px; height: 21px; flex-basis: 21px; }
@@ -856,16 +859,26 @@ function confirm() {
 .opt h3 { font-size: var(--qm-text-2xl); font-weight: 800; margin-top: 4px; letter-spacing: -.02em; }
 .tagline { color: var(--ink-2); margin: 6px 0 0; font-size: var(--text-body); line-height: 1.4; }
 .sel .tagline { color: rgba(255, 255, 255, .75); }
-.price { font-size: var(--text-display); font-weight: 800; letter-spacing: -.035em; margin: 18px 0 14px; color: var(--navy); line-height: 1; }
+.price { font-size: var(--text-display); font-weight: 800; letter-spacing: -.035em; margin: 18px 0 8px; color: var(--navy); line-height: 1; }
+.opt :deep(.financing-preview) { margin: 0 0 12px; color: var(--ink-2); }
+.sel :deep(.financing-preview) { color: rgba(255, 255, 255, .88); }
 .price sup { font-size: var(--qm-text-2xl); vertical-align: top; position: relative; top: 4px; margin-right: 2px; font-weight: 700; }
 .sel .price { color: var(--color-on-primary); }
 .warranty {
   display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
-  margin: -4px 0 14px; padding: 6px 12px 6px 9px; border-radius: var(--qm-radius-md);
+  margin: 8px 0 14px; padding: 6px 12px 6px 9px; border-radius: var(--qm-radius-md);
   background: var(--green-soft); color: var(--color-success); font-size: var(--text-md); font-weight: 700;
 }
 .sel .warranty { background: rgba(94, 234, 212, .14); color: var(--color-success-on-dark); }
-.big-w { font-size: var(--qm-text-lg); padding: 8px 14px 8px 11px; margin: -6px 0 20px; }
+.big-w { font-size: var(--qm-text-lg); padding: 8px 14px 8px 11px; margin: 8px 0 20px; }
+.financing-note {
+  margin: 12px 0 0; color: var(--ink-2);
+  font-size: var(--text-md); line-height: 1.45;
+}
+.walk .financing-note { padding: 0 20px 24px; }
+@media (max-width: 767px) {
+  .walk .financing-note { padding-left: 16px; padding-right: 16px; }
+}
 .features { list-style: none; padding: 16px 0 0; margin: 0 0 14px; display: grid; gap: 10px; flex: 1; border-top: 1px solid var(--line-2); align-content: start; }
 .sel .features { border-top-color: rgba(255, 255, 255, .12); }
 .features li { display: flex; gap: 10px; align-items: flex-start; font-size: var(--text-body); line-height: 1.38; }
@@ -991,6 +1004,7 @@ html.dark .addon-price { color: var(--ink); }
 html.dark .opt.sel .features { border-top-color: var(--line); }
 html.dark .opt.sel .features svg { color: var(--color-success); }
 html.dark .opt.sel .warranty { background: transparent; color: var(--color-success); box-shadow: inset 0 0 0 1px var(--color-outline); }
+html.dark .opt.sel :deep(.financing-preview) { color: var(--ink-2); }
 html.dark .opt.sel .pick { background: var(--color-success); color: var(--color-on-success); }
 html.dark .opt.sel .chosen-check { background: var(--color-success); color: var(--color-on-success); }
 html.dark .moment h2 { color: var(--ink); }

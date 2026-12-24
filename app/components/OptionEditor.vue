@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FinancingTerm } from '~/utils/financing'
+import type { FinancingPreviewTerms } from '~/utils/financing'
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, itemsTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
 import { restoreLine } from '~/utils/lineUndo'
@@ -7,7 +7,7 @@ import { visibleFeatures } from '~/utils/features'
 import { bulletSuggestions } from '~/utils/bulletSuggestions'
 import { addonChips, nextOptionName, isDuplicateChipTap, type AddonChip, type LastChipAdd } from '~/utils/quickAddons'
 
-const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean, previewMonths?: FinancingTerm }>()
+const props = defineProps<{ option: QuoteOption, index: number, count: number, startOpen?: boolean, financing?: FinancingPreviewTerms }>()
 // 'highlight' lets the parent clear the ribbon on every other option: only one
 // option can be the recommendation.
 const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1], highlight: [] }>()
@@ -207,9 +207,9 @@ function onQty(it: LineItem, e: Event, done: boolean) {
       <span v-if="can.manage && state.settings.showMargins && gm !== null" class="gm" :class="{ low: gm < 50 }">{{ gm.toFixed(0) }}%</span>
       <span class="text-right">
         <strong class="tabular total">{{ money(total) }}</strong>
-        <FinancingPreview :total="total" :months="previewMonths" />
       </span>
       <UIcon name="i-lucide-chevron-down" class="chev size-5" :class="{ flip: open }" />
+      <FinancingPreview class="fin-row" :total="total" :months="financing?.months" :apr="financing?.apr" :apr-max="financing?.aprMax" />
     </button>
 
     <div v-if="open" class="body">
@@ -352,7 +352,8 @@ function onQty(it: LineItem, e: Event, done: boolean) {
 .summary .w.ellipsis { white-space: normal; overflow-wrap: anywhere; }
 .tier { flex-wrap: wrap; overflow-wrap: anywhere; }
 .summary .ellipsis { white-space: normal; overflow-wrap: anywhere; }
-.ribbon { max-width: 100%; overflow-wrap: anywhere; }
+.ribbon { max-width: 100%; white-space: nowrap; }
+.fin-row { flex: 1 0 100%; min-width: 0; color: var(--ink-2); }
 .gm { font-size: var(--qm-text-xs); font-weight: 700; color: var(--green); background: var(--green-soft); padding: 3px 8px; border-radius: var(--radius-full); }
 .gm.low { color: var(--gold-ink); background: var(--gold-soft); }
 .chev { color: var(--ink-3); transition: transform .2s; flex: 0 0 auto; }

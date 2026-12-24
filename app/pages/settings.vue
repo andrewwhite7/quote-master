@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { financingTerms } from '~/utils/financing'
+import { clampApr, DEFAULT_FINANCING_APR, financingTerms, MAX_FINANCING_APR } from '~/utils/financing'
 import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
 import { clearDeviceAccountData } from '~/utils/accountCache'
@@ -29,6 +29,12 @@ const router = useRouter()
 const me = session.member!
 const s = state.settings
 const msg = ref('')
+function setFinancingApr(value: string | number | null | undefined) {
+  s.financingApr = clampApr(value)
+}
+function setFinancingAprMax(value: string | number | null | undefined) {
+  s.financingAprMax = value === '' || value == null ? undefined : clampApr(value)
+}
 const companyLoading = computed(() => companyDetailsLoading(sync.status.settingsReady === true, sync.status.state))
 
 // ---------- your profile (name/phone/bio shown to customers later) ----------
@@ -699,6 +705,7 @@ async function setTechClaim(next: boolean) {
       <h2 class="sec">Quote Financing</h2>
       <UCard>
         <USwitch v-model="s.showFinancing" label="Show financing monthly previews" :ui="{ root: 'min-h-11 items-center' }" />
+        <p class="mt-2 text-sm text-muted">Shows a monthly estimate under each option total in the builder, Present, and the customer link. Off by default.</p>
         <UFormField label="Preview term (months)" class="mt-3">
           <div class="flex flex-wrap gap-2" role="group" aria-label="Preview term (months)">
             <UButton
@@ -709,6 +716,24 @@ async function setTechClaim(next: boolean) {
             >{{ term }}</UButton>
           </div>
         </UFormField>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+          <UFormField label="Representative APR (%)" help="Wisetack’s published example uses 9.9%. Offers range from 0% to 35.9%.">
+            <UInput
+              :model-value="s.financingApr ?? 0"
+              size="xl" class="w-full" type="number" inputmode="decimal" min="0" :max="MAX_FINANCING_APR" step="0.1"
+              :placeholder="String(DEFAULT_FINANCING_APR)"
+              @update:model-value="setFinancingApr"
+            />
+          </UFormField>
+          <UFormField label="Highest APR (%)" help="Optional. When set, quotes show “from” the lowest rate.">
+            <UInput
+              :model-value="s.financingAprMax ?? undefined"
+              size="xl" class="w-full" type="number" inputmode="decimal" min="0" :max="MAX_FINANCING_APR" step="0.1"
+              placeholder="Optional"
+              @update:model-value="setFinancingAprMax"
+            />
+          </UFormField>
+        </div>
       </UCard>
 
       <h2 class="sec">Quote Fine Print</h2>
