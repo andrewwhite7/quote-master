@@ -20,14 +20,18 @@ import {
   reviewUrlProblem,
 } from '../../shared/utils/customerNotifications'
 
-const { state, sync, exportAll, importAll, resetTemplates } = useStore()
+const storeApi = shallowRef(useStore())
+function rebindStore() {
+  storeApi.value = useStore()
+}
+const sync = computed(() => storeApi.value.sync)
+const s = computed(() => storeApi.value.state.settings)
 const { session, can, signOut, switchOrg } = useSession()
 const api = useApi()
 const toast = useAppToast()
 const supabase: SupabaseClient = useSupabaseClient()
 const router = useRouter()
-const me = session.member!
-const s = state.settings
+const me = computed(() => session.member!)
 const msg = ref('')
 const switchingOrg = ref(false)
 const multiCompany = computed(() => session.memberships.length > 1)
@@ -36,32 +40,38 @@ async function onSwitchOrg(orgId: string) {
   switchingOrg.value = true
   try {
     await switchOrg(orgId)
-    await router.replace('/settings')
+    rebindStore()
+    await refreshOrgScoped()
   } finally {
     switchingOrg.value = false
   }
 }
 function setFinancingApr(value: string | number | null | undefined) {
-  s.financingApr = clampApr(value)
+  s.value.financingApr = clampApr(value)
 }
 function setFinancingAprMax(value: string | number | null | undefined) {
-  s.financingAprMax = value === '' || value == null ? undefined : clampApr(value)
+  s.value.financingAprMax = value === '' || value == null ? undefined : clampApr(value)
 }
-const companyLoading = computed(() => companyDetailsLoading(sync.status.settingsReady === true, sync.status.state))
+const companyLoading = computed(() => companyDetailsLoading(sync.value.status.settingsReady === true, sync.value.status.state))
 
 // ---------- your profile (name/phone/bio shown to customers later) ----------
-const profile = reactive({ display_name: me.displayName, phone: '', bio: '' })
+const profile = reactive({ display_name: me.value.displayName, phone: '', bio: '' })
 const profileMsg = ref('')
-onMounted(async () => {
+async function loadProfile() {
+  profile.display_name = me.value.displayName
+  profile.phone = ''
+  profile.bio = ''
+  profileMsg.value = ''
   const { data } = await supabase.from('members').select('display_name, phone, bio')
-    .eq('org_id', me.orgId).eq('user_id', me.userId).maybeSingle()
+    .eq('org_id', me.value.orgId).eq('user_id', me.value.userId).maybeSingle()
   if (data) Object.assign(profile, data)
-})
+}
+onMounted(() => { void loadProfile() })
 async function saveProfile() {
   profileMsg.value = 'Saving…'
-  const { error } = await supabase.from('members').update({ ...profile } as never).eq('org_id', me.orgId).eq('user_id', me.userId)
+  const { error } = await supabase.from('members').update({ ...profile } as never).eq('org_id', me.value.orgId).eq('user_id', me.value.userId)
   profileMsg.value = error ? (navigator.onLine ? error.message : "You're offline. Try again with signal.") : 'Saved.'
-  if (!error) me.displayName = profile.display_name
+  if (!error && session.member) session.member.displayName = profile.display_name
 }
 
 // ---------- appearance (this device) and brand (whole company) ----------
@@ -71,11 +81,13 @@ const APPEARANCE = [
   { value: 'dark', label: 'Dark', icon: 'i-lucide-moon' },
   { value: 'system', label: 'Match device', icon: 'i-lucide-smartphone' },
 ] as const
-const brandKey = computed(() => s.brand ?? DEFAULT_BRAND)
+const brandKey = computed(() => s.value.brand ?? DEFAULT_BRAND)
 const logoInput = ref<HTMLInputElement | null>(null)
 const { busy: logoBusy, message: logoMsg, pending: logoPending, start: startLogo, retry: retryLogo, clear: clearLogoUpload } = useLogoUpload(
-  `qm.logoUpload.${me.orgId}.${me.userId}`, s, sync,
-  file => uploadLogo(supabase, me.orgId, file),
+  () => `qm.logoUpload.${me.value.orgId}.${me.value.userId}`,
+  () => s.value,
+  () => sync.value,
+  file => uploadLogo(supabase, me.value.orgId, file),
   url => void removeLogo(supabase, url),
 )
 function pickLogo(e: Event) {
@@ -85,22 +97,22 @@ function pickLogo(e: Event) {
   if (file) void startLogo(file)
 }
 function clearLogo() {
-  const old = s.logo
-  s.logo = undefined
+  const old = s.value.logo
+  s.value.logo = undefined
   clearLogoUpload()
   void removeLogo(supabase, old)
 }
 
 // ---------- closed days (whole company) ----------
-const closedDaysSel = computed(() => closedDaysOf(s))
+const closedDaysSel = computed(() => closedDaysOf(s.value))
 function toggleClosedDay(d: number) {
-  const cur = closedDaysOf(s)
-  s.closedDays = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b)
+  const cur = closedDaysOf(s.value)
+  s.value.closedDays = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b)
 }
 
 // ---------- sync ----------
 const syncLabel = computed(() => {
-  const st = sync.status
+  const st = sync.value.status
   if (st.state === 'syncing') return 'Syncing…'
   if (st.state === 'offline') return st.pending ? `Offline · ${st.pending} change${st.pending > 1 ? 's' : ''} will upload when you have signal` : 'Offline · everything is saved on this device'
   if (st.state === 'error') return `Sync problem: ${st.error}`
@@ -110,17 +122,17 @@ const syncLabel = computed(() => {
 })
 
 // A refused job has no screen to open, so the note can always be dismissed.
-const hasRefusedJobs = computed(() => (sync.status.refused ?? 0) > 0 && sync.hasRefusedJobs())
+const hasRefusedJobs = computed(() => (sync.value.status.refused ?? 0) > 0 && sync.value.hasRefusedJobs())
 
 // Next quote number lives on the company record (shared by every device).
-const nextNumber = ref(s.nextNumber)
-watch(() => s.nextNumber, (n) => { nextNumber.value = n })
+const nextNumber = ref(s.value.nextNumber)
+watch(() => s.value.nextNumber, (n) => { nextNumber.value = n })
 async function saveNextNumber() {
   const n = Math.floor(Number(nextNumber.value))
   if (!n || n < 1) return
   try {
-    await sync.setNextNumber(n)
-    s.nextNumber = n
+    await sync.value.setNextNumber(n)
+    s.value.nextNumber = n
     msg.value = `Next new quote will be #${n} (or the next free number).`
   } catch (e) {
     msg.value = (e as Error).message
@@ -129,8 +141,8 @@ async function saveNextNumber() {
 
 // ---------- sign out ----------
 async function doSignOut() {
-  await sync.run()
-  if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+  await sync.value.run()
+  if (sync.value.status.pending && !confirm(`${sync.value.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
   closeStore(true)
   await signOut()
   router.replace('/login')
@@ -235,7 +247,7 @@ async function checkUpdate() {
 // ---------- backup (owner/admin only) ----------
 function download() {
   if (!can.manage) return
-  const blob = new Blob([exportAll()], { type: 'application/json' })
+  const blob = new Blob([storeApi.value.exportAll()], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = `quote-master-backup-${new Date().toISOString().slice(0, 10)}.json`
@@ -254,7 +266,7 @@ async function exportMyData() {
   try {
     const { data: { session: auth } } = await supabase.auth.getSession()
     if (!auth?.access_token) throw new Error('Your session expired. Sign in again.')
-    const res = await fetch(`/api/export?orgId=${encodeURIComponent(me.orgId)}`, { headers: { Authorization: `Bearer ${auth.access_token}` } })
+    const res = await fetch(`/api/export?orgId=${encodeURIComponent(me.value.orgId)}`, { headers: { Authorization: `Bearer ${auth.access_token}` } })
     if (!res.ok) {
       let message = 'Could not export your data. Try again.'
       try {
@@ -286,7 +298,7 @@ async function upload(e: Event) {
   if (!f || !can.manage) return
   if (!confirm('Add everything from this backup? Matching quotes and items are replaced with the backup copy; nothing is removed.')) return
   try {
-    importAll(await f.text())
+    storeApi.value.importAll(await f.text())
     msg.value = 'Backup restored. It will sync to your team.'
   } catch (err) {
     msg.value = (err as Error).message
@@ -295,7 +307,7 @@ async function upload(e: Event) {
 function reset() {
   if (!can.manage) return
   if (confirm('Reset templates and pricebook to the built-in TrueSafe defaults for the whole team? Your quotes are kept, but any items or templates you created are removed.')) {
-    resetTemplates()
+    storeApi.value.resetTemplates()
     msg.value = 'Templates and pricebook reset.'
   }
 }
@@ -303,9 +315,9 @@ const roleName = { owner: 'Owner', admin: 'Admin', tech: 'Tech' }
 
 // ---------- quote validity: tap a preset, or Custom… for any other number ----------
 const VALID_PRESETS = [7, 14, 30, 60]
-const customDays = ref(!VALID_PRESETS.includes(Number(s.validDays)))
-const validIsCustom = computed(() => customDays.value || !VALID_PRESETS.includes(Number(s.validDays)))
-function pickDays(d: number) { customDays.value = false; s.validDays = d }
+const customDays = ref(!VALID_PRESETS.includes(Number(s.value.validDays)))
+const validIsCustom = computed(() => customDays.value || !VALID_PRESETS.includes(Number(s.value.validDays)))
+function pickDays(d: number) { customDays.value = false; s.value.validDays = d }
 
 const PRESENT_ORDERS = [
   { value: 'high-low', label: 'Best first' },
@@ -325,40 +337,40 @@ const TIME_ZONES = [
   { value: 'Pacific/Honolulu', label: 'Hawaii' },
 ] as const
 const notify = computed(() => {
-  const n = readNotificationSettings(s)
+  const n = readNotificationSettings(s.value)
   // A kind with no sender yet always shows off, whatever is stored.
   if (!isNotificationShipped('day_before')) n.notifyDayBefore = false
   return n
 })
 const timeZoneChoices = computed(() => {
-  const current = typeof s.timeZone === 'string' ? s.timeZone : ''
+  const current = typeof s.value.timeZone === 'string' ? s.value.timeZone : ''
   if (current && isIanaTimeZone(current) && !TIME_ZONES.some(z => z.value === current)) {
     return [...TIME_ZONES, { value: current, label: current }]
   }
   return [...TIME_ZONES]
 })
 const timeZoneProblem = computed(() => {
-  const raw = s.timeZone
+  const raw = s.value.timeZone
   if (raw == null || raw === '') return ''
   return isIanaTimeZone(raw) ? '' : `That timezone isn't recognized. Emails will use ${DEFAULT_TIME_ZONE} until you pick one.`
 })
-const reviewUrlDraft = ref(typeof s.reviewUrl === 'string' ? s.reviewUrl : '')
+const reviewUrlDraft = ref(typeof s.value.reviewUrl === 'string' ? s.value.reviewUrl : '')
 const reviewUrlError = ref('')
-watch(() => [sync.status.settingsReady, s.reviewUrl] as const, () => {
-  if (!reviewUrlError.value) reviewUrlDraft.value = typeof s.reviewUrl === 'string' ? s.reviewUrl : ''
+watch(() => [sync.value.status.settingsReady, s.value.reviewUrl] as const, () => {
+  if (!reviewUrlError.value) reviewUrlDraft.value = typeof s.value.reviewUrl === 'string' ? s.value.reviewUrl : ''
 })
 function setNotifyFlag(key: 'notifyJobBooked' | 'notifyDayBefore' | 'notifyJobFinished', on: boolean) {
   if (!can.manage) return
   if (key === 'notifyDayBefore' && !isNotificationShipped('day_before')) return
-  s[key] = on
+  s.value[key] = on
 }
 function setQuietHours(key: 'quietHoursStart' | 'quietHoursEnd', value: string) {
   if (!can.manage) return
-  s[key] = value
+  s.value[key] = value
 }
 function setTimeZone(value: string) {
   if (!can.manage) return
-  s.timeZone = value
+  s.value.timeZone = value
 }
 function onTimeZoneChange(e: Event) {
   setTimeZone((e.target as HTMLSelectElement).value)
@@ -368,10 +380,10 @@ function saveReviewUrl() {
   const problem = reviewUrlProblem(reviewUrlDraft.value)
   reviewUrlError.value = problem ?? ''
   if (problem) return
-  s.reviewUrl = reviewUrlDraft.value.trim()
+  s.value.reviewUrl = reviewUrlDraft.value.trim()
 }
 watch(reviewUrlDraft, () => { saveReviewUrl() })
-const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg-muted', error: 'bg-error' } as Record<string, string>)[sync.status.state] ?? 'bg-success')
+const syncDot = computed(() => ({ syncing: 'bg-info animate-pulse', offline: 'bg-muted', error: 'bg-error' } as Record<string, string>)[sync.value.status.state] ?? 'bg-success')
 
 // Owner/admin only. The database refuses a tech write even if this switch is forced on.
 // The RPC is not in the offline queue, so the switch stays put until it resolves (#405).
@@ -382,17 +394,37 @@ const browserOnline = ref(typeof navigator === 'undefined' || navigator.onLine !
 function trackOnline() {
   browserOnline.value = typeof navigator === 'undefined' || navigator.onLine !== false
 }
-const techClaimOffline = computed(() => techClaimIsOffline(browserOnline.value, sync.status.state))
+const techClaimOffline = computed(() => techClaimIsOffline(browserOnline.value, sync.value.status.state))
 const techClaimDisabled = computed(() => techClaimSwitchDisabled(techClaimOffline.value, techClaimBusy.value))
 let techClaimTouched = false
+async function loadTechClaim() {
+  techClaimTouched = false
+  techClaimMsg.value = ''
+  if (!can.manage) {
+    techClaim.value = false
+    return
+  }
+  const { data, error } = await supabase.from('organizations').select('tech_claim_enabled').eq('id', me.value.orgId).maybeSingle()
+  if (techClaimTouched || error || !data) return
+  techClaim.value = (data as { tech_claim_enabled?: boolean }).tech_claim_enabled === true
+}
 onMounted(async () => {
   trackOnline()
   addEventListener('online', trackOnline)
   addEventListener('offline', trackOnline)
-  if (!can.manage) return
-  const { data, error } = await supabase.from('organizations').select('tech_claim_enabled').eq('id', me.orgId).maybeSingle()
-  if (techClaimTouched || error || !data) return
-  techClaim.value = (data as { tech_claim_enabled?: boolean }).tech_claim_enabled === true
+  await loadTechClaim()
+})
+async function refreshOrgScoped() {
+  nextNumber.value = s.value.nextNumber
+  customDays.value = !VALID_PRESETS.includes(Number(s.value.validDays))
+  reviewUrlDraft.value = typeof s.value.reviewUrl === 'string' ? s.value.reviewUrl : ''
+  reviewUrlError.value = ''
+  await Promise.all([loadProfile(), loadTechClaim()])
+}
+watch(() => session.member?.orgId, async (orgId, prev) => {
+  if (!orgId || orgId === prev) return
+  rebindStore()
+  await refreshOrgScoped()
 })
 onBeforeUnmount(() => {
   removeEventListener('online', trackOnline)
@@ -406,7 +438,7 @@ async function setTechClaim(next: boolean) {
   techClaimMsg.value = ''
   let failed = true
   try {
-    const { error } = await supabase.rpc('set_tech_claim_enabled', { p_org_id: me.orgId, p_enabled: next })
+    const { error } = await supabase.rpc('set_tech_claim_enabled', { p_org_id: me.value.orgId, p_enabled: next })
     const online = typeof navigator === 'undefined' || navigator.onLine !== false
     // A dropped request can come back with no error while the browser is offline.
     failed = !!error || !online
@@ -418,7 +450,7 @@ async function setTechClaim(next: boolean) {
   techClaimBusy.value = false
   techClaimMsg.value = settled.success
   if (settled.error) toast.show(settled.error)
-  else sync.status.techClaimEnabled = settled.on
+  else sync.value.status.techClaimEnabled = settled.on
 }
 </script>
 
@@ -607,7 +639,7 @@ async function setTechClaim(next: boolean) {
 
     <template v-if="can.manage">
       <h2 class="sec">Billing</h2>
-      <BillingSection />
+      <BillingSection :key="me.orgId" />
     </template>
 
     <h2 class="sec">Your Profile · Customers Will See This</h2>
@@ -824,7 +856,7 @@ async function setTechClaim(next: boolean) {
       </UCard>
     </fieldset>
 
-    <StripeConnectCard v-if="can.manage" />
+    <StripeConnectCard v-if="can.manage" :key="me.orgId" />
 
     <template v-if="can.manage">
       <h2 class="sec">On This Device</h2>
@@ -847,9 +879,9 @@ async function setTechClaim(next: boolean) {
 
     <template v-if="me.role === 'owner'">
       <h2 id="housecall-import" class="sec">Import from Housecall Pro</h2>
-      <HcpCustomerImport />
-      <HcpPricebookImport />
-      <HcpJobImport />
+      <HcpCustomerImport :key="`hcp-customers-${me.orgId}`" />
+      <HcpPricebookImport :key="`hcp-pricebook-${me.orgId}`" />
+      <HcpJobImport :key="`hcp-jobs-${me.orgId}`" />
     </template>
 
     <template v-if="can.manage">

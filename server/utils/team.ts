@@ -54,15 +54,19 @@ export async function requireManager(event: H3Event, orgId: string) {
   return c
 }
 
+function claimedOrgIdValue(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
 async function claimedOfficeOrgId(event: H3Event): Promise<string> {
-  const queryId = getQuery(event).orgId
-  if (isUuid(queryId)) return queryId
-  const headerId = getHeader(event, 'x-org-id')
-  if (isUuid(headerId)) return headerId
+  const queryId = claimedOrgIdValue(getQuery(event).orgId)
+  if (queryId) return queryId
+  const headerId = claimedOrgIdValue(getHeader(event, 'x-org-id'))
+  if (headerId) return headerId
   if (typeof readBody !== 'function') return ''
   try {
     const body = await readBody(event) as { orgId?: unknown } | null
-    return isUuid(body?.orgId) ? body.orgId : ''
+    return claimedOrgIdValue(body?.orgId)
   } catch {
     return ''
   }

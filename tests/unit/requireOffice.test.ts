@@ -57,6 +57,13 @@ it('rejects a company the caller does not belong to', async () => {
   })
 })
 
+it('rejects a non-UUID company id instead of falling back to the oldest membership', async () => {
+  await expect(requireOffice({ query: { orgId: 'not-a-company' } } as H3Event)).rejects.toMatchObject({
+    statusCode: 403,
+    statusMessage: 'That company is not yours',
+  })
+})
+
 it('rejects a tech in the named company', async () => {
   rows = [
     { org_id: ORG_A, role: 'owner', active: true },
