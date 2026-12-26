@@ -136,7 +136,7 @@ function openDb(): Promise<IDBDatabase> {
         }
         resolve(db)
       }
-      req.onerror = () => reject(req.error)
+      req.onerror = () => reject(idbError(req.error, 'Photo storage did not open'))
       req.onblocked = () => reject(new Error('Photo storage is blocked by another tab'))
     })
   }
@@ -162,6 +162,28 @@ function copy(record: PhotoRecord): PhotoRecord {
   // Spread makes a plain object (safe for IndexedDB even if a caller passed a
   // reactive record); the Blob itself is kept by reference, never re-encoded.
   return { ...record, blob: record.blob }
+}
+
+/** On-disk shape. Playwright WebKit (and some Safari builds) reject Blob/File
+ *  in IndexedDB with a null transaction error, while ArrayBuffer writes succeed. */
+type StoredPhoto = Omit<PhotoRecord, 'blob'> & { blob?: Blob, bytes?: ArrayBuffer | Uint8Array }
+
+async function toStored(record: PhotoRecord): Promise<StoredPhoto> {
+  const { blob, ...rest } = copy(record)
+  return { ...rest, bytes: await blob.arrayBuffer() }
+}
+
+function fromStored(row: StoredPhoto): PhotoRecord {
+  if (row.blob instanceof Blob) return copy(row as PhotoRecord)
+  const raw = row.bytes
+  const bytes = new Uint8Array(raw ?? new ArrayBuffer(0))
+  const { bytes: _bytes, blob: _blob, ...rest } = row
+  return { ...rest, blob: new Blob([bytes], { type: row.contentType || 'application/octet-stream' }) }
+}
+
+/** WebKit can abort an IndexedDB transaction with a null error. Always throw an Error. */
+function idbError(error: unknown, fallback: string): Error {
+  return error instanceof Error ? error : new Error(fallback)
 }
 
 const connectionClosing = (error: unknown) => {
@@ -192,28 +214,39 @@ export async function putPhoto(record: PhotoRecord): Promise<void> {
   // signs in must stay in the first person's queue.
   const who = record.owner ?? owner
   const value = copy({ ...record, owner: who || undefined, key: keyOf(record.orgId, record.id, who) })
-  await withDatabase((db) => new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    tx.objectStore(STORE_NAME).put(value)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error)
-  }), () => { memory.set(value.key, value) })
+  const stored = await toStored(value)
+  try {
+    await withDatabase((db) => new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite')
+      tx.objectStore(STORE_NAME).put(stored)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(idbError(tx.error, 'Photo storage write failed'))
+      tx.onabort = () => reject(idbError(tx.error, 'Photo storage write aborted'))
+    }), () => { memory.set(value.key, value) })
+  } catch (error) {
+    // Keep the shot the tech just took. The queue can still upload from memory
+    // even when WebKit refuses the IndexedDB write.
+    memory.set(value.key, value)
+    throw idbError(error, 'Photo storage write failed')
+  }
 }
 
 export async function listPhotos(orgId: string): Promise<PhotoRecord[]> {
   if (adopting) { try { await adopting } catch { /* adoption is best effort */ } }
-  const mine = (r: PhotoRecord) => r.orgId === orgId && (r.owner ?? '') === owner
-  return withDatabase((db) => new Promise<PhotoRecord[]>((resolve, reject) => {
+  const mine = (r: { orgId: string, owner?: string }) => r.orgId === orgId && (r.owner ?? '') === owner
+  const rows = await withDatabase((db) => new Promise<PhotoRecord[]>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly')
     const req = tx.objectStore(STORE_NAME).getAll()
     req.onsuccess = () => {
-      const rows = (req.result as PhotoRecord[]).filter(mine)
-      resolve(rows.map(copy))
+      const found = (req.result as StoredPhoto[]).filter(mine)
+      resolve(found.map(fromStored))
     }
-    req.onerror = () => reject(req.error)
-    tx.onabort = () => reject(tx.error)
+    req.onerror = () => reject(idbError(req.error, 'Photo storage read failed'))
+    tx.onabort = () => reject(idbError(tx.error, 'Photo storage read aborted'))
   }), () => [...memory.values()].filter(mine).map(copy))
+  const have = new Set(rows.map((r) => r.id))
+  const pending = [...memory.values()].filter((r) => mine(r) && !have.has(r.id)).map(copy)
+  return pending.length ? [...pending, ...rows] : rows
 }
 
 export async function deletePhoto(orgId: string, id: string, who?: string): Promise<void> {
@@ -222,8 +255,8 @@ export async function deletePhoto(orgId: string, id: string, who?: string): Prom
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).delete(key)
     tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error)
+    tx.onerror = () => reject(idbError(tx.error, 'Photo storage delete failed'))
+    tx.onabort = () => reject(idbError(tx.error, 'Photo storage delete aborted'))
   }), () => { memory.delete(key) })
 }
 
@@ -235,20 +268,21 @@ export function adoptCompanyPhotos(orgId: string, userId: string): Promise<void>
   const run = (async () => {
     const legacy = await withDatabase((db) => new Promise<PhotoRecord[]>((resolve, reject) => {
       const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll()
-      req.onsuccess = () => resolve((req.result as PhotoRecord[]).filter((r) => r.orgId === orgId && !r.owner))
-      req.onerror = () => reject(req.error)
+      req.onsuccess = () => resolve((req.result as StoredPhoto[]).filter((r) => r.orgId === orgId && !r.owner).map(fromStored))
+      req.onerror = () => reject(idbError(req.error, 'Photo storage read failed'))
     }), () => [...memory.values()].filter((r) => r.orgId === orgId && !r.owner))
     for (const r of legacy) {
       const oldKey = r.key
       const next = copy({ ...r, owner: userId, key: `${orgId}/${userId}/${r.id}` })
+      const stored = await toStored(next)
       await withDatabase((db) => new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite')
         const store = tx.objectStore(STORE_NAME)
-        store.put(next)
+        store.put(stored)
         store.delete(oldKey)
         tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error)
-        tx.onabort = () => reject(tx.error)
+        tx.onerror = () => reject(idbError(tx.error, 'Photo storage write failed'))
+        tx.onabort = () => reject(idbError(tx.error, 'Photo storage write aborted'))
       }), () => { memory.delete(oldKey); memory.set(next.key, next) })
     }
   })()

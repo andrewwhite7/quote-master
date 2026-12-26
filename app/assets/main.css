@@ -36,6 +36,10 @@ html {
   background: var(--bg);
   min-height: 100vh;
   min-height: 100dvh;
+  /* Keep focused / scrolled-into-view rows above the fixed tab bar. WebKit
+     treats a row that sits in the viewport but under the bar as already
+     visible, so without this the last More items stay hidden on iPhone. */
+  scroll-padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--syncchip-h, 0px));
 }
 body {
   min-height: 100vh;
@@ -56,8 +60,13 @@ body:focus,
 #__nuxt:focus,
 .shell:focus,
 .shell > .main:focus,
+.shell > .main > div:focus,
 .shell > .main > div:has(> .page):focus,
-.shell > .main div.page:focus {
+.shell > .main div.page:focus,
+.shell .split-view:focus,
+.shell .split-list:focus,
+.shell .split-detail:focus,
+.shell .split-detail-pane:focus {
   outline: none;
 }
 
