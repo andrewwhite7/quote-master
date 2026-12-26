@@ -501,7 +501,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
           </li>
         </ol>
         <div v-if="statusMoves.length" class="st-actions">
-          <UButton v-for="m in statusMoves" :key="m.status" size="sm" color="neutral" variant="outline" :icon="m.icon" @click="setStatus(m.status)">{{ m.label }}</UButton>
+          <UButton v-for="m in statusMoves" :key="m.status" size="lg" color="neutral" variant="outline" :icon="m.icon" class="st-move" @click="setStatus(m.status)">{{ m.label }}</UButton>
         </div>
       </section>
       <div v-if="needsResend" class="warn-box resend-warning" role="status">
@@ -788,6 +788,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .stepper li.bad { color: var(--color-error); }
 .stepper li.bad .dot { background: var(--color-error); border-color: var(--color-error); box-shadow: none; }
 .st-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-actions :deep(.st-move) { min-height: 44px; min-width: 44px; }
 .viewed { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--qm-radius); background: var(--blue-soft); color: var(--blue); font-size: var(--text-body); }
 .link-state { font-size: var(--text-md); line-height: 1.45; margin: 0 2px 12px; padding: 10px 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); }
 .link-state.ready { background: var(--color-success-container); color: var(--color-success); }

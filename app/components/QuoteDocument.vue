@@ -568,7 +568,7 @@ function confirm() {
             <div class="bar-label ellipsis">{{ selected.name }}<template v-if="addOnTotal"> + extras</template></div>
             <div class="bar-total tabular">{{ money(total) }}</div>
           </template>
-          <div v-else class="bar-label">Tap the option you want</div>
+          <div v-else class="bar-label">Pick an option</div>
         </div>
         <button v-if="mode === 'link'" class="btn bar-decline" @click="confirmingDecline = true">Decline</button>
         <a v-if="mode === 'link'" :href="tel" class="btn bar-call" aria-label="Call">
@@ -958,8 +958,9 @@ function confirm() {
   .bar { padding-left: 12px; padding-right: 12px; }
   .bar-inner { gap: 8px; }
   .bar-total { display: none; }
-  .bar-cta { padding: 0 12px; min-width: 0; }
-  .bar-decline { padding: 0 10px; }
+  .bar-cta { padding: 0 10px; min-width: 0; font-size: var(--qm-text-md); }
+  .bar-decline { padding: 0 8px; }
+  .bar-label { white-space: nowrap; font-size: 13px; }
   /* Keep terms in normal flow above the action row so they never sit under Decline / Choose an option. */
   .fine { margin-bottom: 8px; }
 }

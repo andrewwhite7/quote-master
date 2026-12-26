@@ -124,7 +124,7 @@ onBeforeUnmount(() => { stopFocusRefresh?.() })
     <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
       <div class="row">
         <h1 class="large-title" style="flex:1">Quotes</h1>
-        <UButton size="xl" icon="i-lucide-plus" class="new" @click="choosing = true">New quote</UButton>
+        <UButton size="xl" icon="i-lucide-plus" class="new min-h-[44px]" @click="choosing = true">New quote</UButton>
       </div>
 
       <QuoteFollowUp v-if="followMode" />

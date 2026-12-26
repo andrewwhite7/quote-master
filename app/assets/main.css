@@ -144,6 +144,8 @@ body:focus,
 }
 .topbar .side { min-width: 72px; display: flex; gap: 4px; }
 .topbar .side.end { justify-content: flex-end; }
+.topbar .back,
+.topbar .back-btn { min-height: 44px; min-width: 44px; }
 .large-title { font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.025em; margin: 8px 4px 14px; }
 /* Room under the content for the tab bar: its measured height (useBarHeight),
    or an estimate until it's measured. Nothing ends up hidden behind it. */

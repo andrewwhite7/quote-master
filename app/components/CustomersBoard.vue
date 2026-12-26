@@ -66,7 +66,7 @@ const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value
     <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
       <div class="row">
         <h1 class="large-title" style="flex:1">Customers</h1>
-        <UButton size="xl" icon="i-lucide-user-plus" style="flex:0 0 auto" @click="add">Customer</UButton>
+        <UButton size="xl" icon="i-lucide-user-plus" class="min-h-[44px]" style="flex:0 0 auto" @click="add">Customer</UButton>
       </div>
       <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, phone, address" class="w-full" />
 
@@ -96,7 +96,7 @@ const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value
           <UIcon name="i-lucide-chevron-right" class="chev size-5" />
         </SwipeRow>
       </div>
-      <p v-if="state.customers.length" class="muted" style="font-size:13px;text-align:center;margin-top:12px">Swipe left on a customer to delete. Their quotes are kept.</p>
+      <p v-if="state.customers.length" class="muted swipe-hint">Swipe left on a customer to delete. Their quotes are kept.</p>
     </div>
     <div v-if="pendingDelete" class="sheet-backdrop" @click.self="pendingDelete = null">
       <div class="sheet" role="alertdialog" aria-labelledby="delete-customer-list-h">
@@ -115,4 +115,8 @@ const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value
 .cline { border-bottom: 1px solid var(--line-2); }
 .cline:last-child { border-bottom: 0; }
 .avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: var(--text-body); background: var(--navy-soft); color: var(--navy); }
+.swipe-hint { font-size: 13px; text-align: center; margin-top: 12px; }
+@media (hover: hover) and (pointer: fine) {
+  .swipe-hint { display: none; }
+}
 </style>

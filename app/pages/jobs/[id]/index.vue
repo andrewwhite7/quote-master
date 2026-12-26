@@ -260,7 +260,7 @@ async function confirmAgain() {
         <div class="row status-head">
           <StatusBadge :status="jobStatus(job)" size="lg" data-testid="job-status" />
           <span class="spacer" />
-          <UButton v-if="!job.invoiceId && job.status !== 'paid'" variant="ghost" @click="changing = true">Change status</UButton>
+          <UButton v-if="!job.invoiceId && job.status !== 'paid'" variant="ghost" size="lg" class="min-h-[44px] min-w-[44px]" @click="changing = true">Change status</UButton>
         </div>
         <ol class="steps" aria-label="Job progress">
           <li v-for="(s, i) in JOB_FLOW" :key="s" :class="{ done: stepIndex >= 0 && i < stepIndex, now: i === stepIndex, paid: s === 'paid' }">{{ JOB_STATUS[s].label }}</li>
