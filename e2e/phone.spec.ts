@@ -28,7 +28,10 @@ test('phone width: every tab and every More item is reachable; the last line of 
   expect(await items.count()).toBeGreaterThan(0)
   const bar = await box(page, 'nav.tabbar')
   for (const item of await items.all()) {
-    await item.scrollIntoViewIfNeeded()
+    // scrollIntoViewIfNeeded stops once the row is in the layout viewport.
+    // On iPhone WebKit the last More rows sit in that viewport but under the
+    // tab bar, so center the row and still require it to clear the bar.
+    await item.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }))
     const b = (await item.boundingBox())!
     expect(b.y + b.height, await item.innerText()).toBeLessThanOrEqual(bar.y)
     await item.click({ trial: true })
