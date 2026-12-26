@@ -154,17 +154,17 @@ describe('financing formatting helpers', () => {
     expect(formatFinancingLine(0, representative)).toBe('')
   })
 
-  it('writes the live footnote with Wisetack and without Housecall Pro', () => {
+  it('writes the live footnote without naming a financing provider', () => {
     expect(formatFinancingNote(representative)).toBe(
-      'Estimate based on 36 months at 9.9% APR. Actual terms set by Wisetack after approval.',
+      'Estimate based on 36 months at 9.9% APR. Actual terms set by the financing provider after approval.',
     )
     expect(formatFinancingNote(zero)).toBe(
-      'Estimate based on 36 months at 0% APR. Actual terms set by Wisetack after approval.',
+      'Estimate based on 36 months at 0% APR. Actual terms set by the financing provider after approval.',
     )
     expect(formatFinancingNote(range)).toBe(
-      'Estimate based on 36 months at 0%–9.9% APR, using the lowest rate. Actual terms set by Wisetack after approval.',
+      'Estimate based on 36 months at 0%–9.9% APR, using the lowest rate. Actual terms set by the financing provider after approval.',
     )
-    expect(formatFinancingNote(representative)).not.toMatch(/Housecall Pro/)
+    expect(formatFinancingNote(representative)).not.toMatch(/Wisetack|Housecall Pro/)
   })
 
   it('keeps hidden-when-off behavior and reads APR from a shared quote', () => {

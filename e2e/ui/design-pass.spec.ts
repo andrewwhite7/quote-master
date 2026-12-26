@@ -1,0 +1,357 @@
+// Dec 25 design-pass fixes: dark-mode Jobs badge contrast, customer financing
+// copy, tap targets, financing terms, sidebar name, quote bar, search, swipe hint.
+// Mocked UI only: membership and records stay on the device. No Supabase company.
+import { test, expect, type Page } from '@playwright/test'
+
+const membership = {
+  userId: 'ui-user',
+  email: 'owner@example.com',
+  orgId: 'ui-org',
+  orgName: 'Sandbox Garage Doors',
+  role: 'owner' as const,
+  displayName: 'Owner',
+}
+
+const quote = {
+  id: 'q-ui',
+  number: 1001,
+  status: 'sent',
+  createdAt: '2026-12-01T12:00:00.000Z',
+  updatedAt: '2026-12-01T12:00:00.000Z',
+  customer: { name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '1 Oak St' },
+  title: 'Spring replacement',
+  note: '',
+  showItems: false,
+  addOns: [],
+  options: [
+    {
+      id: 'good',
+      tier: 'Good',
+      name: 'Standard',
+      features: ['Gets the door moving'],
+      items: [{ id: 'i1', name: 'Standard Springs - Pair', qty: 1, price: 799 }],
+    },
+    {
+      id: 'better',
+      tier: 'Better',
+      name: 'High-Cycle',
+      features: ['Quiet drive'],
+      items: [{ id: 'i2', name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }],
+    },
+  ],
+}
+
+const job = {
+  id: 'j-ui',
+  createdAt: '2026-12-01T12:00:00.000Z',
+  updatedAt: '2026-12-01T12:00:00.000Z',
+  status: 'scheduled',
+  customer: { name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '1 Oak St' },
+  customerId: 'c-ui',
+  serviceAddress: '1 Oak St',
+  description: 'Spring replacement',
+  items: [{ id: 'i1', name: 'Springs', qty: 1, price: 400, cost: 0 }],
+  scheduledDate: '',
+  arrivalWindow: '',
+  assigneeId: '',
+  assigneeName: '',
+}
+
+const customer = {
+  id: 'c-ui',
+  name: 'Jordan Example',
+  phone: '2145550100',
+  email: 'jordan@example.com',
+  address: '1 Oak St',
+  notes: '',
+}
+
+const sharedQuote = {
+  v: 1,
+  n: 1001,
+  d: '2026-12-01T12:00:00.000Z',
+  c: { name: 'Jordan Example', address: '1 Oak St' },
+  t: 'Spring replacement',
+  note: '',
+  si: false,
+  o: [
+    { id: 'good', tier: 'Good', name: 'Standard', badge: '', features: ['Gets the door moving'], items: [{ name: 'Standard Springs - Pair', qty: 1, price: 799 }] },
+    { id: 'better', tier: 'Better', name: 'High-Cycle', badge: '', features: ['Quiet drive'], items: [{ name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }] },
+  ],
+  a: [],
+  b: {
+    businessName: 'Sandbox Garage Doors',
+    phone: '469-555-0100',
+    email: '',
+    website: '',
+    license: '',
+    validDays: 30,
+    terms: 'Installation included.',
+    preparedBy: '',
+    rating: '',
+    reviewCount: '',
+    presentOrder: 'high-low',
+  },
+  previewMonths: 36,
+  previewApr: 9.9,
+}
+
+function parseRgb(color: string) {
+  const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+  if (!m) return null
+  return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]) }
+}
+
+function relLum({ r, g, b }: { r: number, g: number, b: number }) {
+  const lin = [r, g, b].map((c) => {
+    const s = c / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!
+}
+
+function contrast(fg: string, bg: string) {
+  const a = parseRgb(fg)
+  const b = parseRgb(bg)
+  if (!a || !b) return 0
+  const L1 = relLum(a)
+  const L2 = relLum(b)
+  const [hi, lo] = L1 > L2 ? [L1, L2] : [L2, L1]
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+async function seed(page: Page, scheme: 'light' | 'dark' = 'light') {
+  await page.emulateMedia({ colorScheme: scheme })
+  await page.addInitScript(({ m, q, j, c, mode }) => {
+    localStorage.setItem('qm.membership', JSON.stringify(m))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([j]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify([c]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
+      businessName: 'Sandbox Garage Doors',
+      phone: '469-555-0100',
+      validDays: 30,
+      closedDays: [0],
+      nextNumber: 1002,
+      nextInvoiceNumber: 1001,
+      showFinancing: true,
+      financingTerm: 36,
+      financingApr: 9.9,
+    }))
+    localStorage.setItem('sf-color-mode', mode)
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    const sw = navigator.serviceWorker
+    if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  }, { m: membership, q: quote, j: job, c: customer, mode: scheme })
+  await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+}
+
+async function stubPublicQuote(page: Page) {
+  await page.route('**/api/public/q/**', (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        quote: sharedQuote,
+        hash: 'testhash',
+        approved: null,
+        deposit: null,
+        handoff: null,
+        declined: false,
+        superseded: false,
+        expiresAt: '2026-12-31T00:00:00.000Z',
+        expired: false,
+      }),
+    })
+  })
+}
+
+async function overflow(page: Page) {
+  return page.evaluate(() => {
+    const W = innerWidth
+    const scrolling = document.scrollingElement ?? document.documentElement
+    return scrolling.scrollWidth - W
+  })
+}
+
+async function tapHeight(page: Page, locator: ReturnType<Page['getByRole']> | ReturnType<Page['locator']>) {
+  const box = await locator.boundingBox()
+  expect(box, 'tap target is on screen').toBeTruthy()
+  return box!.height
+}
+
+test('dark-mode Jobs badges meet WCAG AA contrast', async ({ page }) => {
+  await seed(page, 'dark')
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/jobs')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  const tab = page.getByTestId('jobs-badge')
+  await expect(tab).toHaveText('1')
+  const tabColors = await tab.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { color: s.color, background: s.backgroundColor }
+  })
+  expect(contrast(tabColors.color, tabColors.background), 'tab badge contrast').toBeGreaterThanOrEqual(4.5)
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/jobs')
+  const side = page.getByTestId('jobs-badge-side')
+  await expect(side).toHaveText('1')
+  const sideColors = await side.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { color: s.color, background: s.backgroundColor }
+  })
+  expect(contrast(sideColors.color, sideColors.background), 'sidebar badge contrast').toBeGreaterThanOrEqual(4.5)
+})
+
+test('light-mode Jobs badges keep passing contrast', async ({ page }) => {
+  await seed(page, 'light')
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/jobs')
+  const tab = page.getByTestId('jobs-badge')
+  await expect(tab).toBeVisible()
+  const colors = await tab.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { color: s.color, background: s.backgroundColor }
+  })
+  expect(contrast(colors.color, colors.background), 'light tab badge contrast').toBeGreaterThanOrEqual(4.5)
+})
+
+test('customer quote and Present Mode financing notes never name a provider', async ({ page }) => {
+  await seed(page)
+  await stubPublicQuote(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/s/abcdefghijklmnopqrst')
+  await expect(page.getByText('Actual terms set by the financing provider after approval.')).toBeVisible()
+  await expect(page.getByText(/Wisetack/)).toHaveCount(0)
+
+  await page.goto('/q/q-ui/present')
+  await expect(page.getByText('Actual terms set by the financing provider after approval.')).toBeVisible()
+  await expect(page.getByText(/Wisetack/)).toHaveCount(0)
+})
+
+test('status, back, and header actions stay at least 44px at 375px', async ({ page }) => {
+  await seed(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+
+  await page.goto('/q/q-ui')
+  await expect(page.getByRole('heading', { name: /Quote #1001/ })).toBeVisible()
+  expect(await tapHeight(page, page.getByRole('link', { name: 'Quotes' }))).toBeGreaterThanOrEqual(44)
+  expect(await tapHeight(page, page.getByRole('button', { name: 'Mark approved', exact: true }))).toBeGreaterThanOrEqual(44)
+  expect(await tapHeight(page, page.getByRole('button', { name: 'Mark declined', exact: true }))).toBeGreaterThanOrEqual(44)
+  expect(await tapHeight(page, page.getByRole('button', { name: 'Back to draft', exact: true }))).toBeGreaterThanOrEqual(44)
+
+  await page.goto('/jobs/j-ui')
+  await expect(page.getByRole('heading', { name: 'Jordan Example' })).toBeVisible()
+  expect(await tapHeight(page, page.getByRole('link', { name: 'Jobs' }))).toBeGreaterThanOrEqual(44)
+  expect(await tapHeight(page, page.getByRole('button', { name: 'Change status' }))).toBeGreaterThanOrEqual(44)
+
+  await page.goto('/quotes')
+  expect(await tapHeight(page, page.getByRole('button', { name: 'New quote' }))).toBeGreaterThanOrEqual(44)
+  await page.goto('/jobs')
+  expect(await tapHeight(page, page.getByRole('link', { name: 'New job' }))).toBeGreaterThanOrEqual(44)
+  await page.goto('/customers')
+  expect(await tapHeight(page, page.getByRole('button', { name: 'Customer', exact: true }))).toBeGreaterThanOrEqual(44)
+
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+test('financing term buttons stay on one row at 375px', async ({ page }) => {
+  await seed(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/settings')
+  const group = page.getByRole('group', { name: 'Preview term (months)' })
+  await expect(group).toBeVisible()
+  const boxes = await group.getByRole('button').evaluateAll((els) => els.map((e) => {
+    const r = e.getBoundingClientRect()
+    return { top: Math.round(r.top), height: Math.round(r.height), label: (e.textContent || '').trim() }
+  }))
+  expect(boxes.map((b) => b.label)).toEqual(['12', '24', '36', '48', '60'])
+  expect(new Set(boxes.map((b) => b.top)).size, 'term buttons share one row').toBe(1)
+  expect(Math.min(...boxes.map((b) => b.height))).toBeGreaterThanOrEqual(44)
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+test('desktop sidebar shows a two-line company name at 1280px', async ({ page }) => {
+  await seed(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  const name = page.locator('.sb-name')
+  await expect(name).toHaveText('Sandbox Garage Doors')
+  const metrics = await name.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return {
+      clamp: s.webkitLineClamp || s.getPropertyValue('-webkit-line-clamp'),
+      whiteSpace: s.whiteSpace,
+      height: el.getBoundingClientRect().height,
+      lineHeight: Number.parseFloat(s.lineHeight),
+    }
+  })
+  expect(metrics.whiteSpace).not.toBe('nowrap')
+  expect(metrics.clamp === '2' || metrics.height > metrics.lineHeight + 1).toBe(true)
+  expect(metrics.height).toBeGreaterThan(metrics.lineHeight + 1)
+  const clipped = await name.evaluate((el) => el.scrollHeight > el.clientHeight + 1)
+  expect(clipped, 'full company name fits in two lines').toBe(false)
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+test('customer quote bar says Pick an option at 375px', async ({ page }) => {
+  await seed(page)
+  await stubPublicQuote(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/s/abcdefghijklmnopqrst')
+  const label = page.locator('.bar-label')
+  await expect(label).toHaveText('Pick an option')
+  const box = await label.boundingBox()
+  expect(box!.height, 'bar label stays on one line').toBeLessThan(28)
+  const clipped = await label.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+  expect(clipped, 'Pick an option is fully visible beside Decline').toBe(false)
+  await expect(page.getByRole('button', { name: 'Decline' })).toBeVisible()
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+test('Today search placeholder fits at 375px', async ({ page }) => {
+  await seed(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  const ph = page.locator('.search-ph')
+  await expect(ph).toHaveText('Search customers, quotes, jobs')
+  const clipped = await ph.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+  expect(clipped, 'search placeholder is not truncated').toBe(false)
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+test('customer swipe hint stays on touch and hides for a fine pointer', async ({ page, browser }) => {
+  await seed(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/customers')
+  await expect(page.getByText('Swipe left on a customer to delete. Their quotes are kept.')).toBeVisible()
+
+  const desktop = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    hasTouch: false,
+    isMobile: false,
+  })
+  const desk = await desktop.newPage()
+  await seed(desk)
+  await desk.goto('/customers')
+  await expect(desk.getByRole('heading', { name: 'Customers' })).toBeVisible()
+  await expect(desk.getByText('Swipe left on a customer to delete. Their quotes are kept.')).toBeHidden()
+  expect(await overflow(desk)).toBeLessThanOrEqual(1)
+  await desktop.close()
+})
+
+test('changed screens do not overflow at 375, 768, and 1280', async ({ page }) => {
+  test.setTimeout(90_000)
+  await seed(page)
+  await stubPublicQuote(page)
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const path of ['/', '/quotes', '/jobs', '/jobs/j-ui', '/customers', '/settings', '/q/q-ui', '/q/q-ui/present', '/s/abcdefghijklmnopqrst']) {
+      await page.goto(path)
+      await expect(page.locator('h1:visible, .bar-label:visible, article:visible').first()).toBeVisible()
+      expect(await overflow(page), `${path} at ${width}px`).toBeLessThanOrEqual(1)
+    }
+  }
+})

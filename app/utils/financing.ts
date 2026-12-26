@@ -119,7 +119,7 @@ export function formatFinancingLine(total: number, terms: FinancingPreviewTerms)
 
 export function formatFinancingNote(terms: FinancingPreviewTerms): string {
   if (terms.aprMax != null) {
-    return `Estimate based on ${terms.months} months at ${formatApr(terms.apr)}%–${formatApr(terms.aprMax)}% APR, using the lowest rate. Actual terms set by Wisetack after approval.`
+    return `Estimate based on ${terms.months} months at ${formatApr(terms.apr)}%–${formatApr(terms.aprMax)}% APR, using the lowest rate. Actual terms set by the financing provider after approval.`
   }
-  return `Estimate based on ${terms.months} months at ${formatApr(terms.apr)}% APR. Actual terms set by Wisetack after approval.`
+  return `Estimate based on ${terms.months} months at ${formatApr(terms.apr)}% APR. Actual terms set by the financing provider after approval.`
 }

@@ -11,7 +11,7 @@ import { navItems } from '~/utils/nav'
 import { homeLabel } from '~/utils/homeLabel'
 import { unscheduledJobs } from '~/utils/todayHome'
 import { confirmationDue } from '~/utils/jobs'
-import { companyLabel, QA_SANDBOX_LABEL } from '~/utils/companyLabel'
+import { companyLabel } from '~/utils/companyLabel'
 
 const route = useRoute()
 const { can, session } = useSession()
@@ -76,7 +76,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
     <aside id="app-sidebar" class="sidebar no-print" aria-label="Main menu">
       <div class="sb-head">
         <span class="sb-mark" aria-hidden="true">{{ company.slice(0, 1).toUpperCase() || 'S' }}</span>
-        <strong class="sb-name" :class="{ full: company === QA_SANDBOX_LABEL }">{{ company }}</strong>
+        <strong class="sb-name">{{ company }}</strong>
         <button
           type="button"
           class="sb-toggle no-print"
@@ -145,9 +145,9 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   line-height: 1.15; overflow-wrap: anywhere;
 }
 .tab-ico { width: 25px; height: 25px; }
-.sb-badge { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: #fff; font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; }
+.sb-badge { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: var(--color-on-error); font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; }
 .tab-ico-wrap { position: relative; display: inline-flex; }
-.tab-badge { position: absolute; top: -4px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
+.tab-badge { position: absolute; top: -4px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: var(--color-on-error); font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
 .tab.on { color: var(--ui-primary); }
 
 .tabbar.compact-off { display: none; }
@@ -176,10 +176,13 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 @media print {
   .main { margin-left: 0 !important; padding-top: 0 !important; }
 }
-.sb-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; min-width: 0; }
+.sb-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 18px; min-width: 0; }
 .sb-mark { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--ui-primary); color: var(--ui-bg); font-weight: 700; }
-.sb-name { flex: 1; min-width: 0; font-size: var(--text-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-name.full { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.25; }
+.sb-name {
+  flex: 1; min-width: 0; font-size: 15px; color: var(--ink);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; white-space: normal; line-height: 1.25; overflow-wrap: break-word;
+}
 .sb-nav { display: grid; gap: 2px; }
 .sb-item {
   display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: var(--qm-radius-md);

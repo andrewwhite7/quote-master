@@ -750,9 +750,9 @@ async function setTechClaim(next: boolean) {
         <USwitch v-model="s.showFinancing" label="Show financing monthly previews" :ui="{ root: 'min-h-11 items-center' }" />
         <p class="mt-2 text-sm text-muted">Shows a monthly estimate under each option total in the builder, Present, and the customer link. Off by default.</p>
         <UFormField label="Preview term (months)" class="mt-3">
-          <div class="flex flex-wrap gap-2" role="group" aria-label="Preview term (months)">
+          <div class="term-picks" role="group" aria-label="Preview term (months)">
             <UButton
-              v-for="term in financingTerms" :key="term" size="xl" class="min-w-14 justify-center"
+              v-for="term in financingTerms" :key="term" size="xl" class="term-pick justify-center"
               :aria-pressed="(s.financingTerm ?? 36) === term"
               :variant="(s.financingTerm ?? 36) === term ? 'solid' : 'outline'"
               @click="s.financingTerm = term"
@@ -950,6 +950,8 @@ async function setTechClaim(next: boolean) {
 .settings-page :deep(input:not([type="file"])),
 .settings-page :deep(.tap-44) { min-height: 44px; }
 .sec { font-size: var(--qm-text-section); font-weight: 600; line-height: 1.2; margin: 24px 4px 8px; }
+.term-picks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.term-picks :deep(.term-pick) { width: 100%; min-width: 0; min-height: 44px; }
 .logo-box { width: 88px; height: 88px; border-radius: var(--qm-radius-lg); border: 1px solid var(--ui-border); background: #fff; display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; }
 .logo-box.empty { background: var(--ui-bg-muted); color: var(--ui-text-muted); border-style: dashed; }
 .logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; padding: 8px; }
