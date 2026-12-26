@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, wipePhotoStore, type PhotoRecord } from '../../app/utils/photoStore'
+import { deletePhoto, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, wipePhotoStore, type PhotoRecord } from '../../app/utils/photoStore'
 
 const photo = (id: string): PhotoRecord => ({
   key: `org1/${id}`,
@@ -78,5 +78,29 @@ describe('photo IndexedDB writes (#70)', () => {
     }
     const rows = await listPhotos('org1')
     expect(rows.map((r) => r.id).sort()).toEqual(['p2', 'seed'])
+  })
+
+  it('deletes a photo that only landed in memory after an IndexedDB write abort', async () => {
+    await putPhoto(photo('seed'))
+    const original = IDBDatabase.prototype.transaction
+    IDBDatabase.prototype.transaction = function () {
+      const tx = {
+        error: null,
+        objectStore: () => ({ put: () => undefined }),
+        oncomplete: null as ((ev: Event) => void) | null,
+        onerror: null as ((ev: Event) => void) | null,
+        onabort: null as ((ev: Event) => void) | null,
+      }
+      queueMicrotask(() => { tx.onabort?.(new Event('abort')) })
+      return tx as unknown as IDBTransaction
+    }
+    try {
+      await expect(putPhoto(photo('p2'))).rejects.toThrow(/Photo storage write aborted/)
+    } finally {
+      IDBDatabase.prototype.transaction = original
+    }
+    expect((await listPhotos('org1')).map((r) => r.id).sort()).toEqual(['p2', 'seed'])
+    await deletePhoto('org1', 'p2')
+    expect((await listPhotos('org1')).map((r) => r.id)).toEqual(['seed'])
   })
 })

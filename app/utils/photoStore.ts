@@ -216,13 +216,22 @@ export async function putPhoto(record: PhotoRecord): Promise<void> {
   const value = copy({ ...record, owner: who || undefined, key: keyOf(record.orgId, record.id, who) })
   const stored = await toStored(value)
   try {
-    await withDatabase((db) => new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite')
-      tx.objectStore(STORE_NAME).put(stored)
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(idbError(tx.error, 'Photo storage write failed'))
-      tx.onabort = () => reject(idbError(tx.error, 'Photo storage write aborted'))
-    }), () => { memory.set(value.key, value) })
+    const persisted = await withDatabase(async (db) => {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        tx.objectStore(STORE_NAME).put(stored)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(idbError(tx.error, 'Photo storage write failed'))
+        tx.onabort = () => reject(idbError(tx.error, 'Photo storage write aborted'))
+      })
+      return true
+    }, () => {
+      memory.set(value.key, value)
+      return false
+    })
+    // A later successful write must drop a stale failed-write copy, or
+    // listPhotos would keep merging it after IndexedDB already has the row.
+    if (persisted) memory.delete(value.key)
   } catch (error) {
     // Keep the shot the tech just took. The queue can still upload from memory
     // even when WebKit refuses the IndexedDB write.
@@ -257,7 +266,10 @@ export async function deletePhoto(orgId: string, id: string, who?: string): Prom
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(idbError(tx.error, 'Photo storage delete failed'))
     tx.onabort = () => reject(idbError(tx.error, 'Photo storage delete aborted'))
-  }), () => { memory.delete(key) })
+  }), () => undefined)
+  // IndexedDB delete of a missing key succeeds, so the memory fallback never
+  // ran. Always drop the failed-write copy or listPhotos would revive it.
+  memory.delete(key)
 }
 
 /**
@@ -275,15 +287,26 @@ export function adoptCompanyPhotos(orgId: string, userId: string): Promise<void>
       const oldKey = r.key
       const next = copy({ ...r, owner: userId, key: `${orgId}/${userId}/${r.id}` })
       const stored = await toStored(next)
-      await withDatabase((db) => new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite')
-        const store = tx.objectStore(STORE_NAME)
-        store.put(stored)
-        store.delete(oldKey)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(idbError(tx.error, 'Photo storage write failed'))
-        tx.onabort = () => reject(idbError(tx.error, 'Photo storage write aborted'))
-      }), () => { memory.delete(oldKey); memory.set(next.key, next) })
+      const persisted = await withDatabase(async (db) => {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite')
+          const store = tx.objectStore(STORE_NAME)
+          store.put(stored)
+          store.delete(oldKey)
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(idbError(tx.error, 'Photo storage write failed'))
+          tx.onabort = () => reject(idbError(tx.error, 'Photo storage write aborted'))
+        })
+        return true
+      }, () => {
+        memory.delete(oldKey)
+        memory.set(next.key, next)
+        return false
+      })
+      if (persisted) {
+        memory.delete(oldKey)
+        memory.delete(next.key)
+      }
     }
   })()
   adopting = run
