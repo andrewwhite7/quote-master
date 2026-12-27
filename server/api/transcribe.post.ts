@@ -2,6 +2,7 @@
 // mime). Query: orgId. Returns { text } ("" when no speech was heard).
 // Signed in and a member of the org; rate limited; audio and text never stored.
 import { handleTranscribe } from '../utils/transcribe'
+import { costPerMinute, costUsd } from '../utils/transcribeCost'
 import { TranscribeError, openAiTranscriber, transcriptionEnabled } from '../utils/transcription'
 
 export default defineEventHandler(async (event) => {
@@ -29,6 +30,10 @@ export default defineEventHandler(async (event) => {
           // Fail closed: if the limiter is down, don't hand out free provider calls.
           if (error) { console.error('[transcribe] limiter failed', error.code); return false }
           return data === true
+        },
+        recordUsage: async (org, seconds) => {
+          const { error } = await adminClient().rpc('record_transcribe_usage', { p_org: org, p_seconds: seconds, p_cost_usd: costUsd(seconds, costPerMinute()) })
+          if (error) console.error('[transcribe] usage failed', error.code)
         },
         transcriber: openAiTranscriber,
         configured: transcriptionEnabled,

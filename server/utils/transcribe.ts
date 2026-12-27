@@ -1,3 +1,4 @@
+import { billableSeconds } from './transcribeCost'
 import { DICTATION_PROMPT, MAX_AUDIO_BYTES, RATE_LIMIT, RATE_WINDOW_MINUTES, TranscribeError, allowedMime, baseMime, type Transcriber } from './transcription'
 
 // Request handling for POST /api/transcribe, free of Nitro so it can be tested
@@ -11,6 +12,8 @@ export interface TranscribeDeps {
   takeSlot: (orgId: string, userId: string) => Promise<boolean>
   transcriber: Transcriber
   configured: () => boolean
+  /** Adds one use to the company's monthly cost. Must never throw into the request. */
+  recordUsage?: (orgId: string, seconds: number) => Promise<void>
   log?: (line: string) => void
 }
 
@@ -33,7 +36,9 @@ export async function handleTranscribe(req: TranscribeRequest, deps: TranscribeD
   }
   const size = body.byteLength
   try {
-    const { text } = await deps.transcriber({ audio: body, mime: baseMime(req.mime), prompt: DICTATION_PROMPT })
+    const { text, seconds } = await deps.transcriber({ audio: body, mime: baseMime(req.mime), prompt: DICTATION_PROMPT })
+    // Usage is recorded after a successful provider call. Overage is still served (billed monthly), never blocked.
+    await deps.recordUsage?.(req.orgId, billableSeconds(seconds, size)).catch(() => console.error('[transcribe] usage record failed'))
     // Status, duration and size only. Never the audio or the transcript.
     deps.log?.(`[transcribe] ok ${Date.now() - started}ms ${size}B`)
     return { text: text.trim() }
