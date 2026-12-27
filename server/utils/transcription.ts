@@ -6,7 +6,7 @@ import process from 'node:process'
 // only: never sent to a browser, never logged.
 
 export interface TranscribeInput { audio: Uint8Array, mime: string, prompt?: string }
-export interface TranscribeResult { text: string }
+export interface TranscribeResult { text: string, seconds?: number }
 export type Transcriber = (input: TranscribeInput) => Promise<TranscribeResult>
 
 /** Raised for a failure with a status and a message that is safe to show. */
@@ -60,6 +60,7 @@ export const openAiTranscriber: Transcriber = async ({ audio, mime, prompt }) =>
     console.error('[transcribe] provider failed', res?.status ?? 'network')
     throw new TranscribeError(502, 'Couldn’t transcribe. Check your connection and try again.')
   }
-  const data = await res.json().catch(() => ({})) as { text?: unknown }
-  return { text: typeof data.text === 'string' ? data.text.trim() : '' }
+  const data = await res.json().catch(() => ({})) as { text?: unknown, usage?: { seconds?: unknown } }
+  const seconds = typeof data.usage?.seconds === 'number' ? data.usage.seconds : undefined
+  return { text: typeof data.text === 'string' ? data.text.trim() : '', seconds }
 }
