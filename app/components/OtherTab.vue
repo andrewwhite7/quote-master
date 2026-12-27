@@ -1,6 +1,12 @@
 <script setup lang="ts">
+import { resumePausedStore } from '~/composables/useStore'
 import { handoffFailed, takingOver, useHere } from '~/utils/tabLock'
 import { photoHoldError } from '~/utils/photoDefer'
+
+async function takeOver() {
+  await useHere()
+  resumePausedStore()
+}
 </script>
 
 <template>
@@ -8,7 +14,7 @@ import { photoHoldError } from '~/utils/photoDefer'
     <h1 id="tab-lock-title" class="large-title">SquatchFlow is open in another tab</h1>
     <p>This tab is paused so it doesn't overwrite changes from the other one.</p>
     <p v-if="photoHoldError" class="warn-box" role="status">{{ photoHoldError }}</p>
-    <button type="button" class="btn primary" :disabled="takingOver" @click="useHere">
+    <button type="button" class="btn primary" :disabled="takingOver" @click="takeOver">
       {{ takingOver ? 'Taking over…' : 'Use here' }}
     </button>
     <p v-if="handoffFailed" class="warn-box" role="status">The other tab didn't answer. Close it, then try Use here again.</p>

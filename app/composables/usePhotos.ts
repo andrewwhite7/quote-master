@@ -513,7 +513,9 @@ export function usePhotos() {
         blob: file,
       })
       // Store the original File/Blob untouched, then show it immediately.
-      await putPhoto(record)
+      // A failed IndexedDB write must not drop the photo: putPhoto keeps it
+      // in memory, and the pump can still upload from there.
+      try { await putPhoto(record) } catch { /* memory still has the queued photo */ }
       records.value = [record, ...records.value]
     }
     updateTimer()

@@ -54,10 +54,29 @@ export async function requireManager(event: H3Event, orgId: string) {
   return c
 }
 
+function claimedOrgIdValue(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+export async function claimedOfficeOrgId(event: H3Event): Promise<string> {
+  const queryId = claimedOrgIdValue(getQuery(event).orgId)
+  if (queryId) return queryId
+  const headerId = claimedOrgIdValue(getHeader(event, 'x-org-id'))
+  if (headerId) return headerId
+  if (typeof readBody !== 'function') return ''
+  try {
+    const body = await readBody(event) as { orgId?: unknown } | null
+    return claimedOrgIdValue(body?.orgId)
+  } catch {
+    return ''
+  }
+}
+
 /**
- * Owner or admin, in the company this account actually belongs to.
- * The company comes from the earliest active membership (same rule as the app),
- * never from a company id on the request. A different company id is rejected.
+ * Owner or admin for an office route.
+ * When the request names a company (query, header, or body), the caller must
+ * have an active owner/admin row in that company. When it does not, fall back
+ * to the earliest active membership so older clients keep working.
  */
 export async function requireOffice(event: H3Event, denied = 'Only owners and admins can view reports') {
   const token = getHeader(event, 'authorization')?.replace(/^Bearer\s+/i, '')
@@ -69,15 +88,17 @@ export async function requireOffice(event: H3Event, denied = 'Only owners and ad
     .eq('user_id', user.id)
     .eq('active', true)
     .order('created_at', { ascending: true })
-    .limit(1)
   if (error) throw createError({ statusCode: 503, statusMessage: 'Could not check your company. Please try again.' })
-  const row = data?.[0] as { org_id?: string, role?: string, active?: boolean } | undefined
+  const rows = (Array.isArray(data) ? data : []) as { org_id?: string, role?: string, active?: boolean }[]
+  const claimed = await claimedOfficeOrgId(event)
+  const row = claimed
+    ? rows.find((item) => item.org_id === claimed)
+    : rows[0]
+  if (claimed && (!row?.active || row.org_id !== claimed)) {
+    throw createError({ statusCode: 403, statusMessage: 'That company is not yours' })
+  }
   if (!row?.active || typeof row.org_id !== 'string' || !row.org_id) {
     throw createError({ statusCode: 403, statusMessage: 'You are not on this team' })
-  }
-  const claimed = getQuery(event).orgId
-  if (typeof claimed === 'string' && claimed.length > 0 && claimed !== row.org_id) {
-    throw createError({ statusCode: 403, statusMessage: 'That company is not yours' })
   }
   if (row.role !== 'owner' && row.role !== 'admin') {
     throw createError({ statusCode: 403, statusMessage: denied })

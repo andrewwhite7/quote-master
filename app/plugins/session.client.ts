@@ -9,6 +9,7 @@
 // says the person is signed out or no longer on the team, they go to sign-in.
 import { initStore, closeStore } from '~/composables/useStore'
 import { cachedMembership, isUserSigningOut } from '~/composables/useSession'
+import { readCachedMemberships } from '~/utils/orgSession'
 import { isSignInLanding } from '~/utils/signInLanding'
 import { authHostUnreachable } from '~/utils/boundedFetch'
 import { shouldWipeOnSignedOut } from '~/utils/signedOut'
@@ -55,6 +56,8 @@ export default defineNuxtPlugin({
       const cached = cachedMembership()
       if (cached) {
         session.member = cached
+        const cachedMemberships = readCachedMemberships().filter((m) => m.userId === cached.userId)
+        session.memberships = cachedMemberships.length ? cachedMemberships : [cached]
         await initStore(cached)
         void refreshMembership()
       } else {

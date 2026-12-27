@@ -38,6 +38,15 @@ describe('payments', () => {
     expect(statusOf(old)).toBe('paid')
   })
 
+  it('labels a $0 invoice with a $0 balance as paid, not unpaid', () => {
+    const zero = inv(0)
+    expect(balanceOf(zero)).toBe(0)
+    expect(isPaid(zero)).toBe(true)
+    expect(statusOf(zero)).toBe('paid')
+    expect(statusOf(inv(0.004))).toBe('paid')
+    expect(statusOf(inv(25))).toBe('unpaid')
+  })
+
   it('never counts a payment twice when a copy also has the legacy field', () => {
     const one = p(500, '2026-12-01T12:00:00Z', 'a')
     const i = inv(1000, { status: 'partial', payments: [one], payment: one })

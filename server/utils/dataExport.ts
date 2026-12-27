@@ -266,10 +266,12 @@ async function loadTable(db: ExportDb, orgId: string, table: string, columns: st
 }
 
 /**
- * The caller's company. Earliest active membership, same rule as the app.
+ * The caller's company. A requested org id is used only when this user has an
+ * active membership there. Otherwise the earliest active membership is used,
+ * matching older clients that do not send a company id.
  * Rows are filtered to this user even when the query result is wider.
  */
-export async function companyForUser(db: ExportDb, userId: string): Promise<{ orgId: string, role: string }> {
+export async function companyForUser(db: ExportDb, userId: string, preferredOrgId?: string): Promise<{ orgId: string, role: string }> {
   const { data, error } = await db.from('members')
     .select('org_id,user_id,role,active,created_at')
     .eq('user_id', userId)
@@ -281,7 +283,9 @@ export async function companyForUser(db: ExportDb, userId: string): Promise<{ or
     .map(asMember)
     .filter((row): row is MemberRow => !!row && row.user_id === userId && row.active && row.org_id.length > 0)
     .sort((a, b) => (a.created_at || '9999').localeCompare(b.created_at || '9999'))
-  const row = mine[0]
+  const claimed = typeof preferredOrgId === 'string' ? preferredOrgId.trim() : ''
+  const row = claimed ? mine.find((item) => item.org_id === claimed) : mine[0]
+  if (claimed && !row) throw new ExportError(403, 'That company is not yours')
   if (!row) throw new ExportError(403, 'You are not on this team')
   return { orgId: row.org_id, role: row.role }
 }
@@ -603,8 +607,8 @@ export function companyExportFiles(bundle: ExportBundle): Record<string, string>
   }
 }
 
-export async function runExport(db: ExportDb, userId: string): Promise<Uint8Array> {
-  const { orgId, role } = await companyForUser(db, userId)
+export async function runExport(db: ExportDb, userId: string, preferredOrgId?: string): Promise<Uint8Array> {
+  const { orgId, role } = await companyForUser(db, userId, preferredOrgId)
   if (role !== 'owner' && role !== 'admin') {
     throw new ExportError(403, 'Only owners and admins can export company data')
   }

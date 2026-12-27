@@ -7,6 +7,7 @@ import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStor
 import { isNativeApp } from '~/utils/nativeApp'
 import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
 import { useFinishSignIn } from '~/composables/useFinishSignIn'
+import { queryOrgId, signInQuery } from '~/utils/orgSession'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -15,6 +16,7 @@ const finishSignIn = useFinishSignIn()
 const route = useRoute()
 
 const email = ref(String(route.query.email ?? localStorage.getItem('qm.lastEmail') ?? ''))
+const inviteOrg = computed(() => queryOrgId(route.query.org))
 const code = ref('')
 const password = ref('')
 const step = ref<'email' | 'code' | 'password'>('email')
@@ -154,7 +156,7 @@ async function verify() {
 }
 
 async function finish() {
-  const message = await finishSignIn(route.query.next)
+  const message = await finishSignIn(route.query.next, inviteOrg.value)
   busy.value = false
   if (message) {
     error.value = message
@@ -168,6 +170,7 @@ async function google() {
   googleError.value = ''
   appleError.value = ''
   const next = String(route.query.next ?? '/')
+  const confirmQuery = new URLSearchParams(signInQuery({ next, org: inviteOrg.value })).toString()
   // Google refuses OAuth inside the Capacitor WebView (disallowed_useragent).
   // Native: open the system browser and return via com.squatchflow.app://confirm
   // (handled by deepLinks.client.ts → /confirm). Web: normal redirect.
@@ -175,7 +178,7 @@ async function google() {
     const { data, error: e } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${NATIVE_OAUTH_REDIRECT}?next=${encodeURIComponent(next)}`,
+        redirectTo: `${NATIVE_OAUTH_REDIRECT}?${confirmQuery}`,
         skipBrowserRedirect: true,
       },
     })
@@ -198,7 +201,7 @@ async function google() {
   }
   const { error: e } = await supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: `${location.origin}/confirm?next=${encodeURIComponent(next)}` },
+    options: { redirectTo: `${location.origin}/confirm?${confirmQuery}` },
   })
   if (e) { busy.value = false; error.value = e.message }
 }
@@ -213,10 +216,11 @@ async function apple() {
   googleError.value = ''
   appleError.value = ''
   const next = String(route.query.next ?? '/')
+  const confirmQuery = new URLSearchParams(signInQuery({ next, org: inviteOrg.value })).toString()
   if (!native.value) {
     const { error: e } = await supabase.auth.signInWithOAuth({
       provider: 'apple',
-      options: { redirectTo: `${location.origin}/confirm?next=${encodeURIComponent(next)}` },
+      options: { redirectTo: `${location.origin}/confirm?${confirmQuery}` },
     })
     if (e) { busy.value = false; error.value = e.message }
     return
@@ -282,7 +286,7 @@ watch(code, (v, old) => {
         </label>
         <p v-if="missingEmail" id="login-missing" class="note" role="status">No account exists for {{ missingEmail }}. Sign up to get started.</p>
         <p v-if="missingEmail" class="note-sub">Joining a team? Ask your admin to invite this email.</p>
-        <NuxtLink v-if="missingEmail" :to="{ path: '/signup', query: { email: missingEmail } }" class="btn primary block big signup" data-testid="to-signup">Sign up</NuxtLink>
+        <NuxtLink v-if="missingEmail" :to="{ path: '/signup', query: { email: missingEmail, ...(inviteOrg ? { org: inviteOrg } : {}) } }" class="btn primary block big signup" data-testid="to-signup">Sign up</NuxtLink>
         <button class="btn block big" :class="missingEmail ? 'ghost' : 'primary'" :disabled="!validEmail || busy || !!missingEmail">{{ busy ? 'Sending…' : 'Email me a sign-in code' }}</button>
       </form>
 
@@ -331,7 +335,7 @@ watch(code, (v, old) => {
         {{ native ? 'Google opens in your browser, then brings you back here.' : 'In the home-screen app, the email code is the most reliable way in.' }}
       </p>
       <button v-if="step === 'email'" type="button" class="pw-link" @click="showPassword">Have a password?</button>
-      <NuxtLink v-if="step === 'email' && !missingEmail" to="/signup" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
+      <NuxtLink v-if="step === 'email' && !missingEmail" :to="inviteOrg ? { path: '/signup', query: { org: inviteOrg } } : '/signup'" class="btn block big signup" data-testid="to-signup">Sign up</NuxtLink>
     </div>
   </div>
 </template>

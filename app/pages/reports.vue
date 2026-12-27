@@ -7,6 +7,7 @@ import {
   techReportsRedirect,
   type ReportSummary,
   type TierBucket,
+  versusTarget,
 } from '~/utils/reportMetrics'
 
 const { can, session } = useSession()
@@ -64,11 +65,7 @@ function fillWidth(share: number | null): string {
 }
 
 function versus(share: number | null, target: number): string {
-  if (share == null) return 'No approved quotes'
-  const pts = Math.round((share - target) * 1000) / 10
-  if (pts === 0) return 'On target'
-  const amount = Number.isInteger(Math.abs(pts)) ? String(Math.abs(pts)) : Math.abs(pts).toFixed(1)
-  return pts > 0 ? `${amount} points over target` : `${amount} points under target`
+  return versusTarget(share, target)
 }
 </script>
 
@@ -92,14 +89,14 @@ function versus(share: number | null, target: number): string {
         <section class="block" aria-labelledby="close-h">
           <h2 id="close-h">Close rate</h2>
           <p class="hero-rate tabular" data-testid="close-rate">{{ formatPercent(summary.closeRate) }}</p>
-          <p class="muted lead">Approved quotes divided by quotes sent this month.</p>
+          <p class="muted lead">Of quotes first sent this month: how many of those are approved now. This is not the same count as quotes approved this month.</p>
           <div class="counts">
-            <div class="stat"><b class="tabular">{{ summary.sent }}</b><span>Sent</span></div>
-            <div class="stat"><b class="tabular">{{ summary.approved }}</b><span>Approved</span></div>
-            <div class="stat"><b class="tabular">{{ summary.declined }}</b><span>Declined</span></div>
-            <div class="stat"><b class="tabular">{{ summary.expired }}</b><span>Expired</span></div>
+            <div class="stat"><b class="tabular">{{ summary.sent }}</b><span>Sent this month</span></div>
+            <div class="stat"><b class="tabular" data-testid="close-approved">{{ summary.approved }}</b><span>Approved of those sent</span></div>
+            <div class="stat"><b class="tabular">{{ summary.declined }}</b><span>Declined of those sent</span></div>
+            <div class="stat"><b class="tabular">{{ summary.expired }}</b><span>Expired of those sent</span></div>
           </div>
-          <p v-if="summary.open" class="muted">{{ summary.open }} still open.</p>
+          <p v-if="summary.open" class="muted">{{ summary.open }} of those sent still open.</p>
         </section>
 
         <section class="block" aria-labelledby="ticket-h">
@@ -111,7 +108,7 @@ function versus(share: number | null, target: number): string {
             </div>
             <div class="stat">
               <b class="tabular" data-testid="total-sold">{{ dollars(summary.totalSold) }}</b>
-              <span>Total sold · {{ summary.soldCount }} approved</span>
+              <span>Total sold · {{ summary.soldCount }} approved this month</span>
             </div>
           </div>
         </section>

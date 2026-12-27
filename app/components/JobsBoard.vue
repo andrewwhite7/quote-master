@@ -47,7 +47,7 @@ function resetJobFilters() {
   <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <div class="row">
       <h1 class="large-title" style="flex:1">Jobs</h1>
-      <UButton to="/jobs/new" size="xl" icon="i-lucide-plus" class="new">New job</UButton>
+      <UButton to="/jobs/new" size="xl" icon="i-lucide-plus" class="new min-h-[44px]">New job</UButton>
     </div>
     <UInput v-model="search" type="search" size="xl" icon="i-lucide-search" placeholder="Search name, address, tech" class="w-full" />
     <div class="pills" style="margin:12px 0 4px" role="group" aria-label="Show">

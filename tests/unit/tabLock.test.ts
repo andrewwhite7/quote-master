@@ -116,6 +116,37 @@ describe('lock query before a channel fallback', () => {
     expect(calls.filter((c) => !c.steal)).toHaveLength(1)
   })
 
+  it('Use here resumes when this tab already holds the lock but the pause flag is still up', async () => {
+    releaseTabLock()
+    otherTab.value = true
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    })
+    vi.stubGlobal('navigator', {
+      locks: {
+        query: async () => ({ held: [{ name: 'qm-co', clientId: 'us' }], pending: [] }),
+        request(lockName: string, opts: { signal?: AbortSignal } | ((lock: { name: string }) => unknown), cb?: (lock: { name: string }) => unknown) {
+          const options = typeof opts === 'function' ? {} : opts
+          const callback = (typeof opts === 'function' ? opts : cb)!
+          return new Promise((resolve, reject) => {
+            options.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+            let release: () => void = () => {}
+            const released = new Promise<void>((r) => { release = r })
+            void Promise.resolve(callback({ name: lockName })).then(() => released).then(resolve, reject)
+          })
+        },
+      },
+    })
+    await claimTab('co', { onGranted() {}, onLost() {} })
+    expect(holdsTabLock()).toBe(true)
+    otherTab.value = true
+    await useHere()
+    expect(holdsTabLock()).toBe(true)
+    expect(otherTab.value).toBe(false)
+  })
+
   it('Use here after a steal takes the lock from a flushed handoff, not another steal', async () => {
     releaseTabLock()
     otherTab.value = false

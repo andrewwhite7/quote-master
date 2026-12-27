@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_CYCLES, WIRE_SIZES, wireLabel, balancedWeight, cycleLife, formatFeet, pctOfNeed, designTurns, evaluateSpring, ippt, lengthForIppt, requiredIppt, sizeSprings, springsByWire } from '../../app/utils/spring'
+import { MIN_CYCLES, WIRE_SIZES, wireLabel, balancedWeight, cycleLife, formatFeet, isPositiveMeasure, pctOfNeed, designTurns, evaluateSpring, ippt, lengthForIppt, requiredIppt, sizeSprings, springsByWire } from '../../app/utils/spring'
 
 describe('spring calculator', () => {
   it('uses Service Spring 7.88 turns for a 7ft door on the standard 4in drum (D400-144)', () => {
@@ -114,6 +114,20 @@ describe('spring calculator', () => {
     expect(r.ippt).toBeGreaterThan(0)
     // A short spring on a full wind is badly overstressed; a longer one lasts far longer.
     expect(evaluateSpring({ wire: 0.2343, insideDiameter: 2, length: 45 }, 7.5).cycles).toBeGreaterThan(r.cycles)
+  })
+
+  it('refuses non-positive door weight and spring length instead of computing negative IPPT', () => {
+    expect(isPositiveMeasure(-50)).toBe(false)
+    expect(isPositiveMeasure(0)).toBe(false)
+    expect(isPositiveMeasure(150)).toBe(true)
+    const sized = sizeSprings({ weight: -50, height: 84, drumDiameter: 4 })
+    expect(sized.requiredIppt).toBe(0)
+    expect(sized.options).toEqual([])
+    expect(ippt(0.2343, 2, -5)).toBe(0)
+    const measured = evaluateSpring({ wire: 0.2343, insideDiameter: 2, length: -5 }, 7.5)
+    expect(measured.ippt).toBe(0)
+    expect(measured.cycles).toBe(0)
+    expect(balancedWeight(measured.ippt, 4, 7.5)).toBe(0)
   })
 
   it('wire sizes use exact gauges with clean labels', () => {

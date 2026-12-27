@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { hasDiscount } from '../../../../shared/utils/linePricing'
-import { previewMonths } from '~/utils/financing'
+import { previewFinancing } from '~/utils/financing'
 import type { CatalogItem, QuoteOption, QuoteStatus, SavedCustomer } from '~/utils/types'
 import { hasCustomerDetails, searchCustomers } from '~/utils/customers'
 import { setOpenQuote } from '~/composables/useStore'
@@ -10,7 +10,7 @@ import { unpricedLinesOnQuote } from '~/utils/starter'
 import { jobStatusLabel } from '~/utils/jobs'
 import { expiryLabel, isExpired } from '~/utils/expiry'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
-import { quoteContentProblem } from '~/utils/quoteValidation'
+import { quoteContentProblem, quoteIsZeroTotal } from '~/utils/quoteValidation'
 import { QUOTE_STATUS } from '~/utils/status'
 import { SAVED_UPLOADING, saveMark, saveNotice, settledWithin } from '~/utils/sync'
 import { textUrl } from '~/utils/phone'
@@ -120,11 +120,21 @@ const linkUrl = ref('')
 const linkState = ref<'idle' | 'making' | 'ready' | 'offline' | 'error'>('idle')
 const linkErr = ref('')
 
+const confirmingZero = ref(false)
 function openSend() {
   if (quoteProblem.value) {
     say(quoteProblem.value)
     return
   }
+  if (quoteIsZeroTotal(q.value) && !confirmingZero.value) {
+    confirmingZero.value = true
+    return
+  }
+  confirmingZero.value = false
+  sending.value = true
+}
+function confirmZeroSend() {
+  confirmingZero.value = false
   sending.value = true
 }
 
@@ -491,7 +501,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
           </li>
         </ol>
         <div v-if="statusMoves.length" class="st-actions">
-          <UButton v-for="m in statusMoves" :key="m.status" size="sm" color="neutral" variant="outline" :icon="m.icon" @click="setStatus(m.status)">{{ m.label }}</UButton>
+          <UButton v-for="m in statusMoves" :key="m.status" size="lg" color="neutral" variant="outline" :icon="m.icon" class="st-move" @click="setStatus(m.status)">{{ m.label }}</UButton>
         </div>
       </section>
       <div v-if="needsResend" class="warn-box resend-warning" role="status">
@@ -583,7 +593,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </p>
       <div class="opts">
         <OptionEditor
-          :preview-months="previewMonths(state.settings)"
+          :financing="previewFinancing(state.settings)"
           v-for="(o, i) in q.options" :key="o.id" :option="o" :index="i" :count="q.options.length" :start-open="fresh.has(o.id)"
           @remove="q.options.splice(i, 1)" @duplicate="dupOption(i)" @move="moveOption(i, $event)" @highlight="onlyRecommend(o.id)"
         />
@@ -632,6 +642,16 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
             </button>
           </div>
         </template>
+      </div>
+    </div>
+
+    <div v-if="confirmingZero" class="sheet-backdrop" @click.self="confirmingZero = false">
+      <div class="sheet" role="alertdialog" aria-labelledby="zero-send-h" data-testid="zero-send-warning">
+        <div class="grab" />
+        <h2 id="zero-send-h">Send a $0 quote?</h2>
+        <p>Every option on this quote totals $0. The customer will see a $0 estimate.</p>
+        <button class="btn primary block" style="min-height:54px" data-testid="zero-send-confirm" @click="confirmZeroSend">Send anyway</button>
+        <button class="btn block" style="margin-top:8px" @click="confirmingZero = false">Keep editing</button>
       </div>
     </div>
 
@@ -768,6 +788,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
 .stepper li.bad { color: var(--color-error); }
 .stepper li.bad .dot { background: var(--color-error); border-color: var(--color-error); box-shadow: none; }
 .st-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-actions :deep(.st-move) { min-height: 44px; min-width: 44px; }
 .viewed { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--qm-radius); background: var(--blue-soft); color: var(--blue); font-size: var(--text-body); }
 .link-state { font-size: var(--text-md); line-height: 1.45; margin: 0 2px 12px; padding: 10px 12px; border-radius: var(--qm-radius-md); background: var(--color-surface-variant); color: var(--color-on-surface-variant); }
 .link-state.ready { background: var(--color-success-container); color: var(--color-success); }

@@ -105,19 +105,16 @@ not by itself mail the customer.
 `scheduledDate` is **tomorrow** in the company's timezone, and whose status
 is `scheduled` or `in_progress`.
 
-There is no cron in the repo today. Add one Vercel cron on the production
-deployment:
+Add one Vercel cron on the production deployment:
 
 - Path: `GET /api/cron/customer-notifications`
 - Auth: `Authorization: Bearer <CRON_SECRET>`. Reject when the secret is
   missing or the header does not match. Vercel sends that header when
   `CRON_SECRET` is set on the project.
-- Schedule: hourly, `0 * * * *`, **if the Vercel project is Pro or
-  Enterprise**. Hobby cron may run only once per day and will fail the
-  deploy if the expression is hourly. Confirm the plan before merging the
-  cron slice (`needs:andrew` / Muse dashboard check). If the project is
-  Hobby, use one daily UTC hour that lands in the morning in
-  `America/Chicago`, and accept that other timezones wait until that run.
+- Schedule: hourly, `0 * * * *`. The Vercel team is on Pro (confirmed
+  Dec 23, 2026), so the hourly expression is allowed. Each company still
+  sends only in the 4-hour window after its quiet hours end, so extra
+  hourly runs do not mail customers outside that window.
 
 The handler is reconciliation, not "send whoever is due this minute":
 
@@ -448,9 +445,10 @@ Still open:
 
 1. **Warranty link.** Is the existing customer portal acceptable as the
    warranty link for v1, given there is no certificate page?
-2. **Vercel plan and Resend plan.** Hourly cron needs Pro. Automatic mail
-   needs a Resend plan that is not the 100/day Free cap, because sign-in
-   codes share the account. Who confirms both dashboards?
+2. **Vercel plan and Resend plan.** Hourly cron needs Pro. Muse confirmed
+   the Vercel team is on Pro on Dec 23, 2026, and the day-before cron is
+   hourly `0 * * * *`. Automatic mail still needs a Resend plan that is
+   not the 100/day Free cap, because sign-in codes share the account.
 3. **Review-button wording.** Confirm the job-finished button label
    **Leave a Google review**, and that TrueSafe pastes
    `https://g.page/r/CUKhGHsgGj3yEAE/review` in Settings.
@@ -516,7 +514,7 @@ skip rules, and QA behavior.
 
 **What:** Cron handler, `CRON_SECRET` check, day-before content in §4.2,
 idempotent send, rate cap in §7. QA trigger for the Sandbox company only.
-Depends on slice 1. Hourly schedule only after the Vercel plan is confirmed.
+Depends on slice 1. The production cron is hourly `0 * * * *` (Vercel Pro).
 
 **Acceptance criteria:**
 

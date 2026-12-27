@@ -1,7 +1,7 @@
 // Storage-full toast (#187). The app is opened offline from a cached
 // membership and a quote on the device, no Supabase company is created.
-// localStorage.setItem is stubbed to throw QuotaExceededError for the app's
-// own keys once the page is ready, then the quote is edited so a save runs.
+// IDBObjectStore.put is stubbed to throw QuotaExceededError once the page is
+// ready (the lists live in IndexedDB since #208), then the quote is edited so a save runs.
 import { test, expect } from '@playwright/test'
 
 const ORG = 'ui-org'
@@ -23,11 +23,13 @@ test('storage-full toast stays up, and its 44px close button dismisses it at 375
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
     const sw = navigator.serviceWorker
     if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
-    const real = Storage.prototype.setItem
+    // The lists are committed to IndexedDB (#208): fail those writes. The first
+    // load has already moved the seeded data over, before the flag is raised.
+    const realPut = IDBObjectStore.prototype.put
     ;(window as unknown as { __storageFull: boolean }).__storageFull = false
-    Storage.prototype.setItem = function (k: string, v: string) {
-      if ((window as unknown as { __storageFull: boolean }).__storageFull && k.startsWith('qm.')) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
-      return real.call(this, k, v)
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+      if ((window as unknown as { __storageFull: boolean }).__storageFull) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      return realPut.apply(this, args)
     }
   }, { membership, quote })
   await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())

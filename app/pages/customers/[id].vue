@@ -319,7 +319,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
       <div class="sheet" role="alertdialog" aria-labelledby="delete-customer-h">
         <div class="grab" />
         <h2 id="delete-customer-h">Delete {{ c.name || 'this customer' }}?</h2>
-        <p>Their saved customer and equipment records will be removed. Quotes, jobs, invoices, and their copied contact details stay in history.</p>
+        <p>Their saved customer and equipment records will be removed. Quotes, jobs, invoices, and their copied contact details stay in history. You can restore this customer from Recently deleted within 30 days.</p>
         <button class="btn danger block" style="min-height:54px" @click="doRemove">Delete customer</button>
         <button class="btn block" style="margin-top:8px" @click="confirmingDelete = false">Keep customer</button>
       </div>

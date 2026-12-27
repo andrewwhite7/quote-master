@@ -15,7 +15,7 @@ describe('customer email toggles only go live with a sender', () => {
     }
   })
 
-  it('day-before stays gated off until its sender ships', () => {
-    expect(isNotificationShipped('day_before')).toBe(false)
+  it('every kind now has a sender, including day-before', () => {
+    for (const kind of NOTIFICATION_KINDS) expect(isNotificationShipped(kind), kind).toBe(true)
   })
 })

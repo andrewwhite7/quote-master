@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   factsFromStoredQuotes,
   formatPercent,
+  versusTarget,
   isReportMonth,
   monthKey,
   reportMonthChoices,
@@ -68,6 +69,10 @@ describe('close rate, declined, and expired', () => {
     expect(summary.empty).toBe(true)
     expect(formatPercent(summary.closeRate)).toBe('—')
     expect(formatPercent(0)).toBe('0%')
+    expect(versusTarget(0.14, 0.15)).toBe('1 point under target')
+    expect(versusTarget(0.16, 0.15)).toBe('1 point over target')
+    expect(versusTarget(0.10, 0.15)).toBe('5 points under target')
+    expect(versusTarget(0.15, 0.15)).toBe('On target')
     expect(Number.isFinite(summary.closeRate ?? 0)).toBe(true)
   })
 
@@ -108,6 +113,27 @@ describe('close rate, declined, and expired', () => {
     expect(summary.closeRate).toBeNull()
     expect(summary.soldCount).toBe(1)
     expect(summary.totalSold).toBe(100)
+  })
+
+  it('keeps sent-this-month close-rate counts separate from approved-this-month sold counts', () => {
+    const summary = summarize([
+      fact({ id: 'sent-open', status: 'sent' }),
+      fact({ id: 'sent-won', status: 'approved', approvedAt: '2026-12-10T00:00:00.000Z', optionId: 'b', approvalTotal: 400 }),
+      fact({
+        id: 'older-send',
+        status: 'approved',
+        firstSentAt: '2026-11-02T00:00:00.000Z',
+        lastSentAt: '2026-11-02T00:00:00.000Z',
+        approvedAt: '2026-12-11T00:00:00.000Z',
+        optionId: 'g',
+        approvalTotal: 200,
+      }),
+    ])
+    expect(summary.sent).toBe(2)
+    expect(summary.approved).toBe(1)
+    expect(summary.closeRate).toBe(0.5)
+    expect(summary.soldCount).toBe(2)
+    expect(summary.totalSold).toBe(600)
   })
 
   it('counts a later approval in the month the quote was sent', () => {

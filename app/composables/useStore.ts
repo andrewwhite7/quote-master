@@ -4,13 +4,14 @@ import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, P
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
-import { applyPayment, depositAmountFor, paymentProblem } from '~/utils/payments'
+import { applyPayment, depositAmountFor, paymentProblem, statusOf } from '~/utils/payments'
 import { defaultPricebook, initialCompanySettings } from '~/utils/seedGuard'
 import { applyBrand } from '~/utils/brand'
+import { activateUser, deactivateLocalDb, dget, dset, dwipe, flushLocalDb, idbFlagKey, onLocalDbWrite } from '~/utils/localDb'
 import { Sync, sanitizeTechState, takeApproval, takePayment } from '~/utils/sync'
 import { ensureWarrantyRecord, reconcileWarrantyState } from '~/utils/warranty'
 import { dayKey } from '~/utils/jobs'
-import { claimTab, confirmStillHolder, handoffTab, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
+import { claimTab, confirmStillHolder, handoffTab, holdsTabLock, otherTab, releaseTabLock, tabClaimPending } from '~/utils/tabLock'
 import { bindWrites, bumpHideGen, clearSuspect, commitHeldEdits, currentHideGen, deferInput, dropDeferredSave, hiddenFlushMayWrite, isSuspect, markSuspect, noteDeferredSave, pendingSave, photoTick, setWriteHolding, setWriteStopped, storageSync, writable } from '~/utils/writeGate'
 import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/photoDefer'
 import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
@@ -21,8 +22,9 @@ import { clearLocalOrgCaches } from '~/utils/accountCache'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-// The app reads and writes a local copy of the company's data (localStorage,
-// one key per collection, per company), so everything is instant and works
+// The app reads and writes a local copy of the company's data (IndexedDB since
+// #208, via utils/localDb.ts; localStorage on a browser without it; one key per
+// collection, per person), so everything is instant and works
 // offline. utils/sync.ts keeps it in step with the database.
 
 interface State {
@@ -74,7 +76,7 @@ function background() {
     const q = state.quotes.find((item) => item.id === openQuoteId)
     if (q) saveCustomerOf(state, q)
   }
-  if (couldWrite) sync?.persist()
+  if (couldWrite) { sync?.persist(); void flushLocalDb() }
   markSuspect()
   clearSaveTimers()
   if (!couldWrite) return
@@ -130,6 +132,10 @@ let signingIn = false
 let lastMembership: Membership | null = null
 let inflight: Promise<void> | null = null
 let inflightKey = ''
+/** begin() is loading this person's data (async since #208): initStore must not start over. */
+let hydratingKey = ''
+/** The start in progress, so initStore resolves only once the store exists (as it did when starting was synchronous). */
+let beginRun: Promise<void> | null = null
 let lifeHooked = false
 const stops: Array<() => void> = []
 
@@ -171,7 +177,7 @@ export function claimLocalData(orgId: string, userId: string): boolean {
 
 function read<T>(key: string): T | null {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = dget(key)
     return raw ? (JSON.parse(raw) as T) : null
   } catch {
     return null
@@ -235,6 +241,7 @@ export function initStore(m: Membership): Promise<void> {
   if (state && holding && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role) return Promise.resolve()
   if (!state && otherTab.value && currentOrg === m.orgId && currentUser === m.userId && currentRole === m.role && tabClaimPending()) return Promise.resolve()
   if (inflight && inflightKey === key) return inflight
+  if (hydratingKey === key) return beginRun ?? Promise.resolve()
   // begin() already failed for this person. Retrying every 10 s (refreshMembership) would only repeat it.
   if (storeFailed.value && !state && currentOrg === m.orgId && currentUser === m.userId) return Promise.resolve()
   inflightKey = key
@@ -255,12 +262,15 @@ async function doInit(m: Membership) {
       sanitizeTechState(state)
       sync?.persist()
     }
-  } else if (state && holding && !sameUser) {
-    // Another person is signing in. Save the previous person's lists and
-    // outbox under their own key first, so nothing they did offline is lost
-    // and none of it reaches the new person's session.
+  } else if (state && holding && (!sameUser || currentOrg !== m.orgId)) {
+    // Another person, or the same person opening another company. Save the
+    // outgoing lists first so a debounced edit is not dropped on detach.
     sync?.persist()
   }
+  // The queued writes must be on disk before the lock moves: the next holder
+  // (another tab, or the next person) reads IndexedDB, not this tab's memory.
+  await flushLocalDb()
+  if (gen !== generation) return
   detach(false)
   releaseTabLock()
   // An upload still in the air belongs to the previous person. Let it finish
@@ -272,7 +282,7 @@ async function doInit(m: Membership) {
   currentRole = m.role
   lastMembership = m
 
-  await claimTab(m.orgId, {
+  const claimed = claimTab(m.orgId, {
     onGranted: () => { if (gen === generation) begin(m, db, gen) },
     onLost: async ({ flush }) => {
       if (gen !== generation) return
@@ -297,11 +307,14 @@ async function doInit(m: Membership) {
       otherTab.value = true
       await nextTick()
       if (gen !== generation) return
-      if (holding) sync?.persist()
+      if (holding) { sync?.persist(); await flushLocalDb() }
       detach(false)
       otherTab.value = true
     },
   })
+  await claimed
+  // Granted just now: wait for the data to load, so callers can use the store when this resolves.
+  if (gen === generation && beginRun) await beginRun
 }
 
 /**
@@ -311,18 +324,56 @@ async function doInit(m: Membership) {
  * lock, write nothing, and leave every stored key as it was.
  */
 function begin(m: Membership, db: SupabaseClient, gen: number) {
-  try {
-    beginStore(m, db, gen)
-  } catch (err) {
-    console.error('Could not open the saved data on this device', err)
-    if (gen !== generation) return
-    detach(false)
-    releaseTabLock()
-    storeFailed.value = err instanceof Error && err.message ? err.message : 'Unknown error'
+  if (gen !== generation || signingIn || (state && holding)) return
+  const key = `${m.orgId}:${m.userId}:${m.role}`
+  hydratingKey = key
+  beginRun = (async () => {
+    try {
+      // Same first steps beginStore always took, on the lock this tab now holds.
+      hold(true)
+      setWriteStopped(false)
+      adoptLocalData(m)
+      // Move this person's data into IndexedDB on first start, then load it.
+      await activateUser(m.orgId, m.userId)
+      // The tab lock can be lost while loading (onLost does not bump generation).
+      // otherTab stays true until beginStore finishes, including a Use here
+      // takeover: aborting on that flag left the pause screen up with the lock
+      // already held, so later Use here clicks did nothing.
+      if (gen !== generation || !holding) return
+      beginStore(m, db, gen)
+    } catch (err) {
+      console.error('Could not open the saved data on this device', err)
+      if (gen !== generation) return
+      detach(false)
+      releaseTabLock()
+      storeFailed.value = err instanceof Error && err.message ? err.message : 'Unknown error'
+    } finally {
+      if (hydratingKey === key) hydratingKey = ''
+    }
+  })()
+}
+
+/**
+ * Pre-scoping data moves under this person, and data from before sign-in moves
+ * into the first company. Both work on localStorage, so they only run for a
+ * person not yet moved to IndexedDB: after the move the old keys are gone and
+ * must not be adopted over the new copy.
+ */
+function adoptLocalData(m: Membership) {
+  if (localStorage.getItem(idbFlagKey(m.orgId, m.userId)) === '1') return
+  const k = (c: string) => userKey(m.orgId, m.userId, c)
+  if (writable() && claimLocalData(m.orgId, m.userId)) void adoptCompanyPhotos(m.orgId, m.userId).catch(() => {})
+  // Data made on this device before sign-in moves into the first company.
+  if (!localStorage.getItem(k('quotes')) && localStorage.getItem(LEGACY.quotes) !== null) {
+    for (const c of COLLECTIONS) {
+      const v = localStorage.getItem(LEGACY[c])
+      if (v !== null && writable()) localStorage.setItem(k(c), v)
+      localStorage.removeItem(LEGACY[c])
+    }
   }
 }
 
-/** Load from storage and start sync. Only called while this tab holds the lock. */
+/** Load from storage and start sync. Only called while this tab holds the lock, after activateUser. */
 function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   if (gen !== generation || signingIn || (state && holding)) return
   hold(true)
@@ -333,17 +384,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   const who = `${m.userId}:${m.role}`
   // Photo files queued on this device belong to the person who took them.
   setPhotoOwner(m.userId)
-  if (writable() && claimLocalData(m.orgId, m.userId)) void adoptCompanyPhotos(m.orgId, m.userId).catch(() => {})
   confirmed.value = localStorage.getItem(k('syncedFor')) === who
-
-  // Data made on this device before sign-in moves into the first company.
-  if (!localStorage.getItem(k('quotes')) && localStorage.getItem(LEGACY.quotes) !== null) {
-    for (const c of COLLECTIONS) {
-      const v = localStorage.getItem(LEGACY[c])
-      if (v !== null && writable()) localStorage.setItem(k(c), v)
-      localStorage.removeItem(LEGACY[c])
-    }
-  }
 
   const s = reactive<State>({
     quotes: read<Quote[]>(k('quotes')) ?? [],
@@ -366,6 +407,8 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   storeGen.value++
 
   migrateWarranties(s)
+  settleInvoiceStatus(s)
+  settleJobs(s)
   // The company's brand color, now and whenever it syncs from another device.
   stops.push(watch(() => s.settings.brand, applyBrand, { immediate: true }))
 
@@ -377,7 +420,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     if (!writable()) return
     for (const c of COLLECTIONS) {
       if (!writable()) return
-      localStorage.setItem(k(c), JSON.stringify(toRaw(s[c])))
+      dset(k(c), JSON.stringify(toRaw(s[c])))
     }
   }
   const toast = useAppToast()
@@ -392,9 +435,10 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   sync.status.settingsReady = hadSettings
   bindWrites({
     syncRun: () => sync?.run(),
-    persist: () => sync?.persist(),
+    persist: () => { sync?.persist(); void flushLocalDb() },
   })
   const syncer = sync
+  onLocalDbWrite({ fail: (e) => syncer.storageFailed(e), ok: () => syncer.storageOk() })
   stops.push(watch(() => syncer.status.lastSynced, (at, before) => {
     if (!at || at === before || !writable()) return
     // A sync got through, so the network is back: retry photos that failed.
@@ -503,7 +547,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   })
   // Quotes written before Customers existed (or on a device that hasn't seen
   // the customer yet) get linked to a saved customer. Runs after every sync.
-  const link = () => { if (!holding || !state) return; linkUnsavedCustomers(s); settleJobs(s); reconcileWarranties(s) }
+  const link = () => { if (!holding || !state) return; linkUnsavedCustomers(s); settleInvoiceStatus(s); settleJobs(s); reconcileWarranties(s) }
   stops.push(watch(() => sync?.status.lastSynced, link))
   sync.run().then(link)
 
@@ -531,7 +575,7 @@ export function suspendForSignIn() {
   generation++
   inflight = null
   inflightKey = ''
-  if (state && holding) sync?.persist()
+  if (state && holding) { sync?.persist(); void flushLocalDb() }
   detach(false)
   releaseTabLock()
 }
@@ -570,10 +614,37 @@ function detach(wipe: boolean) {
       if (key?.startsWith(prefix)) doomed.push(key)
     }
     for (const key of doomed) localStorage.removeItem(key)
+    void dwipe(currentOrg, currentUser)
   }
+  onLocalDbWrite(null)
+  deactivateLocalDb()
   state = null
   sync = null
   applyBrand(null)
+}
+
+/**
+ * Write any debounced collection edits for the open company, then wait until
+ * IndexedDB has them. Call this before closing or switching the store.
+ */
+export async function flushPendingSaves() {
+  if (!state || !holding) return
+  sync?.persist()
+  await flushLocalDb()
+}
+
+/**
+ * After Use here takes the lock, start the store if a previous takeover held
+ * the lock but left the pause screen up. Safe to call when already running.
+ */
+export function resumePausedStore() {
+  const m = lastMembership
+  if (!m || !holdsTabLock()) return
+  if (state && holding) {
+    otherTab.value = false
+    return
+  }
+  begin(m, useSupabaseClient(), generation)
 }
 
 /** Stop syncing (sign-out). With wipe, removes this company's data from the device. A paused tab never wipes: the holder owns what's stored. */
@@ -649,12 +720,22 @@ export function linkUnsavedCustomers(s: State) {
  * A job's invoice was paid on another device, but that device's copy of the
  * job hadn't uploaded (or was overwritten): the invoice is the source of truth.
  */
+/** Persist the payment-derived status, including $0 invoices that have nothing due. */
+function settleInvoiceStatus(s: State) {
+  for (const inv of s.invoices) {
+    const next = statusOf(inv)
+    if (inv.status === next) continue
+    inv.status = next
+    inv.updatedAt = new Date().toISOString()
+  }
+}
+
 function settleJobs(s: State) {
   for (const j of s.jobs) {
     if (!j.invoiceId) continue
     const inv = s.invoices.find((i) => i.id === j.invoiceId)
-    if (inv?.status === 'paid' && j.status !== 'paid') j.status = 'paid'
-    else if (inv && inv.status !== 'paid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed')) j.status = 'invoiced'
+    if (inv && statusOf(inv) === 'paid' && j.status !== 'paid') j.status = 'paid'
+    else if (inv && statusOf(inv) !== 'paid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed')) j.status = 'invoiced'
   }
 }
 
@@ -980,9 +1061,10 @@ export function useStore() {
       total: Math.round(itemsTotal(items) * 100) / 100,
       payments: [],
     }
+    inv.status = statusOf(inv)
     s.invoices.unshift(inv)
     j.invoiceId = inv.id
-    j.status = 'invoiced'
+    j.status = inv.status === 'paid' ? 'paid' : 'invoiced'
     j.updatedAt = now
     ensureWarrantiesForJob(j)
     return s.invoices[0]!

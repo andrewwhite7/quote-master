@@ -4,11 +4,13 @@ import { confirmationMessage } from '~/composables/useJobs'
 // Scheduling is a later, optional step on the job the approval already made.
 // A failed or skipped schedule never changes the approval.
 import { applyOptionalSchedule, refusalToSchedule } from '~/utils/approvalSchedule'
-import { previewMonths } from '~/utils/financing'
+import { financingPreviewFields } from '~/utils/financing'
 import { toShared } from '~/utils/share'
 import { hashOf } from '~/utils/esign'
 import { isExpired } from '~/utils/expiry'
 import { quoteContentProblem } from '~/utils/quoteValidation'
+import { readNotificationSettings } from '../../../../shared/utils/customerNotifications'
+import { canSendScheduleConfirmation } from '~/utils/scheduleSheet'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import { publicHandoffFromRecords } from '~/utils/customerHandoff'
 import { scheduledLabel } from '~/utils/jobs'
@@ -30,7 +32,7 @@ const SCHEDULE_KEPT = 'Couldn’t save the schedule. The approval still stands.'
 const expired = computed(() => !!q.value && isExpired(q.value.createdAt, state.settings.validDays))
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
 const problem = computed(() => q.value ? quoteContentProblem(q.value) : null)
-const shared = computed(() => q.value && { ...toShared(q.value, state.settings), previewMonths: previewMonths(state.settings) })
+const shared = computed(() => q.value && { ...toShared(q.value, state.settings), ...financingPreviewFields(state.settings) })
 const deposit = computed(() => {
   const id = q.value?.id
   const invoices = state.invoices
@@ -91,8 +93,10 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
     return
   }
   toast.show(`Scheduled · ${scheduledLabel(j)}`)
-  // The in-sheet checkbox is an explicit opt-in. Save alone does not email.
-  if (!opts.sendConfirmation) return
+  // The in-sheet checkbox is an explicit opt-in. When Job booked confirmation
+  // is on, the first schedule sends automatically.
+  const auto = !j.confirmation && readNotificationSettings(state.settings).notifyJobBooked && canSendScheduleConfirmation(j.customer.email)
+  if (!opts.sendConfirmation && !auto) return
   try {
     requestConfirmation(j.id)
     const r = await deliverRequested(j.id)

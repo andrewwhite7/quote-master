@@ -120,7 +120,7 @@ beforeEach(() => {
   vi.stubGlobal('createError', createError)
   vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
   vi.stubGlobal('setHeader', () => {})
-  vi.stubGlobal('getHeader', () => 'Bearer test-token')
+  vi.stubGlobal('getHeader', (_event: unknown, name: string) => name === 'authorization' ? 'Bearer test-token' : undefined)
   vi.stubGlobal('getQuery', (event: { query?: Record<string, unknown> }) => event.query ?? {})
   vi.stubGlobal('useRuntimeConfig', () => ({ public: { supabase: { url: 'http://example.test' } }, supabase: { secretKey: 'test-secret' } }))
 })

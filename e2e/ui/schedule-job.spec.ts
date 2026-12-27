@@ -2,8 +2,11 @@
 // filter and Jobs tab badge (#108). The app opens offline from a cached
 // membership and one unscheduled job on the device; no Supabase company is made.
 import { test, expect, type Page } from '@playwright/test'
+import { storedText } from '../localData'
 
 const membership = { userId: 'ui-user', email: 'owner@example.com', orgId: 'ui-org', orgName: 'UI Company', role: 'owner' as const, displayName: 'Owner' }
+// The jobs list is kept in IndexedDB once the app has moved it there (#208).
+const jobsKey = `qm.${membership.orgId}.${membership.userId}.jobs`
 const now = '2026-12-01T12:00:00.000Z'
 const job = {
   id: 'j-ui', createdAt: now, updatedAt: now, status: 'scheduled', quoteId: 'q-ui',
@@ -71,10 +74,10 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(offer).toBeVisible()
       await offer.click()
       await expect(page.locator('[data-slot="title"]').filter({ hasText: 'Scheduled · confirmation will send when the job has synced' })).toBeVisible()
-      await expect.poll(() => page.evaluate(({ m }) => {
-        const jobs = JSON.parse(localStorage.getItem(`qm.${m.orgId}.${m.userId}.jobs`) || '[]') as Array<{ id?: string, confirmRequested?: string }>
+      await expect.poll(async () => {
+        const jobs = JSON.parse(await storedText(page, jobsKey) || '[]') as Array<{ id?: string, confirmRequested?: string }>
         return jobs.some((j) => j.id === 'j-ui' && !!j.confirmRequested)
-      }, { m: membership })).toBe(true)
+      }).toBe(true)
       // Reschedule by tapping the When card.
       await page.getByTestId('when-card').click()
       await expect(page.getByRole('heading', { name: 'Reschedule job', exact: true })).toBeVisible()
@@ -109,11 +112,10 @@ test('Schedule job on the approved Present screen attempts the confirmation emai
   // proof the box was honoured. The toast also renders a hidden screen-reader announcer,
   // so match the visible title only.
   await expect(page.locator('[data-slot="title"]', { hasText: 'confirmation will send when the job has synced' })).toBeVisible()
-  const requested = await page.evaluate(({ m }) => {
-    const jobs = JSON.parse(localStorage.getItem(`qm.${m.orgId}.${m.userId}.jobs`) || '[]') as Array<{ quoteId?: string, confirmRequested?: string }>
+  await expect.poll(async () => {
+    const jobs = JSON.parse(await storedText(page, jobsKey) || '[]') as Array<{ quoteId?: string, confirmRequested?: string }>
     return jobs.some((j) => j.quoteId === 'q-ui' && !!j.confirmRequested)
-  }, { m: membership })
-  expect(requested).toBe(true)
+  }).toBe(true)
 })
 
 test('Jobs shows an Unscheduled (1) pill, a tab badge, and the Today deep link selects it', async ({ page }) => {

@@ -6,16 +6,18 @@ export function teamInviteRoleLabel(role: InviteRole): 'Admin' | 'Tech' {
   return role === 'admin' ? 'Admin' : 'Tech'
 }
 
-/** Prefill the login screen with the invited address. */
-export function teamInviteLoginUrl(origin: string, email: string): string {
-  return `${origin.replace(/\/+$/, '')}/login?email=${encodeURIComponent(email)}`
+/** Prefill the login screen with the invited address and the company they were added to. */
+export function teamInviteLoginUrl(origin: string, email: string, orgId?: string): string {
+  const base = `${origin.replace(/\/+$/, '')}/login?email=${encodeURIComponent(email)}`
+  const org = String(orgId ?? '').trim()
+  return org ? `${base}&org=${encodeURIComponent(org)}` : base
 }
 
 /** SquatchFlow-branded invite: company, role, and a sign-in link. No password. */
-export function teamInviteEmail(o: { company: string, role: InviteRole, email: string, origin: string }) {
+export function teamInviteEmail(o: { company: string, role: InviteRole, email: string, origin: string, orgId?: string }) {
   const company = o.company.replace(/\s+/g, ' ').trim() || 'your team'
   const role = teamInviteRoleLabel(o.role)
-  const url = teamInviteLoginUrl(o.origin, o.email)
+  const url = teamInviteLoginUrl(o.origin, o.email, o.orgId)
   const subject = `You've been added to ${company} on SquatchFlow`.slice(0, 200)
   const text = [
     `You've been added to ${company} on SquatchFlow as ${role === 'Admin' ? 'an' : 'a'} ${role}.`,

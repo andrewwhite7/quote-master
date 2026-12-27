@@ -123,6 +123,7 @@ export const starterSettings = (): Settings => ({
   validDays: 30,
   showFinancing: false,
   financingTerm: 36,
+  financingApr: 9.9,
   presentOrder: 'high-low',
   terms: 'Payment is due when the work is complete.',
   nextNumber: 1001,

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { claimLocalData, closeStore, currentSync, endSignIn, initStore, resumeAfterFailedSignIn, suspendForSignIn, useStore } from '../../app/composables/useStore'
+import { claimLocalData, closeStore, currentSync, endSignIn, flushPendingSaves, initStore, resumeAfterFailedSignIn, suspendForSignIn, useStore } from '../../app/composables/useStore'
 import { isSignInLanding } from '../../app/utils/signInLanding'
 import { adoptCompanyPhotos, deletePhoto, listPhotos, putPhoto, resetPhotoStoreForTests, setPhotoOwner, withPhotoOwner, type PhotoRecord } from '../../app/utils/photoStore'
 import { Sync, type SyncState } from '../../app/utils/sync'
@@ -184,6 +184,18 @@ describe('switching people in the same tab (#204)', () => {
     expect(currentSync()).not.toBe(first)
     expect(useStore().state.quotes).toEqual([])
     expect(mem.get('qm.org.A.quotes')).toContain('offline edit')
+  })
+
+  it('flushPendingSaves writes a debounced edit before the store closes', async () => {
+    const session = { user: 'A', offline: true }
+    stubApp(session, [])
+    seedOwnerEdit('A')
+    await initStore(member('A'))
+    useStore().state.quotes[0]!.title = 'typed just now'
+    await flushPendingSaves()
+    closeStore(false)
+    await initStore(member('A'))
+    expect(useStore().state.quotes[0]?.title).toBe('typed just now')
   })
 
   it('signing out deletes only that person\'s data, not another person\'s parked outbox', async () => {
