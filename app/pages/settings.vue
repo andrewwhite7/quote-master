@@ -616,6 +616,8 @@ async function setTechClaim(next: boolean) {
     <template v-if="can.manage">
       <h2 class="sec">Billing</h2>
       <BillingSection :key="me.orgId" />
+      <h2 class="sec">Dictation Usage</h2>
+      <DictationUsageCard :key="me.orgId" />
     </template>
 
     <h2 class="sec">Your Profile · Customers Will See This</h2>
