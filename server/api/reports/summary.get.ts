@@ -8,6 +8,12 @@ import {
   toReportFacts,
   validDaysOf,
 } from '../../../app/utils/reportMetrics'
+import {
+  jobsFromStored,
+  memberNamesFromStored,
+  quoteCreatorsFromStored,
+  summarizeTechScoreboard,
+} from '../../../app/utils/techScoreboard'
 import { adminClient, requireOffice } from '../../utils/team'
 
 // Owner and admin only. The company is the caller's membership, not a client id.
@@ -77,6 +83,19 @@ async function loadFacts(db: ReportDb, orgId: string) {
   return toReportFacts(rows)
 }
 
+async function loadScoreboardSources(db: ReportDb, orgId: string) {
+  const [jobs, quotes, members] = await Promise.all([
+    eachPage((from, to) => db.from('jobs').select('id, deleted, data').eq('org_id', orgId).eq('deleted', false).range(from, to)),
+    eachPage((from, to) => db.from('quotes').select('id, created_by, deleted').eq('org_id', orgId).eq('deleted', false).range(from, to)),
+    eachPage((from, to) => db.from('members').select('user_id, display_name').eq('org_id', orgId).range(from, to)),
+  ])
+  return {
+    jobs: jobsFromStored(jobs),
+    creators: quoteCreatorsFromStored(quotes),
+    members: memberNamesFromStored(members),
+  }
+}
+
 export default defineEventHandler(async (event) => {
   setHeader(event, 'Cache-Control', 'no-store')
   const office = await requireOffice(event)
@@ -99,5 +118,15 @@ export default defineEventHandler(async (event) => {
     facts.push(...toReportFacts(company.settings?.summitHistory))
   }
   const validDays = validDaysOf(company?.settings)
-  return summarizeReports({ facts, month, timeZone, validDays, now })
+  const summary = summarizeReports({ facts, month, timeZone, validDays, now })
+  const sources = await loadScoreboardSources(db, office.orgId)
+  summary.techs = summarizeTechScoreboard({
+    facts,
+    jobs: sources.jobs,
+    creators: sources.creators,
+    members: sources.members,
+    month,
+    timeZone,
+  })
+  return summary
 })

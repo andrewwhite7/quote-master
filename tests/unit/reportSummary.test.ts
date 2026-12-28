@@ -20,6 +20,7 @@ let sandbox: boolean
 const tables: string[] = []
 const rpcOrgs: string[] = []
 const quoteOrgs: string[] = []
+const jobOrgs: string[] = []
 const orgReads: unknown[] = []
 
 const now = new Date()
@@ -70,6 +71,7 @@ beforeEach(() => {
   tables.length = 0
   rpcOrgs.length = 0
   quoteOrgs.length = 0
+  jobOrgs.length = 0
   orgReads.length = 0
   getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null })
   from.mockImplementation((table: string) => {
@@ -86,6 +88,10 @@ beforeEach(() => {
           quoteOrgs.push(filters.org_id)
           const org = String(filters.org_id ?? '')
           return { data: filters.deleted === false ? [storedQuote(org)] : [], error: null }
+        }
+        if (table === 'jobs') {
+          jobOrgs.push(filters.org_id)
+          return { data: [], error: null }
         }
         return { data: [], error: null }
       },
@@ -166,6 +172,8 @@ it('summarizes only the caller’s company', async () => {
   expect(summary.closeRate).toBe(1)
   expect(summary.sent).toBe(1)
   expect(summary.approved).toBe(1)
+  expect(jobOrgs).toEqual([ORG_A])
+  expect(Array.isArray(summary.techs)).toBe(true)
 })
 
 it('still excludes the other company when the report function is not installed yet', async () => {
@@ -173,8 +181,9 @@ it('still excludes the other company when the report function is not installed y
   const run = await handler()
   const summary = await run(event({ month, tz: 'UTC' }))
   expect(rpcOrgs).toEqual([ORG_A])
-  expect(quoteOrgs).toEqual([ORG_A])
+  expect(quoteOrgs.every((org) => org === ORG_A)).toBe(true)
   expect(quoteOrgs).not.toContain(ORG_B)
+  expect(jobOrgs).toEqual([ORG_A])
   expect(summary.totalSold).toBe(100)
   expect(summary.optionMix).toMatchObject({ better: { count: 1 } })
 })

@@ -336,6 +336,11 @@ export interface Job {
   equipmentId?: string
   invoiceId?: string
   /**
+   * ISO timestamp of the first entry into in_progress. Lives in the job's
+   * data (no SQL column). Later status changes never overwrite it.
+   */
+  startedAt?: string
+  /**
    * ISO timestamp of the first entry into completed/invoiced/paid. Lives in
    * the job's data (no SQL column); warranty coverage counts from this date.
    */
