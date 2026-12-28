@@ -52,6 +52,7 @@ body {
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 /* Route changes can focus the viewport or a page wrapper. Keep the
    outline off those containers only, leaving controls inside untouched. */
@@ -74,7 +75,7 @@ body:focus,
    Nuxt UI's utility classes can override them on new components. */
 @layer base {
   * { box-sizing: border-box; }
-  h1, h2, h3, h4 { margin: 0; letter-spacing: -.015em; }
+  h1, h2, h3, h4 { margin: 0; letter-spacing: var(--tracking-display, -.015em); text-wrap: balance; }
   a { color: inherit; text-decoration: none; }
   button { font: inherit; color: inherit; cursor: pointer; }
   input, textarea, select { font: inherit; color: inherit; }

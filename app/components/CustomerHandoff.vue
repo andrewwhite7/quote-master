@@ -86,9 +86,20 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="handoff" :class="{ compact }" data-testid="customer-handoff">
-    <div class="choice">
-      <div class="choice-name" data-testid="handoff-option">{{ state.option }}</div>
-      <div class="choice-total tabular" data-testid="handoff-total">{{ state.totalLabel }}</div>
+    <div class="choice summary-card">
+      <div class="sum-row">
+        <span class="sum-k">Option</span>
+        <div class="choice-name" data-testid="handoff-option">{{ state.option }}</div>
+      </div>
+      <div class="sum-row">
+        <span class="sum-k">Total</span>
+        <div class="choice-total tabular" data-testid="handoff-total">{{ state.totalLabel }}</div>
+      </div>
+      <div class="sum-row">
+        <span class="sum-k">Next step</span>
+        <p v-if="state.scheduled" class="next" data-testid="handoff-next">{{ state.confirmedLabel }} · {{ state.dateLabel }}</p>
+        <p v-else class="next" data-testid="handoff-next">{{ state.next }}</p>
+      </div>
       <p v-if="state.addOnNote" class="addons-note" data-testid="handoff-addons">{{ state.addOnNote }}</p>
       <p v-if="state.deposit" class="deposit" data-testid="handoff-deposit">{{ state.deposit }}</p>
     </div>
@@ -141,8 +152,6 @@ onBeforeUnmount(() => {
         <a v-if="tel" class="phone" :href="tel">{{ phone }}</a>
       </p>
     </div>
-
-    <p v-else class="next" data-testid="handoff-next">{{ state.next }}</p>
   </section>
 
   <Teleport to="body">
@@ -184,13 +193,30 @@ onBeforeUnmount(() => {
 <style scoped>
 .handoff { display: grid; gap: 14px; text-align: left; width: 100%; }
 .handoff.compact { text-align: center; }
-.handoff.compact .when, .handoff.compact .choice-name, .handoff.compact .choice-total, .handoff.compact .addons-note { text-align: center; }
+.handoff.compact .when, .handoff.compact .choice-name, .handoff.compact .choice-total, .handoff.compact .addons-note, .handoff.compact .next { text-align: center; }
 .handoff.compact .pill { justify-self: center; }
-.choice-name { font-size: var(--qm-text-xl); font-weight: 800; overflow-wrap: anywhere; }
-.choice-total { margin-top: 4px; font-size: clamp(28px, 7vw, 36px); font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.summary-card {
+  display: grid; gap: 0; width: 100%; max-width: 720px;
+  background: var(--sf-surface, var(--color-surface));
+  border-radius: 16px;
+  box-shadow: var(--sf-panel-edge, 0 0 0 1px var(--line));
+  overflow: hidden;
+}
+.handoff.compact .summary-card { margin-inline: auto; }
+.sum-row {
+  display: grid; gap: 2px; padding: 14px 16px;
+  border-top: 1px solid var(--sf-border, var(--line));
+}
+.sum-row:first-child { border-top: 0; }
+.sum-k {
+  font-size: 11px; font-weight: 600; letter-spacing: var(--tracking-caps, .08em);
+  text-transform: uppercase; color: var(--sf-ink-3, var(--ink-3));
+}
+.choice-name { font-size: var(--qm-text-xl); font-weight: 700; overflow-wrap: anywhere; letter-spacing: var(--tracking-display, -.03em); }
+.choice-total { margin-top: 0; font-size: clamp(28px, 7vw, 36px); font-weight: 700; letter-spacing: var(--tracking-display, -.03em); font-variant-numeric: tabular-nums; }
 .addons-note, .deposit, .note, .next { margin: 0; color: var(--ink-2); font-size: var(--text-body); }
-.addons-note { margin-top: 4px; }
-.next { font-weight: 700; color: var(--ink); }
+.addons-note, .deposit { padding: 0 16px 14px; }
+.next { font-weight: 600; color: var(--ink); }
 .pay {
   min-height: 52px; width: 100%; max-width: 320px; justify-content: center;
   font-size: var(--qm-text-lg); font-weight: 800; border-radius: var(--qm-radius-lg);
@@ -220,7 +246,14 @@ onBeforeUnmount(() => {
 .row-btn strong { display: block; font-size: var(--text-body); font-weight: 800; }
 .sub { display: block; margin-top: 2px; color: var(--ink-2); font-size: var(--text-md); font-weight: 600; }
 .note a, .deposit-call a { color: var(--blue); font-weight: 700; }
-.phone { white-space: nowrap; }
+.phone {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 0;
+  white-space: nowrap;
+}
+@media (max-width: 360px) {
+  .choice-name, .next, .when { overflow-wrap: anywhere; }
+  .sum-row { padding: 12px 14px; }
+}
 .calendar-backdrop { z-index: 80; }
 .cal-choice {
   display: flex; align-items: center; width: 100%; min-height: 52px; margin-top: 8px;

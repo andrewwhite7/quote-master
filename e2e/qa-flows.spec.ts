@@ -270,7 +270,7 @@ for (const vp of VIEWPORTS) {
       const optionName = ((await chosen.getByRole('heading').textContent()) || '').trim()
       expect(optionName.length).toBeGreaterThan(0)
       await expect(page.locator('.bar-label')).toContainText(optionName)
-      await expect(page.getByRole('button', { name: /^Approve \$/ })).toBeEnabled()
+      await expect(page.getByRole('button', { name: /Approve & Sign/ })).toBeEnabled()
       await noOverflow(page)
     })
 
