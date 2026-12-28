@@ -197,6 +197,29 @@ const view = ref<'walk' | 'all'>(props.mode === 'device' && !props.approved && q
 watch(() => props.approved, (next) => { if (next) view.value = 'all' })
 const slide = ref(0)
 const slides = ref<HTMLElement>()
+const walkNav = ref<HTMLElement>()
+/** Dots stay tappable through 5 options when they fit. Six or more, or a tight phone bar, uses 1 / N. */
+const walkDotsFit = ref(true)
+const showWalkDots = computed(() => presented.value.length <= 5 && walkDotsFit.value)
+function fitWalkNav() {
+  const nav = walkNav.value
+  if (!nav || presented.value.length <= 1) {
+    walkDotsFit.value = presented.value.length <= 5
+    return
+  }
+  if (presented.value.length > 5) {
+    walkDotsFit.value = false
+    return
+  }
+  const back = nav.querySelector<HTMLElement>('.walk-back')
+  const next = nav.querySelector<HTMLElement>('.walk-next')
+  if (!back || !next) return
+  const styles = getComputedStyle(nav)
+  const pad = parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight)
+  const gap = parseFloat(styles.columnGap || styles.gap) || 12
+  const available = nav.clientWidth - pad - back.offsetWidth - next.offsetWidth - gap * 2
+  walkDotsFit.value = presented.value.length * 44 <= available + 0.5
+}
 
 function goSlide(i: number) {
   slide.value = Math.max(0, Math.min(presented.value.length - 1, i))
@@ -211,8 +234,13 @@ function onSlideScroll() {
 // Rotating the iPad changes the slide width; keep the same option on screen.
 function onResize() {
   if (view.value === 'walk' && slides.value) slides.value.scrollLeft = slides.value.clientWidth * slide.value
+  fitWalkNav()
 }
-onMounted(() => addEventListener('resize', onResize))
+onMounted(() => {
+  addEventListener('resize', onResize)
+  nextTick(fitWalkNav)
+})
+watch([view, presented, slide], () => nextTick(fitWalkNav))
 onBeforeUnmount(() => {
   removeEventListener('resize', onResize)
   document.removeEventListener('keydown', onMomentKey)
@@ -409,7 +437,7 @@ function confirm() {
             <p v-if="o.tagline" class="big-tag">{{ o.tagline }}</p>
             <div class="big-price tabular"><sup>$</sup>{{ dollars(o.total) }}</div>
             <FinancingPreview :total="o.total" :months="financing?.months" :apr="financing?.apr" :apr-max="financing?.aprMax" />
-            <div v-if="o.warranty" class="warranty big-w"><UIcon name="i-lucide-shield-check" class="size-5" />{{ o.warranty }}</div>
+            <div v-if="o.warranty" class="warranty big-w"><UIcon name="i-lucide-shield-check" class="size-5 warranty-icon" />{{ o.warranty }}</div>
             </div>
             <div class="big-detail">
             <ul v-if="o.benefits.length" class="big-features">
@@ -437,13 +465,16 @@ function confirm() {
 
       <p v-if="financingNote" class="wrap financing-note">{{ financingNote }}</p>
 
-      <div class="wrap walk-nav no-print">
-        <button class="btn nav" :disabled="slide === 0" @click="goSlide(slide - 1)"><UIcon name="i-lucide-chevron-left" class="size-5" />Back</button>
-        <div class="steps">
-          <button v-for="(o, i) in presented" :key="o.id" :class="{ on: i === slide }" :aria-label="o.name" @click="goSlide(i)" />
+      <div ref="walkNav" class="wrap walk-nav no-print" data-testid="walk-nav">
+        <button class="btn nav walk-back" data-testid="walk-back" :disabled="slide === 0" @click="goSlide(slide - 1)"><UIcon name="i-lucide-chevron-left" class="size-5" />Back</button>
+        <div class="steps" data-testid="walk-indicator">
+          <template v-if="showWalkDots">
+            <button v-for="(o, i) in presented" :key="o.id" :class="{ on: i === slide }" :aria-label="o.name" @click="goSlide(i)" />
+          </template>
+          <div v-else class="walk-index tabular" aria-live="polite">{{ slide + 1 }} / {{ presented.length }}</div>
         </div>
-        <button v-if="slide < presented.length - 1" class="btn primary nav" @click="goSlide(slide + 1)">Next<UIcon name="i-lucide-chevron-right" class="size-5" /></button>
-        <button v-else class="btn primary nav" @click="showAll">Compare all</button>
+        <button v-if="slide < presented.length - 1" class="btn primary nav walk-next" data-testid="walk-next" @click="goSlide(slide + 1)">Next<UIcon name="i-lucide-chevron-right" class="size-5" /></button>
+        <button v-else class="btn primary nav walk-next" data-testid="walk-next" @click="showAll">Compare all</button>
       </div>
     </section>
 
@@ -528,7 +559,7 @@ function confirm() {
           <p v-if="o.tagline" class="tagline">{{ o.tagline }}</p>
           <div class="price tabular" data-testid="option-price"><sup>$</sup>{{ dollars(o.total) }}</div>
           <FinancingPreview :total="o.total" :months="financing?.months" :apr="financing?.apr" :apr-max="financing?.aprMax" />
-          <div v-if="o.warranty" class="warranty"><UIcon name="i-lucide-shield-check" class="size-4" />{{ o.warranty }}</div>
+          <div v-if="o.warranty" class="warranty"><UIcon name="i-lucide-shield-check" class="size-4 warranty-icon" />{{ o.warranty }}</div>
           <ul v-if="o.benefits.length" class="features">
             <li v-for="(f, i) in o.benefits" :key="i">
               <UIcon name="i-lucide-check" class="feat-check" />
@@ -684,7 +715,27 @@ function confirm() {
 </template>
 
 <style scoped>
-.doc { min-height: 100vh; background: var(--sf-canvas, var(--bg)); color: var(--sf-ink, var(--ink)); }
+.doc {
+  min-height: 100vh; background: var(--sf-canvas, var(--bg)); color: var(--sf-ink, var(--ink));
+  /* Present Mode color roles. Light: brand navy fill. Dark: saturated 600
+     shade with a white label, so CTAs stay vivid instead of navy-400 dust. */
+  --present-cta: var(--brand-band, var(--ui-color-primary-900, #1b3a5c));
+  --present-cta-ink: #ffffff;
+  --present-accent: var(--present-cta);
+  --present-accent-soft: color-mix(in srgb, var(--present-cta) 12%, var(--sf-surface, #fff));
+  --present-trust: var(--color-success, #0a7a53);
+  --present-trust-soft: var(--color-success-container, #e6f6ef);
+  --present-trust-ink: var(--md-sys-color-on-success-container, #075c3e);
+}
+:global(html.dark .doc) {
+  --present-cta: var(--ui-color-primary-600, #326dad);
+  --present-cta-ink: #ffffff;
+  --present-accent: var(--ui-color-primary-500, #5487c0);
+  --present-accent-soft: color-mix(in srgb, var(--present-cta) 22%, var(--sf-surface, #111827));
+  --present-trust: var(--color-success, #00d492);
+  --present-trust-soft: var(--color-success-container, #002c22);
+  --present-trust-ink: var(--md-sys-color-on-success-container, #a4f4cf);
+}
 :global(html:has(.doc .bar)) { scroll-padding-bottom: calc(var(--quote-bar-h, 168px) + 12px); }
 .doc :deep(.btn), .doc .btn { min-height: 48px; }
 .wrap { max-width: 1120px; margin: 0 auto; }
@@ -777,7 +828,7 @@ function confirm() {
 .walk-head { padding: 12px 20px 0; }
 .walk-count {
   font-size: 11px; font-weight: 600; letter-spacing: var(--tracking-caps, .08em);
-  text-transform: uppercase; color: var(--sf-ink-3, var(--ink-3));
+  text-transform: uppercase; color: var(--present-accent, var(--sf-ink-3, var(--ink-3)));
 }
 .slides { display: flex; max-width: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .slides::-webkit-scrollbar { display: none; }
@@ -788,14 +839,14 @@ function confirm() {
   min-height: 36px; margin: -1px -1px 0; padding: 0 16px;
   border-radius: 16px 16px 0 0;
 }
-.rec .spec-strip { background: color-mix(in srgb, var(--ui-primary) 10%, transparent); }
+.rec .spec-strip { background: var(--present-accent-soft); }
 .tier {
-  font-size: 11px; font-weight: 600; letter-spacing: var(--tracking-caps, .08em);
-  text-transform: uppercase; color: var(--sf-ink-2, var(--ink-2));
+  font-size: 11px; font-weight: 700; letter-spacing: var(--tracking-caps, .08em);
+  text-transform: uppercase; color: var(--present-accent, var(--sf-ink-2, var(--ink-2)));
 }
 .rec-pill {
   display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px;
-  border-radius: 999px; background: var(--ui-primary); color: var(--color-on-primary, #fff);
+  border-radius: 999px; background: var(--present-cta); color: var(--present-cta-ink, #fff);
   font-size: 11px; font-weight: 700; letter-spacing: var(--tracking-caps, .08em);
 }
 
@@ -806,7 +857,10 @@ function confirm() {
   grid-template-areas: "strip" "main" "detail" "take"; min-width: 0; overflow: hidden;
 }
 .big .spec-strip { grid-area: strip; }
-.big.rec { box-shadow: var(--sf-plan-elevation); }
+.big.rec {
+  background: var(--present-accent-soft);
+  box-shadow: 0 0 0 2px var(--present-accent), 0 12px 28px -8px color-mix(in srgb, var(--present-cta) 38%, transparent);
+}
 .big-name, .big-tag, .big-features li, .opt h3, .tagline, .features li { overflow-wrap: anywhere; }
 .take { white-space: normal; line-height: 1.25; padding: 10px 18px; text-align: center; }
 .big-main { grid-area: main; min-width: 0; padding: 16px 22px 0; }
@@ -838,8 +892,8 @@ function confirm() {
 .big-price sup, .price sup { font-size: .42em; vertical-align: top; position: relative; top: .18em; margin-right: 2px; font-weight: 700; }
 .big-features { list-style: none; padding: 16px 0 0; margin: 0 0 12px; display: grid; gap: 10px; border-top: 1px solid var(--sf-border, var(--line)); }
 .big-features li { display: flex; gap: 10px; align-items: flex-start; font-size: 16px; line-height: 1.45; }
-.feat-check { flex: 0 0 20px; width: 20px; height: 20px; color: var(--ui-primary); margin-top: 2px; }
-.take { width: calc(100% - 44px); min-height: 52px; font-size: 16px; border-radius: 12px; background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); }
+.feat-check { flex: 0 0 20px; width: 20px; height: 20px; color: var(--present-trust); margin-top: 2px; }
+.take { width: calc(100% - 44px); min-height: 52px; font-size: 16px; border-radius: 12px; background: var(--present-cta); border-color: var(--present-cta); color: var(--present-cta-ink); box-shadow: 0 8px 18px color-mix(in srgb, var(--present-cta) 28%, transparent); }
 .walk-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-width: none;
   display: flex; align-items: center; gap: 12px; padding: 12px 16px calc(var(--safe-bottom) + 12px);
@@ -848,10 +902,21 @@ function confirm() {
   border-top: 1px solid var(--sf-border, var(--line));
 }
 .nav { min-height: 48px; min-width: 48px; border-radius: 12px; font-size: 16px; }
-.steps { flex: 1; display: flex; justify-content: center; gap: 0; min-width: 0; }
-.steps button { width: 48px; min-width: 44px; height: 48px; flex-shrink: 0; padding: 0; border: 0; background: none; display: grid; place-items: center; }
-.steps button::before { content: ""; width: 10px; height: 10px; border-radius: 5px; background: var(--sf-border-strong, var(--color-outline)); transition: all .2s; }
-.steps button.on::before { width: 28px; background: var(--navy); }
+.walk-back, .walk-next { flex: 0 0 auto; }
+.walk-nav .btn.primary.nav {
+  background: var(--present-cta); border-color: var(--present-cta); color: var(--present-cta-ink);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--present-cta) 28%, transparent);
+}
+.steps { flex: 1 1 auto; display: flex; justify-content: center; align-items: center; gap: 0; min-width: 0; overflow: hidden; }
+.steps button { width: 44px; min-width: 44px; height: 48px; flex: 0 0 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.steps button::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--sf-border-strong, var(--color-outline)); transition: all .2s; }
+.steps button.on::before { width: 22px; background: var(--present-cta); }
+.walk-index {
+  min-height: 48px; min-width: 48px; padding: 0 8px;
+  display: grid; place-items: center;
+  font-size: 15px; font-weight: 700; letter-spacing: .02em;
+  font-variant-numeric: tabular-nums; color: var(--sf-ink, var(--ink));
+}
 
 .body { padding: 22px 16px calc(var(--quote-bar-h, calc(var(--safe-bottom) + 168px)) + 36px); }
 .expired-banner { margin: 0 0 20px; padding: 18px; border-radius: 12px; background: var(--gold-soft); color: var(--gold-ink); }
@@ -867,7 +932,7 @@ function confirm() {
   .step-row .mode-switch button { flex: 1; }
 }
 .step { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; margin: 4px 2px 6px; }
-.step span { width: 26px; height: 26px; border-radius: 50%; background: var(--navy); color: var(--color-on-primary); font-size: 13px; display: grid; place-items: center; }
+.step span { width: 26px; height: 26px; border-radius: 50%; background: var(--present-cta); color: var(--present-cta-ink); font-size: 13px; display: grid; place-items: center; }
 
 .options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: stretch; padding: 16px 0 8px; }
 .options.single { grid-template-columns: minmax(0, 520px); justify-content: center; }
@@ -900,7 +965,7 @@ function confirm() {
   .big-features { padding-top: 12px; gap: 10px; }
   .big-features li { font-size: 15px; }
   .take { min-height: 52px; }
-  .walk-nav { gap: 8px; padding-left: 12px; padding-right: 12px; }
+  .walk-nav { gap: 12px; padding-left: 12px; padding-right: 12px; }
   .nav { min-width: 48px; min-height: 48px; padding: 0 12px; }
 }
 
@@ -916,9 +981,14 @@ function confirm() {
   display: flex; flex-direction: column;
 }
 .opt.dim { opacity: .4; }
-.opt.sel { box-shadow: 0 0 0 2px var(--ui-primary), var(--sf-panel-edge); }
-.opt.rec { box-shadow: var(--sf-plan-elevation); }
-.opt.rec.sel { box-shadow: var(--sf-plan-elevation); }
+.opt.sel { box-shadow: 0 0 0 2px var(--present-cta), var(--sf-panel-edge); }
+.opt.rec {
+  background: var(--present-accent-soft);
+  box-shadow: 0 0 0 2px var(--present-accent), 0 12px 28px -8px color-mix(in srgb, var(--present-cta) 38%, transparent);
+}
+.opt.rec.sel {
+  box-shadow: 0 0 0 2px var(--present-cta), 0 12px 28px -8px color-mix(in srgb, var(--present-cta) 38%, transparent);
+}
 @media (min-width: 768px) { .opt.rec { transform: translateY(-4px); } }
 
 .opt h3, .opt .tagline, .opt .price, .opt :deep(.financing-preview), .opt .warranty, .opt .features, .opt .items, .opt .pick {
@@ -934,9 +1004,11 @@ function confirm() {
 .warranty {
   display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
   margin: 4px 16px 12px; padding: 6px 12px 6px 9px; border-radius: 999px;
-  background: var(--sf-surface-2, var(--bg)); color: var(--sf-ink, var(--ink));
+  background: var(--present-trust-soft); color: var(--sf-ink, var(--ink));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--present-trust) 42%, transparent);
   font-size: 13px; font-weight: 600;
 }
+.warranty-icon { color: var(--present-trust); flex: 0 0 auto; }
 .big-w { font-size: 14px; padding: 7px 12px 7px 10px; margin: 8px 0 4px; }
 .financing-note { margin: 12px 0 0; color: var(--sf-ink-2, var(--ink-2)); font-size: 14px; line-height: 1.45; }
 .walk .financing-note { padding: 0 20px 24px; }
@@ -956,7 +1028,7 @@ function confirm() {
 
 .chosen-check {
   position: absolute; top: 8px; right: 12px; width: 28px; height: 28px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--ui-primary); color: var(--color-on-primary, #fff); z-index: 2;
+  display: grid; place-items: center; background: var(--present-cta); color: var(--present-cta-ink, #fff); z-index: 2;
 }
 .opt.rec .chosen-check { top: 40px; }
 .pick {
@@ -964,8 +1036,8 @@ function confirm() {
   background: var(--sf-surface-2, var(--bg)); font-weight: 700; color: var(--sf-ink-2, var(--ink-2));
 }
 .radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; opacity: .6; }
-.opt.sel .pick { background: color-mix(in srgb, var(--ui-primary) 12%, transparent); color: var(--sf-ink, var(--ink)); }
-.opt.sel .radio { opacity: 1; background: var(--ui-primary); border-color: var(--ui-primary); box-shadow: inset 0 0 0 4px var(--sf-surface, #fff); }
+.opt.sel .pick { background: color-mix(in srgb, var(--present-cta) 14%, transparent); color: var(--sf-ink, var(--ink)); }
+.opt.sel .radio { opacity: 1; background: var(--present-cta); border-color: var(--present-cta); box-shadow: inset 0 0 0 4px var(--sf-surface, #fff); }
 .opt.sel .pick.approved-pick, .pick.approved-pick { background: var(--green); color: var(--color-on-primary); }
 .bar .btn:disabled, .bar-cta:disabled {
   opacity: 1; background: rgba(255, 255, 255, .16); border-color: transparent; border-style: solid;
@@ -1034,7 +1106,8 @@ function confirm() {
 .bar-addons { font-size: 13px; color: var(--sf-dock-muted, #94a3b8); font-variant-numeric: tabular-nums; }
 .bar-cta {
   min-height: 48px; padding: 0 18px; font-size: 16px; font-weight: 700; border-radius: 12px;
-  background: #fff; border-color: #fff; color: #0f172a;
+  background: var(--present-cta); border-color: var(--present-cta); color: var(--present-cta-ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, #fff 28%, transparent), 0 8px 18px color-mix(in srgb, var(--present-cta) 35%, transparent);
 }
 .bar-call { min-height: 48px; width: 48px; padding: 0; border-radius: 12px; color: #fff; background: transparent; border-color: rgba(255,255,255,.24); }
 .bar-decline { min-height: 48px; color: #fecaca; background: transparent; border-color: transparent; }
@@ -1078,7 +1151,11 @@ function confirm() {
 .summary-box { background: var(--sf-surface-2, var(--bg)); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; font-size: 15px; }
 .summary-strip { font-weight: 700; font-variant-numeric: tabular-nums; padding-bottom: 8px; border-bottom: 1px solid var(--sf-border, var(--line)); }
 .summary-box .tot { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; font-weight: 800; font-size: 17px; }
-.confirm-approval { min-height: 52px; margin-top: 14px; font-size: 17px; }
+.confirm-approval.btn.green {
+  min-height: 52px; margin-top: 14px; font-size: 17px;
+  background: var(--present-cta); border-color: var(--present-cta); color: var(--present-cta-ink);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--present-cta) 28%, transparent);
+}
 
 .moment {
   position: fixed; inset: 0; z-index: 70; overflow-y: auto; overscroll-behavior: contain;
@@ -1102,7 +1179,7 @@ function confirm() {
 }
 .moment-done { min-height: 48px; min-width: 180px; margin-top: 28px; padding: 0 22px; border-radius: 12px; background: var(--navy); border-color: var(--navy); color: var(--color-on-primary); font-size: 16px; }
 
-html.dark .bar-cta { background: #f8fafc; border-color: #f8fafc; color: #0f172a; }
+html.dark .bar-cta { background: var(--present-cta); border-color: var(--present-cta); color: var(--present-cta-ink); }
 html.dark .moment h2 { color: var(--ink); }
 
 @media print {
