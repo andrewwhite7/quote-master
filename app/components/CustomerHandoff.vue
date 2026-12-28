@@ -196,12 +196,13 @@ onBeforeUnmount(() => {
 .handoff.compact .when, .handoff.compact .choice-name, .handoff.compact .choice-total, .handoff.compact .addons-note, .handoff.compact .next { text-align: center; }
 .handoff.compact .pill { justify-self: center; }
 .summary-card {
-  display: grid; gap: 0; width: 100%;
+  display: grid; gap: 0; width: 100%; max-width: 720px;
   background: var(--sf-surface, var(--color-surface));
   border-radius: 16px;
   box-shadow: var(--sf-panel-edge, 0 0 0 1px var(--line));
   overflow: hidden;
 }
+.handoff.compact .summary-card { margin-inline: auto; }
 .sum-row {
   display: grid; gap: 2px; padding: 14px 16px;
   border-top: 1px solid var(--sf-border, var(--line));
@@ -245,7 +246,14 @@ onBeforeUnmount(() => {
 .row-btn strong { display: block; font-size: var(--text-body); font-weight: 800; }
 .sub { display: block; margin-top: 2px; color: var(--ink-2); font-size: var(--text-md); font-weight: 600; }
 .note a, .deposit-call a { color: var(--blue); font-weight: 700; }
-.phone { white-space: nowrap; }
+.phone {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 0;
+  white-space: nowrap;
+}
+@media (max-width: 360px) {
+  .choice-name, .next, .when { overflow-wrap: anywhere; }
+  .sum-row { padding: 12px 14px; }
+}
 .calendar-backdrop { z-index: 80; }
 .cal-choice {
   display: flex; align-items: center; width: 100%; min-height: 52px; margin-top: 8px;

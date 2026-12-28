@@ -375,7 +375,7 @@ function confirm() {
           </div>
           <slot name="corner" />
         </div>
-        <div v-if="view === 'walk'" class="walk-corner">
+        <div v-if="view === 'walk' && presented.length > 1 && choosing" class="walk-corner">
           <slot name="corner" />
         </div>
       </div>
@@ -580,20 +580,23 @@ function confirm() {
         <div class="bar-text">
           <template v-if="selected">
             <div class="bar-kicker">SELECTED · {{ (selected.tier || selected.name).toUpperCase() }}</div>
-            <div class="bar-label ellipsis">{{ selected.name }}<template v-if="addOnTotal"> + extras</template></div>
+            <div class="bar-label ellipsis bar-option-name">{{ selected.name }}<template v-if="addOnTotal"> + extras</template></div>
             <div class="bar-total tabular">{{ money(total) }}</div>
             <div class="bar-meta">
-              <FinancingPreview :total="total" :months="financing?.months" :apr="financing?.apr" :apr-max="financing?.aprMax" />
+              <FinancingPreview class="bar-fin-full" :total="total" :months="financing?.months" :apr="financing?.apr" :apr-max="financing?.aprMax" />
+              <FinancingPreview class="bar-fin-compact" compact :total="total" :months="financing?.months" :apr="financing?.apr" :apr-max="financing?.aprMax" />
               <span v-if="selectedAddOnCount" class="bar-addons">+ {{ selectedAddOnCount }} add-on{{ selectedAddOnCount === 1 ? '' : 's' }}</span>
             </div>
           </template>
           <div v-else class="bar-label">Pick an option</div>
         </div>
+        <div class="bar-actions">
         <button v-if="mode === 'link'" class="btn bar-decline" @click="confirmingDecline = true">Decline</button>
         <a v-if="mode === 'link'" :href="tel" class="btn bar-call" aria-label="Call">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z" fill="currentColor" /></svg>
         </a>
         <button type="button" class="btn bar-cta" :disabled="!selected" @click="showSign = true">{{ selected ? 'Approve & Sign →' : 'Choose an option' }}</button>
+        </div>
       </div>
     </div>
 
@@ -842,7 +845,7 @@ function confirm() {
 }
 .nav { min-height: 48px; min-width: 48px; border-radius: 12px; font-size: 16px; }
 .steps { flex: 1; display: flex; justify-content: center; gap: 0; min-width: 0; }
-.steps button { width: 48px; height: 48px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.steps button { width: 48px; min-width: 44px; height: 48px; flex-shrink: 0; padding: 0; border: 0; background: none; display: grid; place-items: center; }
 .steps button::before { content: ""; width: 10px; height: 10px; border-radius: 5px; background: var(--sf-border-strong, var(--color-outline)); transition: all .2s; }
 .steps button.on::before { width: 28px; background: var(--navy); }
 
@@ -988,6 +991,11 @@ function confirm() {
 .fine a { color: var(--blue); font-weight: 600; }
 
 .approved-banner { display: flex; gap: 14px; align-items: flex-start; background: var(--sf-surface, var(--color-surface)); border-radius: 12px; box-shadow: var(--sf-panel-edge); padding: 16px 18px; margin-bottom: 22px; }
+@media (max-width: 360px) {
+  .hero .meta { font-size: 12px; }
+  .approved-banner { padding: 14px; }
+  .approved-banner .muted { font-size: 13px; line-height: 1.35; }
+}
 .approved-body { flex: 1; min-width: 0; display: grid; gap: 12px; }
 .tick { flex: 0 0 38px; height: 38px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; }
 
@@ -1001,6 +1009,7 @@ function confirm() {
 }
 .bar-inner { display: flex; align-items: center; gap: 10px; }
 .bar-text { flex: 1; min-width: 0; }
+.bar-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .bar-kicker {
   font-size: 11px; font-weight: 600; letter-spacing: var(--tracking-caps, .08em);
   text-transform: uppercase; color: var(--sf-dock-muted, #94a3b8);
@@ -1009,6 +1018,7 @@ function confirm() {
 .bar-total { font-size: 24px; font-weight: 700; letter-spacing: var(--tracking-display, -.03em); color: var(--sf-dock-ink, #fff); font-variant-numeric: tabular-nums; line-height: 1.15; }
 .bar-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .bar :deep(.financing-preview) { margin: 0; color: var(--sf-dock-secondary, #cbd5e1); font-size: 13px; }
+.bar .bar-fin-compact { display: none; }
 .bar-addons { font-size: 13px; color: var(--sf-dock-muted, #94a3b8); font-variant-numeric: tabular-nums; }
 .bar-cta {
   min-height: 48px; padding: 0 18px; font-size: 16px; font-weight: 700; border-radius: 12px;
@@ -1025,19 +1035,33 @@ function confirm() {
   }
 }
 @media (max-width: 560px) { .bar-call { display: none; } }
+@media (max-width: 479px) {
+  .bar { padding: 10px 12px calc(var(--safe-bottom) + 10px); }
+  .bar-inner { flex-wrap: wrap; align-items: stretch; gap: 8px; }
+  .bar-text { flex: 1 1 100%; width: 100%; min-width: 0; }
+  .bar-option-name { display: none !important; }
+  .bar .bar-fin-full { display: none !important; }
+  .bar .bar-fin-compact { display: inline !important; }
+  .bar-meta { flex-wrap: nowrap; align-items: center; gap: 8px; }
+  .bar :deep(.financing-preview) { display: inline; margin: 0; white-space: nowrap; }
+  .bar-addons {
+    display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px;
+    border-radius: 999px; background: rgba(255, 255, 255, .10); white-space: nowrap;
+  }
+  .bar-actions { width: 100%; }
+  .bar-decline { flex: 0 0 auto; min-width: 72px; padding: 0 12px; }
+  .bar-cta { flex: 1 1 auto; padding: 0 12px; min-width: 0; font-size: 15px; }
+  .bar-label { white-space: nowrap; font-size: 14px; }
+  .fine { margin-bottom: 8px; }
+}
 @media (max-width: 420px) {
-  .bar { padding-left: 12px; padding-right: 12px; }
-  .bar-inner { gap: 8px; }
-  .bar-cta { padding: 0 12px; min-width: 0; font-size: 14px; }
-  .bar-decline { padding: 0 8px; }
-  .bar-label { white-space: nowrap; font-size: 13px; }
   .fine { margin-bottom: 8px; }
 }
 
 .typed-sig, .sign-ctrl { width: 100%; margin-top: 10px; min-height: 44px; justify-content: center; }
 .sign-ctrl.btn.ghost.sm { width: auto; margin-top: 0; min-height: 44px; min-width: 44px; }
-.consent { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; margin-top: 14px; font-size: 13px; line-height: 1.45; color: var(--ink-2); cursor: pointer; }
-.consent input { flex: 0 0 24px; width: 24px; height: 24px; margin: 1px 0 0; accent-color: var(--green); }
+.consent { display: flex; gap: 12px; align-items: center; min-height: 44px; margin-top: 14px; font-size: 13px; line-height: 1.45; color: var(--ink-2); cursor: pointer; }
+.consent input { flex: 0 0 44px; width: 44px; height: 44px; margin: 0; accent-color: var(--green); }
 .sign-err { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--red-soft); color: var(--red); font-weight: 600; font-size: 14px; }
 .summary-box { background: var(--sf-surface-2, var(--bg)); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; font-size: 15px; }
 .summary-strip { font-weight: 700; font-variant-numeric: tabular-nums; padding-bottom: 8px; border-bottom: 1px solid var(--sf-border, var(--line)); }

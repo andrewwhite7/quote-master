@@ -399,6 +399,52 @@ test('present mode and customer quote stay usable at 375, 768, and 1280 in light
   }
 })
 
+test('customer quote dock stays compact and unoverlapped at 320px and 375px', async ({ page }) => {
+  test.setTimeout(90_000)
+  await seed(page)
+  await stubPublicQuote(page)
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/s/abcdefghijklmnopqrst')
+    const dock = page.getByTestId('transaction-dock')
+    await expect(dock).toBeVisible()
+    await expect(page.locator('.bar-label')).toHaveText('Pick an option')
+
+    const assertDock = async (label: string) => {
+      const metrics = await dock.evaluate((el) => {
+        const summary = el.querySelector('.bar-text') as HTMLElement
+        const decline = el.querySelector('.bar-decline') as HTMLElement | null
+        const cta = el.querySelector('.bar-cta') as HTMLElement
+        const box = (node: HTMLElement) => {
+          const r = node.getBoundingClientRect()
+          return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }
+        }
+        const overlap = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) =>
+          a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y
+        const s = box(summary)
+        const c = box(cta)
+        const d = decline ? box(decline) : null
+        return {
+          height: el.getBoundingClientRect().height,
+          summaryCta: overlap(s, c),
+          summaryDecline: d ? overlap(s, d) : false,
+          declineCta: d ? overlap(d, c) : false,
+        }
+      })
+      expect(metrics.height, `${label} dock height at ${width}px`).toBeLessThanOrEqual(140)
+      expect(metrics.summaryCta, `${label} summary overlaps CTA at ${width}px`).toBe(false)
+      expect(metrics.summaryDecline, `${label} summary overlaps Decline at ${width}px`).toBe(false)
+      expect(metrics.declineCta, `${label} Decline overlaps CTA at ${width}px`).toBe(false)
+    }
+
+    await assertDock('unselected')
+    await page.locator('article.opt').first().click()
+    await expect(page.locator('.bar-total')).toBeVisible()
+    await assertDock('selected')
+    expect(await overflow(page), `/s/ at ${width}px`).toBeLessThanOrEqual(1)
+  }
+})
+
 test('changed screens do not overflow at 375, 768, and 1280', async ({ page }) => {
   test.setTimeout(90_000)
   await seed(page)

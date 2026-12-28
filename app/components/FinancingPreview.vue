@@ -7,6 +7,8 @@ const props = defineProps<{
   months?: FinancingTerm
   apr?: number
   aprMax?: number
+  /** Mobile dock: monthly amount only, no term/APR tail. */
+  compact?: boolean
 }>()
 
 const terms = computed<FinancingPreviewTerms | undefined>(() => {
@@ -24,8 +26,8 @@ const termPart = computed(() => line.value.slice(amountPart.value.length))
 </script>
 
 <template>
-  <span v-if="line" class="financing-preview tabular-nums">
-    <strong class="fin-amt">{{ amountPart }}</strong><span class="fin-term">{{ termPart }}</span>
+  <span v-if="line" class="financing-preview tabular-nums" :class="{ compact }">
+    <strong class="fin-amt">{{ amountPart }}</strong><span v-if="!compact" class="fin-term">{{ termPart }}</span>
   </span>
 </template>
 
