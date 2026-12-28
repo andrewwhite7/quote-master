@@ -12,6 +12,8 @@ describe('WebKit / iPhone shell CSS (#70)', () => {
     expect(css).toContain('.shell .split-view:focus')
     expect(css).toContain('.shell .split-list:focus')
     expect(css).toContain('.shell .split-detail:focus')
+    expect(css).toContain('.shell .split-list > div:focus')
+    expect(css).toContain('.shell .split-detail > div:focus')
     expect(css).toContain('.shell > .main > div:focus')
   })
 })

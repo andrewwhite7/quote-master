@@ -66,6 +66,7 @@ describe('service worker subresource policy', () => {
     expect(worker).toContain('Response.error()')
     expect(worker).toContain("'/dev-login'")
     expect(worker).toContain("'/sw-strategy.js'")
+    expect(worker).toContain("type.includes('json')")
     expect(worker).not.toContain('const r = await fetch(req)\n    if (r.ok')
   })
 })

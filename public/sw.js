@@ -30,7 +30,10 @@ self.addEventListener('install', (e) => {
     let assets = []
     try {
       const r = await fetch(`${PRECACHE}?v=${encodeURIComponent(BUILD)}`, { cache: 'no-store' })
-      if (r.ok) assets = (await r.json()).assets ?? []
+      // A missing file is the SPA HTML shell (200). Parsing that throws, and
+      // the catch below would skip the whole precache.
+      const type = (r.headers.get('content-type') || '').toLowerCase()
+      if (r.ok && type.includes('json')) assets = (await r.json()).assets ?? []
     } catch {
       // Fall back to the shell; runtime caching still fills in visited assets.
     }
