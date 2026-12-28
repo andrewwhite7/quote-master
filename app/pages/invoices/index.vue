@@ -5,6 +5,7 @@ import { invoiceLabel } from '~/utils/jobs'
 import { balanceOf, statusOf } from '~/utils/payments'
 import { INVOICE_STATUS } from '~/utils/status'
 import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
+import { invoiceCustomer } from '~/utils/jobCustomer'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -16,7 +17,7 @@ const invoices = computed(() => {
   const s = search.value.trim().toLowerCase()
   return state.invoices.filter((i) =>
     (filter.value === 'all' || (filter.value === 'paid' ? statusOf(i) === 'paid' : statusOf(i) !== 'paid'))
-    && (!s || [i.customer.name, invoiceLabel(i.number), String(i.number)].some((x) => x.toLowerCase().includes(s))))
+    && (!s || [invoiceCustomer(i, state.jobs.find((j) => j.id === i.jobId)).name, invoiceLabel(i.number), String(i.number)].some((x) => x.toLowerCase().includes(s))))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 })
 const invoicesKind = computed(() => listEmptyKind({
@@ -63,7 +64,7 @@ function resetInvoiceFilters() {
       <div v-else class="list">
         <NuxtLink v-for="i in invoices" :key="i.id" :to="`/invoices/${i.id}`" class="list-row">
           <span class="grow">
-            <strong class="ellipsis" style="display:block">{{ i.customer.name || 'No name' }}</strong>
+            <strong class="ellipsis" style="display:block">{{ invoiceCustomer(i, state.jobs.find((j) => j.id === i.jobId)).name || 'No name' }}</strong>
             <span class="sub" style="display:block">{{ invoiceLabel(i.number) }} · {{ quoteDate(i) }}</span>
             <span v-if="statusOf(i) !== 'paid'" class="muted block text-sm">{{ invoiceSends(i).length ? 'Sent' : 'Not sent yet' }}</span>
             <StatusBadge :status="INVOICE_STATUS[statusOf(i)]" class="mt-1" />

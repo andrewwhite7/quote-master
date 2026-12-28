@@ -14,6 +14,7 @@ import type { CatalogItem, Job, LineItem, Quote, QuoteOption, WarrantyComponent,
 import type { WarrantyStatusKey } from './status'
 import { dayKey, fromDayKey } from './jobs'
 import { digits } from './customers'
+import { jobHasCustomer } from './jobCustomer'
 
 /** "Lifetime spring warranty" → null months; "5-year …" → 60; no match → undefined. */
 export function parseWarrantyText(text?: string): { months: number | null } | undefined {
@@ -284,6 +285,7 @@ export function planWarrantyBackfill(
   const stamps: WarrantyBackfillPlan['stamps'] = []
   for (const job of jobs) {
     if (job.status !== 'completed' && job.status !== 'invoiced' && job.status !== 'paid') continue
+    if (!jobHasCustomer(job)) continue
     if (skipIds?.has(warrantyIdForJob(job.id))) continue
     if (next.some((r) => r.id === warrantyIdForJob(job.id))) continue
     // Jobs finished before completedAt existed keep their last-edit date
