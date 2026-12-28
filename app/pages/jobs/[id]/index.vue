@@ -306,11 +306,11 @@ async function confirmAgain() {
         </NuxtLink>
         <div class="assignee">Assigned to <strong>{{ job.assigneeName || 'Unassigned' }}</strong></div>
         <div class="actions field-acts" data-testid="job-field-actions">
-          <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
-          <a v-if="tel" :href="textUrl(job.customer?.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
-          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act primary"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
+          <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5 shrink-0" />Call</a>
+          <a v-if="tel" :href="textUrl(job.customer?.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5 shrink-0" />Text</a>
+          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act primary"><UIcon name="i-lucide-navigation" class="size-5 shrink-0" />Navigate</a>
           <NuxtLink v-if="quote" :to="`/q/${quote.id}/present`" class="act present" data-testid="job-present">Present</NuxtLink>
-          <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
+          <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5 shrink-0" />Customer</NuxtLink>
         </div>
       </div>
 
@@ -470,9 +470,14 @@ async function confirmAgain() {
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(72px, 100%), 1fr)); gap: 8px; margin-top: 14px; min-width: 0; }
 .act {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 48px; height: 48px; padding: 0 8px;
+  min-height: 48px; height: 48px; padding: 0 8px; min-width: 0;
   background: var(--sf-surface-2, var(--bg)); border-radius: 12px;
   font-size: 14px; font-weight: 700; color: var(--sf-ink, var(--ink));
+}
+.act :deep(svg),
+.act :deep(.iconify) { flex: 0 0 18px; flex-shrink: 0; width: 18px; height: 18px; }
+@media (max-width: 480px) {
+  .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .act.primary { background: var(--ui-primary); color: var(--color-on-primary); }
 .act.present { background: var(--ui-primary); color: var(--color-on-primary); }

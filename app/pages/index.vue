@@ -87,6 +87,7 @@ const nextUp = computed(() => nextUpJob(todaysJobs.value))
 // Everything on this list today is finished (not the same as "no jobs").
 const allDone = computed(() => todaysJobs.value.length > 0 && !nextUp.value)
 const restJobs = computed(() => todaysJobs.value.filter((j) => j.id !== nextUp.value?.id))
+const scheduleRows = computed(() => (nextUp.value ? restJobs.value : todaysJobs.value))
 const unscheduled = computed(() => unscheduledJobs(jobs.value))
 const hero = computed(() => todayHero({
   revenue: can.revenue,
@@ -259,12 +260,10 @@ async function claimJob(id: string) {
             <span v-if="nextHint" class="next-hint">{{ nextHint }}</span>
           </NuxtLink>
           <div class="next-acts">
-            <a v-if="nextMap" :href="nextMap" target="_blank" rel="noopener" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5" />Navigate</a>
-            <NuxtLink v-else :to="`/jobs/${nextUp.id}`" class="next-btn">Open</NuxtLink>
-            <a v-if="nextTel" :href="nextTel" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
-            <NuxtLink v-else :to="`/jobs/${nextUp.id}`" class="next-btn alt">Open</NuxtLink>
-            <a v-if="nextSms" :href="nextSms" class="next-btn alt"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
-            <NuxtLink v-else :to="`/jobs/${nextUp.id}`" class="next-btn alt">Open</NuxtLink>
+            <a v-if="nextMap" :href="nextMap" target="_blank" rel="noopener" class="next-btn"><UIcon name="i-lucide-navigation" class="size-5 shrink-0" />Navigate</a>
+            <a v-if="nextTel" :href="nextTel" class="next-btn alt"><UIcon name="i-lucide-phone" class="size-5 shrink-0" />Call</a>
+            <a v-if="nextSms" :href="nextSms" class="next-btn alt"><UIcon name="i-lucide-message-square" class="size-5 shrink-0" />Text</a>
+            <NuxtLink v-if="!nextMap || !nextTel || !nextSms" :to="`/jobs/${nextUp.id}`" class="next-btn" :class="{ alt: !!nextMap }">Open</NuxtLink>
           </div>
         </div>
         <div v-else-if="allDone" class="done" data-testid="all-done" role="status">
@@ -282,9 +281,9 @@ async function claimJob(id: string) {
             <button type="button" :aria-pressed="showMine" :class="{ on: showMine }" @click="showMine = true">Mine</button>
           </div>
           <div data-testid="todays-jobs">
-            <div v-if="todaysJobs.length" class="job-list">
+            <div v-if="scheduleRows.length" class="job-list">
               <JobRow
-                v-for="j in (nextUp ? restJobs : todaysJobs)"
+                v-for="j in scheduleRows"
                 :key="j.id"
                 :to="`/jobs/${j.id}`"
                 :name="customerName(j)"
@@ -294,6 +293,7 @@ async function claimJob(id: string) {
                 :status="badgeFor(j)"
               />
             </div>
+            <p v-else-if="todaysJobs.length" class="sched-note">No other stops today</p>
             <EmptyState
               v-else
               :icon="todayEmpty.icon"
@@ -394,6 +394,7 @@ async function claimJob(id: string) {
             <h2 id="money-h">This month</h2>
             <NuxtLink to="/quotes" class="sec-link">All quotes ›</NuxtLink>
           </div>
+          <div class="metrics-wrap">
           <div class="metrics">
             <NuxtLink to="/jobs" class="metric tile">
               <span class="t-n tabular" data-testid="paid-this-month">{{ confirmed ? money(stats.paid.total) : '…' }}</span>
@@ -407,6 +408,7 @@ async function claimJob(id: string) {
               <span class="reports-title">Reports</span>
               <span class="reports-hint">Close rate, ticket, mix</span>
             </NuxtLink>
+          </div>
           </div>
         </section>
         <NuxtLink v-else to="/quotes" class="sec-link solo">All quotes ›</NuxtLink>
@@ -601,6 +603,8 @@ section { display: flex; flex-direction: column; align-items: stretch; min-width
   background: var(--ui-primary); color: var(--color-on-primary);
   -webkit-tap-highlight-color: transparent;
 }
+.next-btn :deep(svg),
+.next-btn :deep(.iconify) { flex: 0 0 auto; width: 20px; height: 20px; }
 .next-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 .next-btn.alt { background: var(--sf-surface-2, var(--navy-soft)); color: var(--sf-ink, var(--ink)); }
 .done { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 14px 16px; border-radius: 16px; background: var(--green-soft); color: var(--green); }
@@ -632,24 +636,32 @@ section { display: flex; flex-direction: column; align-items: stretch; min-width
 .claim-btn:disabled { opacity: .6; }
 .claim-btn:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 
+.metrics-wrap { min-width: 0; container-type: inline-size; }
 .metrics {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   min-width: 0; background: var(--sf-surface, var(--color-surface));
   border-radius: 12px; box-shadow: var(--sf-panel-edge); overflow: hidden;
 }
+.sched-note { margin: 0; padding: 4px 2px 0; color: var(--sf-ink-2, var(--ink-2)); font-size: 13px; font-weight: 500; }
 .metric {
   display: grid; gap: 4px; min-width: 0; min-height: 72px;
-  padding: 12px 14px; color: inherit;
+  padding: 12px 14px; color: inherit; overflow: hidden;
   border-right: 1px solid var(--sf-border, var(--line));
   border-bottom: 1px solid var(--sf-border, var(--line));
 }
 .metric:nth-child(2) { border-right: 0; }
 .metric.reports-card { grid-column: 1 / -1; border-right: 0; border-bottom: 0; }
-.t-n { font-size: 20px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums; }
+.t-n {
+  font-size: clamp(16px, 5.2cqi, 20px); line-height: 1.2; font-weight: 700; letter-spacing: -.02em;
+  color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .t-l { font-size: 13px; color: var(--sf-ink-2, var(--ink-2)); font-weight: 600; overflow-wrap: anywhere; }
 .reports-title { font-size: 20px; line-height: 1.2; font-weight: 700; color: var(--sf-ink, var(--ink)); }
 .reports-hint { font-size: 13px; color: var(--sf-ink-2, var(--ink-2)); font-weight: 600; }
-@media (min-width: 768px) {
+/* 3-up only when this strip itself is wide enough for figures like $12,345.67.
+   The 768px Today rail is ~40% of the page, so it stays on the 2+1 stack. */
+@container (min-width: 30rem) {
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .metric { border-bottom: 0; }
   .metric:nth-child(2) { border-right: 1px solid var(--sf-border, var(--line)); }

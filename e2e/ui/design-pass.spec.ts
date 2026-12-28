@@ -611,3 +611,79 @@ test('Phase 2: Today and Jobs stay unclipped with 44px targets in light and dark
     }
   }
 })
+
+test('Phase 2 QA: This month KPIs do not overlap at 768×800', async ({ page }) => {
+  const member = membership
+  const now = new Date().toISOString()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.addInitScript(({ m, q, j, c, paidAt }) => {
+    localStorage.setItem('qm.membership', JSON.stringify(m))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([j]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify([c]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.invoices`, JSON.stringify([
+      {
+        id: 'inv-paid', number: 1001, createdAt: paidAt, updatedAt: paidAt, status: 'paid',
+        jobId: j.id, customer: j.customer, serviceAddress: j.serviceAddress, description: j.description,
+        items: j.items, total: 12345.67,
+        payments: [{ id: 'p1', amount: 12345.67, at: paidAt, method: 'cash' }],
+        payment: { id: 'p1', amount: 12345.67, at: paidAt, method: 'cash' },
+      },
+      {
+        id: 'inv-open', number: 1002, createdAt: paidAt, updatedAt: paidAt, status: 'unpaid',
+        jobId: 'j-open', customer: j.customer, serviceAddress: j.serviceAddress, description: 'Open balance',
+        items: j.items, total: 2890, payments: [],
+      },
+    ]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
+      businessName: 'Sandbox Garage Doors', phone: '469-555-0100', validDays: 30, closedDays: [0],
+    }))
+    localStorage.setItem('sf-color-mode', 'light')
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+  }, { m: member, q: quote, j: job, c: customer, paidAt: now })
+  await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+  await page.setViewportSize({ width: 768, height: 800 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'This month' })).toBeVisible()
+  await expect(page.locator('.tile .t-l')).toHaveCount(2)
+  const cells = page.locator('.metrics .metric')
+  await expect(cells).toHaveCount(3)
+  const boxes = await cells.evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect()
+    const value = el.querySelector('.t-n, .reports-title') as HTMLElement | null
+    const vr = value?.getBoundingClientRect()
+    return {
+      x: r.x, y: r.y, r: r.right, b: r.bottom,
+      vx: vr?.x ?? r.x, vy: vr?.y ?? r.y, vr: vr?.right ?? r.right, vb: vr?.bottom ?? r.bottom,
+      text: (value?.textContent || '').trim(),
+    }
+  }))
+  const overlap = (a: { x: number, y: number, r: number, b: number }, b: { x: number, y: number, r: number, b: number }) =>
+    a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5
+  for (let i = 0; i < boxes.length; i++) {
+    for (let k = i + 1; k < boxes.length; k++) {
+      expect(overlap(boxes[i]!, boxes[k]!), `KPI cells ${i} and ${k} overlap`).toBe(false)
+      expect(overlap(
+        { x: boxes[i]!.vx, y: boxes[i]!.vy, r: boxes[i]!.vr, b: boxes[i]!.vb },
+        { x: boxes[k]!.vx, y: boxes[k]!.vy, r: boxes[k]!.vr, b: boxes[k]!.vb },
+      ), `KPI values ${boxes[i]!.text} and ${boxes[k]!.text} overlap`).toBe(false)
+    }
+  }
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+test('Phase 2 QA: job detail action icons stay at least 14px at 375×812', async ({ page }) => {
+  await seed(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/jobs/j-ui')
+  const icons = page.getByTestId('job-field-actions').locator('svg, .iconify')
+  await expect(icons.first()).toBeVisible()
+  const n = await icons.count()
+  expect(n).toBeGreaterThan(0)
+  for (let i = 0; i < n; i++) {
+    const box = await icons.nth(i).boundingBox()
+    expect(box, `icon ${i} on screen`).toBeTruthy()
+    expect(box!.width, `icon ${i} width`).toBeGreaterThanOrEqual(14)
+    expect(box!.height, `icon ${i} height`).toBeGreaterThanOrEqual(14)
+  }
+})
