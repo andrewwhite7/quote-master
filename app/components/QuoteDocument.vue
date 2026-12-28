@@ -218,7 +218,7 @@ function fitWalkNav() {
   const pad = parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight)
   const gap = parseFloat(styles.columnGap || styles.gap) || 12
   const available = nav.clientWidth - pad - back.offsetWidth - next.offsetWidth - gap * 2
-  walkDotsFit.value = presented.value.length * 44 <= available + 0.5
+  walkDotsFit.value = presented.value.length * 48 <= available + 0.5
 }
 
 function goSlide(i: number) {
@@ -908,7 +908,7 @@ function confirm() {
   box-shadow: 0 6px 16px color-mix(in srgb, var(--present-cta) 28%, transparent);
 }
 .steps { flex: 1 1 auto; display: flex; justify-content: center; align-items: center; gap: 0; min-width: 0; overflow: hidden; }
-.steps button { width: 44px; min-width: 44px; height: 48px; flex: 0 0 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.steps button { width: 48px; min-width: 48px; height: 48px; flex: 0 0 48px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
 .steps button::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--sf-border-strong, var(--color-outline)); transition: all .2s; }
 .steps button.on::before { width: 22px; background: var(--present-cta); }
 .walk-index {

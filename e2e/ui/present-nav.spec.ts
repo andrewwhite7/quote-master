@@ -71,6 +71,14 @@ test('6-option Present Mode footer does not overlap at 375px', async ({ page }) 
   await expect(page.getByText('Ultimate Quiet Rebuild')).toBeVisible()
   await expect(page.getByTestId('walk-nav')).toBeVisible()
   await expect(page.getByTestId('walk-indicator')).toContainText('1 / 6')
+  const taps = page.locator('.walk-nav button')
+  const tapCount = await taps.count()
+  for (let i = 0; i < tapCount; i++) {
+    const box = await taps.nth(i).boundingBox()
+    expect(box, `walk nav tap ${i}`).toBeTruthy()
+    expect(box!.width, `walk nav tap width ${i}`).toBeGreaterThanOrEqual(48)
+    expect(box!.height, `walk nav tap height ${i}`).toBeGreaterThanOrEqual(48)
+  }
 
   const { back, indicator, next } = await boxes(page)
   expect(back, 'back').toBeTruthy()
