@@ -340,10 +340,9 @@ async function claimJob(id: string) {
         </section>
 
         <section v-if="cards.length" class="needs" data-testid="attention-cards" aria-label="Needs attention">
-          <NuxtLink
+          <article
             v-for="c in cards"
             :key="c.id"
-            :to="c.to"
             class="need-row"
             :class="railFor(c)"
             :data-testid="`attention-${c.id}`"
@@ -351,10 +350,10 @@ async function claimJob(id: string) {
             <UIcon :name="iconFor(c)" class="size-5 need-ico" />
             <span class="need-copy">
               <strong>{{ c.title }}</strong>
-              <span class="need-act">{{ c.action }}</span>
             </span>
+            <NuxtLink :to="c.to" class="need-act">{{ c.action }}</NuxtLink>
             <span class="need-chev" aria-hidden="true">›</span>
-          </NuxtLink>
+          </article>
         </section>
 
         <GettingStarted v-if="!isTech && confirmed" />
@@ -396,11 +395,11 @@ async function claimJob(id: string) {
             <NuxtLink to="/quotes" class="sec-link">All quotes ›</NuxtLink>
           </div>
           <div class="metrics">
-            <NuxtLink to="/jobs" class="metric">
+            <NuxtLink to="/jobs" class="metric tile">
               <span class="t-n tabular" data-testid="paid-this-month">{{ confirmed ? money(stats.paid.total) : '…' }}</span>
               <span class="t-l">{{ confirmed ? `Paid this month · ${plural(stats.paid.count, 'payment', 'payments')}` : 'Paid this month · updating…' }}</span>
             </NuxtLink>
-            <NuxtLink to="/jobs" class="metric">
+            <NuxtLink to="/jobs" class="metric tile">
               <span class="t-n tabular">{{ confirmed ? money(stats.unpaid.total) : '…' }}</span>
               <span class="t-l">{{ confirmed ? `Still owed · ${plural(stats.unpaid.count, 'invoice', 'invoices')}` : 'Still owed · updating…' }}</span>
             </NuxtLink>
@@ -542,7 +541,12 @@ async function claimJob(id: string) {
   font-size: 15px; font-weight: 600; color: var(--sf-ink, var(--ink));
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.need-act { font-size: 13px; font-weight: 600; color: var(--sf-ink-2, var(--ink-2)); }
+.need-act {
+  flex: 0 0 auto; min-height: 48px; min-width: 48px; padding: 0 4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 600; color: var(--blue);
+}
+.need-act:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 .need-chev { color: var(--sf-ink-3, var(--ink-3)); font-size: 20px; line-height: 1; }
 .need-row:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: -3px; }
 
