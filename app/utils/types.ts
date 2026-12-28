@@ -269,6 +269,8 @@ export interface Settings extends FinancingSettings {
   notifyJobBooked?: boolean
   notifyDayBefore?: boolean
   notifyJobFinished?: boolean
+  /** Assigned-tech morning-of and 1-hour-before emails. Missing = on. */
+  notifyTechJobReminders?: boolean
   /** Reserved for #280. v1 is email only. */
   notifyChannel?: { job_booked?: 'email', day_before?: 'email', job_finished?: 'email' }
   /** Local quiet-hours start, inclusive. Missing = 21:00. */
@@ -335,6 +337,11 @@ export interface Job {
   /** Door/opener being worked on. */
   equipmentId?: string
   invoiceId?: string
+  /**
+   * Optional one-off parts/materials cost in dollars, for items that are
+   * not on a line. Internal only: never shown to techs or customers.
+   */
+  partsCost?: number
   /**
    * ISO timestamp of the first entry into in_progress. Lives in the job's
    * data (no SQL column). Later status changes never overwrite it.

@@ -39,6 +39,12 @@ function add(c: CatalogItem | null, variantId?: string) {
   items.value.push(line)
 }
 const remove = (i: number) => items.value.splice(i, 1)
+function costNum(raw: string): number | undefined {
+  if (raw.trim() === '') return undefined
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0) return undefined
+  return n
+}
 </script>
 
 <template>
@@ -48,6 +54,7 @@ const remove = (i: number) => items.value.splice(i, 1)
         <input v-model="it.name" class="input bare li-name" placeholder="Item or service" aria-label="Item name" :ref="(el) => setEl(nameEls, i, el)" :aria-invalid="nameBad(it) ? 'true' : undefined" :aria-describedby="nameBad(it) ? 'line-problem' : undefined">
         <label class="li-qty"><span class="sr">Qty</span><input v-model.number="it.qty" class="input" type="number" inputmode="decimal" min="0" step="1" aria-label="Quantity" :ref="(el) => setEl(qtyEls, i, el)" :aria-invalid="qtyBad(it) ? 'true' : undefined" :aria-describedby="qtyBad(it) ? 'line-problem' : undefined"></label>
         <label v-if="can.revenue" class="li-price"><span class="sr">Price</span><input v-model.number="it.price" class="input" type="number" inputmode="decimal" step="0.01" aria-label="Price" :ref="(el) => setEl(priceEls, i, el)" :aria-invalid="priceBad(it) ? 'true' : undefined" :aria-describedby="priceBad(it) ? 'line-problem' : undefined"></label>
+        <label v-if="can.revenue" class="li-cost"><span class="sr">Unit cost</span><input :value="it.cost ?? ''" class="input" type="number" inputmode="decimal" min="0" step="0.01" aria-label="Unit cost" placeholder="Cost" @input="it.cost = costNum(($event.target as HTMLInputElement).value)"></label>
         <span v-if="can.revenue" class="li-total tabular">{{ money(itemsTotal([it])) }}</span>
         <button type="button" class="btn ghost sm li-x" :aria-label="`Remove ${it.name || 'item'}`" @click="remove(i)">×</button>
         <LineDiscountEditor v-if="can.revenue" :line="it" />
@@ -69,8 +76,8 @@ const remove = (i: number) => items.value.splice(i, 1)
 .li:last-child { border-bottom: 0; }
 .li-name { flex: 1; min-width: 0; }
 .li-qty { flex: 0 0 64px; }
-.li-price { flex: 0 0 100px; }
-.li-qty .input, .li-price .input { text-align: right; padding-left: 8px; padding-right: 8px; }
+.li-price, .li-cost { flex: 0 0 100px; }
+.li-qty .input, .li-price .input, .li-cost .input { text-align: right; padding-left: 8px; padding-right: 8px; }
 .li-total { flex: 0 0 84px; text-align: right; font-weight: 700; }
 .li-x { flex: 0 0 44px; padding: 0; font-size: var(--qm-text-2xl); color: var(--color-text-muted); }
 .li.total { background: var(--bg); font-size: var(--qm-text-lg); padding: 14px 12px; }

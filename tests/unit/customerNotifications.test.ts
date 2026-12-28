@@ -25,6 +25,7 @@ describe('notification setting defaults', () => {
       notifyJobBooked: false,
       notifyDayBefore: false,
       notifyJobFinished: false,
+      notifyTechJobReminders: true,
       quietHoursStart: '21:00',
       quietHoursEnd: '08:00',
       timeZone: 'America/Chicago',
@@ -37,6 +38,11 @@ describe('notification setting defaults', () => {
       timeZone: 'America/Chicago',
       reviewUrl: '',
     })
+  })
+
+  it('accepts a tech job reminder switch', () => {
+    expect(parseNotificationPatch({ notifyTechJobReminders: false })).toEqual({ ok: true, patch: { notifyTechJobReminders: false } })
+    expect(parseNotificationPatch({ notifyTechJobReminders: 'off' }).ok).toBe(false)
   })
 
   it('accepts http and https review URLs and rejects other schemes', () => {

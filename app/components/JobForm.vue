@@ -30,6 +30,12 @@ const itemMessage = ref('')
 const { members, refresh } = useTeam()
 const { state, equipmentFor } = useStore()
 const { can } = useSession()
+function partsCostNum(raw: string): number | undefined {
+  if (raw.trim() === '') return undefined
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0) return undefined
+  return n
+}
 const customerEquipment = computed(() => j.customerId ? equipmentFor(j.customerId) : [])
 watch(() => j.customerId, () => { if (j.equipmentId && !customerEquipment.value.some((e) => e.id === j.equipmentId)) j.equipmentId = undefined })
 onMounted(refresh)
@@ -242,6 +248,10 @@ function pickAnotherDay() {
       <label class="field"><span>Description</span><textarea v-model="j.description" class="input" rows="2" placeholder="Broken spring, door won’t open. Diagnose and repair." /></label>
     </div>
     <div style="margin-top:10px"><LineItemsEditor ref="itemsEditor" v-model="j.items" :problem="itemProblem" :problem-message="itemMessage" /></div>
+    <label v-if="can.revenue" class="field" style="margin-top:12px">
+      <span>One-off parts cost</span>
+      <div class="money-in"><span>$</span><input :value="j.partsCost ?? ''" class="input" inputmode="decimal" placeholder="optional" aria-label="One-off parts cost" data-testid="job-parts-cost" @input="j.partsCost = partsCostNum(($event.target as HTMLInputElement).value)"></div>
+    </label>
 
     <!-- Create-only, and mounted for the life of the form. v-if on the date used to
          remove one node and add one inside job-form on input; that dismissed the

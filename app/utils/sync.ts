@@ -300,6 +300,7 @@ export function sanitizeTechState(s: SyncState) {
   s.invoices.splice(0, s.invoices.length)
   for (const job of s.jobs) {
     delete job.invoiceId
+    delete job.partsCost
     for (const item of job.items) {
       delete item.cost
       delete item.discount

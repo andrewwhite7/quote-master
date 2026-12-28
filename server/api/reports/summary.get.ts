@@ -14,6 +14,12 @@ import {
   quoteCreatorsFromStored,
   summarizeTechScoreboard,
 } from '../../../app/utils/techScoreboard'
+import {
+  costInvoicesFromStored,
+  costJobsFromStored,
+  costQuotesFromStored,
+  summarizeMonthMoney,
+} from '../../../app/utils/grossProfit'
 import { adminClient, requireOffice } from '../../utils/team'
 
 // Owner and admin only. The company is the caller's membership, not a client id.
@@ -84,13 +90,17 @@ async function loadFacts(db: ReportDb, orgId: string) {
 }
 
 async function loadScoreboardSources(db: ReportDb, orgId: string) {
-  const [jobs, quotes, members] = await Promise.all([
+  const [jobs, quotes, members, invoices] = await Promise.all([
     eachPage((from, to) => db.from('jobs').select('id, deleted, data').eq('org_id', orgId).eq('deleted', false).range(from, to)),
-    eachPage((from, to) => db.from('quotes').select('id, created_by, deleted').eq('org_id', orgId).eq('deleted', false).range(from, to)),
+    eachPage((from, to) => db.from('quotes').select('id, created_by, deleted, data').eq('org_id', orgId).eq('deleted', false).range(from, to)),
     eachPage((from, to) => db.from('members').select('user_id, display_name').eq('org_id', orgId).range(from, to)),
+    eachPage((from, to) => db.from('invoices').select('id, deleted, data').eq('org_id', orgId).eq('deleted', false).range(from, to)),
   ])
   return {
     jobs: jobsFromStored(jobs),
+    costJobs: costJobsFromStored(jobs),
+    costQuotes: costQuotesFromStored(quotes),
+    invoices: costInvoicesFromStored(invoices),
     creators: quoteCreatorsFromStored(quotes),
     members: memberNamesFromStored(members),
   }
@@ -128,5 +138,18 @@ export default defineEventHandler(async (event) => {
     month,
     timeZone,
   })
+  const money = summarizeMonthMoney({
+    jobs: sources.costJobs,
+    quotes: sources.costQuotes,
+    invoices: sources.invoices,
+    month,
+    timeZone,
+  })
+  summary.jobsDone = money.jobsDone
+  summary.paidRevenue = money.paidRevenue
+  summary.partsCost = money.partsCost
+  summary.grossProfit = money.grossProfit
+  summary.jobsWithCost = money.jobsWithCost
+  summary.jobsForCost = money.jobsForCost
   return summary
 })

@@ -106,6 +106,40 @@ export async function requireOffice(event: H3Event, denied = 'Only owners and ad
   return { user, role: row.role as Role, orgId: row.org_id }
 }
 
+/**
+ * Any active member of the claimed company (or the earliest membership).
+ * Used by a tech's own-month endpoint. Never trusts a client company id
+ * that is not one of the caller's memberships.
+ */
+export async function requireMember(event: H3Event) {
+  const token = getHeader(event, 'authorization')?.replace(/^Bearer\s+/i, '')
+  if (!token) throw createError({ statusCode: 401, statusMessage: 'Sign in first' })
+  const db = adminClient()
+  const user = await verifiedUser(db, token)
+  const { data, error } = await db.from('members')
+    .select('org_id, role, active')
+    .eq('user_id', user.id)
+    .eq('active', true)
+    .order('created_at', { ascending: true })
+  if (error) throw createError({ statusCode: 503, statusMessage: 'Could not check your company. Please try again.' })
+  const rows = (Array.isArray(data) ? data : []) as { org_id?: string, role?: string, active?: boolean }[]
+  const claimed = await claimedOfficeOrgId(event)
+  const row = claimed
+    ? rows.find((item) => item.org_id === claimed)
+    : rows[0]
+  if (claimed && (!row?.active || row.org_id !== claimed)) {
+    throw createError({ statusCode: 403, statusMessage: 'That company is not yours' })
+  }
+  if (!row?.active || typeof row.org_id !== 'string' || !row.org_id) {
+    throw createError({ statusCode: 403, statusMessage: 'You are not on this team' })
+  }
+  const role = row.role
+  if (role !== 'owner' && role !== 'admin' && role !== 'tech') {
+    throw createError({ statusCode: 403, statusMessage: 'You are not on this team' })
+  }
+  return { user, role: role as Role, orgId: row.org_id }
+}
+
 export const isUuid = (s: unknown): s is string =>
   typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
 export const isRole = (s: unknown): s is Role => s === 'owner' || s === 'admin' || s === 'tech'

@@ -88,6 +88,34 @@ const showQuoteEmpty = computed(() => !!summary.value?.empty && techs.value.leng
     <p v-if="loading" class="muted status-line">Loading this month…</p>
     <p v-else-if="loadError" class="err" role="alert">{{ loadError }}</p>
     <template v-else-if="summary">
+      <section class="block snapshot" aria-labelledby="snap-h" data-testid="monthly-snapshot">
+        <h2 id="snap-h">Monthly snapshot</h2>
+        <div class="counts snap-grid">
+          <div class="stat">
+            <b class="tabular" data-testid="jobs-done">{{ summary.jobsDone ?? 0 }}</b>
+            <span>Jobs done</span>
+          </div>
+          <div class="stat">
+            <b class="tabular" data-testid="paid-revenue">{{ dollars(summary.paidRevenue ?? 0) }}</b>
+            <span>Paid revenue</span>
+          </div>
+          <div class="stat">
+            <b class="tabular" data-testid="snapshot-ticket">{{ dollars(summary.averageTicket) }}</b>
+            <span>Average ticket</span>
+          </div>
+          <div class="stat">
+            <b class="tabular" data-testid="gross-profit">{{ dollars(summary.grossProfit ?? null) }}</b>
+            <span>Gross profit</span>
+          </div>
+        </div>
+        <p v-if="(summary.jobsForCost ?? 0) > 0 && (summary.jobsWithCost ?? 0) < (summary.jobsForCost ?? 0)" class="muted snap-note" data-testid="parts-cost-note">
+          Parts cost entered on {{ summary.jobsWithCost ?? 0 }} of {{ summary.jobsForCost }} jobs
+        </p>
+        <p v-else-if="(summary.jobsForCost ?? 0) === 0 && summary.grossProfit == null" class="muted snap-note">
+          Gross profit shows after parts cost is entered on completed jobs.
+        </p>
+      </section>
+
       <EmptyState v-if="showQuoteEmpty" icon="i-lucide-chart-column" title="No quotes this month" data-testid="reports-empty">
         Drafts aren’t included. When a quote is sent to a customer, it shows up here.
       </EmptyState>
@@ -185,6 +213,9 @@ const showQuoteEmpty = computed(() => !!summary.value?.empty && techs.value.leng
       <details class="how">
         <summary>How these are calculated</summary>
         <div class="how-body">
+          <p><strong>Jobs done.</strong> Finished jobs whose completion date is in the selected month. Completed, invoiced, and paid all count. Cancelled jobs do not.</p>
+          <p><strong>Paid revenue.</strong> Every payment collected in the selected month, including a deposit or a later partial payment. This is the same total as Paid this month on Today. Invoice totals that are still unpaid are not included.</p>
+          <p><strong>Gross profit.</strong> Paid revenue minus recorded parts and materials cost on jobs completed in the month. Cost is the unit cost on each line times quantity, plus any one-off parts cost on the job. If a job has no cost on its lines, the sold quote’s line costs are used. A missing cost is not treated as zero. When no completed job has a cost entered, gross profit shows as —. When only some jobs have a cost, the figure is shown with how many jobs are covered, so a partial month is not read as full margin.</p>
           <p><strong>Close rate.</strong> Quotes sent to the customer this month, and how many of those are approved. Sent means a customer link or email went out. The date is the first send, so a later resend stays in the original month. Drafts are left out. Declined and expired are the rest of that sent group. A quote sent this month and approved later still counts as approved here. Marking a quote sent without a link or email does not place it in a month.</p>
           <p><strong>Average ticket and total sold.</strong> Quotes whose approval date is in the month, including one marked approved in person. The amount is the total saved on the approval (the option they chose, plus any add-ons). That is the sold amount this app shows on the quote. Invoice totals and payments are not used, so a deposit or a later invoice does not change the ticket.</p>
           <p><strong>Option mix.</strong> Of those approved quotes, the share whose chosen option is Good, Better, or Best. Targets are 15% Good, 74% Better, and 11% Best. Any other tier is Other.</p>
@@ -255,6 +286,8 @@ const showQuoteEmpty = computed(() => !!summary.value?.empty && techs.value.leng
 .score-table thead th { color: var(--sf-ink-2, var(--ink-2)); font-size: var(--qm-text-sm); font-weight: 700; }
 .score-table tbody th { font-weight: 700; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .score-table .tabular { font-variant-numeric: tabular-nums; }
+.snapshot { margin-top: 16px; }
+.snap-note { margin: 8px 0 0; }
 .how { margin-top: 22px; min-width: 0; }
 .how summary {
   min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer;

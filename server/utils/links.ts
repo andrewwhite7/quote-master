@@ -24,7 +24,7 @@ export function stripPrivate(v: unknown): unknown {
   if (v && typeof v === 'object') {
     const out: Record<string, unknown> = {}
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-      if (k === 'cost') continue
+      if (k === 'cost' || k === 'partsCost') continue
       out[k] = stripPrivate(x)
     }
     return out

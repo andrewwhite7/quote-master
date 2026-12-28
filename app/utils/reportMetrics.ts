@@ -70,6 +70,16 @@ export interface ReportSummary {
   empty: boolean
   /** Per-tech rows for the selected month. Empty when nobody has work in range. */
   techs?: TechScoreRow[]
+  /** Completed jobs whose completion date is in the selected month. */
+  jobsDone?: number
+  /** Payments collected in the selected month. Same definition as Today "Paid this month". */
+  paidRevenue?: number
+  /** Recorded parts/materials cost on completed jobs in the month. Null when none entered. */
+  partsCost?: number | null
+  /** Paid revenue minus recorded parts cost. Null when no costs are entered. */
+  grossProfit?: number | null
+  jobsWithCost?: number
+  jobsForCost?: number
 }
 
 export interface StoredQuoteRow {
