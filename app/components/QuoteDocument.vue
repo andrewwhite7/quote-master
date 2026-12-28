@@ -197,6 +197,8 @@ const view = ref<'walk' | 'all'>(props.mode === 'device' && !props.approved && q
 watch(() => props.approved, (next) => { if (next) view.value = 'all' })
 const slide = ref(0)
 const slides = ref<HTMLElement>()
+let slideScrollLock = false
+let slideScrollTimer: ReturnType<typeof setTimeout> | undefined
 const walkNav = ref<HTMLElement>()
 /** Dots stay tappable through 5 options when they fit. Six or more, or a tight phone bar, uses 1 / N. */
 const walkDotsFit = ref(true)
@@ -221,14 +223,30 @@ function fitWalkNav() {
   walkDotsFit.value = presented.value.length * 48 <= available + 0.5
 }
 
+function unlockSlideScroll() {
+  slideScrollLock = false
+  if (slideScrollTimer) clearTimeout(slideScrollTimer)
+  slideScrollTimer = undefined
+}
 function goSlide(i: number) {
   slide.value = Math.max(0, Math.min(presented.value.length - 1, i))
   const el = slides.value
-  if (el) el.scrollTo({ left: el.clientWidth * slide.value, behavior: 'smooth' })
+  if (!el) return
+  // Smooth scrolling fires intermediate scroll events. Ignore those so a Next
+  // tap cannot snap the walkthrough back to the option it just left.
+  slideScrollLock = true
+  if (slideScrollTimer) clearTimeout(slideScrollTimer)
+  el.scrollTo({ left: el.clientWidth * slide.value, behavior: 'smooth' })
+  slideScrollTimer = setTimeout(unlockSlideScroll, 450)
 }
 function onSlideScroll() {
   const el = slides.value
   if (!el || !el.clientWidth) return
+  if (slideScrollLock) {
+    const target = el.clientWidth * slide.value
+    if (Math.abs(el.scrollLeft - target) <= 2) unlockSlideScroll()
+    return
+  }
   slide.value = Math.round(el.scrollLeft / el.clientWidth)
 }
 // Rotating the iPad changes the slide width; keep the same option on screen.
@@ -242,6 +260,7 @@ onMounted(() => {
 })
 watch([view, presented, slide], () => nextTick(fitWalkNav))
 onBeforeUnmount(() => {
+  unlockSlideScroll()
   removeEventListener('resize', onResize)
   document.removeEventListener('keydown', onMomentKey)
   document.removeEventListener('keydown', onSignKey)
@@ -473,8 +492,10 @@ function confirm() {
           </template>
           <div v-else class="walk-index tabular" aria-live="polite">{{ slide + 1 }} / {{ presented.length }}</div>
         </div>
-        <button v-if="slide < presented.length - 1" class="btn primary nav walk-next" data-testid="walk-next" @click="goSlide(slide + 1)">Next<UIcon name="i-lucide-chevron-right" class="size-5" /></button>
-        <button v-else class="btn primary nav walk-next" data-testid="walk-next" @click="showAll">Compare all</button>
+        <button class="btn primary nav walk-next" data-testid="walk-next" @click="slide < presented.length - 1 ? goSlide(slide + 1) : showAll()">
+          <template v-if="slide < presented.length - 1">Next<UIcon name="i-lucide-chevron-right" class="size-5" /></template>
+          <template v-else>Compare all</template>
+        </button>
       </div>
     </section>
 

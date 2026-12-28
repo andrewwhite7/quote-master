@@ -97,6 +97,8 @@ test('Present Mode walk nav stays separated at 320, 375, 768, and 1280', async (
     await page.goto('/q/q-six/present')
     await expect(page.getByTestId('walk-nav')).toBeVisible()
     for (let i = 0; i < 6; i++) {
+      await expect(page.getByTestId('walk-indicator')).toHaveText(`${i + 1} / 6`)
+      await expect(page.getByTestId('walk-next')).toHaveText(i < 5 ? /Next/ : 'Compare all')
       const { back, indicator, next } = await boxes(page)
       expect(back, `back ${width} slide ${i}`).toBeTruthy()
       expect(indicator, `indicator ${width} slide ${i}`).toBeTruthy()
@@ -107,6 +109,7 @@ test('Present Mode walk nav stays separated at 320, 375, 768, and 1280', async (
       expect(next!.x - (indicator!.x + indicator!.width), `right gap ${width}`).toBeGreaterThanOrEqual(11.5)
       if (i < 5) await page.getByTestId('walk-next').click()
     }
+    await expect(page.getByTestId('walk-next')).toHaveText('Compare all')
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
   }
 })
