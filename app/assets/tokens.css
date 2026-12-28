@@ -27,13 +27,13 @@
   --md-sys-color-on-secondary-container: var(--brand-link-on-soft, #123c6b);
 
   --md-sys-color-surface: #ffffff;
-  --md-sys-color-surface-variant: #f5f7fa;
-  --md-sys-color-surface-container: #e9ecf1;
-  --md-sys-color-surface-container-high: #dfe3ea;
+  --md-sys-color-surface-variant: #f8fafc;
+  --md-sys-color-surface-container: #f1f5f9;
+  --md-sys-color-surface-container-high: #e2e8f0;
   --md-sys-color-on-surface: #0f172a;
-  --md-sys-color-on-surface-variant: #475467;
-  --md-sys-color-outline: #9aa4b2;
-  --md-sys-color-outline-variant: #e4e8ee;
+  --md-sys-color-on-surface-variant: #475569;
+  --md-sys-color-outline: #94a3b8;
+  --md-sys-color-outline-variant: #e2e8f0;
 
   --md-sys-color-success: #0a7a53;
   --md-sys-color-success-on-dark: #5eead4;
@@ -71,7 +71,7 @@
   --color-surface-container-high: var(--md-sys-color-surface-container-high);
   --color-on-surface: var(--md-sys-color-on-surface);
   --color-on-surface-variant: var(--md-sys-color-on-surface-variant);
-  --color-text-muted: #667085;
+  --color-text-muted: #64748b;
   --color-outline: var(--md-sys-color-outline);
   --color-outline-variant: var(--md-sys-color-outline-variant);
   --color-success: var(--md-sys-color-success);
@@ -102,6 +102,23 @@
   --qm-text-section: 22px; /* section title, DESIGN-SYSTEM 4.3 */
   --qm-text-3xl: 32px;
   --text-display: 40px;
+  --tracking-display: -0.03em;
+  --tracking-caps: 0.08em;
+  --text-price-hero: clamp(2.125rem, 6vw, 2.75rem);
+
+  /* Outdoor-glare surfaces (Phase 1 / issue #538). */
+  --sf-canvas: #f8fafc;
+  --sf-surface: #ffffff;
+  --sf-surface-2: #f1f5f9;
+  --sf-border: #e2e8f0;
+  --sf-border-strong: #cbd5e1;
+  --sf-ink: #0f172a;
+  --sf-ink-2: #475569;
+  --sf-ink-3: #64748b;
+  --sf-dock-bg: #0f172a;
+  --sf-dock-ink: #ffffff;
+  --sf-dock-muted: #94a3b8;
+  --sf-dock-secondary: #cbd5e1;
 
   /* ------------------------------------------------------------- spacing */
   --space-1: 4px;
@@ -130,6 +147,8 @@
   --md-sys-elevation-1: 0 1px 2px rgba(16, 24, 40, .05);
   --md-sys-elevation-2: 0 1px 2px rgba(16, 24, 40, .04), 0 4px 12px rgba(16, 24, 40, .06);
   --md-sys-elevation-3: 0 4px 8px rgba(16, 24, 40, .05), 0 16px 40px rgba(16, 24, 40, .12);
+  --sf-panel-edge: 0 0 0 1px var(--sf-border), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --sf-plan-elevation: 0 0 0 2px var(--ui-primary), 0 12px 28px -8px rgba(15, 23, 42, 0.14);
 
   /* ----------------------------------------- original names (aliases) */
   --navy: var(--md-sys-color-primary);
@@ -147,13 +166,13 @@
   --green-soft: var(--md-sys-color-success-container);
   --red: var(--md-sys-color-error);
   --red-soft: var(--md-sys-color-error-container);
-  --ink: var(--md-sys-color-on-surface);
-  --ink-2: var(--md-sys-color-on-surface-variant);
-  --ink-3: var(--color-text-muted);
-  --line: var(--md-sys-color-outline-variant);
-  --line-2: #eef1f5;
-  --bg: var(--md-sys-color-surface-variant);
-  --card: var(--md-sys-color-surface);
+  --ink: var(--sf-ink);
+  --ink-2: var(--sf-ink-2);
+  --ink-3: var(--sf-ink-3);
+  --line: var(--sf-border);
+  --line-2: var(--sf-border);
+  --bg: var(--sf-canvas);
+  --card: var(--sf-surface);
   --qm-radius: var(--md-sys-shape-corner-large);
   --qm-shadow-sm: var(--md-sys-elevation-1);
   --qm-shadow: var(--md-sys-elevation-2);
@@ -178,16 +197,30 @@ html.dark {
   --info: #8ec5ff;
   --info-soft: #162456;
 
-  --md-sys-color-surface: #1a2540;
-  --md-sys-color-surface-variant: #0a101e;
-  --md-sys-color-surface-container: #26345a;
-  --md-sys-color-surface-container-high: #314158;
-  --md-sys-color-on-surface: #f1f5f9;
-  --md-sys-color-on-surface-variant: #cad5e2;
-  --md-sys-color-outline: #62748e;
-  --md-sys-color-outline-variant: #33415f;
-  --color-text-muted: #90a1b9;
-  --line-2: #33415f;
+  --md-sys-color-surface: #111827;
+  --md-sys-color-surface-variant: #0b1120;
+  --md-sys-color-surface-container: #1e293b;
+  --md-sys-color-surface-container-high: #334155;
+  --md-sys-color-on-surface: #f8fafc;
+  --md-sys-color-on-surface-variant: #cbd5e1;
+  --md-sys-color-outline: #64748b;
+  --md-sys-color-outline-variant: rgba(255, 255, 255, 0.10);
+  --color-text-muted: #94a3b8;
+  --line-2: rgba(255, 255, 255, 0.10);
+  --sf-canvas: #0b1120;
+  --sf-surface: #111827;
+  --sf-surface-2: #1e293b;
+  --sf-border: rgba(255, 255, 255, 0.10);
+  --sf-border-strong: rgba(255, 255, 255, 0.18);
+  --sf-ink: #f8fafc;
+  --sf-ink-2: #cbd5e1;
+  --sf-ink-3: #94a3b8;
+  --sf-dock-bg: #1e293b;
+  --sf-dock-ink: #f8fafc;
+  --sf-dock-muted: #94a3b8;
+  --sf-dock-secondary: #cbd5e1;
+  --sf-panel-edge: 0 0 0 1px var(--sf-border), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --sf-plan-elevation: 0 0 0 2px var(--ui-primary), 0 12px 28px -8px rgba(0, 0, 0, 0.45);
 
   --md-sys-color-success: #00d492;
   --md-sys-color-on-success: #020618;

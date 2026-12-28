@@ -35,6 +35,7 @@ const quote = {
       id: 'better',
       tier: 'Better',
       name: 'High-Cycle',
+      badge: 'Most popular',
       features: ['Quiet drive'],
       items: [{ id: 'i2', name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }],
     },
@@ -76,7 +77,7 @@ const sharedQuote = {
   si: false,
   o: [
     { id: 'good', tier: 'Good', name: 'Standard', badge: '', features: ['Gets the door moving'], items: [{ name: 'Standard Springs - Pair', qty: 1, price: 799 }] },
-    { id: 'better', tier: 'Better', name: 'High-Cycle', badge: '', features: ['Quiet drive'], items: [{ name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }] },
+    { id: 'better', tier: 'Better', name: 'High-Cycle', badge: 'Most popular', features: ['Quiet drive'], items: [{ name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }] },
   ],
   a: [],
   b: {
@@ -340,6 +341,62 @@ test('customer swipe hint stays on touch and hides for a fine pointer', async ({
   await expect(desk.getByText('Swipe left on a customer to delete. Their quotes are kept.')).toBeHidden()
   expect(await overflow(desk)).toBeLessThanOrEqual(1)
   await desktop.close()
+})
+
+test('present mode and customer quote stay usable at 375, 768, and 1280 in light and dark', async ({ page }) => {
+  test.setTimeout(120_000)
+  await stubPublicQuote(page)
+  for (const scheme of ['light', 'dark'] as const) {
+    await seed(page, scheme)
+    for (const width of [375, 768, 1280]) {
+      await page.setViewportSize({ width, height: width === 768 ? 1024 : 900 })
+      for (const path of ['/q/q-ui/present', '/s/abcdefghijklmnopqrst']) {
+        await page.goto(path)
+        await expect(page.locator('article:visible, .bar-label:visible').first()).toBeVisible()
+        expect(await overflow(page), `${path} ${scheme} ${width}px`).toBeLessThanOrEqual(1)
+      }
+
+      await page.goto('/s/abcdefghijklmnopqrst')
+      await page.locator('article.opt').first().click()
+      const dock = page.getByTestId('transaction-dock')
+      await expect(dock).toBeVisible()
+      const dockColors = await dock.evaluate((el) => {
+        const total = el.querySelector('.bar-total, .bar-label') as HTMLElement
+        const cta = el.querySelector('.bar-cta') as HTMLElement
+        const ts = getComputedStyle(total)
+        const cs = getComputedStyle(cta)
+        const ds = getComputedStyle(el)
+        return {
+          total: { color: ts.color, background: ds.backgroundColor },
+          cta: { color: cs.color, background: cs.backgroundColor },
+        }
+      })
+      expect(contrast(dockColors.total.color, dockColors.total.background), `dock total ${scheme} ${width}`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(dockColors.cta.color, dockColors.cta.background), `dock CTA ${scheme} ${width}`).toBeGreaterThanOrEqual(4.5)
+      expect(await tapHeight(page, page.locator('.bar-cta'))).toBeGreaterThanOrEqual(44)
+
+      await page.goto('/q/q-ui/present')
+      const compare = page.getByRole('button', { name: /Compare all|See all/ })
+      if (await compare.isVisible()) await compare.click()
+      const rec = page.getByTestId('recommended-card').first()
+      if (await rec.count()) {
+        const recColors = await rec.evaluate((el) => {
+          const pillEl = el.querySelector('.rec-pill') as HTMLElement | null
+          if (!pillEl) return null
+          const s = getComputedStyle(pillEl)
+          return { color: s.color, background: s.backgroundColor }
+        })
+        if (recColors) expect(contrast(recColors.color, recColors.background), `recommended pill ${scheme} ${width}`).toBeGreaterThanOrEqual(4.5)
+      }
+      const taps = page.locator('.doc button:visible, .mode-switch button:visible, .bar-cta:visible')
+      const n = await taps.count()
+      for (let i = 0; i < n; i++) {
+        const box = await taps.nth(i).boundingBox()
+        if (!box || box.width === 0) continue
+        expect(box.height, `tap ${scheme} ${width} #${i}`).toBeGreaterThanOrEqual(44)
+      }
+    }
+  }
 })
 
 test('changed screens do not overflow at 375, 768, and 1280', async ({ page }) => {

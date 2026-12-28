@@ -54,7 +54,7 @@ test('changing the warranty badge keeps a term bullet in the editor and hides it
   await expect(opt.locator('.w')).toContainText('5-year spring warranty')
 
   await page.getByRole('link', { name: 'Present' }).click()
-  await page.getByRole('button', { name: /See all/ }).click()
+  await page.getByRole('button', { name: /See all|Compare all/ }).click()
   const standard = page.locator('article.opt', { has: page.getByRole('heading', { name: 'Standard', exact: true }) })
   await expect(standard).toContainText('5-year spring warranty')
   await expect(standard).not.toContainText('2-year warranty')

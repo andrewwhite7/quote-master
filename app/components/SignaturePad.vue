@@ -111,7 +111,7 @@ defineExpose({
 
 <style scoped>
 .sig {
-  width: 100%; height: 170px; display: block; touch-action: none;
+  width: 100%; height: 160px; display: block; touch-action: none;
   border: 1px dashed #334155; border-radius: var(--qm-radius-md); background: #ffffff;
 }
 .sig:focus-visible {
