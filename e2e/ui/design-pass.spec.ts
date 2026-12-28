@@ -103,6 +103,36 @@ function parseRgb(color: string) {
   return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]) }
 }
 
+async function resolvedPair(page: Page, locator: ReturnType<Page['locator']>) {
+  return locator.evaluate((el) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d')!
+    const pixel = (color: string, under = '#ffffff') => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = under
+      ctx.fillRect(0, 0, 1, 1)
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      const d = ctx.getImageData(0, 0, 1, 1).data
+      return `rgb(${d[0]}, ${d[1]}, ${d[2]})`
+    }
+    let under = '#ffffff'
+    let node: HTMLElement | null = el.parentElement
+    while (node) {
+      const bg = getComputedStyle(node).backgroundColor
+      if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+        under = pixel(bg, under)
+        break
+      }
+      node = node.parentElement
+    }
+    const background = pixel(getComputedStyle(el).backgroundColor, under)
+    const textEl = (el.querySelector('span, .truncate') as HTMLElement | null) ?? el
+    return { color: pixel(getComputedStyle(textEl).color, background), background }
+  })
+}
+
 function relLum({ r, g, b }: { r: number, g: number, b: number }) {
   const lin = [r, g, b].map((c) => {
     const s = c / 255
@@ -316,6 +346,15 @@ test('Today search placeholder fits at 375px', async ({ page }) => {
   await seed(page)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/')
+  const search = page.getByTestId('global-search')
+  await expect(search).toBeVisible()
+  expect(await tapHeight(page, search)).toBeGreaterThanOrEqual(44)
+  const box = await search.boundingBox()
+  expect(box!.width).toBeGreaterThanOrEqual(44)
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.goto('/')
   const ph = page.locator('.search-ph')
   await expect(ph).toHaveText('Search customers, quotes, jobs')
   const clipped = await ph.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
@@ -455,6 +494,120 @@ test('changed screens do not overflow at 375, 768, and 1280', async ({ page }) =
       await page.goto(path)
       await expect(page.locator('h1:visible, .bar-label:visible, article:visible').first()).toBeVisible()
       expect(await overflow(page), `${path} at ${width}px`).toBeLessThanOrEqual(1)
+    }
+  }
+})
+
+function todayKey() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+async function seedTodayJob(page: Page, scheme: 'light' | 'dark' = 'light', role: 'owner' | 'tech' = 'owner') {
+  const member = { ...membership, role, displayName: role === 'tech' ? 'Tech' : 'Owner' }
+  const liveJob = {
+    ...job,
+    status: 'in_progress',
+    scheduledDate: todayKey(),
+    arrivalWindow: '8–10 AM',
+    serviceAddress: '1 Oak St, Garland, TX',
+    assigneeId: member.userId,
+    assigneeName: member.displayName,
+    description: 'Spring replacement',
+  }
+  await page.emulateMedia({ colorScheme: scheme })
+  await page.addInitScript(({ m, q, j, c, mode }) => {
+    localStorage.setItem('qm.membership', JSON.stringify(m))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([j]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify([c]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
+      businessName: 'Sandbox Garage Doors',
+      phone: '469-555-0100',
+      validDays: 30,
+      closedDays: [0],
+      nextNumber: 1002,
+      nextInvoiceNumber: 1001,
+    }))
+    localStorage.setItem('sf-color-mode', mode)
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    const sw = navigator.serviceWorker
+    if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  }, { m: member, q: quote, j: liveJob, c: customer, mode: scheme })
+  await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+}
+
+test('Phase 2: Next Up stays above the fold at 375×812 for owners and techs', async ({ page }) => {
+  test.setTimeout(90_000)
+  for (const role of ['owner', 'tech'] as const) {
+    await seedTodayJob(page, 'light', role)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto('/')
+    const next = page.getByTestId('next-up')
+    await expect(next).toBeVisible()
+    await expect(next.getByText('Jordan Example')).toBeVisible()
+    await expect(next.getByText('1 Oak St, Garland, TX')).toBeVisible()
+    await expect(next.getByText(/8:00|8–10 AM|8-10 AM/)).toBeVisible()
+    const navigate = next.getByRole('link', { name: 'Navigate' })
+    const call = next.getByRole('link', { name: 'Call' })
+    await expect(navigate).toBeVisible()
+    await expect(call).toBeVisible()
+    for (const loc of [next.getByText('Jordan Example'), next.getByText('1 Oak St, Garland, TX'), navigate, call]) {
+      const box = await loc.boundingBox()
+      expect(box, `${role} next-up piece on screen`).toBeTruthy()
+      expect(box!.y, `${role} top`).toBeGreaterThanOrEqual(0)
+      expect(box!.y + box!.height, `${role} above the fold`).toBeLessThanOrEqual(812)
+    }
+    expect(await tapHeight(page, navigate)).toBeGreaterThanOrEqual(48)
+    expect(await tapHeight(page, call)).toBeGreaterThanOrEqual(48)
+    expect(await overflow(page)).toBeLessThanOrEqual(1)
+  }
+})
+
+test('Phase 2: Today and Jobs stay unclipped with 44px targets in light and dark', async ({ page }) => {
+  test.setTimeout(120_000)
+  for (const scheme of ['light', 'dark'] as const) {
+    await seedTodayJob(page, scheme, 'owner')
+    for (const width of [320, 375, 768, 1280]) {
+      await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
+      for (const path of ['/', '/jobs'] as const) {
+        await page.goto(path)
+        await expect(page.locator('h1:visible').first()).toBeVisible()
+        const wide = await page.evaluate(() => {
+          const scrolling = document.scrollingElement ?? document.documentElement
+          return scrolling.scrollWidth <= innerWidth
+        })
+        expect(wide, `${path} ${scheme} ${width}px scrollWidth`).toBe(true)
+        expect(await overflow(page), `${path} ${scheme} ${width}px`).toBeLessThanOrEqual(1)
+      }
+
+      await page.goto('/jobs')
+      const pills = page.locator('.pills button:visible')
+      const pillCount = await pills.count()
+      for (let i = 0; i < pillCount; i++) {
+        expect(await tapHeight(page, pills.nth(i)), `pill ${scheme} ${width} #${i}`).toBeGreaterThanOrEqual(44)
+      }
+      const search = page.locator('.jobs-search input, input[type="search"]').first()
+      if (await search.count()) expect(await tapHeight(page, search)).toBeGreaterThanOrEqual(44)
+      const row = page.locator('.job-row').first()
+      await expect(row).toBeVisible()
+      expect(await tapHeight(page, row)).toBeGreaterThanOrEqual(44)
+
+      const badge = page.locator('.status-badge').first()
+      if (await badge.count()) {
+        const colors = await resolvedPair(page, badge)
+        expect(contrast(colors.color, colors.background), `status badge ${scheme} ${width}`).toBeGreaterThanOrEqual(4.5)
+      }
+
+      await page.goto('/jobs/j-ui')
+      const acts = page.getByTestId('job-field-actions').getByRole('link')
+      await expect(acts.first()).toBeVisible()
+      const actCount = await acts.count()
+      expect(actCount).toBeGreaterThan(0)
+      for (let i = 0; i < actCount; i++) {
+        expect(await tapHeight(page, acts.nth(i)), `field action ${scheme} ${width} #${i}`).toBeGreaterThanOrEqual(48)
+      }
+      expect(await tapHeight(page, page.getByTestId('schedule-chip'))).toBeGreaterThanOrEqual(44)
     }
   }
 })
