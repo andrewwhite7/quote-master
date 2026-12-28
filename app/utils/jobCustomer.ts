@@ -147,6 +147,22 @@ export function repairJobCustomers(
   return changed
 }
 
+/**
+ * A customer page lists a warranty when it is linked to that customer, or
+ * when it has no customer id yet and belongs to one of that customer's jobs.
+ * A warranty transferred to someone else stays off the original customer's page.
+ */
+export function warrantyListedForCustomer(
+  record: Pick<WarrantyRecord, 'customerId' | 'jobId'>,
+  customerId: string,
+  customerJobIds: Iterable<string>,
+): boolean {
+  if (text(record.customerId) === customerId) return true
+  if (text(record.customerId)) return false
+  const jobs = customerJobIds instanceof Set ? customerJobIds : new Set(customerJobIds)
+  return !!record.jobId && jobs.has(record.jobId)
+}
+
 /** Customer shown for an invoice: its own snapshot, or the job's if that snapshot is empty. */
 export function invoiceCustomer(invoice: Pick<Invoice, 'customer' | 'customerId' | 'jobId'>, job?: Pick<Job, 'customer' | 'customerId'> | null): Customer {
   if (!nameless(invoice.customer, invoice.customerId) || !job) return pickDetails(invoice.customer)

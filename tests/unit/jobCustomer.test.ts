@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Customer, Invoice, Job, SavedCustomer, WarrantyRecord } from '../../app/utils/types'
 import {
   JOB_CUSTOMER_REQUIRED, invoiceCustomer, jobHasCustomer, prepareJobCustomer, propagateJobCustomer,
-  repairJobCustomers, requireJobCustomer, warrantyCustomer, warrantyFollowsJob,
+  repairJobCustomers, requireJobCustomer, warrantyCustomer, warrantyFollowsJob, warrantyListedForCustomer,
 } from '../../app/utils/jobCustomer'
 
 const blank = (): Customer => ({ name: '', phone: '', email: '', address: '' })
@@ -112,6 +112,14 @@ describe('propagating a job customer', () => {
     const j = job({ customer: person('Pat Homeowner'), customerId: 'c-1' })
     expect(invoiceCustomer(invoice(), j).name).toBe('Pat Homeowner')
     expect(warrantyCustomer(warranty(), j).email).toBe('pat@example.com')
+  })
+
+  it('keeps a transferred warranty off the original customer page', () => {
+    const jobs = ['job-1']
+    expect(warrantyListedForCustomer({ customerId: 'c-1', jobId: 'job-1' }, 'c-1', jobs)).toBe(true)
+    expect(warrantyListedForCustomer({ jobId: 'job-1' }, 'c-1', jobs)).toBe(true)
+    expect(warrantyListedForCustomer({ customerId: 'c-buyer', jobId: 'job-1' }, 'c-1', jobs)).toBe(false)
+    expect(warrantyListedForCustomer({ customerId: 'c-buyer', jobId: 'job-1' }, 'c-buyer', [])).toBe(true)
   })
 
   it('fills a job snapshot from the saved customer when only the id is present', () => {

@@ -51,6 +51,9 @@ declare
   new_status text := coalesce(new.data ->> 'status', '');
   old_status text := case when tg_op = 'UPDATE' then coalesce(old.data ->> 'status', '') else '' end;
 begin
+  if new.deleted then
+    return new;
+  end if;
   if new_status = any (finished)
      and (tg_op = 'INSERT' or not (old_status = any (finished)))
      and not public.job_has_customer(new.data) then
@@ -74,6 +77,9 @@ as $$
 declare
   job jsonb;
 begin
+  if new.deleted then
+    return new;
+  end if;
   select j.data into job
   from public.jobs j
   where j.org_id = new.org_id
@@ -127,6 +133,8 @@ begin
     next_inv := inv.data || jsonb_build_object('customer', snap, 'updatedAt', stamp);
     if cust_id is not null then
       next_inv := next_inv || jsonb_build_object('customerId', cust_id);
+    else
+      next_inv := next_inv - 'customerId';
     end if;
     if next_inv -> 'customer' is distinct from inv.data -> 'customer'
        or coalesce(next_inv ->> 'customerId', '') is distinct from coalesce(inv.data ->> 'customerId', '') then
@@ -158,6 +166,8 @@ begin
     next_war := war.data || jsonb_build_object('customer', snap, 'updatedAt', stamp);
     if cust_id is not null then
       next_war := next_war || jsonb_build_object('customerId', cust_id);
+    else
+      next_war := next_war - 'customerId';
     end if;
     if next_war -> 'customer' is distinct from war.data -> 'customer'
        or coalesce(next_war ->> 'customerId', '') is distinct from coalesce(war.data ->> 'customerId', '') then
@@ -166,6 +176,8 @@ begin
         where org_id = p_org_id and id = war.id;
     end if;
   end loop;
+
+  perform set_config('squatch.sync_job_customer', '0', true);
 end
 $$;
 
@@ -246,6 +258,7 @@ begin
 end
 $$;
 
-revoke execute on function public.job_has_customer(jsonb) from public, anon, authenticated;
+revoke execute on function public.job_has_customer(jsonb) from public, anon;
+grant execute on function public.job_has_customer(jsonb) to authenticated;
 revoke execute on function public.job_customer_snapshot(jsonb) from public, anon, authenticated;
 revoke execute on function public.sync_job_customer_records(uuid, text, jsonb, text) from public, anon, authenticated;
