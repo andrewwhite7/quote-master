@@ -95,6 +95,7 @@ it('lets an owner read defaults when settings are missing', async () => {
     notifyJobBooked: false,
     notifyDayBefore: false,
     notifyJobFinished: false,
+    notifyTechJobReminders: true,
     quietHoursStart: '21:00',
     quietHoursEnd: '08:00',
     timeZone: 'America/Chicago',

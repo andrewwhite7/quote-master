@@ -19,6 +19,7 @@ export interface OrgSettings extends FinancingSettings {
   notifyJobBooked?: boolean
   notifyDayBefore?: boolean
   notifyJobFinished?: boolean
+  notifyTechJobReminders?: boolean
   notifyChannel?: { job_booked?: 'email', day_before?: 'email', job_finished?: 'email' }
   quietHoursStart?: string
   quietHoursEnd?: string
