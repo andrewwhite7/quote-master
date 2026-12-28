@@ -161,7 +161,7 @@ export function tokenForRow(row: Pick<PortalLinkRow, 'org_id' | 'customer_id' | 
 }
 
 const FORBIDDEN = new Set([
-  'cost', 'costs', 'margin', 'supplier', 'suppliername', 'vendor', 'vendorname',
+  'cost', 'costs', 'partscost', 'margin', 'grossprofit', 'supplier', 'suppliername', 'vendor', 'vendorname',
   'notes', 'note', 'internalnotes', 'techpay', 'payrate', 'addedby', 'signature',
   'useragent', 'catalogid', 'variantid', 'ip', 'voidreason', 'claims',
 ])

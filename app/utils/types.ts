@@ -336,6 +336,11 @@ export interface Job {
   equipmentId?: string
   invoiceId?: string
   /**
+   * Optional one-off parts/materials cost in dollars, for items that are
+   * not on a line. Internal only: never shown to techs or customers.
+   */
+  partsCost?: number
+  /**
    * ISO timestamp of the first entry into in_progress. Lives in the job's
    * data (no SQL column). Later status changes never overwrite it.
    */

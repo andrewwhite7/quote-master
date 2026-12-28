@@ -46,7 +46,7 @@ describe('pricebook editor cost visibility', () => {
       for (const [manage, showMargins] of [[true, true], [true, false], [false, true], [false, false]]) {
         const { html, item } = await renderEditor(manage!, showMargins!, variants)
         const visible = manage
-        expect(html.includes(variants ? 'aria-label="Cost"' : 'Your cost')).toBe(visible)
+        expect(html.includes(variants ? 'aria-label="Cost"' : 'Unit cost')).toBe(visible)
         expect(html.includes(variants ? '60%' : '60% GM')).toBe(visible)
         expect(html.includes('Delete item')).toBe(manage)
         expect(item.cost).toBe(40)

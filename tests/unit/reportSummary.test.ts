@@ -174,6 +174,10 @@ it('summarizes only the caller’s company', async () => {
   expect(summary.approved).toBe(1)
   expect(jobOrgs).toEqual([ORG_A])
   expect(Array.isArray(summary.techs)).toBe(true)
+  expect(summary.jobsDone).toBe(0)
+  expect(summary.paidRevenue).toBe(0)
+  expect(summary.grossProfit).toBeNull()
+  expect(tables).toContain('invoices')
 })
 
 it('still excludes the other company when the report function is not installed yet', async () => {
