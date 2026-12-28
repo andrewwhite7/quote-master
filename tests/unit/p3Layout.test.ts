@@ -25,6 +25,16 @@ describe('approved Present Mode layout', () => {
   })
 })
 
+describe('Present Mode walkthrough navigation', () => {
+  it('keeps Back and Next from shrinking and uses a count for 6+ options', () => {
+    expect(quote).toContain('presented.value.length <= 5 && walkDotsFit.value')
+    expect(quote).toContain('class="walk-index tabular"')
+    expect(quote).toContain('.walk-back, .walk-next { flex: 0 0 auto; }')
+    expect(quote).toContain('.steps { flex: 1 1 auto;')
+    expect(quote).toContain('min-width: 0; overflow: hidden;')
+  })
+})
+
 describe('Today Needs Attention labels at tablet', () => {
   it('allows two-line wrapping from 768px without forcing a second line', () => {
     expect(today).toContain('@media (min-width: 768px)')
