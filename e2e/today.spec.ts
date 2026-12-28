@@ -94,7 +94,9 @@ test('owner Today is a command center: hero, round actions, attention cards', as
 
   await page.setViewportSize({ width: 375, height: 900 })
   await page.goto('/settings')
-  await page.getByRole('button', { name: 'Dark', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark', exact: true }).click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
   await page.goto('/')
   await expect(page.locator('html')).toHaveClass(/dark/)
   const ink = await page.getByTestId('today-hero-value').evaluate((el) => getComputedStyle(el).color)
