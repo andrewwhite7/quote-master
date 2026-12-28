@@ -118,8 +118,8 @@ test('the price push lists hand-set draft and template lines and overwrites only
   await expect(updateOne).toBeVisible()
 
   const sheet = dialog
-  expect(await sheet.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(26, 37, 64)')
-  expect(await dialog.getByRole('heading', { name: 'Custom prices' }).evaluate((el) => getComputedStyle(el).color)).toBe('rgb(241, 245, 249)')
+  expect(await sheet.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(17, 24, 39)')
+  expect(await dialog.getByRole('heading', { name: 'Custom prices' }).evaluate((el) => getComputedStyle(el).color)).toBe('rgb(248, 250, 252)')
   expect(await dialog.locator('.push-lead').evaluate((el) => getComputedStyle(el).fontSize)).toBe('16px')
   for (const name of ['Save pricebook and update 1 line', 'Save pricebook only', 'Back to editing']) {
     expect((await dialog.getByRole('button', { name, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)

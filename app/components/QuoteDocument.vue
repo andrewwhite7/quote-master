@@ -682,7 +682,7 @@ function confirm() {
 </template>
 
 <style scoped>
-.doc { min-height: 100vh; background: var(--sf-canvas, var(--bg)); color: var(--sf-ink, var(--ink)); }
+.doc { min-height: 100vh; background: var(--sf-canvas, var(--bg)); color: var(--sf-ink, var(--ink)); scroll-padding-bottom: calc(var(--quote-bar-h, 168px) + 16px); }
 .doc :deep(.btn), .doc .btn { min-height: 48px; }
 .wrap { max-width: 1120px; margin: 0 auto; }
 
@@ -849,7 +849,7 @@ function confirm() {
 .steps button::before { content: ""; width: 10px; height: 10px; border-radius: 5px; background: var(--sf-border-strong, var(--color-outline)); transition: all .2s; }
 .steps button.on::before { width: 28px; background: var(--navy); }
 
-.body { padding: 22px 16px calc(var(--quote-bar-h, calc(var(--safe-bottom) + 130px)) + 28px); }
+.body { padding: 22px 16px calc(var(--quote-bar-h, calc(var(--safe-bottom) + 168px)) + 36px); }
 .expired-banner { margin: 0 0 20px; padding: 18px; border-radius: 12px; background: var(--gold-soft); color: var(--gold-ink); }
 .expired-banner p { margin: 6px 0 12px; }
 .declined-banner { margin: 0 0 20px; padding: 18px; border-radius: 12px; background: var(--red-soft); color: var(--red); }
