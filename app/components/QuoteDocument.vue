@@ -682,7 +682,8 @@ function confirm() {
 </template>
 
 <style scoped>
-.doc { min-height: 100vh; background: var(--sf-canvas, var(--bg)); color: var(--sf-ink, var(--ink)); scroll-padding-bottom: calc(var(--quote-bar-h, 168px) + 16px); }
+.doc { min-height: 100vh; background: var(--sf-canvas, var(--bg)); color: var(--sf-ink, var(--ink)); }
+:global(html:has(.doc .bar)) { scroll-padding-bottom: calc(var(--quote-bar-h, 168px) + 12px); }
 .doc :deep(.btn), .doc .btn { min-height: 48px; }
 .wrap { max-width: 1120px; margin: 0 auto; }
 
