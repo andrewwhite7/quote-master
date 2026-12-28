@@ -30,11 +30,22 @@ async function choosePhoto(page: Page) {
   await (await chooser).setFiles({ name: 'door.png', mimeType: 'image/png', buffer: PNG })
 }
 
+/** Offline reload needs the worker in control and the shell already cached. */
+async function readyForOfflineReload(page: Page) {
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker?.ready)?.active, null, { timeout: 15_000 })
+  if (!(await page.evaluate(() => !!navigator.serviceWorker?.controller))) {
+    await page.reload()
+    await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 15_000 })
+  }
+}
+
 for (const tag of ['@iphone', '@ipad'] as const) {
   test(`offline IndexedDB edit survives a reload ${tag}`, { tag }, async ({ page, context, team }) => {
     const id = await newQuote(page)
     await page.getByPlaceholder('Jane Smith').fill('Garage Reload')
     await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Garage Reload')
+    await readyForOfflineReload(page)
+    await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Garage Reload')
 
     await context.setOffline(true)
     await page.getByPlaceholder('Jane Smith').fill('Typed Offline')
