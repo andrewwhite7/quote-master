@@ -30,6 +30,52 @@ export const ARRIVAL_WINDOWS = ['8–10 AM', '10 AM–12 PM', '12–2 PM', '2–
 
 export const jobTotal = (j: Pick<Job, 'items'>) => itemsTotal(Array.isArray(j?.items) ? j.items : [])
 
+const DONE_STATUSES: ReadonlySet<JobStatus> = new Set(['completed', 'invoiced', 'paid'])
+
+/** True when the job has finished field work (completed, invoiced, or paid). */
+export const isDoneJob = (j: Pick<Job, 'status'> | null | undefined) =>
+  !!j && DONE_STATUSES.has(j.status)
+
+/**
+ * Record startedAt the first time a job moves to in_progress. An existing
+ * timestamp is kept so reopen, edit, or a second start cannot clobber it.
+ */
+export function applyJobStatus(job: Job, next: JobStatus, now = new Date().toISOString()) {
+  const previous = job.status
+  job.status = next
+  job.updatedAt = now
+  if (next === 'in_progress' && previous !== 'in_progress' && !job.startedAt) {
+    job.startedAt = now
+  }
+}
+
+/** Keep a previously recorded start if a later save omitted or replaced it. */
+export function preserveStartedAt(job: Pick<Job, 'startedAt'>, previous?: string) {
+  if (previous) job.startedAt = previous
+}
+
+/**
+ * Milliseconds on the job: completedAt − startedAt. Only finished jobs with
+ * both timestamps, and only when completion is not before the start.
+ */
+export function jobDurationMs(job: Pick<Job, 'status' | 'startedAt' | 'completedAt'> | null | undefined): number | null {
+  if (!job || !isDoneJob(job)) return null
+  const start = Date.parse(job.startedAt ?? '')
+  const end = Date.parse(job.completedAt ?? '')
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null
+  return end - start
+}
+
+/** `42m`, `1h 15m`, or `1h`. Missing or invalid durations show an em dash. */
+export function formatJobDuration(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return '—'
+  const totalMin = Math.round(ms / 60_000)
+  if (totalMin < 60) return `${totalMin}m`
+  const hours = Math.floor(totalMin / 60)
+  const minutes = totalMin % 60
+  return minutes ? `${hours}h ${minutes}m` : `${hours}h`
+}
+
 /**
  * Imported Housecall Pro history for display only (never billing). Returns
  * nothing when the job isn't imported or the data is missing/stripped (techs).
@@ -125,7 +171,7 @@ export function windowStart(w: unknown) {
 
 /**
  * Splits a free-text arrival window ("8–10 AM", "10 AM–12 PM") into a start
- * and end line for the fixed 52px time column ("8:00" over "10:00"). Anything
+ * and end line for the fixed time rail ("8:00" over "10:00 AM"). Anything
  * that is not a start–end pair falls back to the whole string as the start,
  * flagged `free` so the column can wrap it at a smaller size.
  */
@@ -135,6 +181,23 @@ export function splitWindow(w: unknown): { start: string, end: string, free: boo
   if (!m) return { start: text, end: '', free: true }
   const t = (h: string, mm?: string) => `${Number(h)}:${mm ?? '00'}`
   return { start: t(m[1]!, m[2]), end: t(m[3]!, m[4]), free: false }
+}
+
+/**
+ * Time-rail labels for JobRow: bold start, muted end with AM/PM when the
+ * window names one. Free-text windows stay on the start line.
+ */
+export function timeRail(w: unknown): { start: string, end: string, free: boolean } {
+  const text = (typeof w === 'string' ? w : '').trim()
+  const parts = splitWindow(text)
+  if (parts.free || !parts.end) return parts
+  const m = text.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:[–—-]|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i)
+  const endMer = (m?.[6] || m?.[3] || '').toUpperCase()
+  return {
+    start: parts.start,
+    end: endMer ? `${parts.end} ${endMer}` : parts.end,
+    free: false,
+  }
 }
 
 /**

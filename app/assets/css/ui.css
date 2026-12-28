@@ -56,7 +56,11 @@
 }
 
 /* Money and counts line up in columns. */
-.tabular-nums, [data-money] { font-variant-numeric: tabular-nums; }
+.tabular-nums, .tabular, [data-money] { font-variant-numeric: tabular-nums; }
+
+h1, h2, h3 { text-wrap: balance; }
+
+html { touch-action: manipulation; }
 
 /* Status colors: Nuxt UI uses shade 500 for status text and icons in light
    mode, which is too faint on white for amber and green. Light mode uses 800

@@ -270,7 +270,7 @@ for (const vp of VIEWPORTS) {
       const optionName = ((await chosen.getByRole('heading').textContent()) || '').trim()
       expect(optionName.length).toBeGreaterThan(0)
       await expect(page.locator('.bar-label')).toContainText(optionName)
-      await expect(page.getByRole('button', { name: /^Approve \$/ })).toBeEnabled()
+      await expect(page.getByRole('button', { name: /Approve & Sign/ })).toBeEnabled()
       await noOverflow(page)
     })
 
@@ -320,10 +320,10 @@ for (const vp of VIEWPORTS) {
       await page.goto('/')
       await expectShell(page, vp.shell)
       await expect(page.getByRole('button', { name: 'Everyone' })).toHaveAttribute('aria-pressed', 'true')
-      await expect(page.getByTestId('next-up')).toHaveCount(0)
+      await expect(page.getByTestId('next-up')).toBeVisible()
       const list = page.getByTestId('todays-jobs')
-      await expect(list.getByText(mine)).toBeVisible({ timeout: 20_000 })
-      await expect(list.getByText(other)).toBeVisible()
+      await expect(page.locator('.today-page')).toContainText(mine, { timeout: 20_000 })
+      await expect(page.locator('.today-page')).toContainText(other)
       for (const label of ['Everyone', 'Mine']) {
         const box = await page.getByRole('button', { name: label }).boundingBox()
         expect(box!.height).toBeGreaterThanOrEqual(44)

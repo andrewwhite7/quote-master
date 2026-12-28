@@ -21,6 +21,7 @@
 // - Months are calendar months in the time zone sent with the request.
 import { isExpired, isPast } from './expiry'
 import { round2 } from './payments'
+import type { TechScoreRow } from './techScoreboard'
 
 export const OPTION_TARGETS = { good: 0.15, better: 0.74, best: 0.11 } as const
 
@@ -67,6 +68,8 @@ export interface ReportSummary {
     targets: { good: number, better: number, best: number }
   }
   empty: boolean
+  /** Per-tech rows for the selected month. Empty when nobody has work in range. */
+  techs?: TechScoreRow[]
 }
 
 export interface StoredQuoteRow {
@@ -186,7 +189,7 @@ function text(value: unknown): string | null {
   return null
 }
 
-function earliestIso(values: Array<string | null>): string | null {
+export function earliestIso(values: Array<string | null>): string | null {
   let best: string | null = null
   let bestMs = Number.POSITIVE_INFINITY
   for (const value of values) {
@@ -295,7 +298,7 @@ export function factsFromStoredQuotes(quotes: unknown, events: unknown, links: u
   return facts
 }
 
-function isApprovedFact(q: ReportQuoteFact): boolean {
+export function isApprovedFact(q: ReportQuoteFact): boolean {
   if (q.status === 'approved') return true
   if (q.approvedAt) return true
   return !!q.optionId && q.approvalTotal != null
@@ -314,7 +317,7 @@ function isExpiredFact(q: ReportQuoteFact, validDays: number, now: Date): boolea
   return isExpired(q.createdAt, validDays, now)
 }
 
-function countsForReports(q: ReportQuoteFact): boolean {
+export function countsForReports(q: ReportQuoteFact): boolean {
   return !q.deleted && q.status !== 'draft' && q.id.length > 0
 }
 

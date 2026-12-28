@@ -8,7 +8,7 @@ import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedu
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
 import type { ConfirmationResult, Job, JobStatus } from '~/utils/types'
-import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, isImportedCompleted, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
+import { applyJobStatus, closedDaysOf, dayLabel, invoiceLabel, isClosedDay, isImportedCompleted, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import { reconcile } from '~/utils/sync'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
@@ -106,8 +106,7 @@ const closedNote = computed(() => {
 
 function setStatus(s: JobStatus) {
   if (!job.value) return
-  job.value.status = s
-  job.value.updatedAt = new Date().toISOString()
+  applyJobStatus(job.value, s)
   if (s === 'completed') ensureWarrantiesForJob(job.value)
 }
 function completeAndInvoice() {
@@ -255,6 +254,21 @@ async function confirmAgain() {
       </div>
     </header>
     <div class="page" :style="hasBar ? barPad : undefined">
+      <div class="job-summary" data-testid="job-summary">
+        <div class="sum-top">
+          <p class="sum-name">{{ job.customer?.name || 'Job' }}</p>
+          <StatusBadge :status="jobStatus(job)" size="lg" />
+        </div>
+        <button v-if="maySchedule" type="button" class="sched-chip" data-testid="schedule-chip" @click="openSchedule">
+          <UIcon name="i-lucide-calendar" class="size-5" />
+          <span>{{ job.scheduledDate ? scheduledLabel(job) : 'Not scheduled' }}</span>
+        </button>
+        <div v-else class="sched-chip static">
+          <UIcon name="i-lucide-calendar" class="size-5" />
+          <span>{{ job.scheduledDate ? scheduledLabel(job) : 'Not scheduled' }}</span>
+        </div>
+      </div>
+
       <!-- Status: where the job is, and the next step -->
       <div class="card status-card">
         <div class="row status-head">
@@ -291,11 +305,12 @@ async function confirmAgain() {
           Equipment: <strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}</strong>
         </NuxtLink>
         <div class="assignee">Assigned to <strong>{{ job.assigneeName || 'Unassigned' }}</strong></div>
-        <div class="actions">
-          <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
-          <a v-if="tel" :href="textUrl(job.customer?.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
-          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
-          <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
+        <div class="actions field-acts" data-testid="job-field-actions">
+          <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5 shrink-0" />Call</a>
+          <a v-if="tel" :href="textUrl(job.customer?.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5 shrink-0" />Text</a>
+          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act primary"><UIcon name="i-lucide-navigation" class="size-5 shrink-0" />Navigate</a>
+          <NuxtLink v-if="quote" :to="`/q/${quote.id}/present`" class="act present" data-testid="job-present">Present</NuxtLink>
+          <NuxtLink v-if="job.customerId" :to="`/customers/${job.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5 shrink-0" />Customer</NuxtLink>
         </div>
       </div>
 
@@ -426,6 +441,25 @@ async function confirmAgain() {
 .when-day { font-size: var(--qm-text-2xl); font-weight: 800; color: var(--ink); }
 
 .when-tap { width: 100%; min-height: 44px; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; align-items: center; }
+.job-summary {
+  display: grid; gap: 10px; margin: 4px 0 12px; padding: 14px 16px;
+  background: var(--sf-surface, var(--color-surface)); border-radius: 16px;
+  box-shadow: var(--sf-panel-edge);
+}
+.sum-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.sum-name {
+  margin: 0; min-width: 0; font-size: 20px; font-weight: 700; line-height: 1.25;
+  color: var(--sf-ink, var(--ink)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sched-chip {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 12px; width: fit-content; max-width: 100%;
+  border: 1px solid var(--sf-border, var(--line)); border-radius: 12px;
+  background: var(--sf-surface-2, var(--bg)); color: var(--sf-ink, var(--ink));
+  font: inherit; font-weight: 600; font-size: 14px; text-align: left;
+}
+.sched-chip.static { cursor: default; }
+.sched-chip:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 .when-ico { margin-left: auto; color: var(--blue); }
 .dep-unpaid { color: var(--red); }
 .dep-paid { color: var(--green); }
@@ -434,7 +468,19 @@ async function confirmAgain() {
 .addr { font-size: var(--qm-text-lg); margin-top: 8px; overflow-wrap: anywhere; min-width: 0; }
 .assignee { margin-top: 6px; color: var(--ink-2); overflow-wrap: anywhere; }
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(72px, 100%), 1fr)); gap: 8px; margin-top: 14px; min-width: 0; }
-.act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--bg); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
+.act {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 48px; height: 48px; padding: 0 8px; min-width: 0;
+  background: var(--sf-surface-2, var(--bg)); border-radius: 12px;
+  font-size: 14px; font-weight: 700; color: var(--sf-ink, var(--ink));
+}
+.act :deep(svg),
+.act :deep(.iconify) { flex: 0 0 18px; flex-shrink: 0; width: 18px; height: 18px; }
+@media (max-width: 480px) {
+  .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.act.primary { background: var(--ui-primary); color: var(--color-on-primary); }
+.act.present { background: var(--ui-primary); color: var(--color-on-primary); }
 .chev { width: 20px; height: 20px; color: var(--ink-3); flex: 0 0 auto; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }
 .list-row:disabled { opacity: .45; }

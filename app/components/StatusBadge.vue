@@ -3,7 +3,7 @@
 // table in utils/status.ts, so it never relies on color alone.
 import type { StatusStyle } from '~/utils/status'
 
-defineProps<{ status: StatusStyle, size?: 'md' | 'lg' }>()
+defineProps<{ status: StatusStyle, size?: 'sm' | 'md' | 'lg' }>()
 </script>
 
 <template>
@@ -11,7 +11,8 @@ defineProps<{ status: StatusStyle, size?: 'md' | 'lg' }>()
 </template>
 
 <style scoped>
-.status-badge { white-space: nowrap; font-weight: 600; }
+.status-badge { white-space: nowrap; font-weight: 600; max-width: 100%; }
+.status-badge :deep(*) { max-width: 100%; }
 /* Dark mode: icon + word only, no tint and no ring (issue #146). */
 html.dark .status-badge { background: transparent; box-shadow: none; }
 </style>

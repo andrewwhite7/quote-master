@@ -368,13 +368,13 @@ export async function customerPhone(browser: Browser, use: Record<string, unknow
 export async function signAndApprove(page: Page, option = 'High-Cycle') {
   // Links open on the side-by-side view; the in-person walkthrough needs a tap first.
   const choose = page.getByRole('button', { name: 'Choose an option' })
-  await expect(choose.or(page.getByRole('button', { name: /See all/ })).first()).toBeVisible()
-  if (!(await choose.isVisible())) await page.getByRole('button', { name: /See all/ }).click()
+  await expect(choose.or(page.getByRole('button', { name: /See all|Compare all/ })).first()).toBeVisible()
+  if (!(await choose.isVisible())) await page.getByRole('button', { name: /See all|Compare all/ }).click()
   await expect(choose).toBeDisabled() // nothing is picked for the customer
   await expect(page.getByText('Your choice')).toHaveCount(0)
   await page.locator('article.opt', { has: page.getByRole('heading', { name: option, exact: true }) }).click()
-  await page.getByRole('button', { name: /^Approve \$/ }).click()
-  const approve = page.getByRole('button', { name: 'Approve & sign' })
+  await page.getByRole('button', { name: /Approve & Sign/ }).click()
+  const approve = page.getByRole('button', { name: 'Confirm Approval' })
   await expect(approve).toBeDisabled() // no signature, no consent yet
   const pad = page.locator('canvas.sig')
   const b = (await pad.boundingBox())!

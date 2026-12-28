@@ -35,6 +35,7 @@ const quote = {
       id: 'better',
       tier: 'Better',
       name: 'High-Cycle',
+      badge: 'Most popular',
       features: ['Quiet drive'],
       items: [{ id: 'i2', name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }],
     },
@@ -76,7 +77,7 @@ const sharedQuote = {
   si: false,
   o: [
     { id: 'good', tier: 'Good', name: 'Standard', badge: '', features: ['Gets the door moving'], items: [{ name: 'Standard Springs - Pair', qty: 1, price: 799 }] },
-    { id: 'better', tier: 'Better', name: 'High-Cycle', badge: '', features: ['Quiet drive'], items: [{ name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }] },
+    { id: 'better', tier: 'Better', name: 'High-Cycle', badge: 'Most popular', features: ['Quiet drive'], items: [{ name: 'High-Cycle Springs - Pair', qty: 1, price: 1149 }] },
   ],
   a: [],
   b: {
@@ -100,6 +101,36 @@ function parseRgb(color: string) {
   const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
   if (!m) return null
   return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]) }
+}
+
+async function resolvedPair(page: Page, locator: ReturnType<Page['locator']>) {
+  return locator.evaluate((el) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d')!
+    const pixel = (color: string, under = '#ffffff') => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = under
+      ctx.fillRect(0, 0, 1, 1)
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      const d = ctx.getImageData(0, 0, 1, 1).data
+      return `rgb(${d[0]}, ${d[1]}, ${d[2]})`
+    }
+    let under = '#ffffff'
+    let node: HTMLElement | null = el.parentElement
+    while (node) {
+      const bg = getComputedStyle(node).backgroundColor
+      if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+        under = pixel(bg, under)
+        break
+      }
+      node = node.parentElement
+    }
+    const background = pixel(getComputedStyle(el).backgroundColor, under)
+    const textEl = (el.querySelector('span, .truncate') as HTMLElement | null) ?? el
+    return { color: pixel(getComputedStyle(textEl).color, background), background }
+  })
 }
 
 function relLum({ r, g, b }: { r: number, g: number, b: number }) {
@@ -315,6 +346,15 @@ test('Today search placeholder fits at 375px', async ({ page }) => {
   await seed(page)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/')
+  const search = page.getByTestId('global-search')
+  await expect(search).toBeVisible()
+  expect(await tapHeight(page, search)).toBeGreaterThanOrEqual(44)
+  const box = await search.boundingBox()
+  expect(box!.width).toBeGreaterThanOrEqual(44)
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.goto('/')
   const ph = page.locator('.search-ph')
   await expect(ph).toHaveText('Search customers, quotes, jobs')
   const clipped = await ph.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
@@ -342,6 +382,108 @@ test('customer swipe hint stays on touch and hides for a fine pointer', async ({
   await desktop.close()
 })
 
+test('present mode and customer quote stay usable at 375, 768, and 1280 in light and dark', async ({ page }) => {
+  test.setTimeout(120_000)
+  await stubPublicQuote(page)
+  for (const scheme of ['light', 'dark'] as const) {
+    await seed(page, scheme)
+    for (const width of [375, 768, 1280]) {
+      await page.setViewportSize({ width, height: width === 768 ? 1024 : 900 })
+      for (const path of ['/q/q-ui/present', '/s/abcdefghijklmnopqrst']) {
+        await page.goto(path)
+        await expect(page.locator('article:visible, .bar-label:visible').first()).toBeVisible()
+        expect(await overflow(page), `${path} ${scheme} ${width}px`).toBeLessThanOrEqual(1)
+      }
+
+      await page.goto('/s/abcdefghijklmnopqrst')
+      await page.locator('article.opt').first().click()
+      const dock = page.getByTestId('transaction-dock')
+      await expect(dock).toBeVisible()
+      const dockColors = await dock.evaluate((el) => {
+        const total = el.querySelector('.bar-total, .bar-label') as HTMLElement
+        const cta = el.querySelector('.bar-cta') as HTMLElement
+        const ts = getComputedStyle(total)
+        const cs = getComputedStyle(cta)
+        const ds = getComputedStyle(el)
+        return {
+          total: { color: ts.color, background: ds.backgroundColor },
+          cta: { color: cs.color, background: cs.backgroundColor },
+        }
+      })
+      expect(contrast(dockColors.total.color, dockColors.total.background), `dock total ${scheme} ${width}`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(dockColors.cta.color, dockColors.cta.background), `dock CTA ${scheme} ${width}`).toBeGreaterThanOrEqual(4.5)
+      expect(await tapHeight(page, page.locator('.bar-cta'))).toBeGreaterThanOrEqual(44)
+
+      await page.goto('/q/q-ui/present')
+      const compare = page.getByRole('button', { name: /Compare all|See all/ })
+      if (await compare.isVisible()) await compare.click()
+      const rec = page.getByTestId('recommended-card').first()
+      if (await rec.count()) {
+        const recColors = await rec.evaluate((el) => {
+          const pillEl = el.querySelector('.rec-pill') as HTMLElement | null
+          if (!pillEl) return null
+          const s = getComputedStyle(pillEl)
+          return { color: s.color, background: s.backgroundColor }
+        })
+        if (recColors) expect(contrast(recColors.color, recColors.background), `recommended pill ${scheme} ${width}`).toBeGreaterThanOrEqual(4.5)
+      }
+      const taps = page.locator('.doc button:visible, .mode-switch button:visible, .bar-cta:visible')
+      const n = await taps.count()
+      for (let i = 0; i < n; i++) {
+        const box = await taps.nth(i).boundingBox()
+        if (!box || box.width === 0) continue
+        expect(box.height, `tap ${scheme} ${width} #${i}`).toBeGreaterThanOrEqual(44)
+      }
+    }
+  }
+})
+
+test('customer quote dock stays compact and unoverlapped at 320px and 375px', async ({ page }) => {
+  test.setTimeout(90_000)
+  await seed(page)
+  await stubPublicQuote(page)
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/s/abcdefghijklmnopqrst')
+    const dock = page.getByTestId('transaction-dock')
+    await expect(dock).toBeVisible()
+    await expect(page.locator('.bar-label')).toHaveText('Pick an option')
+
+    const assertDock = async (label: string) => {
+      const metrics = await dock.evaluate((el) => {
+        const summary = el.querySelector('.bar-text') as HTMLElement
+        const decline = el.querySelector('.bar-decline') as HTMLElement | null
+        const cta = el.querySelector('.bar-cta') as HTMLElement
+        const box = (node: HTMLElement) => {
+          const r = node.getBoundingClientRect()
+          return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }
+        }
+        const overlap = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) =>
+          a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y
+        const s = box(summary)
+        const c = box(cta)
+        const d = decline ? box(decline) : null
+        return {
+          height: el.getBoundingClientRect().height,
+          summaryCta: overlap(s, c),
+          summaryDecline: d ? overlap(s, d) : false,
+          declineCta: d ? overlap(d, c) : false,
+        }
+      })
+      expect(metrics.height, `${label} dock height at ${width}px`).toBeLessThanOrEqual(140)
+      expect(metrics.summaryCta, `${label} summary overlaps CTA at ${width}px`).toBe(false)
+      expect(metrics.summaryDecline, `${label} summary overlaps Decline at ${width}px`).toBe(false)
+      expect(metrics.declineCta, `${label} Decline overlaps CTA at ${width}px`).toBe(false)
+    }
+
+    await assertDock('unselected')
+    await page.locator('article.opt').first().click()
+    await expect(page.locator('.bar-total')).toBeVisible()
+    await assertDock('selected')
+    expect(await overflow(page), `/s/ at ${width}px`).toBeLessThanOrEqual(1)
+  }
+})
+
 test('changed screens do not overflow at 375, 768, and 1280', async ({ page }) => {
   test.setTimeout(90_000)
   await seed(page)
@@ -353,5 +495,195 @@ test('changed screens do not overflow at 375, 768, and 1280', async ({ page }) =
       await expect(page.locator('h1:visible, .bar-label:visible, article:visible').first()).toBeVisible()
       expect(await overflow(page), `${path} at ${width}px`).toBeLessThanOrEqual(1)
     }
+  }
+})
+
+function todayKey() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+async function seedTodayJob(page: Page, scheme: 'light' | 'dark' = 'light', role: 'owner' | 'tech' = 'owner') {
+  const member = { ...membership, role, displayName: role === 'tech' ? 'Tech' : 'Owner' }
+  const liveJob = {
+    ...job,
+    status: 'in_progress',
+    scheduledDate: todayKey(),
+    arrivalWindow: '8–10 AM',
+    serviceAddress: '1 Oak St, Garland, TX',
+    assigneeId: member.userId,
+    assigneeName: member.displayName,
+    description: 'Spring replacement',
+  }
+  await page.emulateMedia({ colorScheme: scheme })
+  await page.addInitScript(({ m, q, j, c, mode }) => {
+    localStorage.setItem('qm.membership', JSON.stringify(m))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([j]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify([c]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
+      businessName: 'Sandbox Garage Doors',
+      phone: '469-555-0100',
+      validDays: 30,
+      closedDays: [0],
+      nextNumber: 1002,
+      nextInvoiceNumber: 1001,
+    }))
+    localStorage.setItem('sf-color-mode', mode)
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    const sw = navigator.serviceWorker
+    if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
+  }, { m: member, q: quote, j: liveJob, c: customer, mode: scheme })
+  await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+}
+
+test('Phase 2: Next Up stays above the fold at 375×812 for owners and techs', async ({ page }) => {
+  test.setTimeout(90_000)
+  for (const role of ['owner', 'tech'] as const) {
+    await seedTodayJob(page, 'light', role)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto('/')
+    const next = page.getByTestId('next-up')
+    await expect(next).toBeVisible()
+    await expect(next.getByText('Jordan Example')).toBeVisible()
+    await expect(next.getByText('1 Oak St, Garland, TX')).toBeVisible()
+    await expect(next.getByText(/8:00|8–10 AM|8-10 AM/)).toBeVisible()
+    const navigate = next.getByRole('link', { name: 'Navigate' })
+    const call = next.getByRole('link', { name: 'Call' })
+    await expect(navigate).toBeVisible()
+    await expect(call).toBeVisible()
+    for (const loc of [next.getByText('Jordan Example'), next.getByText('1 Oak St, Garland, TX'), navigate, call]) {
+      const box = await loc.boundingBox()
+      expect(box, `${role} next-up piece on screen`).toBeTruthy()
+      expect(box!.y, `${role} top`).toBeGreaterThanOrEqual(0)
+      expect(box!.y + box!.height, `${role} above the fold`).toBeLessThanOrEqual(812)
+    }
+    expect(await tapHeight(page, navigate)).toBeGreaterThanOrEqual(48)
+    expect(await tapHeight(page, call)).toBeGreaterThanOrEqual(48)
+    expect(await overflow(page)).toBeLessThanOrEqual(1)
+  }
+})
+
+test('Phase 2: Today and Jobs stay unclipped with 44px targets in light and dark', async ({ page }) => {
+  test.setTimeout(120_000)
+  for (const scheme of ['light', 'dark'] as const) {
+    await seedTodayJob(page, scheme, 'owner')
+    for (const width of [320, 375, 768, 1280]) {
+      await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
+      for (const path of ['/', '/jobs'] as const) {
+        await page.goto(path)
+        await expect(page.locator('h1:visible').first()).toBeVisible()
+        const wide = await page.evaluate(() => {
+          const scrolling = document.scrollingElement ?? document.documentElement
+          return scrolling.scrollWidth <= innerWidth
+        })
+        expect(wide, `${path} ${scheme} ${width}px scrollWidth`).toBe(true)
+        expect(await overflow(page), `${path} ${scheme} ${width}px`).toBeLessThanOrEqual(1)
+      }
+
+      await page.goto('/jobs')
+      const pills = page.locator('.pills button:visible')
+      const pillCount = await pills.count()
+      for (let i = 0; i < pillCount; i++) {
+        expect(await tapHeight(page, pills.nth(i)), `pill ${scheme} ${width} #${i}`).toBeGreaterThanOrEqual(44)
+      }
+      const search = page.locator('.jobs-search input, input[type="search"]').first()
+      if (await search.count()) expect(await tapHeight(page, search)).toBeGreaterThanOrEqual(44)
+      const row = page.locator('.job-row').first()
+      await expect(row).toBeVisible()
+      expect(await tapHeight(page, row)).toBeGreaterThanOrEqual(44)
+
+      const badge = page.locator('.status-badge').first()
+      if (await badge.count()) {
+        const colors = await resolvedPair(page, badge)
+        expect(contrast(colors.color, colors.background), `status badge ${scheme} ${width}`).toBeGreaterThanOrEqual(4.5)
+      }
+
+      await page.goto('/jobs/j-ui')
+      const acts = page.getByTestId('job-field-actions').getByRole('link')
+      await expect(acts.first()).toBeVisible()
+      const actCount = await acts.count()
+      expect(actCount).toBeGreaterThan(0)
+      for (let i = 0; i < actCount; i++) {
+        expect(await tapHeight(page, acts.nth(i)), `field action ${scheme} ${width} #${i}`).toBeGreaterThanOrEqual(48)
+      }
+      expect(await tapHeight(page, page.getByTestId('schedule-chip'))).toBeGreaterThanOrEqual(44)
+    }
+  }
+})
+
+test('Phase 2 QA: This month KPIs do not overlap at 768×800', async ({ page }) => {
+  const member = membership
+  const now = new Date().toISOString()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.addInitScript(({ m, q, j, c, paidAt }) => {
+    localStorage.setItem('qm.membership', JSON.stringify(m))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.quotes`, JSON.stringify([q]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([j]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify([c]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.invoices`, JSON.stringify([
+      {
+        id: 'inv-paid', number: 1001, createdAt: paidAt, updatedAt: paidAt, status: 'paid',
+        jobId: j.id, customer: j.customer, serviceAddress: j.serviceAddress, description: j.description,
+        items: j.items, total: 12345.67,
+        payments: [{ id: 'p1', amount: 12345.67, at: paidAt, method: 'cash' }],
+        payment: { id: 'p1', amount: 12345.67, at: paidAt, method: 'cash' },
+      },
+      {
+        id: 'inv-open', number: 1002, createdAt: paidAt, updatedAt: paidAt, status: 'unpaid',
+        jobId: 'j-open', customer: j.customer, serviceAddress: j.serviceAddress, description: 'Open balance',
+        items: j.items, total: 2890, payments: [],
+      },
+    ]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
+      businessName: 'Sandbox Garage Doors', phone: '469-555-0100', validDays: 30, closedDays: [0],
+    }))
+    localStorage.setItem('sf-color-mode', 'light')
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+  }, { m: member, q: quote, j: job, c: customer, paidAt: now })
+  await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+  await page.setViewportSize({ width: 768, height: 800 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'This month' })).toBeVisible()
+  await expect(page.locator('.tile .t-l')).toHaveCount(2)
+  const cells = page.locator('.metrics .metric')
+  await expect(cells).toHaveCount(3)
+  const boxes = await cells.evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect()
+    const value = el.querySelector('.t-n, .reports-title') as HTMLElement | null
+    const vr = value?.getBoundingClientRect()
+    return {
+      x: r.x, y: r.y, r: r.right, b: r.bottom,
+      vx: vr?.x ?? r.x, vy: vr?.y ?? r.y, vr: vr?.right ?? r.right, vb: vr?.bottom ?? r.bottom,
+      text: (value?.textContent || '').trim(),
+    }
+  }))
+  const overlap = (a: { x: number, y: number, r: number, b: number }, b: { x: number, y: number, r: number, b: number }) =>
+    a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5
+  for (let i = 0; i < boxes.length; i++) {
+    for (let k = i + 1; k < boxes.length; k++) {
+      expect(overlap(boxes[i]!, boxes[k]!), `KPI cells ${i} and ${k} overlap`).toBe(false)
+      expect(overlap(
+        { x: boxes[i]!.vx, y: boxes[i]!.vy, r: boxes[i]!.vr, b: boxes[i]!.vb },
+        { x: boxes[k]!.vx, y: boxes[k]!.vy, r: boxes[k]!.vr, b: boxes[k]!.vb },
+      ), `KPI values ${boxes[i]!.text} and ${boxes[k]!.text} overlap`).toBe(false)
+    }
+  }
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+test('Phase 2 QA: job detail action icons stay at least 14px at 375×812', async ({ page }) => {
+  await seed(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/jobs/j-ui')
+  const icons = page.getByTestId('job-field-actions').locator('svg, .iconify')
+  await expect(icons.first()).toBeVisible()
+  const n = await icons.count()
+  expect(n).toBeGreaterThan(0)
+  for (let i = 0; i < n; i++) {
+    const box = await icons.nth(i).boundingBox()
+    expect(box, `icon ${i} on screen`).toBeTruthy()
+    expect(box!.width, `icon ${i} width`).toBeGreaterThanOrEqual(14)
+    expect(box!.height, `icon ${i} height`).toBeGreaterThanOrEqual(14)
   }
 })
