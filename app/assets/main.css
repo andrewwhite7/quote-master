@@ -78,7 +78,9 @@ body:focus,
 .shell .split-view:focus,
 .shell .split-list:focus,
 .shell .split-detail:focus,
-.shell .split-detail-pane:focus {
+.shell .split-detail-pane:focus,
+.shell .split-list > div:focus,
+.shell .split-detail > div:focus {
   outline: none;
 }
 
