@@ -202,46 +202,72 @@ const showQuoteEmpty = computed(() => !!summary.value?.empty && techs.value.leng
 .status-line { margin: 16px 0; }
 .err { color: var(--red); font-weight: 600; margin: 16px 0; }
 .block { min-width: 0; margin-top: 22px; }
-.block h2 { margin: 0 0 6px; font-size: var(--qm-text-xl); }
-.hero-rate { margin: 0; font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -0.03em; }
-.lead { margin: 6px 0 0; }
-.counts, .money-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-.stat {
-  min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--qm-radius-lg);
-  background: var(--color-surface);
+.block h2 { margin: 0 0 6px; font-size: var(--qm-text-xl); color: var(--sf-ink, var(--ink)); }
+.hero-rate { margin: 0; font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--sf-ink, var(--ink)); }
+.lead { margin: 6px 0 0; color: var(--sf-ink-2, var(--ink-2)); }
+.counts, .money-row {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin-top: 12px;
+  background: var(--sf-surface, var(--color-surface));
+  border-radius: 12px; box-shadow: var(--sf-panel-edge); overflow: hidden;
 }
-.stat b { display: block; font-size: 22px; line-height: 1.2; font-weight: 800; }
-.stat span { display: block; margin-top: 2px; color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 600; }
+.stat {
+  min-width: 0; min-height: 44px; padding: 12px 14px;
+  background: var(--sf-surface, var(--color-surface));
+  border-bottom: 1px solid var(--sf-border, var(--line));
+}
+.counts .stat:nth-child(odd), .money-row .stat:nth-child(odd) { border-right: 1px solid var(--sf-border, var(--line)); }
+.counts .stat:nth-last-child(-n+2), .money-row .stat:nth-last-child(-n+2) { border-bottom: 0; }
+.stat b { display: block; font-size: 22px; line-height: 1.2; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--sf-ink, var(--ink)); }
+.stat span { display: block; margin-top: 2px; color: var(--sf-ink-2, var(--ink-2)); font-size: var(--qm-text-sm); font-weight: 600; }
 .mix { min-width: 0; margin-top: 14px; }
 .mix-top { display: flex; justify-content: space-between; gap: 12px; font-weight: 700; }
+.mix-top .tabular { font-variant-numeric: tabular-nums; }
 .track { position: relative; height: 10px; margin-top: 6px; border-radius: 99px; background: var(--navy-soft); }
 .fill { display: block; height: 100%; border-radius: 99px; background: var(--ui-primary); max-width: 100%; }
-.mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--sf-ink, var(--ink)); }
 .mix-note { margin: 4px 0 0; }
-.score-cards { display: grid; gap: 8px; margin-top: 12px; }
-.score-card {
-  min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--qm-radius-lg);
-  background: var(--color-surface);
+.score-cards {
+  display: grid; gap: 0; margin-top: 12px; min-width: 0;
+  background: var(--sf-surface, var(--color-surface));
+  border-radius: 12px; box-shadow: var(--sf-panel-edge); overflow: hidden;
 }
-.score-card h3 { margin: 0 0 8px; font-size: var(--qm-text-lg); }
+.score-card {
+  min-width: 0; min-height: 44px; padding: 12px 14px;
+  background: var(--sf-surface, var(--color-surface));
+  border-bottom: 1px solid var(--sf-border, var(--line));
+}
+.score-card:last-child { border-bottom: 0; }
+.score-card h3 { margin: 0 0 8px; font-size: var(--qm-text-lg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .score-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
-.score-card dt { color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 600; }
-.score-card dd { margin: 2px 0 0; font-size: 18px; font-weight: 800; }
-.score-table-wrap { display: none; min-width: 0; margin-top: 12px; }
+.score-card dt { color: var(--sf-ink-2, var(--ink-2)); font-size: var(--qm-text-sm); font-weight: 600; }
+.score-card dd { margin: 2px 0 0; font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.score-table-wrap {
+  display: none; min-width: 0; margin-top: 12px;
+  background: var(--sf-surface, var(--color-surface));
+  border-radius: 12px; box-shadow: var(--sf-panel-edge); overflow: hidden;
+}
 .score-table { width: 100%; border-collapse: collapse; }
 .score-table th, .score-table td {
-  padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top;
+  padding: 12px 10px; text-align: left; border-bottom: 1px solid var(--sf-border, var(--line)); vertical-align: top;
+  min-width: 0;
 }
-.score-table thead th { color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 700; }
-.score-table tbody th { font-weight: 700; }
+.score-table tbody tr:last-child th, .score-table tbody tr:last-child td { border-bottom: 0; }
+.score-table thead th { color: var(--sf-ink-2, var(--ink-2)); font-size: var(--qm-text-sm); font-weight: 700; }
+.score-table tbody th { font-weight: 700; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score-table .tabular { font-variant-numeric: tabular-nums; }
 .how { margin-top: 22px; min-width: 0; }
 .how summary {
   min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer;
+  touch-action: manipulation;
 }
+.how summary:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
 .how-body { display: grid; gap: 10px; padding-bottom: 8px; }
-.how-body p { margin: 0; color: var(--ink-2); }
+.how-body p { margin: 0; color: var(--sf-ink-2, var(--ink-2)); }
 @media (max-width: 560px) {
   .money-row { grid-template-columns: minmax(0, 1fr); }
+  .money-row .stat:nth-child(odd) { border-right: 0; }
+  .money-row .stat:nth-last-child(-n+2) { border-bottom: 1px solid var(--sf-border, var(--line)); }
+  .money-row .stat:last-child { border-bottom: 0; }
 }
 @media (min-width: 800px) {
   .score-cards { display: none; }
