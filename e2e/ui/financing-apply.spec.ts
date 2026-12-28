@@ -171,11 +171,13 @@ test('Apply for financing stays hidden when financing is off or the URL is missi
   await stubPublicQuote(page)
   await page.setViewportSize({ width: 768, height: 1024 })
   await page.goto('/q/q-ui/present')
-  await expect(page.getByText('Spring replacement')).toBeVisible()
+  // Present Mode opens the walkthrough, which shows the option name rather than the quote title.
+  await expect(page.getByRole('heading', { name: 'High-Cycle' })).toBeVisible()
   await expectApply(page, false)
 
   await seed(page, { financingApplicationUrl: '' })
   await page.goto('/q/q-ui/present')
+  await expect(page.getByRole('heading', { name: 'High-Cycle' })).toBeVisible()
   await expectApply(page, false)
 })
 

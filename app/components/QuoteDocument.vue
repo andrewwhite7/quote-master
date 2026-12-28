@@ -13,7 +13,7 @@
 // transaction dock. The customer's current choice stays on a light surface.
 import type { SharedQuote } from '~/utils/types'
 import { money } from '~/utils/helpers'
-import { financingFromQuote, formatFinancingNote, normalizeFinancingApplicationUrl } from '~/utils/financing'
+import { financingFromQuote, formatFinancingNote, normalizeFinancingApplicationUrl, showFinancingApplyCta } from '~/utils/financing'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
 import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, startingOptionId, type DepositFact } from '~/utils/estimatePresent'
@@ -96,6 +96,10 @@ const financingApplyUrl = computed(() => financing.value
   ? normalizeFinancingApplicationUrl(q.value.financingApplicationUrl)
   : '')
 const financingApplyTotals = computed(() => presented.value.map((o) => o.total))
+const showFinancingApply = computed(() => showFinancingApplyCta({
+  href: financingApplyUrl.value,
+  totals: financingApplyTotals.value,
+}))
 
 // One option is already the customer's choice. More than one waits for a tap.
 const selectedId = ref<string | undefined>(startingOptionId(props.approved?.optionId, presented.value.map((o) => o.id)))
@@ -487,7 +491,7 @@ function confirm() {
       </div>
 
       <p v-if="financingNote" class="wrap financing-note">{{ financingNote }}</p>
-      <div v-if="financingApplyUrl" class="wrap financing-apply-row">
+      <div v-if="showFinancingApply" class="wrap financing-apply-row">
         <FinancingApplyCta :href="financingApplyUrl" :totals="financingApplyTotals" />
       </div>
 
@@ -613,7 +617,7 @@ function confirm() {
       </div>
 
       <p v-if="financingNote" class="financing-note">{{ financingNote }}</p>
-      <div v-if="financingApplyUrl" class="financing-apply-row">
+      <div v-if="showFinancingApply" class="financing-apply-row">
         <FinancingApplyCta :href="financingApplyUrl" :totals="financingApplyTotals" />
       </div>
 
