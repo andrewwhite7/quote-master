@@ -50,6 +50,7 @@ const props = withDefaults(defineProps<{
   border: 0; border-bottom: 1px solid var(--sf-border, var(--line));
   text-align: left; color: inherit;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 .job-row:last-child { border-bottom: 0; }
 .job-row:active { background: var(--sf-canvas, var(--bg)); }

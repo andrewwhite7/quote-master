@@ -154,17 +154,17 @@ onBeforeUnmount(() => { stopFocusRefresh?.() })
           <span class="spacer" />
           <button class="btn ghost sm" @click="editing = !editing">{{ editing ? 'Done' : 'Edit' }}</button>
         </div>
-        <div class="list">
+        <div class="list quote-list">
           <div v-for="q in quotes" :key="q.id" class="qline" :class="{ editing }">
             <button v-if="editing" class="minus" :aria-label="`Delete quote ${q.number}`" @click="remove(q)">−</button>
             <SwipeRow :to="`/q/${q.id}`" :selected="rowIsSelected(q.id, selectedId)" style="flex:1;min-width:0" @action="remove(q)">
               <span class="avatar" :class="q.status">{{ initials(q.customer.name) }}</span>
               <span class="grow">
-                <strong class="ellipsis" style="display:block">{{ q.customer.name || 'No name yet' }}</strong>
+                <strong class="ellipsis q-name">{{ q.customer.name || 'No name yet' }}</strong>
                 <div class="sub">#{{ q.number }} · {{ q.title }} · {{ quoteDate(q) }}</div>
               </span>
-              <span style="text-align:right">
-                <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ range(q) }}</div>
+              <span class="q-trail">
+                <div v-if="can.revenue" class="tabular q-total">{{ range(q) }}</div>
                 <UBadge v-if="q.status === 'sent' && state.activity[q.id]?.views" color="info" variant="subtle" size="md" icon="i-lucide-eye" class="mt-1 whitespace-nowrap">Viewed {{ state.activity[q.id]!.views }}×</UBadge>
                 <StatusBadge v-else :status="badge(q)" class="mt-1" />
               </span>
@@ -217,13 +217,17 @@ onBeforeUnmount(() => { stopFocusRefresh?.() })
 
 <style scoped>
 .new { flex: 0 0 auto; }
-.f-n { margin-left: 6px; font-size: var(--qm-text-xs); opacity: .75; }
+.f-n { margin-left: 6px; font-size: var(--qm-text-xs); opacity: .75; font-variant-numeric: tabular-nums; }
 .list-head { margin: -4px 2px 6px; }
-.qline { display: flex; align-items: stretch; background: var(--color-surface); border-bottom: 1px solid var(--line-2); }
+.quote-list { margin-top: 0; }
+.qline { display: flex; align-items: stretch; min-width: 0; background: var(--sf-surface, var(--color-surface)); border-bottom: 1px solid var(--sf-border, var(--line-2)); }
 .qline:last-child { border-bottom: 0; }
-.minus { flex: 0 0 52px; border: 0; background: var(--color-surface); display: grid; place-items: center; padding: 0; font-size: 0; }
-.minus::before { content: "−"; width: 26px; height: 26px; border-radius: 50%; background: var(--red); color: var(--color-on-primary); font-size: var(--qm-text-2xl); font-weight: 700; line-height: 25px; text-align: center; }
+.minus { flex: 0 0 52px; min-width: 44px; min-height: 44px; border: 0; background: var(--sf-surface, var(--color-surface)); display: grid; place-items: center; padding: 0; font-size: 0; touch-action: manipulation; }
+.minus::before { content: "−"; width: 26px; height: 26px; border-radius: 50%; background: var(--red); color: var(--color-on-error); font-size: var(--qm-text-2xl); font-weight: 700; line-height: 25px; text-align: center; }
 .avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: var(--text-body); background: var(--navy-soft); color: var(--navy); }
+.q-name { display: block; min-width: 0; color: var(--sf-ink, var(--ink)); }
+.q-trail { flex: 0 0 auto; text-align: right; max-width: 42%; min-width: 0; }
+.q-total { font-weight: 700; font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--sf-ink, var(--ink)); }
 .avatar.approved { background: var(--green-soft); color: var(--green); }
 .avatar.sent { background: var(--info-soft); color: var(--info); }
 .avatar.declined { background: var(--red-soft); color: var(--red); }

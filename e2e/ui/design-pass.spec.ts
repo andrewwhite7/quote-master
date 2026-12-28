@@ -488,9 +488,10 @@ test('changed screens do not overflow at 375, 768, and 1280', async ({ page }) =
   test.setTimeout(90_000)
   await seed(page)
   await stubPublicQuote(page)
+  await stubReports(page)
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 })
-    for (const path of ['/', '/quotes', '/jobs', '/jobs/j-ui', '/customers', '/settings', '/q/q-ui', '/q/q-ui/present', '/s/abcdefghijklmnopqrst']) {
+    for (const path of ['/', '/quotes', '/jobs', '/jobs/j-ui', '/customers', '/reports', '/settings', '/q/q-ui', '/q/q-ui/present', '/s/abcdefghijklmnopqrst']) {
       await page.goto(path)
       await expect(page.locator('h1:visible, .bar-label:visible, article:visible').first()).toBeVisible()
       expect(await overflow(page), `${path} at ${width}px`).toBeLessThanOrEqual(1)
@@ -670,6 +671,156 @@ test('Phase 2 QA: This month KPIs do not overlap at 768×800', async ({ page }) 
     }
   }
   expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+const reportsPayload = {
+  month: '2026-12',
+  timeZone: 'UTC',
+  sent: 15,
+  approved: 6,
+  declined: 1,
+  expired: 0,
+  open: 8,
+  closeRate: 0.4,
+  soldCount: 10,
+  totalSold: 9461.99,
+  averageTicket: 946.2,
+  optionMix: {
+    good: { count: 1, share: 0.1 },
+    better: { count: 8, share: 0.8 },
+    best: { count: 1, share: 0.1 },
+    other: { count: 0, share: 0 },
+    targets: { good: 0.15, better: 0.74, best: 0.11 },
+  },
+  empty: false,
+  techs: [
+    {
+      techId: 'tech-a', name: 'Alex Rivera With A Long Technician Name', sent: 8, approved: 4, closeRate: 0.5,
+      revenue: 6200, soldCount: 6, averageTicket: 1033.33, jobsDone: 7,
+      avgTimeMs: 45 * 60_000, avgTimeLabel: '45m',
+    },
+    {
+      techId: '', name: 'Unassigned', sent: 2, approved: 0, closeRate: 0,
+      revenue: 0, soldCount: 0, averageTicket: null, jobsDone: 1,
+      avgTimeMs: null, avgTimeLabel: '—',
+    },
+  ],
+}
+
+async function stubReports(page: Page) {
+  await page.route('**/api/reports/summary**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(reportsPayload),
+  }))
+}
+
+test('Phase 3: tab bar stays 56px with 44px targets and a nowrap Jobs badge', async ({ page }) => {
+  await seed(page)
+  for (const width of [375, 768] as const) {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 800 })
+    await page.goto('/jobs')
+    const bar = page.getByRole('navigation', { name: 'Tabs' })
+    await expect(bar).toBeVisible()
+    const metrics = await bar.evaluate((el) => {
+      const s = getComputedStyle(el)
+      return {
+        height: el.getBoundingClientRect().height,
+        borderTop: s.borderTopWidth,
+        borderColor: s.borderTopColor,
+      }
+    })
+    expect(metrics.height, `tab bar height at ${width}`).toBeGreaterThanOrEqual(56)
+    expect(metrics.height, `tab bar height at ${width}`).toBeLessThanOrEqual(56 + 48)
+    expect(metrics.borderTop).toBe('1px')
+    const tabs = bar.locator('a.tab')
+    const n = await tabs.count()
+    expect(n).toBeGreaterThanOrEqual(5)
+    for (let i = 0; i < n; i++) {
+      expect(await tapHeight(page, tabs.nth(i)), `tab ${width} #${i}`).toBeGreaterThanOrEqual(44)
+    }
+    const badge = page.getByTestId('jobs-badge')
+    await expect(badge).toBeVisible()
+    const badgeFit = await badge.evaluate((el) => ({
+      nowrap: getComputedStyle(el).whiteSpace,
+      clipped: el.scrollWidth > el.clientWidth + 1,
+    }))
+    expect(badgeFit.nowrap).toBe('nowrap')
+    expect(badgeFit.clipped, `Jobs badge clipped at ${width}`).toBe(false)
+    const active = bar.locator('a.tab.on')
+    await expect(active).toBeVisible()
+    expect(await overflow(page), `tab bar ${width}`).toBeLessThanOrEqual(1)
+  }
+})
+
+test('Phase 3: desktop sidebar is 224px with a ⌘K search trigger at 1280', async ({ page }) => {
+  await seed(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  const side = page.getByRole('complementary', { name: 'Main menu' })
+  await expect(side).toBeVisible()
+  const box = await side.boundingBox()
+  expect(box, 'sidebar on screen').toBeTruthy()
+  expect(Math.round(box!.width)).toBe(224)
+  const border = await side.evaluate((el) => getComputedStyle(el).borderRightWidth)
+  expect(border).toBe('1px')
+  const search = page.getByTestId('sidebar-search')
+  await expect(search).toBeVisible()
+  await expect(search.getByText('⌘K')).toBeVisible()
+  expect(await tapHeight(page, search)).toBeGreaterThanOrEqual(44)
+  await search.click()
+  await expect(page.getByTestId('command-palette')).toBeVisible()
+  await page.keyboard.press('Escape')
+  const on = side.locator('a.sb-item.on')
+  await expect(on).toBeVisible()
+  const rail = await on.evaluate((el) => getComputedStyle(el).boxShadow)
+  expect(rail === 'none' ? '' : rail).toMatch(/inset|rgb/)
+  expect(await overflow(page)).toBeLessThanOrEqual(1)
+})
+
+test('Phase 3: quotes, customers, and reports stay unclipped at 375, 768, and 1280', async ({ page }) => {
+  test.setTimeout(120_000)
+  await stubReports(page)
+  for (const scheme of ['light', 'dark'] as const) {
+    await seed(page, scheme)
+    for (const width of [375, 768, 1280] as const) {
+      await page.setViewportSize({ width, height: width === 375 ? 812 : 800 })
+      for (const path of ['/quotes', '/customers', '/reports'] as const) {
+        await page.goto(path)
+        await expect(page.locator('h1:visible').first()).toBeVisible()
+        expect(await overflow(page), `${path} ${scheme} ${width}px`).toBeLessThanOrEqual(1)
+        const wide = await page.evaluate(() => {
+          const scrolling = document.scrollingElement ?? document.documentElement
+          return scrolling.scrollWidth <= innerWidth
+        })
+        expect(wide, `${path} ${scheme} ${width}px scrollWidth`).toBe(true)
+      }
+
+      await page.goto('/quotes')
+      const quoteRow = page.locator('.qline .list-row, .list-row').first()
+      await expect(quoteRow).toBeVisible()
+      expect(await tapHeight(page, quoteRow)).toBeGreaterThanOrEqual(44)
+      const quoteTotal = page.locator('.q-total').first()
+      if (await quoteTotal.count()) {
+        const nums = await quoteTotal.evaluate((el) => getComputedStyle(el).fontVariantNumeric)
+        expect(nums).toContain('tabular-nums')
+      }
+
+      await page.goto('/customers')
+      const customerRow = page.locator('.cline .list-row, .list-row').first()
+      await expect(customerRow).toBeVisible()
+      expect(await tapHeight(page, customerRow)).toBeGreaterThanOrEqual(44)
+
+      await page.goto('/reports')
+      await expect(page.getByTestId('tech-scoreboard')).toBeVisible()
+      await expect(page.getByTestId('tech-scoreboard').getByText('Alex Rivera With A Long Technician Name').filter({ visible: true })).toBeVisible()
+      await expect(page.getByTestId('tech-scoreboard').getByText('45m').filter({ visible: true })).toBeVisible()
+      const month = page.getByRole('combobox', { name: 'Month' })
+      expect(await tapHeight(page, month)).toBeGreaterThanOrEqual(44)
+      const how = page.locator('.how summary')
+      expect(await tapHeight(page, how)).toBeGreaterThanOrEqual(44)
+    }
+  }
 })
 
 test('Phase 2 QA: job detail action icons stay at least 14px at 375×812', async ({ page }) => {

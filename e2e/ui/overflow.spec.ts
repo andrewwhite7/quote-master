@@ -36,8 +36,9 @@ const quote = {
   }],
 }
 
-const PAGES = ['/', '/quotes', '/jobs', '/jobs/j-ui', '/customers', '/more', '/settings', '/team', '/invoices']
+const PAGES = ['/', '/quotes', '/jobs', '/jobs/j-ui', '/customers', '/reports', '/more', '/settings', '/team', '/invoices']
 const WIDTHS = [375, 768, 1280]
+const HEIGHTS: Record<number, number> = { 375: 812, 768: 800, 1280: 800 }
 
 async function overflow(page: Page) {
   return page.evaluate(() => {
@@ -75,6 +76,10 @@ test.beforeEach(async ({ page }) => {
       assigneeId: '',
       assigneeName: 'Alex Rivera',
     }]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify([{
+      id: 'c-ui', name: 'Jordan Example With A Very Long Customer Name', phone: '2145550100',
+      email: 'jordan@example.com', address: '123 North Garland Avenue, Garland, Texas 75040', notes: '',
+    }]))
     localStorage.setItem(`qm.${m.orgId}.${m.userId}.settings`, JSON.stringify({
       businessName: 'UI Company', validDays: 30, closedDays: [0], nextNumber: 1002, nextInvoiceNumber: 1001,
     }))
@@ -83,11 +88,30 @@ test.beforeEach(async ({ page }) => {
     if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
   }, { membership, quote })
   await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
+  await page.route('**/api/reports/summary**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      month: '2026-12', timeZone: 'UTC', sent: 15, approved: 6, declined: 1, expired: 0, open: 8,
+      closeRate: 0.4, soldCount: 10, totalSold: 9461.99, averageTicket: 946.2,
+      optionMix: {
+        good: { count: 1, share: 0.1 }, better: { count: 8, share: 0.8 },
+        best: { count: 1, share: 0.1 }, other: { count: 0, share: 0 },
+        targets: { good: 0.15, better: 0.74, best: 0.11 },
+      },
+      empty: false,
+      techs: [{
+        techId: 'tech-a', name: 'Alex Rivera With A Long Technician Name', sent: 8, approved: 4, closeRate: 0.5,
+        revenue: 6200, soldCount: 6, averageTicket: 1033.33, jobsDone: 7,
+        avgTimeMs: 45 * 60_000, avgTimeLabel: '45m',
+      }],
+    }),
+  }))
 })
 
 test('key pages and the option card do not overflow at 375, 768, and 1280', async ({ page }) => {
   for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: 900 })
+    await page.setViewportSize({ width, height: HEIGHTS[width] ?? 800 })
     for (const path of PAGES) {
       await page.goto(path)
       await expect(page.locator('h1').first()).toBeVisible()

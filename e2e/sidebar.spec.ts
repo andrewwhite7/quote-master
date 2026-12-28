@@ -63,6 +63,8 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   // The toggle sits before the menu, so Tab walks into the sidebar when it is open
   // and skips those links when it is collapsed.
   await page.keyboard.press('Tab')
+  await expect(side.getByTestId('sidebar-search')).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(side.getByRole('link', { name: 'Today', exact: true })).toBeFocused()
   await hide.click()
   await expect(show).toBeFocused()

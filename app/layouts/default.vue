@@ -18,6 +18,7 @@ const { can, session } = useSession()
 const { state, sync } = useStore()
 const toast = useAppToast()
 const { flushConfirmations } = useJobs()
+const { show: openSearch } = useCommandPalette()
 
 // A confirmation email asked for while offline (or before the job had saved)
 // goes out after the next sync, once: sending clears the request on the job.
@@ -88,6 +89,18 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
           <UIcon :name="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'" class="size-5" />
         </button>
       </div>
+      <button
+        type="button"
+        class="sb-search no-print"
+        data-testid="sidebar-search"
+        :inert="collapsed"
+        aria-label="Search customers, quotes, jobs"
+        @click="openSearch"
+      >
+        <UIcon name="i-lucide-search" class="size-5 shrink-0" />
+        <span class="sb-search-ph">Search</span>
+        <kbd class="sb-search-kbd">⌘K</kbd>
+      </button>
       <nav class="sb-nav" :inert="collapsed">
         <NuxtLink
           v-for="i in items.filter((x) => x.side)" :key="i.to" :to="i.to"
@@ -129,26 +142,43 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 }
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
-  display: flex; justify-content: center; gap: 4px;
+  display: flex; justify-content: center; align-items: stretch; gap: 2px;
   max-width: 100%; box-sizing: border-box; min-width: 0;
-  padding: 6px 8px calc(var(--safe-bottom) + 6px);
+  height: calc(56px + var(--safe-bottom));
+  padding: 0 6px var(--safe-bottom);
   /* Solid: anything see-through let page text show through while scrolling. */
-  background: var(--color-surface);
-  border-top: 1px solid var(--line);
+  background: var(--sf-surface, var(--color-surface));
+  border-top: 1px solid var(--sf-border, var(--line));
 }
 .tab {
   /* Equal shares, allowed to shrink. max-content kept "Customers" from
      shrinking and pushed the bar a few pixels past a 375px screen. */
+  position: relative;
   flex: 1 1 0; min-width: 0; max-width: 100%; white-space: normal; text-align: center;
-  min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  font-size: var(--qm-text-xs); font-weight: 600; color: var(--ink-3); border-radius: var(--qm-radius-md);
+  min-height: 44px; height: 56px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-size: var(--qm-text-xs); font-weight: 600; color: var(--sf-ink-2, var(--ink-2)); border-radius: 10px;
   line-height: 1.15; overflow-wrap: anywhere;
+  touch-action: manipulation;
 }
-.tab-ico { width: 25px; height: 25px; }
-.sb-badge { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: var(--color-on-error); font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; }
+.tab-ico { width: 22px; height: 22px; }
+.sb-badge { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: var(--color-on-error); font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tab-ico-wrap { position: relative; display: inline-flex; }
-.tab-badge { position: absolute; top: -4px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: var(--color-on-error); font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; white-space: nowrap; }
+.tab-badge {
+  position: absolute; top: -5px; left: 14px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px; background: var(--red); color: var(--color-on-error);
+  font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
+  white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 0;
+}
 .tab.on { color: var(--ui-primary); }
+.tab.on::before {
+  content: "";
+  position: absolute; top: 0; left: 50%;
+  width: 28px; height: 3px; margin-left: -14px;
+  border-radius: 0 0 3px 3px;
+  background: var(--ui-primary);
+}
+.tab:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: -3px; }
 
 .tabbar.compact-off { display: none; }
 .sb-toggle { display: none; }
@@ -159,36 +189,67 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   .sb-toggle {
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 44px;
     width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
-    border: 1px solid var(--line); border-radius: var(--qm-radius-md);
-    background: var(--color-surface); color: var(--ink-2);
+    border: 1px solid var(--sf-border, var(--line)); border-radius: var(--qm-radius-md);
+    background: var(--sf-surface, var(--color-surface)); color: var(--sf-ink-2, var(--ink-2));
+    touch-action: manipulation;
   }
-  .sb-toggle:hover { background: var(--bg); }
+  .sb-toggle:hover { background: var(--sf-canvas, var(--bg)); }
   .sb-toggle:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
   .sidebar {
     display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 25;
     width: var(--sidebar-w, var(--sidebar-open-w)); overflow: hidden;
     /* Fixed under the update banner (z-index 40). Padding, not .main, clears it. */
-    padding: calc(var(--safe-top) + var(--update-h, 0px) + 16px) 12px calc(var(--safe-bottom) + 16px);
-    background: var(--color-surface); border-right: 1px solid var(--line);
+    padding: calc(var(--safe-top) + var(--update-h, 0px) + 16px) 8px calc(var(--safe-bottom) + 16px);
+    background: var(--sf-surface, var(--color-surface));
+    border-right: 1px solid var(--sf-border, var(--line));
   }
   .main { margin-left: var(--sidebar-w, var(--sidebar-open-w)); min-width: 0; }
 }
 @media print {
   .main { margin-left: 0 !important; padding-top: 0 !important; }
 }
-.sb-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 18px; min-width: 0; }
-.sb-mark { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--ui-primary); color: var(--ui-bg); font-weight: 700; }
+.sb-head { display: flex; align-items: center; gap: 6px; padding: 4px 0 14px; min-width: 0; }
+.sb-mark { flex: 0 0 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--ui-primary); color: var(--ui-bg); font-weight: 700; }
 .sb-name {
   flex: 1; min-width: 0; font-size: 15px; color: var(--ink);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   overflow: hidden; white-space: normal; line-height: 1.25; overflow-wrap: break-word;
 }
+.sb-search {
+  display: none;
+}
 .sb-nav { display: grid; gap: 2px; }
 .sb-item {
-  display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: var(--qm-radius-md);
-  color: var(--ink-2); font-weight: 600; font-size: var(--text-body);
+  position: relative;
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px 0 12px; border-radius: 10px;
+  color: var(--sf-ink-2, var(--ink-2)); font-weight: 600; font-size: 15px;
+  min-width: 0; touch-action: manipulation;
 }
-.sb-item:hover { background: var(--bg); }
-.sb-item.on { background: color-mix(in srgb, var(--ui-primary) 12%, transparent); color: var(--ui-primary); }
-.sb-foot { margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: var(--qm-text-xs); font-weight: 600; color: var(--ink-3); }
+.sb-item span:not(.sb-badge) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-item:hover { background: var(--sf-canvas, var(--bg)); }
+.sb-item.on {
+  background: color-mix(in srgb, var(--ui-primary) 10%, transparent);
+  color: var(--ui-primary);
+  box-shadow: inset 3px 0 0 var(--ui-primary);
+}
+.sb-item:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: -3px; }
+.sb-foot { margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: var(--qm-text-xs); font-weight: 600; color: var(--sf-ink-3, var(--ink-3)); }
+@media (min-width: 1024px) {
+  .sb-search {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; min-height: 44px; margin: 0 0 10px; padding: 0 10px;
+    border: 1px solid var(--sf-border, var(--line)); border-radius: 10px;
+    background: var(--sf-canvas, var(--bg)); color: var(--sf-ink-2, var(--ink-2));
+    font: inherit; font-size: 14px; font-weight: 600; text-align: left;
+    touch-action: manipulation;
+  }
+  .sb-search-ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sb-search-kbd {
+    flex: 0 0 auto; padding: 2px 6px; border-radius: 6px;
+    border: 1px solid var(--sf-border, var(--line)); background: var(--sf-surface, var(--color-surface));
+    font: inherit; font-size: 11px; font-weight: 700; color: var(--sf-ink-3, var(--ink-3));
+  }
+  .sb-search:hover { background: var(--sf-surface-2, var(--bg)); }
+  .sb-search:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
+}
 </style>
