@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+const quote = readFileSync(new URL('../../app/components/QuoteDocument.vue', import.meta.url), 'utf8')
+const handoff = readFileSync(new URL('../../app/components/CustomerHandoff.vue', import.meta.url), 'utf8')
+const present = readFileSync(new URL('../../app/pages/q/[id]/present.vue', import.meta.url), 'utf8')
+const today = readFileSync(new URL('../../app/pages/index.vue', import.meta.url), 'utf8')
+
+describe('approved Present Mode layout', () => {
+  it('keeps the close control clear of the quote header', () => {
+    expect(quote).toContain('.hero:not(.compact) .top { padding-bottom: 4px; }')
+    expect(quote).toContain('.headline { margin-top: 24px;')
+    expect(present).toContain('margin-left: 4px')
+    expect(present).toContain('width: 48px; height: 48px')
+  })
+
+  it('lets the approval summary card fill the content column', () => {
+    expect(quote).toContain('class="approved-head"')
+    expect(quote).toContain('.approved-banner :deep(.summary-card) { width: 100%; max-width: none; }')
+    expect(quote).toContain('background: transparent; padding: 0; margin-bottom: 22px;')
+    expect(quote).toContain('.options.single.approved { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }')
+    expect(quote).toContain('.options.approved { padding-left: 0; padding-right: 0; }')
+    expect(handoff).toContain('max-width: none')
+    expect(handoff).toContain('.handoff.compact .summary-card { margin-inline: auto; max-width: 720px; }')
+  })
+})
+
+describe('Today Needs Attention labels at tablet', () => {
+  it('allows two-line wrapping from 768px without forcing a second line', () => {
+    expect(today).toContain('@media (min-width: 768px)')
+    expect(today).toContain('-webkit-line-clamp: 2')
+    expect(today).toContain('white-space: nowrap; overflow: hidden; text-overflow: ellipsis;')
+  })
+})

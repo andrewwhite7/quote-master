@@ -86,12 +86,12 @@ const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value
         <SwipeRow v-for="c in list" :key="c.id" :to="`/customers/${c.id}`" :selected="rowIsSelected(c.id, selectedId)" class="cline" @action="remove(c)">
           <span class="avatar">{{ initials(c.name) }}</span>
           <span class="grow">
-            <strong class="ellipsis" style="display:block">{{ c.name || 'No name' }}</strong>
+            <strong class="ellipsis c-name">{{ c.name || 'No name' }}</strong>
             <div class="sub">{{ [c.address, c.phone].filter(Boolean).join(' · ') || c.email || 'No details yet' }}</div>
           </span>
-          <span v-if="stats.get(c.id)" style="text-align:right;white-space:nowrap">
-            <div class="muted" style="font-size:13px">{{ stats.get(c.id)!.quotes }} quote{{ stats.get(c.id)!.quotes > 1 ? 's' : '' }}</div>
-            <div v-if="stats.get(c.id)!.won" class="tabular" style="font-weight:700;color:var(--green);font-size:14px">{{ money(stats.get(c.id)!.won) }}</div>
+          <span v-if="stats.get(c.id)" class="c-trail">
+            <div class="muted tabular c-count">{{ stats.get(c.id)!.quotes }} quote{{ stats.get(c.id)!.quotes > 1 ? 's' : '' }}</div>
+            <div v-if="stats.get(c.id)!.won" class="tabular c-won">{{ money(stats.get(c.id)!.won) }}</div>
           </span>
           <UIcon name="i-lucide-chevron-right" class="chev size-5" />
         </SwipeRow>
@@ -111,11 +111,15 @@ const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value
 </template>
 
 <style scoped>
-.chev { flex: 0 0 auto; color: var(--ink-3); }
-.cline { border-bottom: 1px solid var(--line-2); }
+.chev { flex: 0 0 auto; color: var(--sf-ink-3, var(--ink-3)); }
+.cline { min-width: 0; border-bottom: 1px solid var(--sf-border, var(--line-2)); }
 .cline:last-child { border-bottom: 0; }
 .avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: var(--text-body); background: var(--navy-soft); color: var(--navy); }
-.swipe-hint { font-size: 13px; text-align: center; margin-top: 12px; }
+.c-name { display: block; min-width: 0; color: var(--sf-ink, var(--ink)); }
+.c-trail { flex: 0 0 auto; text-align: right; white-space: nowrap; min-width: 0; }
+.c-count { font-size: 13px; font-variant-numeric: tabular-nums; }
+.c-won { font-weight: 700; color: var(--green); font-size: 14px; font-variant-numeric: tabular-nums; }
+.swipe-hint { font-size: 13px; text-align: center; margin-top: 12px; color: var(--sf-ink-2, var(--ink-2)); }
 @media (hover: hover) and (pointer: fine) {
   .swipe-hint { display: none; }
 }

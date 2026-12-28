@@ -32,7 +32,9 @@ const api = useApi()
 const toast = useAppToast()
 const supabase: SupabaseClient = useSupabaseClient()
 const router = useRouter()
-const me = computed(() => session.member!)
+// Sign-out clears session.member while this page is still mounted. Keep the
+// membership nullable so teardown cannot read orgId or role off null.
+const me = computed(() => session.member)
 const msg = ref('')
 async function onCompanySwitched() {
   rebindStore()
@@ -47,24 +49,28 @@ function setFinancingAprMax(value: string | number | null | undefined) {
 const companyLoading = computed(() => companyDetailsLoading(sync.value.status.settingsReady === true, sync.value.status.state))
 
 // ---------- your profile (name/phone/bio shown to customers later) ----------
-const profile = reactive({ display_name: me.value.displayName, phone: '', bio: '' })
+const profile = reactive({ display_name: me.value?.displayName ?? '', phone: '', bio: '' })
 const profileMsg = ref('')
 async function loadProfile() {
-  const orgId = me.value.orgId
-  const userId = me.value.userId
-  profile.display_name = me.value.displayName
+  const member = me.value
+  if (!member) return
+  const orgId = member.orgId
+  const userId = member.userId
+  profile.display_name = member.displayName
   profile.phone = ''
   profile.bio = ''
   profileMsg.value = ''
   const { data } = await supabase.from('members').select('display_name, phone, bio')
     .eq('org_id', orgId).eq('user_id', userId).maybeSingle()
-  if (!sameActiveOrg(orgId, me.value.orgId) || me.value.userId !== userId) return
+  if (!sameActiveOrg(orgId, me.value?.orgId) || me.value?.userId !== userId) return
   if (data) Object.assign(profile, data)
 }
 onMounted(() => { void loadProfile() })
 async function saveProfile() {
+  const member = me.value
+  if (!member) return
   profileMsg.value = 'Saving…'
-  const { error } = await supabase.from('members').update({ ...profile } as never).eq('org_id', me.value.orgId).eq('user_id', me.value.userId)
+  const { error } = await supabase.from('members').update({ ...profile } as never).eq('org_id', member.orgId).eq('user_id', member.userId)
   profileMsg.value = error ? (navigator.onLine ? error.message : "You're offline. Try again with signal.") : 'Saved.'
   if (!error && session.member) session.member.displayName = profile.display_name
 }
@@ -79,10 +85,17 @@ const APPEARANCE = [
 const brandKey = computed(() => s.value.brand ?? DEFAULT_BRAND)
 const logoInput = ref<HTMLInputElement | null>(null)
 const { busy: logoBusy, message: logoMsg, pending: logoPending, start: startLogo, retry: retryLogo, clear: clearLogoUpload } = useLogoUpload(
-  () => `qm.logoUpload.${me.value.orgId}.${me.value.userId}`,
+  () => {
+    const member = me.value
+    return member ? `qm.logoUpload.${member.orgId}.${member.userId}` : ''
+  },
   () => s.value,
   () => sync.value,
-  file => uploadLogo(supabase, me.value.orgId, file),
+  file => {
+    const member = me.value
+    if (!member) return Promise.reject(new Error('Signed out'))
+    return uploadLogo(supabase, member.orgId, file)
+  },
   url => void removeLogo(supabase, url),
 )
 function pickLogo(e: Event) {
@@ -261,7 +274,9 @@ async function exportMyData() {
   try {
     const { data: { session: auth } } = await supabase.auth.getSession()
     if (!auth?.access_token) throw new Error('Your session expired. Sign in again.')
-    const res = await fetch(`/api/export?orgId=${encodeURIComponent(me.value.orgId)}`, { headers: { Authorization: `Bearer ${auth.access_token}` } })
+    const member = me.value
+    if (!member) throw new Error('Sign in first.')
+    const res = await fetch(`/api/export?orgId=${encodeURIComponent(member.orgId)}`, { headers: { Authorization: `Bearer ${auth.access_token}` } })
     if (!res.ok) {
       let message = 'Could not export your data. Try again.'
       try {
@@ -399,9 +414,14 @@ async function loadTechClaim() {
     techClaim.value = false
     return
   }
-  const orgId = me.value.orgId
+  const member = me.value
+  if (!member) {
+    techClaim.value = false
+    return
+  }
+  const orgId = member.orgId
   const { data, error } = await supabase.from('organizations').select('tech_claim_enabled').eq('id', orgId).maybeSingle()
-  if (!sameActiveOrg(orgId, me.value.orgId) || techClaimTouched || error || !data) return
+  if (!sameActiveOrg(orgId, me.value?.orgId) || techClaimTouched || error || !data) return
   techClaim.value = (data as { tech_claim_enabled?: boolean }).tech_claim_enabled === true
 }
 onMounted(async () => {
@@ -434,7 +454,9 @@ async function setTechClaim(next: boolean) {
   techClaimMsg.value = ''
   let failed = true
   try {
-    const { error } = await supabase.rpc('set_tech_claim_enabled', { p_org_id: me.value.orgId, p_enabled: next })
+    const member = me.value
+    if (!member) return
+    const { error } = await supabase.rpc('set_tech_claim_enabled', { p_org_id: member.orgId, p_enabled: next })
     const online = typeof navigator === 'undefined' || navigator.onLine !== false
     // A dropped request can come back with no error while the browser is offline.
     failed = !!error || !online
@@ -451,7 +473,7 @@ async function setTechClaim(next: boolean) {
 </script>
 
 <template>
-  <div class="page settings-page" style="padding-top:calc(var(--safe-top) + 16px)">
+  <div v-if="me" class="page settings-page" style="padding-top:calc(var(--safe-top) + 16px)">
     <h1 class="large-title">Settings</h1>
 
     <h2 class="sec">Account</h2>
@@ -855,7 +877,7 @@ async function setTechClaim(next: boolean) {
       </div>
     </UCard>
 
-    <template v-if="me.role === 'owner'">
+    <template v-if="me?.role === 'owner'">
       <h2 id="housecall-import" class="sec">Import from Housecall Pro</h2>
       <HcpCustomerImport :key="`hcp-customers-${me.orgId}`" />
       <HcpPricebookImport :key="`hcp-pricebook-${me.orgId}`" />

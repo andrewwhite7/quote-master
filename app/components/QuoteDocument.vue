@@ -450,20 +450,22 @@ function confirm() {
     <!-- ================= OVERVIEW: all options side by side ================= -->
     <main v-else class="wrap body">
       <div v-if="approved && !momentOpen" ref="approvedBanner" class="approved-banner" tabindex="-1">
-        <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
-        <div class="approved-body">
-          <strong>Approved by {{ approved.signedName }}</strong>
-          <div class="muted">{{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
-          <CustomerHandoff
-            v-if="confirmation"
-            :state="confirmation"
-            :business-name="q.b.businessName"
-            :phone="q.b.phone"
-            :date="handoff?.scheduledDate"
-            :in-person="mode === 'device'"
-          />
-          <slot name="approved-actions" />
+        <div class="approved-head">
+          <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
+          <div class="approved-copy">
+            <strong>Approved by {{ approved.signedName }}</strong>
+            <div class="muted">{{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
+          </div>
         </div>
+        <CustomerHandoff
+          v-if="confirmation"
+          :state="confirmation"
+          :business-name="q.b.businessName"
+          :phone="q.b.phone"
+          :date="handoff?.scheduledDate"
+          :in-person="mode === 'device'"
+        />
+        <slot name="approved-actions" />
       </div>
 
       <div v-if="declined && !approved" class="declined-banner" role="status">
@@ -500,7 +502,7 @@ function confirm() {
         </div>
       </div>
 
-      <div class="options" role="radiogroup" aria-label="Choose your option" data-testid="estimate-options" :class="[`n${Math.min(shownOptions.length, 5)}`, { single: shownOptions.length === 1 }]">
+      <div class="options" role="radiogroup" aria-label="Choose your option" data-testid="estimate-options" :class="[`n${Math.min(shownOptions.length, 5)}`, { single: shownOptions.length === 1, approved: !!approved }]">
         <article
           v-for="o in shownOptions" :key="o.id"
           class="opt" :class="{ sel: o.id === selectedId, rec: o.recommended, dim: approved && o.id !== approved.optionId }"
@@ -697,7 +699,8 @@ function confirm() {
   min-height: 56px;
   padding: calc(var(--safe-top) + 6px) 16px 6px;
 }
-.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.hero:not(.compact) .top { padding-bottom: 4px; }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand > div { min-width: 0; }
 .logo-tile {
@@ -716,12 +719,12 @@ function confirm() {
 }
 .hero.compact .brand-name { -webkit-line-clamp: 1; font-size: 15px; }
 .brand-sub { font-size: 13px; color: var(--sf-ink-2, var(--ink-2)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.top > .row { flex: 0 0 auto; }
+.top > .row { flex: 0 0 auto; align-items: flex-start; gap: 12px; }
 .walk-corner { flex: 0 0 auto; }
 .meta { text-align: right; font-size: 13px; color: var(--sf-ink-2, var(--ink-2)); }
 .qnum { font-weight: 700; font-size: 14px; color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums; }
 .valid-until { font-size: 13px; color: var(--sf-ink-2, var(--ink-2)); margin-top: 2px; }
-.headline { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--sf-border, var(--line)); }
+.headline { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--sf-border, var(--line)); }
 .eyebrow {
   font-size: 11px; font-weight: 600; text-transform: uppercase;
   letter-spacing: var(--tracking-caps, .08em); color: var(--sf-ink-3, var(--ink-3));
@@ -868,6 +871,7 @@ function confirm() {
 
 .options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: stretch; padding: 16px 0 8px; }
 .options.single { grid-template-columns: minmax(0, 520px); justify-content: center; }
+.options.single.approved { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
 @media (min-width: 768px) {
   .options.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 820px; margin: 0 auto; }
   .options.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
@@ -881,6 +885,7 @@ function confirm() {
 @media (min-width: 1280px) {
   .options.n3 { gap: 20px; }
   .options { padding-left: 8px; padding-right: 8px; }
+  .options.approved { padding-left: 0; padding-right: 0; }
 }
 @media (min-width: 768px) and (max-width: 1099px) {
   .options.n3 .opt h3 { font-size: 18px; }
@@ -991,13 +996,19 @@ function confirm() {
 .fine p { margin: 4px 0; }
 .fine a { color: var(--blue); font-weight: 600; }
 
-.approved-banner { display: flex; gap: 14px; align-items: flex-start; background: var(--sf-surface, var(--color-surface)); border-radius: 12px; box-shadow: var(--sf-panel-edge); padding: 16px 18px; margin-bottom: 22px; }
+.approved-banner {
+  display: flex; flex-direction: column; gap: 14px; align-items: stretch;
+  width: 100%; box-sizing: border-box;
+  background: transparent; padding: 0; margin-bottom: 22px;
+}
+.approved-head { display: flex; gap: 14px; align-items: flex-start; min-width: 0; }
+.approved-copy { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.approved-banner :deep(.handoff),
+.approved-banner :deep(.summary-card) { width: 100%; max-width: none; }
 @media (max-width: 360px) {
   .hero .meta { font-size: 12px; }
-  .approved-banner { padding: 14px; }
   .approved-banner .muted { font-size: 13px; line-height: 1.35; }
 }
-.approved-body { flex: 1; min-width: 0; display: grid; gap: 12px; }
 .tick { flex: 0 0 38px; height: 38px; border-radius: 50%; background: var(--green); color: var(--color-on-primary); display: grid; place-items: center; }
 
 .bar {

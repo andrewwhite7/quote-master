@@ -196,13 +196,13 @@ onBeforeUnmount(() => {
 .handoff.compact .when, .handoff.compact .choice-name, .handoff.compact .choice-total, .handoff.compact .addons-note, .handoff.compact .next { text-align: center; }
 .handoff.compact .pill { justify-self: center; }
 .summary-card {
-  display: grid; gap: 0; width: 100%; max-width: 720px;
+  display: grid; gap: 0; width: 100%; max-width: none;
   background: var(--sf-surface, var(--color-surface));
   border-radius: 16px;
   box-shadow: var(--sf-panel-edge, 0 0 0 1px var(--line));
   overflow: hidden;
 }
-.handoff.compact .summary-card { margin-inline: auto; }
+.handoff.compact .summary-card { margin-inline: auto; max-width: 720px; }
 .sum-row {
   display: grid; gap: 2px; padding: 14px 16px;
   border-top: 1px solid var(--sf-border, var(--line));

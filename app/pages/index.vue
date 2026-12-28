@@ -543,6 +543,21 @@ async function claimJob(id: string) {
   font-size: 15px; font-weight: 600; color: var(--sf-ink, var(--ink));
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* At tablet the Today side rail is narrow, so long Needs Attention labels
+   wrap onto a second line instead of ellipsizing early. Short labels stay
+   on one line and keep the row aligned. */
+@media (min-width: 768px) {
+  .need-copy strong {
+    white-space: normal;
+    overflow: hidden;
+    text-overflow: unset;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+}
 .need-act {
   flex: 0 0 auto; min-height: 48px; min-width: 48px; padding: 0 4px;
   display: inline-flex; align-items: center; justify-content: center;

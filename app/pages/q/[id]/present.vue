@@ -156,6 +156,7 @@ async function approve(p: ApprovePayload) {
 .moment-sched .btn { width: 100%; min-height: 48px; justify-content: center; }
 .exit {
   width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 48px;
+  margin-left: 4px;
   background: var(--sf-surface-2, var(--bg)); color: var(--sf-ink, var(--ink));
   box-shadow: 0 0 0 1px var(--sf-border, var(--line));
 }
