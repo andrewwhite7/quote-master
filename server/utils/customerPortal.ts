@@ -6,6 +6,7 @@ import { WARRANTY_STATUS } from '../../app/utils/status'
 import type { Invoice, WarrantyComponent, WarrantyRecord } from '../../app/utils/types'
 import { componentStatus, recordStatus } from '../../app/utils/warranty'
 import { sha256 } from './links'
+import { financingApplyHref } from '../../app/utils/financing'
 import { orgLook, type OrgSettings } from './quotes'
 import { isUuid } from './team'
 
@@ -450,6 +451,8 @@ export async function readCustomerPortal(db: SupabaseClient, token: string, secr
     quotes: quoteViews(ownQuotes, quoteLinks, orgId, customerId),
     invoices: invoiceViews(invoices, invoiceLinks, orgId, customerId, jobIds),
     warranties: warrantyViews(warranties, customerId),
+    // Server-side https:// check. Empty when financing is off or the saved URL is unsafe.
+    financingApplyUrl: financingApplyHref(settings),
   }
   return stripPortal(payload)
 }

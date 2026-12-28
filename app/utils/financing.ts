@@ -13,7 +13,15 @@ export interface FinancingSettings {
   financingApr?: number
   /** Optional high end of an APR range. When set above financingApr, the monthly figure uses the lowest rate. */
   financingAprMax?: number
+  /**
+   * Optional company financing pre-qualification / application link.
+   * Empty or missing hides the customer Apply button. Must be https://.
+   */
+  financingApplicationUrl?: string
 }
+
+export const FINANCING_APPLICATION_URL_MAX = 2000
+export const FINANCING_APPLICATION_URL_HINT = 'Enter a financing application link that starts with https://'
 
 export interface FinancingPreviewTerms {
   months: FinancingTerm
@@ -53,18 +61,70 @@ export function previewFinancing(settings: FinancingSettings): FinancingPreviewT
   return aprMax != null ? { months, apr, aprMax } : { months, apr }
 }
 
+/**
+ * Empty is allowed and clears the saved link. A non-empty value must be a
+ * well-formed https:// URL with a hostname. http://, javascript:, data:,
+ * and malformed values are rejected.
+ */
+export function financingApplicationUrlProblem(value: unknown): string | null {
+  if (value == null) return null
+  if (typeof value !== 'string') return FINANCING_APPLICATION_URL_HINT
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (trimmed.length > FINANCING_APPLICATION_URL_MAX) {
+    return `Keep the financing application link under ${FINANCING_APPLICATION_URL_MAX} characters`
+  }
+  if (!/^https:\/\//i.test(trimmed) || /\s/.test(trimmed)) return FINANCING_APPLICATION_URL_HINT
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return FINANCING_APPLICATION_URL_HINT
+  }
+  if (parsed.protocol !== 'https:') return FINANCING_APPLICATION_URL_HINT
+  if (!parsed.hostname) return FINANCING_APPLICATION_URL_HINT
+  return null
+}
+
+/** Trimmed https URL, or '' when missing, empty, or invalid. */
+export function normalizeFinancingApplicationUrl(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  return financingApplicationUrlProblem(trimmed) ? '' : trimmed
+}
+
+/** Customer Apply link: financing must be on and the saved URL must be https://. */
+export function financingApplyHref(settings: FinancingSettings): string {
+  if (settings.showFinancing !== true) return ''
+  return normalizeFinancingApplicationUrl(settings.financingApplicationUrl)
+}
+
+/** True when the Apply button should render for this quote or option set. */
+export function showFinancingApplyCta(opts: {
+  href?: unknown
+  totals?: Array<number | null | undefined>
+}): boolean {
+  const href = normalizeFinancingApplicationUrl(opts.href)
+  if (!href) return false
+  const totals = Array.isArray(opts.totals) ? opts.totals : []
+  return totals.some((total) => typeof total === 'number' && Number.isFinite(total) && total > 0)
+}
+
 /** Fields written onto a shared quote so Present, /view, and the customer link can render the estimate. */
 export function financingPreviewFields(settings: FinancingSettings): {
   previewMonths?: FinancingTerm
   previewApr?: number
   previewAprMax?: number
+  financingApplicationUrl?: string
 } {
   const preview = previewFinancing(settings)
   if (!preview) return {}
+  const applyUrl = financingApplyHref(settings)
   return {
     previewMonths: preview.months,
     previewApr: preview.apr,
     ...(preview.aprMax != null ? { previewAprMax: preview.aprMax } : {}),
+    ...(applyUrl ? { financingApplicationUrl: applyUrl } : {}),
   }
 }
 
