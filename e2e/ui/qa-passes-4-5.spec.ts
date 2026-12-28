@@ -136,9 +136,10 @@ test('reports distinguish sent-this-month counts from approved-this-month sold c
   await expect(page.getByText('1 point under target')).toBeVisible()
   await expect(page.getByText('1 points under target')).toHaveCount(0)
   await expect(page.getByTestId('tech-scoreboard')).toBeVisible()
-  await expect(page.getByTestId('tech-scoreboard').getByText('Alex Rivera')).toBeVisible()
-  await expect(page.getByTestId('tech-scoreboard').getByText('Unassigned')).toBeVisible()
-  await expect(page.getByTestId('tech-scoreboard').getByText('45m').first()).toBeVisible()
+  const board = page.getByTestId('tech-scoreboard')
+  await expect(board.getByText('Alex Rivera').filter({ visible: true })).toBeVisible()
+  await expect(board.getByText('Unassigned').filter({ visible: true })).toBeVisible()
+  await expect(board.getByText('45m').filter({ visible: true })).toBeVisible()
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 900 })
     const sideways = await page.evaluate(() => {
