@@ -8,7 +8,7 @@ import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedu
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
 import type { ConfirmationResult, Job, JobStatus } from '~/utils/types'
-import { closedDaysOf, dayLabel, invoiceLabel, isClosedDay, isImportedCompleted, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
+import { applyJobStatus, closedDaysOf, dayLabel, invoiceLabel, isClosedDay, isImportedCompleted, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import { reconcile } from '~/utils/sync'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
@@ -106,8 +106,7 @@ const closedNote = computed(() => {
 
 function setStatus(s: JobStatus) {
   if (!job.value) return
-  job.value.status = s
-  job.value.updatedAt = new Date().toISOString()
+  applyJobStatus(job.value, s)
   if (s === 'completed') ensureWarrantiesForJob(job.value)
 }
 function completeAndInvoice() {

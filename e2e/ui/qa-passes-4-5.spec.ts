@@ -111,6 +111,18 @@ test('reports distinguish sent-this-month counts from approved-this-month sold c
         targets: { good: 0.15, better: 0.74, best: 0.11 },
       },
       empty: false,
+      techs: [
+        {
+          techId: 'tech-a', name: 'Alex Rivera', sent: 8, approved: 4, closeRate: 0.5,
+          revenue: 6200, soldCount: 6, averageTicket: 1033.33, jobsDone: 7,
+          avgTimeMs: 45 * 60_000, avgTimeLabel: '45m',
+        },
+        {
+          techId: '', name: 'Unassigned', sent: 2, approved: 0, closeRate: 0,
+          revenue: 0, soldCount: 0, averageTicket: null, jobsDone: 1,
+          avgTimeMs: null, avgTimeLabel: '—',
+        },
+      ],
     }),
   }))
   await page.goto('/reports')
@@ -123,6 +135,19 @@ test('reports distinguish sent-this-month counts from approved-this-month sold c
   await expect(page.getByText('6 points over target')).toBeVisible()
   await expect(page.getByText('1 point under target')).toBeVisible()
   await expect(page.getByText('1 points under target')).toHaveCount(0)
+  await expect(page.getByTestId('tech-scoreboard')).toBeVisible()
+  const board = page.getByTestId('tech-scoreboard')
+  await expect(board.getByText('Alex Rivera').filter({ visible: true })).toBeVisible()
+  await expect(board.getByText('Unassigned').filter({ visible: true })).toBeVisible()
+  await expect(board.getByText('45m').filter({ visible: true })).toBeVisible()
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const sideways = await page.evaluate(() => {
+      const scrolling = document.scrollingElement ?? document.documentElement
+      return scrolling.scrollWidth - window.innerWidth
+    })
+    expect(sideways, `reports at ${width}px`).toBeLessThanOrEqual(1)
+  }
 })
 
 test('sending a $0 quote asks first, and a price over $1,000,000 is rejected', async ({ page }) => {

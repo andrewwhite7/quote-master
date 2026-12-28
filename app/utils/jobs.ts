@@ -30,6 +30,52 @@ export const ARRIVAL_WINDOWS = ['8–10 AM', '10 AM–12 PM', '12–2 PM', '2–
 
 export const jobTotal = (j: Pick<Job, 'items'>) => itemsTotal(Array.isArray(j?.items) ? j.items : [])
 
+const DONE_STATUSES: ReadonlySet<JobStatus> = new Set(['completed', 'invoiced', 'paid'])
+
+/** True when the job has finished field work (completed, invoiced, or paid). */
+export const isDoneJob = (j: Pick<Job, 'status'> | null | undefined) =>
+  !!j && DONE_STATUSES.has(j.status)
+
+/**
+ * Record startedAt the first time a job moves to in_progress. An existing
+ * timestamp is kept so reopen, edit, or a second start cannot clobber it.
+ */
+export function applyJobStatus(job: Job, next: JobStatus, now = new Date().toISOString()) {
+  const previous = job.status
+  job.status = next
+  job.updatedAt = now
+  if (next === 'in_progress' && previous !== 'in_progress' && !job.startedAt) {
+    job.startedAt = now
+  }
+}
+
+/** Keep a previously recorded start if a later save omitted or replaced it. */
+export function preserveStartedAt(job: Pick<Job, 'startedAt'>, previous?: string) {
+  if (previous) job.startedAt = previous
+}
+
+/**
+ * Milliseconds on the job: completedAt − startedAt. Only finished jobs with
+ * both timestamps, and only when completion is not before the start.
+ */
+export function jobDurationMs(job: Pick<Job, 'status' | 'startedAt' | 'completedAt'> | null | undefined): number | null {
+  if (!job || !isDoneJob(job)) return null
+  const start = Date.parse(job.startedAt ?? '')
+  const end = Date.parse(job.completedAt ?? '')
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null
+  return end - start
+}
+
+/** `42m`, `1h 15m`, or `1h`. Missing or invalid durations show an em dash. */
+export function formatJobDuration(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return '—'
+  const totalMin = Math.round(ms / 60_000)
+  if (totalMin < 60) return `${totalMin}m`
+  const hours = Math.floor(totalMin / 60)
+  const minutes = totalMin % 60
+  return minutes ? `${hours}h ${minutes}m` : `${hours}h`
+}
+
 /**
  * Imported Housecall Pro history for display only (never billing). Returns
  * nothing when the job isn't imported or the data is missing/stripped (techs).

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Job } from '~/utils/types'
+import { preserveStartedAt } from '~/utils/jobs'
 import { reconcile } from '~/utils/sync'
 import { flushLocalDb } from '~/utils/localDb'
 
@@ -11,6 +12,7 @@ const toast = useAppToast()
 const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
 
 async function save(j: Job) {
+  preserveStartedAt(j, job.value?.startedAt)
   // Update in place: the job screen holds a reference to this object.
   if (job.value) reconcile(job.value as unknown as Record<string, unknown>, j as unknown as Record<string, unknown>)
   // The lists watcher is async, and router.back() after a full load of this
