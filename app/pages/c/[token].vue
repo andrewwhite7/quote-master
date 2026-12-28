@@ -3,6 +3,7 @@
 // that customer's quotes, invoices, and warranties. Branding matches the
 // quote present page (company swatch and logo).
 import { money, quoteDate } from '~/utils/helpers'
+import { normalizeFinancingApplicationUrl, showFinancingApplyCta } from '~/utils/financing'
 import { fromDayKey, invoiceLabel, isValidDay } from '~/utils/jobs'
 import { applyBrand } from '~/utils/brand'
 import { callUrl } from '~/utils/phone'
@@ -41,6 +42,7 @@ interface PortalPayload {
   quotes: PortalQuote[]
   invoices: PortalInvoice[]
   warranties: PortalWarranty[]
+  financingApplyUrl?: string
 }
 
 const route = useRoute()
@@ -134,6 +136,11 @@ async function loadPortal() {
 }
 
 const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
+const financingApplyUrl = computed(() => normalizeFinancingApplicationUrl(data.value?.financingApplyUrl))
+const showFinancingApply = computed(() => showFinancingApplyCta({
+  href: financingApplyUrl.value,
+  totals: (data.value?.quotes ?? []).flatMap((q) => [q.total, q.totalHigh]),
+}))
 </script>
 
 <template>
@@ -154,6 +161,14 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
         <section class="card sheet">
           <h1>{{ data.customerName ? `Hi ${data.customerName}` : 'Your paperwork' }}</h1>
           <p class="lead">Quotes, invoices, and warranties from {{ data.business.name || 'this company' }}.</p>
+          <a
+            v-if="showFinancingApply"
+            class="btn primary financing-apply"
+            :href="financingApplyUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="financing-apply"
+          >Apply for financing</a>
         </section>
 
         <section class="block" aria-labelledby="portal-quotes">
@@ -229,6 +244,11 @@ const tel = computed(() => data.value ? callUrl(data.value.business.phone) : '')
 .sheet { padding: 22px 18px 8px; margin-top: -36px; position: relative; }
 .sheet h1 { margin: 0; font-size: var(--qm-text-3xl); font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .lead { margin: 8px 0 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.financing-apply {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 48px; margin: 4px 0 16px; padding: 0 18px;
+  text-decoration: none; text-align: center; white-space: normal; line-height: 1.25;
+}
 .block { min-width: 0; margin-top: 22px; }
 .block h2 { margin: 0 0 8px; font-size: var(--qm-text-xl); }
 .stack { min-width: 0; }

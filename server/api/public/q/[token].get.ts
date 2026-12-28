@@ -5,7 +5,7 @@
 //
 // Views by signed-in team members, repeat opens from the same device within
 // 30 minutes, and ?preview=1 aren't counted.
-import { financingPreviewFields } from '../../../../app/utils/financing'
+import { financingPreviewFields, normalizeFinancingApplicationUrl } from '../../../../app/utils/financing'
 import { depositFactFromInvoice, publicCustomerQuote } from '../../../../app/utils/estimatePresent'
 import { publicHandoffFromRecords } from '../../../../app/utils/customerHandoff'
 export default defineEventHandler(async (event) => {
@@ -90,8 +90,19 @@ export default defineEventHandler(async (event) => {
       fallbackAddress: snapCustomer?.address,
     })
   }
+  const financingFields = financingPreviewFields(settings)
+  // Re-check the live company URL on the server so a stale snapshot or a
+  // hand-edited settings row cannot put a non-https link on the customer page.
+  const safeApplyUrl = normalizeFinancingApplicationUrl(financingFields.financingApplicationUrl)
+  const quotePayload = {
+    ...snap,
+    ...financingFields,
+    b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo },
+  } as typeof snap & { financingApplicationUrl?: string }
+  if (safeApplyUrl) quotePayload.financingApplicationUrl = safeApplyUrl
+  else delete quotePayload.financingApplicationUrl
   return {
-    quote: publicCustomerQuote({ ...snap, ...financingPreviewFields(settings), b: { ...snap.b, brand: look.brand || snap.b?.brand, logo: look.logo } }),
+    quote: publicCustomerQuote(quotePayload),
     hash: link.snapshot_hash,
     approved: approval ? { optionId: approval.optionId, addOnIds: approval.addOnIds ?? [], total: approval.total, signedName: approval.signedName, at: approval.at } : null,
     deposit,

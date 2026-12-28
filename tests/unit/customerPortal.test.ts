@@ -25,6 +25,7 @@ vi.mock('@supabase/supabase-js', () => ({
 
 let role: 'owner' | 'admin' | 'tech'
 let memberOrg: string
+let orgAFinancing: Record<string, unknown> = {}
 const portalRows = new Map<string, PortalLinkRow>()
 const reads: Array<{ table: string, filters: Record<string, unknown> }> = []
 
@@ -79,7 +80,7 @@ function answer(table: string, filters: Record<string, unknown>) {
   }
   if (table === 'organizations') {
     if (filters.id === ORG_A) {
-      return { data: { name: 'Northwind', qa_sandbox: true, settings: { businessName: 'Northwind Doors', phone: '469-555-0100', email: 'office@northwind.test', website: 'https://northwind.test', brand: 'teal', supplier: 'Acme Wholesale' } }, error: null }
+      return { data: { name: 'Northwind', qa_sandbox: true, settings: { businessName: 'Northwind Doors', phone: '469-555-0100', email: 'office@northwind.test', website: 'https://northwind.test', brand: 'teal', supplier: 'Acme Wholesale', ...orgAFinancing } }, error: null }
     }
     if (filters.id === ORG_B) {
       return { data: { name: 'Elsewhere Co', qa_sandbox: true, settings: { businessName: 'Elsewhere Co', phone: '555-0101', brand: 'navy' } }, error: null }
@@ -207,6 +208,7 @@ beforeEach(() => {
   role = 'owner'
   memberOrg = ORG_A
   portalRows.clear()
+  orgAFinancing = {}
   reads.length = 0
   sendEmail.mockResolvedValue({ id: 'email-1', delivery: 'sent' })
   getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null })
@@ -422,4 +424,23 @@ it('lets an owner revoke and replace the link, and emails only this customer', a
   const revoked = await run(teamEvent({ orgId: ORG_A, customerId: CUST_A, action: 'revoke' }))
   expect(revoked).toEqual({ revoked: true })
   expect(portalRows.get(`${ORG_A}|${CUST_A}`)?.revoked_at).toBeTruthy()
+})
+
+it('returns a sanitized https financing apply URL only when financing is on', async () => {
+  const live = seed(ORG_A, CUST_A)
+  const run = await publicHandler()
+
+  orgAFinancing = { showFinancing: true, financingApplicationUrl: '  https://apply.example.com/prequal  ' }
+  const allowed = await run(publicEvent(live.minted.token))
+  expect(allowed.financingApplyUrl).toBe('https://apply.example.com/prequal')
+  expect(JSON.stringify(allowed)).not.toMatch(/Wisetack|Hearth|Synchrony/)
+
+  orgAFinancing = { showFinancing: true, financingApplicationUrl: 'http://apply.example.com/prequal' }
+  expect((await run(publicEvent(live.minted.token))).financingApplyUrl).toBe('')
+
+  orgAFinancing = { showFinancing: true, financingApplicationUrl: 'javascript:alert(1)' }
+  expect((await run(publicEvent(live.minted.token))).financingApplyUrl).toBe('')
+
+  orgAFinancing = { showFinancing: false, financingApplicationUrl: 'https://apply.example.com/prequal' }
+  expect((await run(publicEvent(live.minted.token))).financingApplyUrl).toBe('')
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { clampApr, DEFAULT_FINANCING_APR, financingTerms, MAX_FINANCING_APR } from '~/utils/financing'
+import { clampApr, DEFAULT_FINANCING_APR, financingApplicationUrlProblem, financingTerms, MAX_FINANCING_APR, normalizeFinancingApplicationUrl } from '~/utils/financing'
 import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
 import { clearDeviceAccountData } from '~/utils/accountCache'
@@ -46,6 +46,22 @@ function setFinancingApr(value: string | number | null | undefined) {
 function setFinancingAprMax(value: string | number | null | undefined) {
   s.value.financingAprMax = value === '' || value == null ? undefined : clampApr(value)
 }
+const financingUrlPlaceholder = 'https://'
+const financingUrlDraft = ref(typeof s.value.financingApplicationUrl === 'string' ? s.value.financingApplicationUrl : '')
+const financingUrlError = ref('')
+watch(() => [sync.value.status.settingsReady, s.value.financingApplicationUrl] as const, () => {
+  if (!financingUrlError.value) financingUrlDraft.value = typeof s.value.financingApplicationUrl === 'string' ? s.value.financingApplicationUrl : ''
+})
+function saveFinancingApplicationUrl() {
+  if (!can.manage) return
+  const trimmed = financingUrlDraft.value.trim()
+  financingUrlDraft.value = trimmed
+  const problem = financingApplicationUrlProblem(trimmed)
+  financingUrlError.value = problem ?? ''
+  if (problem) return
+  s.value.financingApplicationUrl = normalizeFinancingApplicationUrl(trimmed)
+}
+watch(financingUrlDraft, () => { saveFinancingApplicationUrl() })
 const companyLoading = computed(() => companyDetailsLoading(sync.value.status.settingsReady === true, sync.value.status.state))
 
 // ---------- your profile (name/phone/bio shown to customers later) ----------
@@ -435,6 +451,8 @@ async function refreshOrgScoped() {
   customDays.value = !VALID_PRESETS.includes(Number(s.value.validDays))
   reviewUrlDraft.value = typeof s.value.reviewUrl === 'string' ? s.value.reviewUrl : ''
   reviewUrlError.value = ''
+  financingUrlDraft.value = typeof s.value.financingApplicationUrl === 'string' ? s.value.financingApplicationUrl : ''
+  financingUrlError.value = ''
   await Promise.all([loadProfile(), loadTechClaim()])
 }
 watch(() => session.member?.orgId, async (orgId, prev) => {
@@ -809,6 +827,10 @@ async function setTechClaim(next: boolean) {
             />
           </UFormField>
         </div>
+        <UFormField label="Financing application URL" help="Optional. Paste the company pre-qualification or application link, for example Wisetack, Hearth, or Synchrony. Leave blank to hide Apply for financing." class="mt-3">
+          <UInput v-model="financingUrlDraft" size="xl" class="w-full" :placeholder="financingUrlPlaceholder" data-testid="financing-application-url" @blur="saveFinancingApplicationUrl" />
+        </UFormField>
+        <p v-if="financingUrlError" class="mt-2 text-sm font-semibold text-error" role="alert" data-testid="financing-application-url-error">{{ financingUrlError }}</p>
       </UCard>
 
       <h2 class="sec">Quote Fine Print</h2>

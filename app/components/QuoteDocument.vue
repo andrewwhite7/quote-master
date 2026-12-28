@@ -13,7 +13,7 @@
 // transaction dock. The customer's current choice stays on a light surface.
 import type { SharedQuote } from '~/utils/types'
 import { money } from '~/utils/helpers'
-import { financingFromQuote, formatFinancingNote } from '~/utils/financing'
+import { financingFromQuote, formatFinancingNote, normalizeFinancingApplicationUrl, showFinancingApplyCta } from '~/utils/financing'
 import { expiryLabel } from '~/utils/expiry'
 import { CONSENT_TEXT } from '~/utils/esign'
 import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, startingOptionId, type DepositFact } from '~/utils/estimatePresent'
@@ -92,6 +92,14 @@ const financing = computed(() => financingFromQuote(q.value))
 const financingNote = computed(() => financing.value && presented.value.some(o => o.total > 0)
   ? formatFinancingNote(financing.value)
   : '')
+const financingApplyUrl = computed(() => financing.value
+  ? normalizeFinancingApplicationUrl(q.value.financingApplicationUrl)
+  : '')
+const financingApplyTotals = computed(() => presented.value.map((o) => o.total))
+const showFinancingApply = computed(() => showFinancingApplyCta({
+  href: financingApplyUrl.value,
+  totals: financingApplyTotals.value,
+}))
 
 // One option is already the customer's choice. More than one waits for a tap.
 const selectedId = ref<string | undefined>(startingOptionId(props.approved?.optionId, presented.value.map((o) => o.id)))
@@ -483,6 +491,9 @@ function confirm() {
       </div>
 
       <p v-if="financingNote" class="wrap financing-note">{{ financingNote }}</p>
+      <div v-if="showFinancingApply" class="wrap financing-apply-row">
+        <FinancingApplyCta :href="financingApplyUrl" :totals="financingApplyTotals" />
+      </div>
 
       <div ref="walkNav" class="wrap walk-nav no-print" data-testid="walk-nav">
         <button class="btn nav walk-back" data-testid="walk-back" :disabled="slide === 0" @click="goSlide(slide - 1)"><UIcon name="i-lucide-chevron-left" class="size-5" />Back</button>
@@ -606,6 +617,9 @@ function confirm() {
       </div>
 
       <p v-if="financingNote" class="financing-note">{{ financingNote }}</p>
+      <div v-if="showFinancingApply" class="financing-apply-row">
+        <FinancingApplyCta :href="financingApplyUrl" :totals="financingApplyTotals" />
+      </div>
 
       <section v-if="addOns.length" class="addons" :class="{ locked: !!approved }">
         <h2 class="step"><span>{{ presented.length > 1 ? '2' : '1' }}</span>{{ approved ? 'Add-ons' : 'Add anything else?' }}</h2>
@@ -1033,8 +1047,19 @@ function confirm() {
 .big-w { font-size: 14px; padding: 7px 12px 7px 10px; margin: 8px 0 4px; }
 .financing-note { margin: 12px 0 0; color: var(--sf-ink-2, var(--ink-2)); font-size: 14px; line-height: 1.45; }
 .walk .financing-note { padding: 0 20px 24px; }
+.financing-apply-row { margin: 16px 0 8px; }
+.walk .financing-apply-row { padding: 0 20px 28px; }
+.doc :deep(.financing-apply) {
+  width: 100%;
+  max-width: 420px;
+  background: var(--present-cta);
+  border-color: var(--present-cta);
+  color: var(--present-cta-ink);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--present-cta) 28%, transparent);
+}
 @media (max-width: 767px) {
   .walk .financing-note { padding-left: 16px; padding-right: 16px; }
+  .walk .financing-apply-row { padding-left: 16px; padding-right: 16px; }
 }
 .features { list-style: none; padding: 14px 0 0; margin: 0 16px 12px; display: grid; gap: 10px; flex: 1; border-top: 1px solid var(--sf-border, var(--line)); align-content: start; }
 .features li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.45; }
