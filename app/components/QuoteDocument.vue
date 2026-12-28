@@ -723,14 +723,14 @@ function confirm() {
   --present-cta-ink: #ffffff;
   --present-accent: var(--present-cta);
   --present-accent-soft: color-mix(in srgb, var(--present-cta) 12%, var(--sf-surface, #fff));
-  --present-trust: var(--color-success, #0a7a53);
+  --present-trust: var(--md-sys-color-on-success-container, #075c3e);
   --present-trust-soft: var(--color-success-container, #e6f6ef);
   --present-trust-ink: var(--md-sys-color-on-success-container, #075c3e);
 }
 :global(html.dark .doc) {
   --present-cta: var(--ui-color-primary-600, #326dad);
   --present-cta-ink: #ffffff;
-  --present-accent: var(--ui-color-primary-500, #5487c0);
+  --present-accent: var(--ui-color-primary-300, #aac3e1);
   --present-accent-soft: color-mix(in srgb, var(--present-cta) 22%, var(--sf-surface, #111827));
   --present-trust: var(--color-success, #00d492);
   --present-trust-soft: var(--color-success-container, #002c22);
