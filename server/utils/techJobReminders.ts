@@ -1,5 +1,4 @@
 import { callUrl } from '../../app/utils/phone'
-import { windowStart } from '../../app/utils/jobs'
 import { navigateUrl } from '../../app/utils/myDay'
 import {
   addCalendarDays,
@@ -71,12 +70,76 @@ function pad(n: number): string {
   return String(n).padStart(2, '0')
 }
 
-/** Minutes from midnight for a parseable arrival window, or null. */
+const RANGE_SEP = String.raw`(?:-|to)`
+const RANGE_RE = new RegExp(
+  String.raw`^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*${RANGE_SEP}\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$`,
+  'i',
+)
+const CLOCK_RE = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i
+
+function clockMinutes(hour: number, minute: number, mer: string): number | null {
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || minute < 0 || minute > 59) return null
+  if (mer === 'am' || mer === 'pm') {
+    if (hour < 1 || hour > 12) return null
+    let h = hour % 12
+    if (mer === 'pm') h += 12
+    return h * 60 + minute
+  }
+  if (hour < 0 || hour > 23) return null
+  // Bare hours 1–6 are afternoon in shop windows ("1–3").
+  const h = hour > 0 && hour < 7 ? hour + 12 : hour
+  return h * 60 + minute
+}
+
+function normalizeWindow(window: unknown): string {
+  return String(window ?? '')
+    .normalize('NFKC')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Minutes from midnight for a parseable arrival window, or null.
+ * Handles the shop presets and free text: "10 AM–12 PM", "10AM-12PM",
+ * "8:00 AM – 10:00 AM", "2–4 PM", "12–2 PM", "10–12 PM", "11–1 PM".
+ * When only the end names AM/PM, the start keeps that period unless that
+ * would put the start at or after the end ("10–12 PM" → 10:00).
+ */
 export function arrivalStartMinutes(window: unknown): number | null {
-  const text = typeof window === 'string' ? window.trim() : ''
+  const text = normalizeWindow(window)
   if (!text || !/\d/.test(text)) return null
-  const start = windowStart(text)
-  return start >= 24 * 60 ? null : start
+
+  const range = RANGE_RE.exec(text)
+  if (range) {
+    const startH = Number(range[1])
+    const startM = Number(range[2] ?? 0)
+    const endH = Number(range[4])
+    const endM = Number(range[5] ?? 0)
+    const startMer = (range[3] ?? '').toLowerCase()
+    const endMer = (range[6] ?? '').toLowerCase()
+    if (startMer) return clockMinutes(startH, startM, startMer)
+    if (!endMer) return clockMinutes(startH, startM, '')
+    const same = clockMinutes(startH, startM, endMer)
+    const end = clockMinutes(endH, endM, endMer)
+    if (same == null) return null
+    if (end == null || same < end) return same
+    return clockMinutes(startH, startM, endMer === 'pm' ? 'am' : 'pm')
+  }
+
+  const clock = CLOCK_RE.exec(text)
+  if (!clock) return null
+  return clockMinutes(Number(clock[1]), Number(clock[2] ?? 0), (clock[3] ?? '').toLowerCase())
+}
+
+/** Job JSON from a jobs row. Accepts the object or a JSON string. */
+export function readTechReminderJob(raw: unknown): TechReminderJob {
+  let value = raw
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value) } catch { return {} }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return value as TechReminderJob
 }
 
 function hhmmOf(minutes: number): string {
@@ -366,9 +429,9 @@ async function sendDueForOrg(
   const s = org.settings as { businessName?: string, phone?: string, email?: string, website?: string } | null
   const business = s?.businessName || org.name
 
-  for (const row of (jobs ?? []) as Array<{ id: string, data: TechReminderJob, deleted: boolean }>) {
+  for (const row of (jobs ?? []) as Array<{ id: string, data: unknown, deleted: boolean }>) {
     if (budget.left <= 0) break
-    const job = row.data ?? {}
+    const job = readTechReminderJob(row.data)
     const assigneeId = String(job.assigneeId ?? '').trim()
     const member = assigneeId ? byId.get(assigneeId) : undefined
     const assignee = member

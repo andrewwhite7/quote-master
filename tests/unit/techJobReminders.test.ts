@@ -26,10 +26,31 @@ const job = {
 const assignee = { active: true, email: 'tech@example.com' }
 const row = { deleted: false }
 
+describe('arrival window start', () => {
+  it.each([
+    ['10 AM–12 PM', 10 * 60],
+    ['10AM-12PM', 10 * 60],
+    ['8:00 AM – 10:00 AM', 8 * 60],
+    ['2–4 PM', 14 * 60],
+    ['2-4 PM', 14 * 60],
+    ['8–10 AM', 8 * 60],
+    ['12–2 PM', 12 * 60],
+    ['10–12 PM', 10 * 60],
+    ['11–1 PM', 11 * 60],
+    ['10:30–12:30 PM', 10 * 60 + 30],
+    ['8 — 10 AM', 8 * 60],
+    ['8 to 10 AM', 8 * 60],
+  ])('parses %s as %s minutes', (window, minutes) => {
+    expect(arrivalStartMinutes(window)).toBe(minutes)
+  })
+})
+
 describe('schedule key and start', () => {
   it('keys a dated window by local start, and a missing window by date', () => {
     expect(arrivalStartMinutes('8–10 AM')).toBe(8 * 60)
     expect(techReminderScheduleKey(job)).toBe('2026-12-28T08:00')
+    expect(techReminderScheduleKey({ scheduledDate: '2026-12-28', arrivalWindow: '10 AM–12 PM' })).toBe('2026-12-28T10:00')
+    expect(techReminderScheduleKey({ scheduledDate: '2026-12-28', arrivalWindow: '2–4 PM' })).toBe('2026-12-28T14:00')
     expect(techReminderScheduleKey({ scheduledDate: '2026-12-28', arrivalWindow: '' })).toBe('2026-12-28')
   })
   it('changes the key when the job is rescheduled so an old send cannot block the new time', () => {
@@ -39,11 +60,20 @@ describe('schedule key and start', () => {
     expect(next).toBe('2026-12-29T10:00')
     expect(next).not.toBe(original)
   })
+  it('changes the key when only the arrival window moves on the same day', () => {
+    const morning = techReminderScheduleKey({ scheduledDate: '2026-12-28', arrivalWindow: '10 AM–12 PM' })
+    const afternoon = techReminderScheduleKey({ scheduledDate: '2026-12-28', arrivalWindow: '2–4 PM' })
+    expect(morning).toBe('2026-12-28T10:00')
+    expect(afternoon).toBe('2026-12-28T14:00')
+    expect(afternoon).not.toBe(morning)
+  })
   it('keeps the same key for a second cron tick of the same start, so the send is not repeated', () => {
     expect(techReminderScheduleKey(job)).toBe(techReminderScheduleKey({ ...job }))
   })
   it('reads the start in the company timezone', () => {
     expect(jobStartUtc(TZ, job)?.toISOString()).toBe('2026-12-28T14:00:00.000Z')
+    expect(jobStartUtc(TZ, { scheduledDate: '2026-12-28', arrivalWindow: '10 AM–12 PM' })?.toISOString()).toBe('2026-12-28T16:00:00.000Z')
+    expect(jobStartUtc(TZ, { scheduledDate: '2026-12-28', arrivalWindow: '2–4 PM' })?.toISOString()).toBe('2026-12-28T20:00:00.000Z')
   })
 })
 
@@ -72,6 +102,16 @@ describe('1-hour-before window', () => {
   it('does not fire without a parseable start', () => {
     expect(inOneHourBeforeWindow(new Date('2026-12-28T13:00:00Z'), jobStartUtc(TZ, { ...job, arrivalWindow: '' }))).toBe(false)
   })
+  it('is open at 9:15 AM CST for a 10 AM–12 PM start', () => {
+    const start = jobStartUtc(TZ, { scheduledDate: '2026-12-28', arrivalWindow: '10 AM–12 PM' })
+    expect(inOneHourBeforeWindow(new Date('2026-12-28T15:15:00Z'), start)).toBe(true)
+    expect(inOneHourBeforeWindow(new Date('2026-12-28T14:59:00Z'), start)).toBe(false)
+  })
+  it('is open at 1:15 PM CST for a 2–4 PM start', () => {
+    const start = jobStartUtc(TZ, { scheduledDate: '2026-12-28', arrivalWindow: '2–4 PM' })
+    expect(inOneHourBeforeWindow(new Date('2026-12-28T19:15:00Z'), start)).toBe(true)
+    expect(inOneHourBeforeWindow(new Date('2026-12-28T18:59:00Z'), start)).toBe(false)
+  })
 })
 
 describe('eligibility', () => {
@@ -88,6 +128,24 @@ describe('eligibility', () => {
   it('accepts a scheduled assigned job with an email in each window', () => {
     expect(decide()).toEqual({ ok: true })
     expect(decide({ type: TECH_1H_BEFORE, at: atHour })).toEqual({ ok: true })
+  })
+  it('accepts 1-hour-before at 9:15 AM CST for 10 AM–12 PM and at 1:15 PM CST for 2–4 PM', () => {
+    expect(decide({
+      type: TECH_1H_BEFORE,
+      at: new Date('2026-12-28T15:15:00Z'),
+      job: { ...job, arrivalWindow: '10 AM–12 PM' },
+    })).toEqual({ ok: true })
+    expect(decide({
+      type: TECH_1H_BEFORE,
+      at: new Date('2026-12-28T19:15:00Z'),
+      job: { ...job, arrivalWindow: '2–4 PM' },
+    })).toEqual({ ok: true })
+  })
+  it('still owes a morning-of reminder after a same-day window change once the new key is used', () => {
+    expect(decide({
+      at: new Date('2026-12-28T16:00:00Z'),
+      job: { ...job, arrivalWindow: '2–4 PM' },
+    })).toEqual({ ok: true })
   })
   it.each([
     ['cancelled', { job: { ...job, status: 'cancelled' } }, 'cancelled'],
