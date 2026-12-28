@@ -4,18 +4,23 @@ import { renderToString } from 'vue/server-renderer'
 import FinancingPreview from '~/components/FinancingPreview.vue'
 import {
   clampApr,
+  financingApplicationUrlProblem,
+  financingApplyHref,
   financingFromQuote,
   financingPreviewFields,
   formatApr,
   formatFinancingLine,
   formatFinancingNote,
   monthlyPayment,
+  normalizeFinancingApplicationUrl,
   previewFinancing,
   previewMonths,
   roundedMonthlyPayment,
+  showFinancingApplyCta,
   type FinancingPreviewTerms,
   type FinancingSettings,
 } from '~/utils/financing'
+import FinancingApplyCta from '~/components/FinancingApplyCta.vue'
 import { baseSettings } from '~/utils/seedGuard'
 
 async function lines(settings: FinancingSettings) {
@@ -179,5 +184,73 @@ describe('financing formatting helpers', () => {
       months: 36, apr: 9.9, aprMax: 17.9,
     })
     expect(financingFromQuote({})).toBeUndefined()
+  })
+})
+
+describe('financing application URL', () => {
+  it('accepts a trimmed https URL and treats empty as a clear', () => {
+    expect(financingApplicationUrlProblem('')).toBeNull()
+    expect(financingApplicationUrlProblem('   ')).toBeNull()
+    expect(financingApplicationUrlProblem(null)).toBeNull()
+    expect(normalizeFinancingApplicationUrl('  https://apply.example.com/prequal  ')).toBe('https://apply.example.com/prequal')
+    expect(normalizeFinancingApplicationUrl('')).toBe('')
+    expect(normalizeFinancingApplicationUrl('   ')).toBe('')
+  })
+
+  it('rejects http, javascript, data, and malformed URLs', () => {
+    for (const bad of [
+      'http://apply.example.com/prequal',
+      'javascript:alert(1)',
+      'data:text/html,hi',
+      'https://',
+      'https://not a host',
+      'not-a-url',
+      'ftp://apply.example.com',
+      '//apply.example.com',
+    ]) {
+      expect(financingApplicationUrlProblem(bad), bad).toMatch(/https:\/\//)
+      expect(normalizeFinancingApplicationUrl(bad), bad).toBe('')
+    }
+  })
+
+  it('shows Apply only when financing is on, the URL is https, and a total is positive', () => {
+    const url = 'https://apply.example.com/prequal'
+    expect(financingApplyHref({ showFinancing: true, financingApplicationUrl: url })).toBe(url)
+    expect(financingApplyHref({ showFinancing: false, financingApplicationUrl: url })).toBe('')
+    expect(financingApplyHref({ showFinancing: true, financingApplicationUrl: 'http://apply.example.com' })).toBe('')
+    expect(financingApplyHref({ showFinancing: true })).toBe('')
+    expect(showFinancingApplyCta({ href: url, totals: [1999, 0] })).toBe(true)
+    expect(showFinancingApplyCta({ href: url, totals: [0, 0] })).toBe(false)
+    expect(showFinancingApplyCta({ href: '', totals: [1999] })).toBe(false)
+    expect(showFinancingApplyCta({ href: 'javascript:alert(1)', totals: [1999] })).toBe(false)
+    expect(financingPreviewFields({ showFinancing: true, financingTerm: 24, financingApr: 9.9, financingApplicationUrl: url })).toEqual({
+      previewMonths: 24,
+      previewApr: 9.9,
+      financingApplicationUrl: url,
+    })
+    expect(financingPreviewFields({ showFinancing: false, financingApplicationUrl: url })).toEqual({})
+    expect(financingPreviewFields({ showFinancing: true, financingApplicationUrl: 'http://apply.example.com' })).toEqual({
+      previewMonths: 36,
+      previewApr: 0,
+    })
+  })
+
+  it('renders the Apply button only for a safe https href and a positive total', async () => {
+    const shown = await renderToString(h(FinancingApplyCta, {
+      href: 'https://apply.example.com/prequal',
+      totals: [2499],
+    }))
+    expect(shown).toContain('Apply for financing')
+    expect(shown).toContain('href="https://apply.example.com/prequal"')
+    expect(shown).toContain('target="_blank"')
+    expect(shown).toContain('rel="noopener noreferrer"')
+    expect(shown).not.toMatch(/Wisetack|Hearth|Synchrony/)
+
+    const hiddenOff = await renderToString(h(FinancingApplyCta, { href: '', totals: [2499] }))
+    const hiddenZero = await renderToString(h(FinancingApplyCta, { href: 'https://apply.example.com/prequal', totals: [0] }))
+    const hiddenBad = await renderToString(h(FinancingApplyCta, { href: 'javascript:alert(1)', totals: [2499] }))
+    expect(hiddenOff).not.toContain('Apply for financing')
+    expect(hiddenZero).not.toContain('Apply for financing')
+    expect(hiddenBad).not.toContain('Apply for financing')
   })
 })

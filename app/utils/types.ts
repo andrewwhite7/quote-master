@@ -294,6 +294,8 @@ export interface SharedQuote {
   previewMonths?: FinancingTerm
   previewApr?: number
   previewAprMax?: number
+  /** Sanitized https:// financing application link. Missing hides Apply for financing. */
+  financingApplicationUrl?: string
   v: 1
   n: number
   d: string

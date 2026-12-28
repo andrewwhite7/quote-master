@@ -29,6 +29,7 @@ import { warrantyIdForJob } from './warranty'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
 import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
+import { normalizeFinancingApplicationUrl } from './financing'
 import { requestOwnerWelcome } from './ownerWelcome'
 import { dget, dset, flushLocalDb } from './localDb'
 
@@ -2070,6 +2071,11 @@ export class Sync {
   private companySettings() {
     const c: Partial<Settings> = { ...toRaw(this.s.settings) }
     for (const k of DEVICE_ONLY) delete c[k]
+    // Persist only a trimmed https:// link. Empty clears it. Invalid values
+    // never leave this device, even if a stale local copy still holds one.
+    if ('financingApplicationUrl' in c) {
+      c.financingApplicationUrl = normalizeFinancingApplicationUrl(c.financingApplicationUrl)
+    }
     return c
   }
 

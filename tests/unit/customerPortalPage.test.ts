@@ -85,3 +85,36 @@ it('passes customer labels and icons to the shared badge', async () => {
     .toEqual(['Awaiting your approval', 'Paid', 'Partly paid', 'Covered', 'Expired', 'Voided'])
   expect(history.state.portalBrand).toEqual(business)
 })
+
+it('shows Apply for financing only for a safe https link and a positive quote total', async () => {
+  fetchPortal.mockResolvedValueOnce({
+    business,
+    quotes: [{ number: 1, status: 'sent', total: 1999, totalHigh: 2499 }],
+    invoices: [],
+    warranties: [],
+    financingApplyUrl: 'https://apply.example.com/prequal',
+  })
+  const shown = mount()
+  await nextTick()
+  await nextTick()
+  const apply = shown.querySelector('[data-testid="financing-apply"]') as HTMLAnchorElement | null
+  expect(apply?.textContent).toBe('Apply for financing')
+  expect(apply?.getAttribute('href')).toBe('https://apply.example.com/prequal')
+  expect(apply?.getAttribute('target')).toBe('_blank')
+  expect(apply?.getAttribute('rel')).toBe('noopener noreferrer')
+  expect(shown.textContent).not.toMatch(/Wisetack|Hearth|Synchrony/)
+})
+
+it('hides Apply for financing when the portal URL is not https', async () => {
+  fetchPortal.mockResolvedValueOnce({
+    business,
+    quotes: [{ number: 1, status: 'sent', total: 1999 }],
+    invoices: [],
+    warranties: [],
+    financingApplyUrl: 'javascript:alert(1)',
+  })
+  const hidden = mount()
+  await nextTick()
+  await nextTick()
+  expect(hidden.querySelector('[data-testid="financing-apply"]')).toBeNull()
+})
