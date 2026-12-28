@@ -369,7 +369,7 @@ const reviewUrlError = ref('')
 watch(() => [sync.value.status.settingsReady, s.value.reviewUrl] as const, () => {
   if (!reviewUrlError.value) reviewUrlDraft.value = typeof s.value.reviewUrl === 'string' ? s.value.reviewUrl : ''
 })
-function setNotifyFlag(key: 'notifyJobBooked' | 'notifyDayBefore' | 'notifyJobFinished', on: boolean) {
+function setNotifyFlag(key: 'notifyJobBooked' | 'notifyDayBefore' | 'notifyJobFinished' | 'notifyTechJobReminders', on: boolean) {
   if (!can.manage) return
   if (key === 'notifyDayBefore' && !isNotificationShipped('day_before')) return
   s.value[key] = on
@@ -585,6 +585,14 @@ async function setTechClaim(next: boolean) {
             description="Email the customer the morning before the visit. Off until you turn it on."
             data-testid="notify-day-before"
             @update:model-value="setNotifyFlag('notifyDayBefore', $event === true)"
+          />
+          <USwitch
+            :model-value="notify.notifyTechJobReminders"
+            :ui="{ root: 'min-h-11 items-center' }"
+            label="Tech job reminders (morning-of & 1 hour before)"
+            description="Email the assigned tech at 7:00 AM on the job day and again 1 hour before start. On unless you turn it off. Works even if they never open the app."
+            data-testid="notify-tech-job-reminders"
+            @update:model-value="setNotifyFlag('notifyTechJobReminders', $event === true)"
           />
           <USwitch
             :model-value="notify.notifyJobFinished"

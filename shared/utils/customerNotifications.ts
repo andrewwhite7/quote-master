@@ -34,6 +34,7 @@ export const NOTIFICATION_SETTING_KEYS = [
   'notifyJobBooked',
   'notifyDayBefore',
   'notifyJobFinished',
+  'notifyTechJobReminders',
   'notifyChannel',
   'quietHoursStart',
   'quietHoursEnd',
@@ -45,6 +46,8 @@ export interface NotificationSettings {
   notifyJobBooked: boolean
   notifyDayBefore: boolean
   notifyJobFinished: boolean
+  /** Assigned-tech morning-of and 1-hour-before emails. Missing = on. */
+  notifyTechJobReminders: boolean
   /** Reserved for #280. v1 writes and reads email only. */
   notifyChannel: Record<NotificationKind, 'email'>
   quietHoursStart: string
@@ -57,6 +60,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   notifyJobBooked: false,
   notifyDayBefore: false,
   notifyJobFinished: false,
+  notifyTechJobReminders: true,
   notifyChannel: { job_booked: 'email', day_before: 'email', job_finished: 'email' },
   quietHoursStart: DEFAULT_QUIET_HOURS_START,
   quietHoursEnd: DEFAULT_QUIET_HOURS_END,
@@ -131,6 +135,7 @@ export function readNotificationSettings(raw: unknown): NotificationSettings {
     notifyJobBooked: s.notifyJobBooked === true,
     notifyDayBefore: s.notifyDayBefore === true,
     notifyJobFinished: s.notifyJobFinished === true,
+    notifyTechJobReminders: s.notifyTechJobReminders !== false,
     notifyChannel: readChannel(s.notifyChannel),
     quietHoursStart: isHhMm(s.quietHoursStart) ? s.quietHoursStart : DEFAULT_QUIET_HOURS_START,
     quietHoursEnd: isHhMm(s.quietHoursEnd) ? s.quietHoursEnd : DEFAULT_QUIET_HOURS_END,
@@ -239,13 +244,13 @@ export function quietHoursEndAt(at: Date, settings: Pick<NotificationSettings, '
 }
 
 export type NotificationPatch = Partial<Pick<NotificationSettings,
-  'notifyJobBooked' | 'notifyDayBefore' | 'notifyJobFinished' | 'quietHoursStart' | 'quietHoursEnd' | 'timeZone' | 'reviewUrl'
+  'notifyJobBooked' | 'notifyDayBefore' | 'notifyJobFinished' | 'notifyTechJobReminders' | 'quietHoursStart' | 'quietHoursEnd' | 'timeZone' | 'reviewUrl'
 >>
 
 export function parseNotificationPatch(body: unknown): { ok: true, patch: NotificationPatch } | { ok: false, error: string } {
   const src = asRecord(body)
   const patch: NotificationPatch = {}
-  for (const key of ['notifyJobBooked', 'notifyDayBefore', 'notifyJobFinished'] as const) {
+  for (const key of ['notifyJobBooked', 'notifyDayBefore', 'notifyJobFinished', 'notifyTechJobReminders'] as const) {
     if (key in src) {
       if (typeof src[key] !== 'boolean') return { ok: false, error: 'Each email switch must be on or off' }
       patch[key] = src[key]
