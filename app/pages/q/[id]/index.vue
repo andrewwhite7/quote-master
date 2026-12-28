@@ -30,6 +30,12 @@ const job = computed(() => q.value ? jobForQuote(q.value.id) : undefined)
 const validUntil = computed(() => q.value ? expiryLabel(q.value.createdAt, state.settings.validDays) : '')
 const expired = computed(() => !!q.value && !q.value.approval && isExpired(q.value.createdAt, state.settings.validDays))
 const { session, can } = useSession()
+function extraCost(raw: string): number | undefined {
+  if (raw.trim() === '') return undefined
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0) return undefined
+  return n
+}
 const api = useApi()
 const appToast = useAppToast()
 const q = computed(() => state.quotes.find((x) => x.id === route.params.id))
@@ -604,7 +610,8 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       <div class="list">
         <div v-for="(a, i) in q.addOns" :key="a.id" class="list-row extra">
           <input v-model="a.name" class="input bare" style="flex:1;min-width:0" placeholder="Extra">
-          <div v-if="can.manage" class="money-in" style="width:104px"><span>$</span><input :value="a.price" class="input" inputmode="decimal" @input="a.price = Number(($event.target as HTMLInputElement).value) || 0"></div>
+          <div v-if="can.manage" class="money-in" style="width:104px"><span>$</span><input :value="a.price" class="input" inputmode="decimal" aria-label="Price" @input="a.price = Number(($event.target as HTMLInputElement).value) || 0"></div>
+          <div v-if="can.manage" class="money-in" style="width:104px"><span>$</span><input :value="a.cost ?? ''" class="input" inputmode="decimal" placeholder="Cost" aria-label="Unit cost" @input="a.cost = extraCost(($event.target as HTMLInputElement).value)"></div>
           <span v-else class="tabular extra-price" data-testid="locked-price">{{ money(a.price) }}</span>
           <UButton v-if="can.reduce(a)" color="error" variant="ghost" size="lg" icon="i-lucide-x" aria-label="Remove" @click="q.addOns.splice(i, 1)" />
         </div>

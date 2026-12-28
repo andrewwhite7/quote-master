@@ -113,6 +113,31 @@ const followUps = computed(() => listFollowUps(
   },
   quoteFollowUpEnabled(state.settings),
 ))
+const myMonth = ref<{ jobsDone: number, invoiced: number } | null>(null)
+const myMonthError = ref('')
+async function loadMyMonth() {
+  const member = session.member
+  if (!member || member.role !== 'tech') {
+    myMonth.value = null
+    myMonthError.value = ''
+    return
+  }
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    const params = new URLSearchParams({ tz, orgId: member.orgId })
+    const result = await api<{ jobsDone?: number, invoiced?: number, cost?: unknown, grossProfit?: unknown }>(`/api/reports/my-month?${params}`, 'GET')
+    myMonth.value = {
+      jobsDone: Number(result.jobsDone) || 0,
+      invoiced: Number(result.invoiced) || 0,
+    }
+    myMonthError.value = ''
+  } catch (e) {
+    myMonth.value = null
+    myMonthError.value = e instanceof Error && e.message ? e.message : 'Could not load this month'
+  }
+}
+watch(() => [session.member?.orgId, session.member?.role, session.member?.userId], () => { void loadMyMonth() }, { immediate: true })
+
 const tuneUpCount = ref(0)
 async function loadTuneUps() {
   const member = session.member
@@ -389,6 +414,24 @@ async function claimJob(id: string) {
           </div>
         </section>
 
+        <section v-if="isTech" aria-labelledby="my-month-h" data-testid="my-month">
+          <div class="sec-head">
+            <h2 id="my-month-h">My month</h2>
+          </div>
+          <p v-if="myMonthError" class="open-note" role="alert">{{ myMonthError }}</p>
+          <div class="metrics-wrap">
+            <div class="metrics my-month-metrics">
+              <div class="metric tile">
+                <span class="t-n tabular" data-testid="my-jobs-done">{{ myMonth ? myMonth.jobsDone : '…' }}</span>
+                <span class="t-l">My jobs done</span>
+              </div>
+              <div class="metric tile">
+                <span class="t-n tabular" data-testid="my-invoiced">{{ myMonth ? money(myMonth.invoiced) : '…' }}</span>
+                <span class="t-l">Invoiced this month</span>
+              </div>
+            </div>
+          </div>
+        </section>
         <section v-if="can.revenue" aria-labelledby="money-h">
           <div class="sec-head">
             <h2 id="money-h">This month</h2>
@@ -666,6 +709,8 @@ section { display: flex; flex-direction: column; align-items: stretch; min-width
 }
 .metric:nth-child(2) { border-right: 0; }
 .metric.reports-card { grid-column: 1 / -1; border-right: 0; border-bottom: 0; }
+.my-month-metrics .metric:nth-child(2) { border-right: 0; }
+.my-month-metrics .metric { border-bottom: 0; }
 .t-n {
   font-size: clamp(16px, 5.2cqi, 20px); line-height: 1.2; font-weight: 700; letter-spacing: -.02em;
   color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums;

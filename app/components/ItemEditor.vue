@@ -230,7 +230,7 @@ function remove() {
         <template v-if="!hasVariants">
           <div class="grid2 prices">
             <label class="field"><span>Price</span><div class="money-in"><span>$</span><input :value="d.price" class="input" inputmode="decimal" @input="d.price = num(($event.target as HTMLInputElement).value) ?? 0"></div></label>
-            <label v-if="can.manage" class="field"><span>Your cost <em v-if="gm(d.price, d.cost) !== null" class="gm">{{ gm(d.price, d.cost) }}% GM</em></span><div class="money-in"><span>$</span><input :value="d.cost ?? ''" class="input" inputmode="decimal" placeholder="optional" @input="d.cost = num(($event.target as HTMLInputElement).value)"></div></label>
+            <label v-if="can.manage" class="field"><span>Unit cost <em v-if="gm(d.price, d.cost) !== null" class="gm">{{ gm(d.price, d.cost) }}% GM</em></span><div class="money-in"><span>$</span><input :value="d.cost ?? ''" class="input" inputmode="decimal" placeholder="optional" aria-label="Unit cost" data-testid="unit-cost" @input="d.cost = num(($event.target as HTMLInputElement).value)"></div></label>
           </div>
         </template>
 
