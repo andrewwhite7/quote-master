@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// Fixed 52px time column for Jobs and Today rows (#147). Start time bold, end
+// Fixed 76px time rail for Jobs and Today rows. Start time bold, AM/PM or end
 // time muted under it, "Any time" when there is no window. Free-text windows
 // ("Morning", "After 3 PM") wrap at a smaller size instead of overflowing.
-import { splitWindow } from '~/utils/jobs'
+import { timeRail } from '~/utils/jobs'
 
 const props = defineProps<{ window?: string }>()
-const parts = computed(() => (props.window ? splitWindow(props.window) : null))
+const parts = computed(() => (props.window ? timeRail(props.window) : null))
 </script>
 
 <template>
@@ -19,8 +19,12 @@ const parts = computed(() => (props.window ? splitWindow(props.window) : null))
 </template>
 
 <style scoped>
-.when { flex: 0 0 52px; width: 52px; min-width: 0; overflow: hidden; display: grid; gap: 2px; line-height: 1.15; font-size: var(--qm-text-sm); white-space: nowrap; }
-.t-start { font-weight: 700; color: var(--ink); }
-.t-end, .t-any { font-weight: 500; color: var(--ink-3); }
-.t-any, .t-free { font-size: var(--qm-text-xs); white-space: normal; overflow-wrap: anywhere; }
+.when {
+  flex: 0 0 76px; width: 76px; min-width: 0; overflow: hidden;
+  display: grid; gap: 2px; line-height: 1.15; font-size: 13px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.t-start { font-weight: 700; color: var(--sf-ink, var(--ink)); }
+.t-end, .t-any { font-weight: 500; color: var(--sf-ink-3, var(--ink-3)); }
+.t-any, .t-free { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 </style>

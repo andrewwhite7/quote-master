@@ -147,7 +147,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 .tab-ico { width: 25px; height: 25px; }
 .sb-badge { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--red); color: var(--color-on-error); font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; }
 .tab-ico-wrap { position: relative; display: inline-flex; }
-.tab-badge { position: absolute; top: -4px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: var(--color-on-error); font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
+.tab-badge { position: absolute; top: -4px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: var(--color-on-error); font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; white-space: nowrap; }
 .tab.on { color: var(--ui-primary); }
 
 .tabbar.compact-off { display: none; }

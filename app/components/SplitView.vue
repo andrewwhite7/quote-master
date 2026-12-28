@@ -98,8 +98,8 @@ onUnmounted(() => {
   .split-list {
     overflow: auto;
     overscroll-behavior: contain;
-    background: var(--color-surface);
-    border-right: 1px solid var(--line);
+    background: var(--sf-surface, var(--color-surface));
+    border-right: 1px solid var(--sf-border, var(--line));
   }
   .split-detail {
     position: relative;

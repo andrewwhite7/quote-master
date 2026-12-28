@@ -171,7 +171,7 @@ export function windowStart(w: unknown) {
 
 /**
  * Splits a free-text arrival window ("8–10 AM", "10 AM–12 PM") into a start
- * and end line for the fixed 52px time column ("8:00" over "10:00"). Anything
+ * and end line for the fixed time rail ("8:00" over "10:00 AM"). Anything
  * that is not a start–end pair falls back to the whole string as the start,
  * flagged `free` so the column can wrap it at a smaller size.
  */
@@ -181,6 +181,23 @@ export function splitWindow(w: unknown): { start: string, end: string, free: boo
   if (!m) return { start: text, end: '', free: true }
   const t = (h: string, mm?: string) => `${Number(h)}:${mm ?? '00'}`
   return { start: t(m[1]!, m[2]), end: t(m[3]!, m[4]), free: false }
+}
+
+/**
+ * Time-rail labels for JobRow: bold start, muted end with AM/PM when the
+ * window names one. Free-text windows stay on the start line.
+ */
+export function timeRail(w: unknown): { start: string, end: string, free: boolean } {
+  const text = (typeof w === 'string' ? w : '').trim()
+  const parts = splitWindow(text)
+  if (parts.free || !parts.end) return parts
+  const m = text.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:[–—-]|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i)
+  const endMer = (m?.[6] || m?.[3] || '').toUpperCase()
+  return {
+    start: parts.start,
+    end: endMer ? `${parts.end} ${endMer}` : parts.end,
+    free: false,
+  }
 }
 
 /**
