@@ -68,6 +68,14 @@ function finiteNumber(value: unknown): number | null {
   return null
 }
 
+/** Empty, non-finite, or negative input is not a cost. Zero is a cost. */
+export function costNum(raw: string): number | undefined {
+  if (raw.trim() === '') return undefined
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0) return undefined
+  return n
+}
+
 /** Recorded unit cost: a finite number >= 0. Missing is not entered. */
 export function recordedCost(value: unknown): number | null {
   const n = finiteNumber(value)

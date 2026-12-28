@@ -2,6 +2,7 @@
 import type { FinancingPreviewTerms } from '~/utils/financing'
 import type { CatalogItem, LineItem, QuoteOption } from '~/utils/types'
 import { money, optionTotal, itemsTotal, margin, uid, lineFromCatalog } from '~/utils/helpers'
+import { costNum } from '~/utils/grossProfit'
 import { restoreLine } from '~/utils/lineUndo'
 import { amountProblem } from '~/utils/quoteValidation'
 import { visibleFeatures } from '~/utils/features'
@@ -274,7 +275,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
             <label v-if="can.manage" class="mini"><span>Price</span><div class="money-in"><span>$</span><input :value="it.price" class="input" inputmode="decimal" :aria-invalid="amountProblem(it.price) ? 'true' : undefined" @input="it.price = num(($event.target as HTMLInputElement).value)"></div></label>
             <p v-if="can.manage && amountProblem(it.price)" class="price-problem" role="alert">{{ amountProblem(it.price) }}</p>
             <div v-else class="mini"><span>Price</span><div class="price-ro tabular" data-testid="locked-price">{{ money(it.price) }}</div></div>
-            <label v-if="can.manage" class="mini cost"><span>Unit cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" aria-label="Unit cost" @input="it.cost = num(($event.target as HTMLInputElement).value)"></div></label>
+            <label v-if="can.manage" class="mini cost"><span>Unit cost</span><div class="money-in"><span>$</span><input :value="it.cost ?? ''" class="input" inputmode="decimal" aria-label="Unit cost" @input="it.cost = costNum(($event.target as HTMLInputElement).value)"></div></label>
             <div v-if="it.qty > 1 || it.discount" class="line-total tabular" data-testid="line-total" :aria-label="`Line total ${money(itemsTotal([it]))}`">{{ money(itemsTotal([it])) }}</div>
           </div>
           <LineDiscountEditor v-if="can.manage" :line="it" />

@@ -45,8 +45,14 @@ beforeAll(async () => {
     returns jsonb language sql immutable as $$ select new_items $$;
     create or replace function public.merge_job_private(old_data jsonb, new_data jsonb)
     returns jsonb language sql immutable as $$ select new_data $$;
+
+    grant authenticated to current_user;
+    grant usage on schema public to authenticated;
   `)
   await db.exec(readFileSync('supabase/migrations/20261228120000_parts_cost.sql', 'utf8'))
+  await db.exec(`
+    grant select, insert, update on public.catalog_items, public.quotes, public.jobs, public.invoices to authenticated;
+  `)
 }, 30000)
 
 afterAll(async () => {
@@ -77,6 +83,52 @@ it('rejects a negative line cost and a negative job parts cost', async () => {
     insert into public.jobs (org_id, id, data)
     values ('${org}', 'j-bad', '{"partsCost":-2,"items":[]}'::jsonb)
   `)).rejects.toThrow(/cost must be zero or more/)
+})
+
+it('lets authenticated insert and update valid rows, and still rejects negative costs', async () => {
+  await db.exec('begin')
+  try {
+    await db.exec('set local role authenticated')
+    await db.exec(`
+      insert into public.catalog_items (org_id, id, data)
+        values ('${org}', 'auth-item', '{"name":"Spring","price":100,"cost":40}'::jsonb);
+      insert into public.quotes (org_id, id, data)
+        values ('${org}', 'auth-quote', '{"options":[{"items":[{"qty":1,"cost":12}]}]}'::jsonb);
+      insert into public.jobs (org_id, id, data)
+        values ('${org}', 'auth-job', '{"partsCost":8,"items":[{"qty":2,"cost":5}]}'::jsonb);
+      insert into public.invoices (org_id, id, data)
+        values ('${org}', 'auth-inv', '{"items":[{"qty":1,"cost":3}]}'::jsonb);
+      update public.catalog_items set data = '{"name":"Spring","price":100,"cost":41}'::jsonb
+        where org_id = '${org}' and id = 'auth-item';
+      update public.quotes set data = '{"options":[{"items":[{"qty":1,"cost":13}]}]}'::jsonb
+        where org_id = '${org}' and id = 'auth-quote';
+      update public.jobs set data = '{"partsCost":9,"items":[{"qty":2,"cost":6}]}'::jsonb
+        where org_id = '${org}' and id = 'auth-job';
+      update public.invoices set data = '{"items":[{"qty":1,"cost":4}]}'::jsonb
+        where org_id = '${org}' and id = 'auth-inv';
+    `)
+    const unit = await db.query<{ unit_cost: string | null }>(
+      `select unit_cost::text from public.catalog_items where id = 'auth-item'`,
+    )
+    expect(unit.rows[0]!.unit_cost).toBe('41')
+    await db.exec('commit')
+  } catch (error) {
+    await db.exec('rollback')
+    throw error
+  }
+
+  const negatives: Array<[string, string]> = [
+    ['catalog_items', `insert into public.catalog_items (org_id, id, data) values ('${org}', 'auth-bad-item', '{"cost":-1}'::jsonb)`],
+    ['quotes', `insert into public.quotes (org_id, id, data) values ('${org}', 'auth-bad-quote', '{"options":[{"items":[{"cost":-1}]}]}'::jsonb)`],
+    ['jobs', `insert into public.jobs (org_id, id, data) values ('${org}', 'auth-bad-job', '{"partsCost":-2,"items":[]}'::jsonb)`],
+    ['invoices', `insert into public.invoices (org_id, id, data) values ('${org}', 'auth-bad-inv', '{"items":[{"cost":-4}]}'::jsonb)`],
+  ]
+  for (const [, sql] of negatives) {
+    await db.exec('begin')
+    await db.exec('set local role authenticated')
+    await expect(db.exec(sql)).rejects.toThrow(/cost must be zero or more/)
+    await db.exec('rollback')
+  }
 })
 
 it('strips cost and partsCost from a tech job payload', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  costNum,
   jobRecordedPartsCost,
   linesPartsCost,
   paidRevenueInMonth,
@@ -33,6 +34,16 @@ describe('recorded unit cost', () => {
     expect(recordedCost(-1)).toBeNull()
     expect(recordedCost(0)).toBe(0)
     expect(recordedCost(12.5)).toBe(12.5)
+  })
+
+  it('clears a blank unit-cost input and rejects negative or junk values', () => {
+    expect(costNum('')).toBeUndefined()
+    expect(costNum('  ')).toBeUndefined()
+    expect(costNum('-')).toBeUndefined()
+    expect(costNum('-1')).toBeUndefined()
+    expect(costNum('abc')).toBeUndefined()
+    expect(costNum('0')).toBe(0)
+    expect(costNum('12.5')).toBe(12.5)
   })
 })
 

@@ -29,8 +29,10 @@ as $$
   end
 $$;
 
-revoke all on function public.json_dollar_amount(jsonb) from public, anon, authenticated;
-grant execute on function public.json_dollar_amount(jsonb) to service_role;
+revoke all on function public.json_dollar_amount(jsonb) from public, anon;
+-- Authenticated owners/admins write catalog rows directly. Generated columns
+-- call this helper as the inserting role, so authenticated must be able to run it.
+grant execute on function public.json_dollar_amount(jsonb) to authenticated, service_role;
 
 comment on function public.json_dollar_amount(jsonb) is
   'Parse an optional dollar amount from JSON. NULL when missing or not a non-negative number.';
@@ -139,12 +141,15 @@ begin
 end
 $$;
 
-revoke all on function public.json_costs_nonnegative(jsonb) from public, anon, authenticated;
-grant execute on function public.json_costs_nonnegative(jsonb) to service_role;
+revoke all on function public.json_costs_nonnegative(jsonb) from public, anon;
+grant execute on function public.json_costs_nonnegative(jsonb) to authenticated, service_role;
 
+-- SECURITY DEFINER so the trigger can validate cost even if a future grant
+-- change hides the helper from the writing role. search_path is pinned.
 create or replace function public.enforce_json_costs_nonnegative()
 returns trigger
 language plpgsql
+security definer
 set search_path = public
 as $$
 begin
@@ -154,6 +159,9 @@ begin
   return new;
 end
 $$;
+
+revoke all on function public.enforce_json_costs_nonnegative() from public, anon;
+grant execute on function public.enforce_json_costs_nonnegative() to authenticated, service_role;
 
 drop trigger if exists catalog_costs_nonnegative on public.catalog_items;
 create trigger catalog_costs_nonnegative
