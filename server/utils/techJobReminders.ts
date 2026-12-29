@@ -53,6 +53,8 @@ export interface TechReminderJob {
   assigneeId?: string
   assigneeName?: string
   createdAt?: string
+  /** When the current assignee was assigned, from job_assignment_alerts. */
+  assignedAt?: string
 }
 
 export interface TechReminderCounts {
@@ -224,22 +226,34 @@ function isoAtOrAfter(iso: unknown, start: Date): boolean {
 
 /**
  * True from 18:00 until 19:00 company time on the evening before the job.
- * A job created at or after 18:00 that evening is late: morning-of covers
- * it, so it does not get a delayed day-before mail. The window also closes
- * at 19:00, so a job assigned after that hour waits for morning-of.
+ * A job created, or assigned to the current tech, at or after 18:00 that
+ * evening is late: morning-of covers it, so it does not get a delayed
+ * day-before mail. The window also closes at 19:00.
  */
 export function inDayBeforeWindow(
   at: Date,
   timeZone: string,
-  job: Pick<TechReminderJob, 'scheduledDate' | 'createdAt'>,
+  job: Pick<TechReminderJob, 'scheduledDate' | 'createdAt' | 'assignedAt'>,
 ): boolean {
   if (String(job.scheduledDate ?? '') !== techTomorrowInZone(at, timeZone)) return false
   const local = partsInTimeZone(at, timeZone)
   const now = local.hour * 60 + local.minute
   const open = TECH_DAY_BEFORE_HOUR * 60
   if (now < open || now >= open + TECH_DAY_BEFORE_WINDOW_MIN) return false
-  if (isoAtOrAfter(job.createdAt, dayBeforeSendStartUtc(at, timeZone))) return false
+  const start = dayBeforeSendStartUtc(at, timeZone)
+  if (isoAtOrAfter(job.createdAt, start) || isoAtOrAfter(job.assignedAt, start)) return false
   return true
+}
+
+/** Claim key: one send per job, assignee, kind, and scheduled slot. */
+export function techReminderDedupeKey(
+  job: Pick<TechReminderJob, 'scheduledDate' | 'arrivalWindow' | 'assigneeId'>,
+  type: TechReminderType,
+): { reminder_type: TechReminderType, scheduled_for: string, assignee_id: string } | null {
+  const scheduled_for = techReminderScheduleKey(job)
+  const assignee_id = String(job.assigneeId ?? '').trim()
+  if (!scheduled_for || !assignee_id) return null
+  return { reminder_type: type, scheduled_for, assignee_id }
 }
 
 export type TechReminderSkip =
@@ -302,8 +316,14 @@ function shortWhen(job: TechReminderJob): string {
   return day || window || 'Today'
 }
 
-function clockLabel(job: TechReminderJob, fallback: string): string {
-  return oneLine(job.arrivalWindow) || fallback
+function clockLabel(job: TechReminderJob): string {
+  return oneLine(job.arrivalWindow)
+}
+
+function reminderSubject(type: TechReminderType, name: string, clock: string): string {
+  if (type === TECH_DAY_BEFORE) return (clock ? `Reminder: ${name} tomorrow at ${clock}` : `Reminder: ${name} tomorrow`).slice(0, 200)
+  if (type === TECH_MORNING_OF) return (clock ? `Reminder: ${name} today at ${clock}` : `Reminder: ${name} today`).slice(0, 200)
+  return (clock ? `Starting in 1 hour: ${name} at ${clock}` : `Starting in 1 hour: ${name}`).slice(0, 200)
 }
 
 export function techReminderEmail(o: {
@@ -319,7 +339,7 @@ export function techReminderEmail(o: {
   const { job } = o
   const name = oneLine(job.customer?.name) || 'your job'
   const when = shortWhen(job)
-  const clock = clockLabel(job, o.type === TECH_DAY_BEFORE ? 'tomorrow' : 'today')
+  const clock = clockLabel(job)
   const address = oneLine(job.serviceAddress)
   const phone = oneLine(job.customer?.phone)
   const tel = callUrl(phone)
@@ -330,12 +350,7 @@ export function techReminderEmail(o: {
   const appleUrl = address ? navigateUrl(address, true) : ''
   const who = oneLine(o.assigneeName)
 
-  const subject = (o.type === TECH_DAY_BEFORE
-    ? `Reminder: ${name} tomorrow at ${clock}`
-    : o.type === TECH_MORNING_OF
-      ? `Reminder: ${name} today at ${clock}`
-      : `Starting in 1 hour: ${name} at ${clock}`
-  ).slice(0, 200)
+  const subject = reminderSubject(o.type, name, clock)
 
   const intro = o.type === TECH_DAY_BEFORE
     ? 'This job is on your schedule tomorrow.'
@@ -387,15 +402,15 @@ export function techReminderEmail(o: {
   }
 }
 
-type Key = { org_id: string, job_id: string, reminder_type: TechReminderType, scheduled_for: string }
+type Key = { org_id: string, job_id: string, reminder_type: TechReminderType, scheduled_for: string, assignee_id: string }
 
-async function claim(key: Key, assigneeId: string): Promise<number> {
+async function claim(key: Key): Promise<number> {
   const db = adminClient()
   const nowIso = new Date().toISOString()
   const { data: inserted, error } = await db.from('tech_job_reminders')
     .upsert(
-      { ...key, assignee_id: assigneeId, status: 'sending', attempts: 1, claimed_at: nowIso },
-      { onConflict: 'org_id,job_id,reminder_type,scheduled_for', ignoreDuplicates: true },
+      { ...key, status: 'sending', attempts: 1, claimed_at: nowIso },
+      { onConflict: 'org_id,job_id,reminder_type,scheduled_for,assignee_id', ignoreDuplicates: true },
     )
     .select('attempts')
   if (error) throw error
@@ -405,7 +420,7 @@ async function claim(key: Key, assigneeId: string): Promise<number> {
   const stale = row.status === 'sending' && !!row.claimed_at && Date.parse(row.claimed_at) < Date.now() - 10 * 60_000
   if (row.status !== 'pending' && !stale) return 0
   const { data: won } = await db.from('tech_job_reminders')
-    .update({ status: 'sending', attempts: row.attempts + 1, claimed_at: nowIso, assignee_id: assigneeId })
+    .update({ status: 'sending', attempts: row.attempts + 1, claimed_at: nowIso })
     .match(key).eq('status', row.status).eq('attempts', row.attempts)
     .select('attempts')
   return won?.length ? row.attempts + 1 : 0
@@ -475,6 +490,25 @@ async function sendDueForOrg(
     .eq('org_id', org.id)
   const byId = new Map(((members ?? []) as MemberRow[]).map(m => [m.user_id, m]))
 
+  const assignedAt = new Map<string, string>()
+  if (type === TECH_DAY_BEFORE && (jobs ?? []).length) {
+    const ids = ((jobs ?? []) as Array<{ id: string }>).map(j => j.id)
+    const { data: alerts, error: alertsError } = await db.from('job_assignment_alerts')
+      .select('job_id, assignee_id, created_at')
+      .eq('org_id', org.id)
+      .in('job_id', ids)
+    if (alertsError) {
+      counts.failed++
+      console.error('[cron] tech reminder assignment lookup failed', { orgId: org.id, type })
+      return 'ok'
+    }
+    for (const alert of (alerts ?? []) as Array<{ job_id: string, assignee_id: string, created_at: string }>) {
+      const stamp = `${alert.job_id}\0${alert.assignee_id}`
+      const prev = assignedAt.get(stamp)
+      if (!prev || alert.created_at > prev) assignedAt.set(stamp, alert.created_at)
+    }
+  }
+
   const s = org.settings as { businessName?: string, phone?: string, email?: string, website?: string } | null
   const business = s?.businessName || org.name
 
@@ -482,6 +516,9 @@ async function sendDueForOrg(
     if (budget.left <= 0) break
     const job = readTechReminderJob(row.data)
     const assigneeId = String(job.assigneeId ?? '').trim()
+    if (type === TECH_DAY_BEFORE && assigneeId) {
+      job.assignedAt = assignedAt.get(`${row.id}\0${assigneeId}`)
+    }
     const member = assigneeId ? byId.get(assigneeId) : undefined
     const assignee = member
       ? { active: member.active === true, email: String(member.email ?? '') }
@@ -491,11 +528,11 @@ async function sendDueForOrg(
       if (gate.reason === 'no-email' || gate.reason === 'not-active-member' || gate.reason === 'unassigned') counts.skipped++
       continue
     }
-    const scheduledFor = techReminderScheduleKey(job)
-    if (!scheduledFor) continue
-    const key: Key = { org_id: org.id, job_id: row.id, reminder_type: type, scheduled_for: scheduledFor }
+    const dedupe = techReminderDedupeKey(job, type)
+    if (!dedupe) continue
+    const key: Key = { org_id: org.id, job_id: row.id, ...dedupe }
     let attempt: number
-    try { attempt = await claim(key, assigneeId) } catch { counts.failed++; continue }
+    try { attempt = await claim(key) } catch { counts.failed++; continue }
     if (!attempt) continue
     budget.left--
     try {

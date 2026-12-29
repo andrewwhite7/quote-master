@@ -9,6 +9,7 @@ import {
   inOneHourBeforeWindow,
   jobStartUtc,
   techReminderEligibility,
+  techReminderDedupeKey,
   techReminderEmail,
   techReminderScheduleKey,
   techRemindersEnabled,
@@ -141,6 +142,14 @@ describe('day-before window', () => {
       ...job, createdAt: '2026-12-27T23:59:00.000Z',
     })).toBe(true)
   })
+  it('skips a job assigned to the current tech at or after 6:00 PM that evening', () => {
+    expect(inDayBeforeWindow(new Date('2026-12-28T00:15:00Z'), TZ, {
+      ...job, assignedAt: '2026-12-28T00:10:00.000Z',
+    })).toBe(false)
+    expect(inDayBeforeWindow(new Date('2026-12-28T00:15:00Z'), TZ, {
+      ...job, assignedAt: '2026-12-27T23:00:00.000Z',
+    })).toBe(true)
+  })
 })
 
 describe('1-hour-before window', () => {
@@ -193,6 +202,11 @@ describe('eligibility', () => {
       type: TECH_DAY_BEFORE,
       at: new Date('2026-12-28T02:00:00Z'), // 8:00 PM CST, after the retry window
     })).toEqual({ ok: false, reason: 'wrong-window' })
+    expect(decide({
+      type: TECH_DAY_BEFORE,
+      at: new Date('2026-12-28T00:20:00Z'),
+      job: { ...job, assignedAt: '2026-12-28T00:10:00.000Z' },
+    })).toEqual({ ok: false, reason: 'wrong-window' })
   })
   it('does not send a day-before email for the old date after a reschedule', () => {
     expect(decide({
@@ -204,8 +218,17 @@ describe('eligibility', () => {
     const moved = techReminderScheduleKey({ ...job, scheduledDate: '2026-12-29' })
     expect(moved).not.toBe(original)
   })
-  it('keeps the same day-before key on a cron retry of the same slot', () => {
+  it('keeps the same slot key on a cron retry, and a new dedupe key when the tech changes', () => {
     expect(techReminderScheduleKey(job)).toBe(techReminderScheduleKey({ ...job, assigneeId: 'tech-2' }))
+    expect(techReminderDedupeKey(job, TECH_DAY_BEFORE)).toEqual({
+      reminder_type: TECH_DAY_BEFORE, scheduled_for: '2026-12-28T08:00', assignee_id: 'tech-1',
+    })
+    expect(techReminderDedupeKey({ ...job, assigneeId: 'tech-2' }, TECH_DAY_BEFORE)).toEqual({
+      reminder_type: TECH_DAY_BEFORE, scheduled_for: '2026-12-28T08:00', assignee_id: 'tech-2',
+    })
+    expect(techReminderDedupeKey(job, TECH_DAY_BEFORE)).toEqual(techReminderDedupeKey({ ...job }, TECH_DAY_BEFORE))
+    expect(techReminderDedupeKey(job, TECH_MORNING_OF)?.assignee_id).toBe('tech-1')
+    expect(techReminderDedupeKey(job, TECH_1H_BEFORE)?.assignee_id).toBe('tech-1')
   })
   it('accepts 1-hour-before at 9:15 AM CST for 10 AM–12 PM and at 1:15 PM CST for 2–4 PM', () => {
     expect(decide({
@@ -290,6 +313,16 @@ describe('email body', () => {
     for (const part of ['Pat Lee', '8–10 AM', '1 Main St', 'Spring swap', 'Gate 12', '(555) 123-4567']) {
       expect(mail.text).toContain(part)
     }
+  })
+  it('says just tomorrow when the job has no arrival window', () => {
+    const mail = techReminderEmail({
+      type: TECH_DAY_BEFORE, business: 'Acme Doors', jobId: 'j', origin,
+      job: { ...job, arrivalWindow: '' },
+    })
+    expect(mail.subject).toBe('Reminder: Pat Lee tomorrow')
+    expect(mail.subject).not.toContain('at tomorrow')
+    expect(mail.text).toContain('This job is on your schedule tomorrow.')
+    expect(mail.text).not.toMatch(/at tomorrow/)
   })
   it('escapes customer and job text', () => {
     const { html } = techReminderEmail({
