@@ -3,6 +3,7 @@ import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
 import { jobHasCustomer, prepareJobCustomer, propagateJobCustomer, repairJobCustomers, requireJobCustomer } from '~/utils/jobCustomer'
+import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
 import { applyPayment, depositAmountFor, paymentProblem, statusOf } from '~/utils/payments'
@@ -966,7 +967,7 @@ export function useStore() {
     return {
       id: uid(), createdAt: now, updatedAt: now, status: 'scheduled',
       customer: { name: '', phone: '', email: '', address: '' }, serviceAddress: '',
-      description: '', items: [], scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+      description: '', notes: '', items: [], scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
     }
   }
   /**
@@ -1063,6 +1064,9 @@ export function useStore() {
       ensureWarrantiesForJob(j)
       return existing
     }
+    // Existing invoices keep syncing. A new invoice needs a line item so an
+    // empty job cannot take an invoice number and close as Paid at $0.
+    if (!jobHasLineItems(j)) throw new Error(JOB_LINE_ITEMS_REQUIRED)
     const now = new Date().toISOString()
     // Quick bill's invoice date is the day the work was done, not the moment
     // the invoice was typed. Other invoices keep the creation time.

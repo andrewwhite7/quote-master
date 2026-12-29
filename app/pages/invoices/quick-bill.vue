@@ -4,6 +4,7 @@ import { uid } from '~/utils/helpers'
 
 const { can } = useSession()
 const { blankJob, addJob, invoiceJob, state } = useStore()
+const toast = useAppToast()
 const router = useRouter()
 const draft = blankJob()
 draft.items.push({ id: uid(), name: '', qty: 1, price: 0 })
@@ -17,8 +18,8 @@ function save(job: Job) {
   try {
     const invoice = invoiceJob(saved ?? addJob(job))
     router.replace(`/invoices/${invoice.id}`)
-  } catch {
-    // invoiceJob refuses a job with no customer; the form already asks for a name.
+  } catch (e) {
+    toast.show((e as Error).message || 'Could not create this invoice.')
   }
 }
 </script>

@@ -19,6 +19,11 @@ const foot = ref<HTMLElement>()
 if (quick) useBarHeight(foot, '--actionbar-h')
 const completedDay = ref(dayKey())
 const j = reactive<Job>(structuredClone(toRaw(props.job)))
+if (j.notes == null) j.notes = ''
+const notes = computed({
+  get: () => j.notes ?? '',
+  set: (value: string) => { j.notes = value },
+})
 const nameInput = ref<HTMLInputElement>()
 const completedField = ref<{ commit: () => boolean, focus: () => void }>()
 const itemsEditor = ref<{ focusProblem: (kind: 'name' | 'money') => void }>()
@@ -173,6 +178,7 @@ function trySave() {
 }
 function save() {
   askClosedDay.value = false
+  j.notes = (j.notes ?? '').trim()
   j.updatedAt = new Date().toISOString()
   emit('save', structuredClone(toRaw(j)), { sendConfirmation: offerConfirmation.value && hasEmail.value && sendConfirmation.value })
 }
@@ -247,6 +253,12 @@ function pickAnotherDay() {
     <div v-if="!quick" class="card pad">
       <label class="field"><span>Description</span><textarea v-model="j.description" class="input" rows="2" placeholder="Broken spring, door won’t open. Diagnose and repair." /></label>
     </div>
+    <div class="card pad" style="margin-top:10px">
+      <div class="field">
+        <div class="note-head"><label for="job-form-notes">Job notes (only your team sees these)</label><DictateButton v-model="notes" /></div>
+        <textarea id="job-form-notes" v-model="notes" class="input job-notes" rows="3" placeholder="Gate code, parking, what the tech should know…" data-testid="job-form-notes" />
+      </div>
+    </div>
     <div style="margin-top:10px"><LineItemsEditor ref="itemsEditor" v-model="j.items" :problem="itemProblem" :problem-message="itemMessage" /></div>
     <label v-if="can.revenue" class="field" style="margin-top:12px">
       <span>One-off parts cost</span>
@@ -288,6 +300,9 @@ function pickAnotherDay() {
 
 <style scoped>
 .pad { padding: var(--space-4); }
+.note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.note-head label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
+.job-notes { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 88px; }
 .name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
