@@ -315,6 +315,16 @@ html.dark .pills button.on::before { content: "\2713\00a0"; }
   box-shadow: var(--qm-shadow-lg); animation: up .2s ease;
 }
 
+/* Dark mode: Nuxt UI's default toast is a dark card on a dark page with a faint
+   ring. Lift it to the highest surface, full-contrast text, and a visible edge. */
+html.dark .app-toast {
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  --tw-ring-color: var(--md-sys-color-outline);
+  box-shadow: 0 0 0 1px var(--md-sys-color-outline), var(--qm-shadow-lg);
+}
+
+
 /* List → detail: a short fade. Nuxt waits for this before restoring scroll. */
 .list-detail-enter-active,
 .list-detail-leave-active {

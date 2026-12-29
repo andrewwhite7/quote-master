@@ -13,7 +13,7 @@
   <UApp v-else :toaster="toaster">
     <UpdateBanner />
     <SyncChip />
-    <CommandPalette v-if="session.member" />
+    <CommandPalette v-if="session.member && hasStore" />
     <NuxtLayout>
       <NuxtPage :page-key="(route) => pageKeyFor(storeGen, route)" />
     </NuxtLayout>
@@ -23,8 +23,12 @@
 <script setup lang="ts">
 import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
-import { syncNotice, syncNoticeSticky, storeFailed, storeGen } from '~/composables/useStore'
+import { currentSync, syncNotice, syncNoticeSticky, storeFailed, storeGen } from '~/composables/useStore'
 const { session } = useSession()
+// The session lands before the store does, so the palette (which calls
+// useStore() when it mounts) waits for the store. Otherwise sign-in logs
+// "useStore() called before sign-in".
+const hasStore = computed(() => { void storeGen.value; return !!currentSync() })
 const reachError = computed(() => session.reachError)
 const reload = () => location.reload()
 const appToast = useAppToast()

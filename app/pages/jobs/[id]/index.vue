@@ -158,7 +158,7 @@ function completeAndInvoice() {
 const isMoney = computed(() => job.value?.status === 'invoiced')
 // Room under the content is reserved only while the money bar is on screen.
 const hasBar = computed(() => isMoney.value && !!next.value)
-const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))'
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 40px + var(--syncchip-h, 0px))'
 const depNow = computed(() => invoice.value ? depositDue(invoice.value) : 0)
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const dueNow = computed(() => money(depNow.value > 0 ? depNow.value : invoice.value ? balanceOf(invoice.value) : total.value))
@@ -180,6 +180,10 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
     default: return null
   }
 })
+// Same rule as the banner: no line items means no invoice, so the button
+// that would invoice shows as blocked instead of looking tappable.
+const invoiceBlocked = computed(() => !!job.value && can.revenue && !job.value.invoiceId && !jobHasLineItems(job.value) &&
+  (job.value.status === 'in_progress' || job.value.status === 'completed'))
 const stepIndex = computed(() => job.value ? JOB_FLOW.indexOf(job.value.status) : -1)
 
 // ---- change status by hand (before there's an invoice)
@@ -236,20 +240,18 @@ async function loadMail(resend = false) {
     if (resend) resending.value = false
   }
 }
-watch([finishedJob, () => session.member?.orgId], () => {
+// One watcher, one fetch per job load. Two watchers used to each call
+// loadMail, so every job detail load POSTed finished-history twice.
+watch([finishedJob, () => session.member?.orgId], async ([id, orgId], old) => {
   history.value = []
   mailError.value = ''
-  void loadMail()
+  await loadMail()
+  if (!id || !orgId || !old || old[0] === id || history.value.length) return
+  await sync.run().catch(() => {})
+  await sendJobFinishedNotifications(useSupabaseClient(), orgId, true)
+  await loadMail()
 }, { immediate: true })
 watch(finishedMailRevision, () => { if (!resending.value) void loadMail() })
-watch(finishedJob, async (id) => {
-  if (!id || !session.member?.orgId) return
-  await loadMail()
-  if (history.value.length) return
-  await sync.run().catch(() => {})
-  await sendJobFinishedNotifications(useSupabaseClient(), session.member.orgId, true)
-  await loadMail()
-})
 
 // ---- more
 const more = ref(false)
@@ -321,7 +323,7 @@ async function confirmAgain() {
           <span>{{ JOB_LINE_ITEMS_REQUIRED }}</span>
           <NuxtLink :to="`/jobs/${job.id}/edit`" class="btn" style="min-height:44px">Add line items</NuxtLink>
         </p>
-        <UButton v-if="next && !isMoney" block size="xl" :color="next.color" :icon="next.icon" class="next" @click="next.run">{{ next.label }}</UButton>
+        <UButton v-if="next && !isMoney" block size="xl" :color="next.color" :icon="next.icon" class="next" :disabled="invoiceBlocked" :aria-disabled="invoiceBlocked || undefined" @click="next.run">{{ next.label }}</UButton>
         <div v-else-if="job.status === 'paid'" class="paid-banner"><UIcon name="i-lucide-badge-check" class="size-6" /> Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
         <UButton v-if="unscheduled && maySchedule" variant="soft" color="neutral" block size="lg" class="mt-1.5 min-h-[44px]" data-testid="start-job" @click="setStatus('in_progress')">Start job</UButton>
         <UButton v-if="can.revenue && job.status === 'scheduled'" variant="ghost" block size="lg" class="mt-1.5" @click="completeAndInvoice">Complete & invoice now</UButton>

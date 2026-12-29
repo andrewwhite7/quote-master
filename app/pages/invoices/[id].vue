@@ -6,7 +6,7 @@ import { SENT_VIA, invoiceEventTime, invoiceSends, recordInvoiceSend } from '~/u
 import type { PaymentMethod } from '~/utils/types'
 import { invoiceLabel, methodLabel, PAYMENT_METHODS } from '~/utils/jobs'
 import { INVOICE_STATUS } from '~/utils/status'
-import { balanceOf, depositDue, payAmountFor, paidTotal, paymentProblem, paymentsOf } from '~/utils/payments'
+import { balanceOf, depositDue, payAmountFor, paidTotal, paymentProblem, paymentsOf, statusOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 import { termLabel, warrantyIdForJob } from '~/utils/warranty'
@@ -22,7 +22,12 @@ const { session } = useSession()
 const { members } = useTeam()
 const toast = useAppToast()
 
-const inv = computed(() => can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined)
+// The stored status can lag for legacy rows (a $0 invoice saved as unpaid), so
+// show the same derived status the invoice list uses.
+const inv = computed(() => {
+  const found = can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined
+  return found ? { ...found, status: statusOf(found) } : undefined
+})
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
 /** The warranty record this invoice's job generated, and its one-line summary. */
 const warrantyRecord = computed(() => inv.value ? state.warranties.find((r) => r.id === warrantyIdForJob(inv.value!.jobId)) : undefined)
@@ -43,7 +48,7 @@ const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
 // The money bar only exists on an unpaid invoice; reserve room for it only then.
 const hasBar = computed(() => !!inv.value && inv.value.status !== 'paid')
-const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + 120px + var(--syncchip-h, 0px))'
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 40px + var(--syncchip-h, 0px))'
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const barAmount = computed(() => {
   const n = inv.value ? payAmountFor(inv.value) : 0
