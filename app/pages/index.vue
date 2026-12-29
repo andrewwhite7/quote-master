@@ -17,6 +17,7 @@ import { listFollowUps, quoteFollowUpEnabled } from '~/utils/quoteFollowUp'
 import { tuneUpEnabled } from '~/utils/tuneUp'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 import { todayEmptyCopy } from '~/utils/emptyState'
+import { presentPerson } from '~/utils/presentPerson'
 
 const { state, confirmed, sync } = useStore()
 const { can, session } = useSession()
@@ -181,7 +182,7 @@ const iconFor = (c: { id: string }) => {
   return 'i-lucide-file-clock'
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-const customerName = (j: { customer?: { name?: string } }) => j.customer?.name || 'No name'
+const customerName = (j: { customer?: { name?: string } }) => presentPerson(j.customer?.name, 'No name')
 /** Price only when the job actually has a line-item list. A missing list is not $0. */
 const rowTotal = (j: { items?: unknown }) => Array.isArray(j.items)
   ? jobTotal({ items: j.items.filter((i) => !!i && typeof i === 'object') })
@@ -192,7 +193,7 @@ const rowTotalLabel = (j: { items?: unknown }) => {
   return n == null ? null : money(n)
 }
 const rowMeta = (j: { serviceAddress?: string, assigneeName?: string }) =>
-  [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ')
+  [j.serviceAddress, presentPerson(j.assigneeName)].filter(Boolean).join(' · ')
 const badgeFor = (j: { status?: string, scheduledDate?: string }) => {
   if (!j?.status || j.status === 'scheduled') return undefined
   return jobStatus(j as Parameters<typeof jobStatus>[0])
@@ -494,9 +495,12 @@ async function claimJob(id: string) {
 .search-launch { display: none; }
 .search-ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-kbd {
-  flex: 0 0 auto; padding: 2px 7px; border-radius: 6px;
+  display: none; flex: 0 0 auto; padding: 2px 7px; border-radius: 6px;
   border: 1px solid var(--sf-border, var(--line)); background: var(--sf-canvas, var(--bg));
   font: inherit; font-size: 12px; font-weight: 700; color: var(--sf-ink-3, var(--ink-3));
+}
+@media (hover: hover) and (pointer: fine) {
+  .search-kbd { display: inline; }
 }
 @media (min-width: 768px) {
   .search-icon { display: none; }
@@ -521,17 +525,40 @@ async function claimJob(id: string) {
 .today-side > section[aria-labelledby="money-h"] { order: 8; }
 .sec-link.solo { order: 9; }
 
-@media (min-width: 768px) {
+/* iPad portrait: one wide column so the schedule fills the screen. The old
+   3/2 split at 768px left a cramped rail and an empty lower half. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .today-page { max-width: none; }
+  .today-grid { display: flex; flex-direction: column; gap: 4px; }
+  .today-main, .today-side { display: contents; }
+  .hero { order: 1; }
+  .quick { order: 2; }
+  .needs { order: 3; }
+  .today-side :deep(.gs) { order: 4; }
+  .next, .done { order: 5; }
+  .today-main > section { order: 6; }
+  .today-side > section[data-testid="open-jobs"] { order: 7; }
+  .today-side > section[aria-labelledby="money-h"] { order: 8; }
+  .sec-link.solo { order: 9; }
+}
+
+/* iPad landscape and desktop: schedule on the left, money and actions on the right. */
+@media (min-width: 1024px) {
+  .today-page { max-width: none; }
   .today-grid {
-    display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 20px; align-items: start;
+    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr);
+    gap: 24px; align-items: start;
   }
   .today-main, .today-side { display: flex; flex-direction: column; min-width: 0; }
   .next, .done, .needs, .today-main > section, .hero, .quick,
   .today-side :deep(.gs), .today-side > section, .sec-link.solo { order: 0; }
 }
 
-.hero { margin: 0 0 14px; }
+.hero {
+  margin: 0 0 14px; padding: 14px 16px;
+  background: var(--sf-surface, var(--color-surface));
+  border-radius: 16px; box-shadow: var(--sf-panel-edge);
+}
 .hero-k { margin: 0; font-size: 13px; font-weight: 600; color: var(--sf-ink-3, var(--ink-3)); }
 .hero-n {
   margin: 2px 0 0; font-size: 28px; line-height: 1; font-weight: 700;
@@ -549,16 +576,26 @@ async function claimJob(id: string) {
 }
 @keyframes hero-pulse { 50% { opacity: .45; } }
 
-.quick { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 16px; min-width: 0; max-width: 100%; }
+.quick {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px; margin: 0 0 16px; min-width: 0; max-width: 100%;
+  padding: 10px; background: var(--sf-surface, var(--color-surface));
+  border-radius: 16px; box-shadow: var(--sf-panel-edge);
+}
 .qact {
-  flex: 1 1 72px; max-width: 96px; min-width: min(72px, 100%); min-height: 48px;
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  color: var(--sf-ink-2, var(--ink-2)); font-size: 14px; font-weight: 600; line-height: 1.2; text-align: center;
+  min-width: 0; min-height: 72px; padding: 8px 6px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  color: var(--sf-ink, var(--ink)); font-size: 13px; font-weight: 600; line-height: 1.2; text-align: center;
+  border-radius: 12px; background: var(--sf-canvas, var(--bg));
   -webkit-tap-highlight-color: transparent;
 }
 .qball {
-  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--navy-soft); color: var(--ui-primary);
+  width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--ui-primary) 12%, var(--sf-surface, #fff));
+  color: var(--ui-primary);
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .qlabel { display: block; max-width: 100%; overflow-wrap: anywhere; }
 .qact:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; border-radius: 12px; }

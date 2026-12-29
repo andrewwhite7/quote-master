@@ -79,7 +79,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      grepInvert: /@iphone|@ipad/,
+      grepInvert: /@iphone|@ipad|@visual/,
       use: { ...ipad, browserName: 'chromium', defaultBrowserType: 'chromium' },
     },
     {
@@ -89,6 +89,11 @@ export default defineConfig({
     },
     { name: 'iPhone', grep: /@iphone/, use: { ...iphone, ...deviceBrowser } },
     { name: 'iPad', grep: /@ipad/, use: { ...ipad, ...deviceBrowser } },
+    {
+      name: 'visual',
+      grep: /@visual/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
   ],
   webServer: [
     {

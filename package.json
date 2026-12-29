@@ -12,6 +12,7 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "test:e2e": "E2E_HTTP=1 npm run build && node node_modules/@playwright/test/cli.js test",
+    "test:visual": "E2E_HTTP=1 npm run build && node node_modules/@playwright/test/cli.js test --project=visual",
     "db:push:dev": "node --env-file=.env scripts/db-target.mjs cotooydvktvngmtwahmg && npx --yes supabase@2.122.1 db push --db-url \"$(node --env-file=.env scripts/db-url.mjs)\" --yes",
     "db:push:prod": "node --env-file=.env.production.local scripts/db-target.mjs jsmzrhfyskidhjndpmzv && npx --yes supabase@2.122.1 db push --db-url \"$(node --env-file=.env.production.local scripts/db-url.mjs)\"",
     "env:pull": "npx --yes vercel env pull .env --environment=development --yes",
@@ -47,12 +48,14 @@
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@capacitor/cli": "^9.1.1",
     "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.65.1",
     "@types/pg": "^8.23.1",
     "@vue/compiler-sfc": "3.5.46",
     "@vue/server-renderer": "3.5.46",
+    "axe-core": "^4.14.1",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "pg": "^8.23.1",

@@ -54,9 +54,10 @@ const config: CapacitorConfig = {
   plugins: {
     StatusBar: {
       overlaysWebView: true,
-      // DARK = light icons, for the navy (#1B3A5C) header.
-      style: 'DARK',
-      backgroundColor: '#1B3A5C',
+      // LIGHT = dark icons, for the light canvas. statusBar.client.ts switches
+      // to DARK (light icons) when the person picks dark mode.
+      style: 'LIGHT',
+      backgroundColor: '#e8eef4',
     },
     // Push notifications (APNs/FCM) are a follow-up — not in this PR.
   },

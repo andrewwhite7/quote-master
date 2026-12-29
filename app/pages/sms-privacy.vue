@@ -44,8 +44,8 @@ h1 { font-size: var(--qm-text-3xl); line-height: 1.2; letter-spacing: -.02em; co
 .business { margin: 6px 0 28px; font-size: var(--qm-text-xl); font-weight: 700; color: var(--navy, #1b3a5c); }
 p { margin: 0 0 20px; }
 strong { font-weight: 800; }
-a { color: var(--blue, #1f6fcf); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
-a:focus-visible { outline: 3px solid var(--blue, #1f6fcf); outline-offset: 3px; border-radius: 3px; }
+a { color: var(--blue, #1a62b8); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+a:focus-visible { outline: 3px solid var(--blue, #1a62b8); outline-offset: 3px; border-radius: 3px; }
 .questions { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line, #e4e8ee); }
 @media (max-width: 480px) {
   .privacy { font-size: var(--text-body); padding-left: 18px; padding-right: 18px; }
