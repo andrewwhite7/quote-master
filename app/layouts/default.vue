@@ -245,11 +245,16 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   }
   .sb-search-ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sb-search-kbd {
-    flex: 0 0 auto; padding: 2px 6px; border-radius: 6px;
+    display: none; flex: 0 0 auto; padding: 2px 6px; border-radius: 6px;
     border: 1px solid var(--sf-border, var(--line)); background: var(--sf-surface, var(--color-surface));
     font: inherit; font-size: 11px; font-weight: 700; color: var(--sf-ink-3, var(--ink-3));
   }
+}
+@media (min-width: 1024px) {
   .sb-search:hover { background: var(--sf-surface-2, var(--bg)); }
   .sb-search:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .sb-search-kbd { display: inline; }
 }
 </style>

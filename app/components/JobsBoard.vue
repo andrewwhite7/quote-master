@@ -5,6 +5,7 @@ import { money } from '~/utils/helpers'
 import { unscheduledJobs, unscheduledNeedsLabel } from '~/utils/todayHome'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
 import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
+import { presentPerson } from '~/utils/presentPerson'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -42,7 +43,7 @@ function resetJobFilters() {
   show.value = 'all'
 }
 const rowMeta = (j: { serviceAddress?: string, assigneeName?: string }) =>
-  [j.serviceAddress, j.assigneeName || 'Unassigned'].filter(Boolean).join(' · ')
+  [j.serviceAddress, presentPerson(j.assigneeName)].filter(Boolean).join(' · ')
 </script>
 
 <template>

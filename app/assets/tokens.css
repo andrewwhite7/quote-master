@@ -27,13 +27,13 @@
   --md-sys-color-on-secondary-container: var(--brand-link-on-soft, #123c6b);
 
   --md-sys-color-surface: #ffffff;
-  --md-sys-color-surface-variant: #f8fafc;
-  --md-sys-color-surface-container: #f1f5f9;
-  --md-sys-color-surface-container-high: #e2e8f0;
+  --md-sys-color-surface-variant: #e8eef4;
+  --md-sys-color-surface-container: #e2e8f0;
+  --md-sys-color-surface-container-high: #cbd5e1;
   --md-sys-color-on-surface: #0f172a;
-  --md-sys-color-on-surface-variant: #475569;
-  --md-sys-color-outline: #94a3b8;
-  --md-sys-color-outline-variant: #e2e8f0;
+  --md-sys-color-on-surface-variant: #334155;
+  --md-sys-color-outline: #64748b;
+  --md-sys-color-outline-variant: #cbd5e1;
 
   --md-sys-color-success: #0a7a53;
   --md-sys-color-success-on-dark: #5eead4;
@@ -71,7 +71,7 @@
   --color-surface-container-high: var(--md-sys-color-surface-container-high);
   --color-on-surface: var(--md-sys-color-on-surface);
   --color-on-surface-variant: var(--md-sys-color-on-surface-variant);
-  --color-text-muted: #64748b;
+  --color-text-muted: #475569;
   --color-outline: var(--md-sys-color-outline);
   --color-outline-variant: var(--md-sys-color-outline-variant);
   --color-success: var(--md-sys-color-success);
@@ -107,14 +107,14 @@
   --text-price-hero: clamp(2.125rem, 6vw, 2.75rem);
 
   /* Outdoor-glare surfaces (Phase 1 / issue #538). */
-  --sf-canvas: #f8fafc;
+  --sf-canvas: #e8eef4;
   --sf-surface: #ffffff;
-  --sf-surface-2: #f1f5f9;
-  --sf-border: #e2e8f0;
-  --sf-border-strong: #cbd5e1;
+  --sf-surface-2: #e2e8f0;
+  --sf-border: #cbd5e1;
+  --sf-border-strong: #94a3b8;
   --sf-ink: #0f172a;
-  --sf-ink-2: #475569;
-  --sf-ink-3: #64748b;
+  --sf-ink-2: #334155;
+  --sf-ink-3: #475569;
   --sf-dock-bg: #0f172a;
   --sf-dock-ink: #ffffff;
   --sf-dock-muted: #94a3b8;
@@ -147,7 +147,7 @@
   --md-sys-elevation-1: 0 1px 2px rgba(16, 24, 40, .05);
   --md-sys-elevation-2: 0 1px 2px rgba(16, 24, 40, .04), 0 4px 12px rgba(16, 24, 40, .06);
   --md-sys-elevation-3: 0 4px 8px rgba(16, 24, 40, .05), 0 16px 40px rgba(16, 24, 40, .12);
-  --sf-panel-edge: 0 0 0 1px var(--sf-border), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --sf-panel-edge: 0 0 0 1px var(--sf-border), 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 20px rgba(15, 23, 42, 0.04);
   --sf-plan-elevation: 0 0 0 2px var(--ui-primary), 0 12px 28px -8px rgba(15, 23, 42, 0.14);
 
   /* ----------------------------------------- original names (aliases) */

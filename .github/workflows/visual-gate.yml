@@ -1,0 +1,128 @@
+# Layout, overflow, and contrast screenshots for UI pull requests.
+# Runs only when UI files change, so backend-only pull requests stay lean.
+# Uses the same dev Supabase secrets as CI. Never production.
+
+name: Visual gate
+
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'app/**'
+      - 'public/**'
+      - 'e2e/visual-gate.spec.ts'
+      - 'playwright.config.ts'
+      - 'nuxt.config.ts'
+      - 'capacitor.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/visual-gate.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: visual-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  visual:
+    name: Visual gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check dev Supabase secrets
+        id: gate
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "${SUPABASE_URL}" ] || missing+=(SUPABASE_URL)
+          [ -n "${SUPABASE_ANON_KEY}" ] || missing+=(SUPABASE_ANON_KEY)
+          [ -n "${SUPABASE_PUBLISHABLE_KEY}" ] || missing+=(SUPABASE_PUBLISHABLE_KEY)
+          [ -n "${SUPABASE_SECRET_KEY}" ] || missing+=(SUPABASE_SECRET_KEY)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Visual gate skipped::Missing Actions secrets: ${missing[*]}."
+            exit 0
+          fi
+          case "$SUPABASE_URL" in
+            *jsmzrhfyskidhjndpmzv*)
+              echo "::error title=Refusing production::SUPABASE_URL points at the production Supabase project."
+              exit 1
+              ;;
+            *cotooydvktvngmtwahmg*)
+              echo "Dev project ref confirmed."
+              ;;
+            *)
+              echo "::error title=Wrong Supabase project::SUPABASE_URL is not the dev project."
+              exit 1
+              ;;
+          esac
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        if: success() && steps.gate.outputs.skip == 'false'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: npm ci
+        if: success() && steps.gate.outputs.skip == 'false'
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        if: success() && steps.gate.outputs.skip == 'false'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-ubuntu-24.04-chromium-${{ hashFiles('package-lock.json') }}
+          restore-keys: pw-ubuntu-24.04-chromium-
+
+      - name: Install browser
+        if: success() && steps.gate.outputs.skip == 'false'
+        run: |
+          for source in /etc/apt/sources.list.d/*.{list,sources}; do
+            if [[ -f "$source" ]] && grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$RUNNER_TEMP/"
+            fi
+          done
+          npx playwright install --with-deps chromium
+
+      - name: Build
+        if: success() && steps.gate.outputs.skip == 'false'
+        run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      - name: Visual gate
+        if: success() && steps.gate.outputs.skip == 'false'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PROJECT_REF: cotooydvktvngmtwahmg
+          E2E_HTTP: '1'
+          VISUAL_GATE_DIR: test-results/visual-gate
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: node node_modules/@playwright/test/cli.js test --project=visual
+
+      - name: Upload visual gate screenshots
+        if: always() && !cancelled() && steps.gate.outputs.skip == 'false'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/visual-gate/
+          if-no-files-found: warn
+          retention-days: 14
