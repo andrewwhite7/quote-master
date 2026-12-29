@@ -2,7 +2,7 @@
 // Vercel cron, so an owner or admin of a QA Sandbox company runs the same
 // reconcile by hand. Refuses any company that is not qa_sandbox.
 //
-// Body: { orgId, at? }  →  { morningOf, oneHourBefore }
+// Body: { orgId, at? }  →  { dayBefore, morningOf, oneHourBefore }
 import { runTechJobReminders } from '../../utils/techJobReminders'
 import { appOrigin, getOrg } from '../../utils/quotes'
 import { isUuid, requireManager } from '../../utils/team'
