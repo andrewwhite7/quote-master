@@ -2,10 +2,11 @@ import { hasDiscount } from '../../shared/utils/linePricing'
 import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
-import { jobHasCustomer, prepareJobCustomer, propagateJobCustomer, repairJobCustomers, requireJobCustomer } from '~/utils/jobCustomer'
+import { JOB_CUSTOMER_REQUIRED, jobHasCustomer, prepareJobCustomer, propagateJobCustomer, repairJobCustomers, requireJobCustomer } from '~/utils/jobCustomer'
+import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
-import { applyPayment, depositAmountFor, paymentProblem, statusOf } from '~/utils/payments'
+import { applyPayment, depositAmountFor, paidTotal, paymentProblem, statusOf } from '~/utils/payments'
 import { defaultPricebook, initialCompanySettings } from '~/utils/seedGuard'
 import { applyBrand } from '~/utils/brand'
 import { activateUser, deactivateLocalDb, dget, dset, dwipe, flushLocalDb, idbFlagKey, onLocalDbWrite } from '~/utils/localDb'
@@ -737,6 +738,11 @@ function settleInvoiceStatus(s: State) {
   for (const inv of s.invoices) {
     const next = statusOf(inv)
     if (inv.status === next) continue
+    // The server stores a $0 invoice with no payment as unpaid
+    // (normalize_invoice_payments). Rewriting that to Paid dirties the row,
+    // the next upload is forced back to unpaid, and sync never settles.
+    // A new $0 invoice is already created as Paid; leave a stored unpaid one.
+    if (next === 'paid' && inv.status === 'unpaid' && paidTotal(inv) <= 0) continue
     inv.status = next
     inv.updatedAt = new Date().toISOString()
   }
@@ -966,7 +972,7 @@ export function useStore() {
     return {
       id: uid(), createdAt: now, updatedAt: now, status: 'scheduled',
       customer: { name: '', phone: '', email: '', address: '' }, serviceAddress: '',
-      description: '', items: [], scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+      description: '', notes: '', items: [], scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
     }
   }
   /**
@@ -1056,13 +1062,20 @@ export function useStore() {
   function invoiceJob(job: Job): Invoice {
     const j = s.jobs.find(candidate => candidate.id === job.id)
     if (!j?.id) throw new Error('Save the job before invoicing it.')
-    requireJobCustomer(j, s.customers, (details) => newCustomer(details))
     const existing = j.invoiceId ? s.invoices.find((i) => i.id === j.invoiceId) : undefined
     if (existing) {
+      requireJobCustomer(j, s.customers, (details) => newCustomer(details))
       propagateJobCustomer(s, j, j.customerId)
       ensureWarrantiesForJob(j)
       return existing
     }
+    // Check the customer first so a nameless job still hears that message.
+    // Do not create or link a saved customer until the job can actually invoice.
+    if (!jobHasCustomer(j)) throw new Error(JOB_CUSTOMER_REQUIRED)
+    // Existing invoices keep syncing. A new invoice needs a line item so an
+    // empty job cannot take an invoice number and close as Paid at $0.
+    if (!jobHasLineItems(j)) throw new Error(JOB_LINE_ITEMS_REQUIRED)
+    requireJobCustomer(j, s.customers, (details) => newCustomer(details))
     const now = new Date().toISOString()
     // Quick bill's invoice date is the day the work was done, not the moment
     // the invoice was typed. Other invoices keep the creation time.

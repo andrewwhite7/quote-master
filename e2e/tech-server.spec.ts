@@ -12,7 +12,7 @@ async function clientFor(email: string) {
 
 test('a tech cannot read invoices, and the invoice link and email routes answer 403', async ({ page, team }, info) => {
   const invoiceId = `inv-${rand()}`
-  const { error } = await admin.from('invoices').insert({ org_id: team.orgId, id: invoiceId, number: 9001, deleted: false, data: { id: invoiceId, status: 'sent', jobId: 'j-none', total: 100, customer: { name: 'Server Check', email: 'customer@example.com' } } })
+  const { error } = await admin.from('invoices').insert({ org_id: team.orgId, id: invoiceId, number: 9001, deleted: false, data: { id: invoiceId, status: 'sent', jobId: 'j-none', total: 100, customer: { name: 'Server Check', email: 'customer@example.com' }, items: [{ id: 'li-1', name: 'Service call', qty: 1, price: 100 }] } })
   expect(error).toBeNull()
   const tech = await createUser(team, 'tech', `tech-inv-${info.workerIndex}-${rand()}`)
   const { client, token } = await clientFor(tech.email)

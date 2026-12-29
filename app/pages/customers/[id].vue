@@ -3,7 +3,7 @@ import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
-import { dayLabel, invoiceLabel, JOB_STATUS_LABEL, jobTotal } from '~/utils/jobs'
+import { dayLabel, invoiceLabel, jobStatusLabel, jobTotal } from '~/utils/jobs'
 import { balanceOf, paymentsOf } from '~/utils/payments'
 import { quotesForCustomer } from '~/utils/customers'
 import { warrantyListedForCustomer } from '~/utils/jobCustomer'
@@ -293,7 +293,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
           </span>
           <span style="text-align:right">
             <div v-if="can.revenue" class="tabular" style="font-weight:700;font-size:15px;white-space:nowrap">{{ money(jobTotal(j)) }}</div>
-            <span class="chip" :class="j.status" style="margin-top:4px;text-transform:none">{{ JOB_STATUS_LABEL[j.status] }}</span>
+            <span class="chip" :class="j.status" style="margin-top:4px;text-transform:none">{{ jobStatusLabel(j) }}</span>
           </span>
         </NuxtLink>
         <NuxtLink class="list-row" style="color:var(--blue);font-weight:700" :to="`/jobs/new?customer=${c.id}`">+ New job for {{ c.name || 'this customer' }}</NuxtLink>
