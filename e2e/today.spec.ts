@@ -147,10 +147,13 @@ test('tech My Day shows only that tech’s jobs, with Next up above the headline
       assigneeName: '',
     },
   })
+  const ownId = `own-${rand()}`
+  const openId = `open-${rand()}`
+  const otherId = `other-${rand()}`
   const { error } = await admin.from('jobs').insert([
-    row(`own-${rand()}`, own, tech.id, '2–4 PM'),
-    row(`open-${rand()}`, open, '', '8–10 AM'),
-    row(`other-${rand()}`, theirs, other.id, '10 AM–12 PM'),
+    row(ownId, own, tech.id, '2–4 PM'),
+    row(openId, open, '', '8–10 AM'),
+    row(otherId, theirs, other.id, '10 AM–12 PM'),
   ])
   expect(error).toBeNull()
 
@@ -189,7 +192,13 @@ test('tech My Day shows only that tech’s jobs, with Next up above the headline
   await tapTargets(tp)
   await ctx.close()
 
-  // The signed-in owner still sees the other tech's job.
+  // The signed-in owner still sees the other tech's job, under that job's own name.
+  // Next up is the earlier unassigned stop, so the other tech's job is a schedule row.
   await page.goto('/')
-  await expect(page.getByTestId('todays-jobs')).toContainText(theirs, { timeout: 20_000 })
+  const otherRow = page.getByTestId('todays-jobs').locator(`a[href="/jobs/${otherId}"]`)
+  await expect(otherRow).toContainText(theirs, { timeout: 20_000 })
+  await expect(otherRow).toContainText('10:00 AM')
+  await expect(page.getByTestId('todays-jobs')).toContainText(own)
+  await expect(page.getByTestId('next-up')).toContainText(open)
+  await expect(page.getByTestId('next-up')).toContainText('8:00 AM–10:00 AM')
 })

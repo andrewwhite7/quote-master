@@ -34,7 +34,7 @@ describe('todayHero', () => {
     expect(todayHero({ revenue: false, waiting: 9, jobsToday: 2, nextWindow: '8–10 AM' })).toEqual({
       value: 2,
       label: 'Jobs today',
-      detail: 'Next is 8–10 AM',
+      detail: 'Next is 8:00 AM–10:00 AM',
       showCount: true,
     })
     expect(todayHero({ revenue: false, waiting: 0, jobsToday: 1, nextWindow: '  ' }).detail).toBe('Your list for today')

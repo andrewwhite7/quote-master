@@ -128,4 +128,21 @@ describe('propagating a job customer', () => {
     expect(prepareJobCustomer(j, customers, (d) => ({ id: 'c-x', notes: '', createdAt: '', ...d }))).toBe(true)
     expect(j.customer.name).toBe('Pat Homeowner')
   })
+
+  it('does not rename a job just because another job shares its phone', () => {
+    const customers: SavedCustomer[] = []
+    const create = (d: Customer): SavedCustomer => {
+      const c = { id: `c-${customers.length + 1}`, notes: '', createdAt: '', ...d }
+      customers.push(c)
+      return c
+    }
+    const open = job({ id: 'open', customer: { name: 'Open Day', phone: '2145550100', email: '', address: '' } })
+    const other = job({ id: 'other', customer: { name: 'Other Day', phone: '2145550100', email: '', address: '' } })
+    expect(prepareJobCustomer(open, customers, create)).toBe(true)
+    expect(prepareJobCustomer(other, customers, create)).toBe(true)
+    expect(open.customer.name).toBe('Open Day')
+    expect(other.customer.name).toBe('Other Day')
+    expect(other.customerId).not.toBe(open.customerId)
+    expect(customers.map((c) => c.name)).toEqual(['Open Day', 'Other Day'])
+  })
 })
