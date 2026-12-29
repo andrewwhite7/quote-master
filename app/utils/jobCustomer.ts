@@ -35,6 +35,20 @@ function nameless(customer: Customer | undefined, customerId?: string): boolean 
 }
 
 /**
+ * A saved customer a job may link to. Phone or email can match, but two jobs
+ * that already have different names stay separate even when they share a
+ * phone. Linking must not rename the job.
+ */
+function findSavedCustomerForJob(customers: SavedCustomer[], details: Customer): SavedCustomer | undefined {
+  const found = findCustomer(customers, details)
+  if (!found) return undefined
+  const savedName = text(found.name).toLowerCase()
+  const jobName = text(details.name).toLowerCase()
+  if (savedName && jobName && savedName !== jobName) return undefined
+  return found
+}
+
+/**
  * Fill a job's customer snapshot from the saved customer, and link or create
  * a saved customer when the job has a name but no id. Returns true when the
  * job or the customer list changed.
@@ -55,10 +69,17 @@ export function prepareJobCustomer(
   }
   if (!job.customerId && (hasCustomerDetails(job.customer) || text(job.customer?.name))) {
     const details = pickDetails(job.customer)
-    const found = findCustomer(customers, details)
+    const found = findSavedCustomerForJob(customers, details)
     const saved = found ?? createCustomer(details)
     job.customerId = saved.id
-    job.customer = pickDetails(saved.name ? saved : details)
+    // Keep the name already on the job. A shared phone must not rewrite it
+    // to whoever was saved first.
+    if (!text(details.name) && text(saved.name)) {
+      job.customer = pickDetails(saved)
+      if (!text(job.serviceAddress)) job.serviceAddress = saved.address
+    } else {
+      job.customer = details
+    }
     changed = true
   }
   return changed

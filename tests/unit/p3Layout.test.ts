@@ -35,10 +35,11 @@ describe('Present Mode walkthrough navigation', () => {
   })
 })
 
-describe('Today Needs Attention labels at tablet', () => {
-  it('allows two-line wrapping from 768px without forcing a second line', () => {
-    expect(today).toContain('@media (min-width: 768px)')
-    expect(today).toContain('-webkit-line-clamp: 2')
-    expect(today).toContain('white-space: nowrap; overflow: hidden; text-overflow: ellipsis;')
+describe('Today Needs Attention labels', () => {
+  it('wraps the full label on a phone and frees the landscape rail', () => {
+    expect(today).toContain('white-space: normal; overflow-wrap: anywhere;')
+    expect(today).not.toContain('.need-copy strong {\n  font-size: 15px; font-weight: 600; color: var(--sf-ink, var(--ink));\n  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;')
+    expect(today).toContain('@media (min-width: 1024px)')
+    expect(today).toContain('.need-chev { display: none; }')
   })
 })

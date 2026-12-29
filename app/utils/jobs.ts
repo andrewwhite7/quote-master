@@ -183,21 +183,47 @@ export function splitWindow(w: unknown): { start: string, end: string, free: boo
   return { start: t(m[1]!, m[2]), end: t(m[3]!, m[4]), free: false }
 }
 
+function meridiem(value: string | undefined): string {
+  return (value || '').toUpperCase()
+}
+
 /**
- * Time-rail labels for JobRow: bold start, muted end with AM/PM when the
- * window names one. Free-text windows stay on the start line.
+ * Start meridiem for a window. An explicit AM/PM wins. Otherwise "8–10 AM"
+ * keeps AM, "12–2 PM" keeps PM, and a window that crosses noon ("11–1 PM")
+ * starts in the morning.
+ */
+function startMeridiem(startHour: number, endHour: number, startMer: string, endMer: string): string {
+  if (startMer) return startMer
+  if (!endMer) return ''
+  if (endMer === 'PM' && startHour !== 12 && startHour > endHour) return 'AM'
+  return endMer
+}
+
+/**
+ * Time-rail labels for JobRow: bold start with AM/PM, muted end with AM/PM.
+ * Free-text windows stay on the start line.
  */
 export function timeRail(w: unknown): { start: string, end: string, free: boolean } {
   const text = (typeof w === 'string' ? w : '').trim()
   const parts = splitWindow(text)
   if (parts.free || !parts.end) return parts
   const m = text.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:[–—-]|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i)
-  const endMer = (m?.[6] || m?.[3] || '').toUpperCase()
+  const startMer = startMeridiem(Number(m?.[1]), Number(m?.[4]), meridiem(m?.[3]), meridiem(m?.[6] || m?.[3]))
+  const endMer = meridiem(m?.[6] || m?.[3])
   return {
-    start: parts.start,
+    start: startMer ? `${parts.start} ${startMer}` : parts.start,
     end: endMer ? `${parts.end} ${endMer}` : parts.end,
     free: false,
   }
+}
+
+/** One clear arrival window for Next up and other single-line labels. */
+export function formatArrivalWindow(w: unknown): string {
+  const text = (typeof w === 'string' ? w : '').trim()
+  if (!text) return ''
+  const parts = timeRail(text)
+  if (parts.free || !parts.end) return text
+  return `${parts.start}–${parts.end}`
 }
 
 /**

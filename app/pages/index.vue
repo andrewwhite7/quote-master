@@ -4,7 +4,7 @@
 // appear when something needs a decision. My Day (#148) stays the tech mode:
 // own assigned jobs only, matched by user id, Next up with Navigate and Call.
 import { money } from '~/utils/helpers'
-import { dayKey, jobTotal } from '~/utils/jobs'
+import { dayKey, formatArrivalWindow, jobTotal } from '~/utils/jobs'
 import { navigateUrl, nextUpJob, todaysJobsFor } from '~/utils/myDay'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { mapOpenJobRows, type OpenJobView } from '~/utils/openJobs'
@@ -279,7 +279,7 @@ async function claimJob(id: string) {
           <NuxtLink :to="`/jobs/${nextUp.id}`" class="next-main">
             <span class="next-top">
               <span class="next-k">Next up<template v-if="nextUp.status === 'in_progress'"> · In progress</template></span>
-              <span class="next-when tabular">{{ nextUp.arrivalWindow || 'Any time' }}</span>
+              <span class="next-when tabular">{{ formatArrivalWindow(nextUp.arrivalWindow) || 'Any time' }}</span>
             </span>
             <strong class="next-name">{{ customerName(nextUp) }}</strong>
             <span v-if="nextUp.serviceAddress" class="next-addr">{{ nextUp.serviceAddress }}</span>
@@ -620,23 +620,15 @@ async function claimJob(id: string) {
 .need-row.info .need-ico { color: var(--ui-info, var(--info)); }
 .need-copy { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .need-copy strong {
-  font-size: 15px; font-weight: 600; color: var(--sf-ink, var(--ink));
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 15px; font-weight: 600; line-height: 1.25;
+  color: var(--sf-ink, var(--ink));
+  white-space: normal; overflow-wrap: anywhere;
 }
-/* At tablet the Today side rail is narrow, so long Needs Attention labels
-   wrap onto a second line instead of ellipsizing early. Short labels stay
-   on one line and keep the row aligned. */
-@media (min-width: 768px) {
-  .need-copy strong {
-    white-space: normal;
-    overflow: hidden;
-    text-overflow: unset;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-  }
+/* Landscape rail is narrow beside the sidebar. Drop the chevron so the
+   full attention label can stay on one line. If a long label still needs
+   a second line, it wraps in full instead of clipping. */
+@media (min-width: 1024px) {
+  .need-chev { display: none; }
 }
 .need-act {
   flex: 0 0 auto; min-height: 48px; min-width: 48px; padding: 0 4px;
@@ -674,13 +666,13 @@ section { display: flex; flex-direction: column; align-items: stretch; min-width
 }
 .next.live { border-left-color: var(--ui-success, var(--color-success)); }
 .next-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 14px 16px 10px; }
-.next-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+.next-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 10px; min-width: 0; }
 .next-k {
   font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--ui-primary);
 }
 .next.live .next-k { color: var(--ui-success, var(--color-success)); }
-.next-when { flex: 0 0 auto; font-size: 15px; font-weight: 700; color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums; }
+.next-when { flex: 0 0 auto; font-size: 15px; font-weight: 700; color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .next-name {
   font-size: 20px; font-weight: 700; line-height: 1.25; color: var(--sf-ink, var(--ink));
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
