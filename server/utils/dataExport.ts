@@ -452,6 +452,7 @@ function jobRows(rows: SyncRow[]): string[][] {
       customer.email,
       text(data.serviceAddress) || customer.address,
       text(data.description),
+      text(data.notes),
       text(data.quoteId),
       text(data.invoiceId),
       text(data.assigneeName),
@@ -581,7 +582,7 @@ const CUSTOMER_HEADERS = ['id', 'name', 'phone', 'email', 'address', 'notes', 'c
 const CATALOG_HEADERS = ['id', 'category', 'name', 'customer_name', 'description', 'sku', 'unit', 'price', 'cost', 'variant_id', 'variant_name', 'warranty', 'warranty_months', 'created_at', 'updated_at']
 const QUOTE_HEADERS = ['id', 'number', 'status', 'title', 'created_at', 'updated_at', 'customer_id', 'customer_name', 'customer_phone', 'customer_email', 'customer_address', 'note', 'show_line_items', 'approved_option_id', 'approved_total', 'approved_at', 'signed_name', 'declined_at']
 const QUOTE_LINE_HEADERS = ['quote_id', 'quote_number', 'option_id', 'tier', 'option_name', 'line_kind', 'line_id', 'name', 'description', 'qty', 'unit_price', 'line_total', 'unit_cost', 'warranty_months']
-const JOB_HEADERS = ['id', 'status', 'created_at', 'updated_at', 'scheduled_date', 'arrival_window', 'customer_id', 'customer_name', 'customer_phone', 'customer_email', 'service_address', 'description', 'quote_id', 'invoice_id', 'assignee_name', 'completed_at', 'item_count', 'items_total', 'items']
+const JOB_HEADERS = ['id', 'status', 'created_at', 'updated_at', 'scheduled_date', 'arrival_window', 'customer_id', 'customer_name', 'customer_phone', 'customer_email', 'service_address', 'description', 'notes', 'quote_id', 'invoice_id', 'assignee_name', 'completed_at', 'item_count', 'items_total', 'items']
 const INVOICE_HEADERS = ['id', 'number', 'status', 'created_at', 'updated_at', 'job_id', 'quote_id', 'customer_id', 'customer_name', 'customer_phone', 'customer_email', 'service_address', 'description', 'total', 'paid_total', 'balance', 'deposit_amount', 'item_count', 'items']
 const PAYMENT_HEADERS = ['invoice_id', 'invoice_number', 'customer_name', 'payment_id', 'method', 'amount', 'paid_at', 'recorded_by', 'stripe_session_id']
 const WARRANTY_HEADERS = ['id', 'source', 'customer_id', 'customer_name', 'customer_phone', 'customer_email', 'service_address', 'job_id', 'quote_id', 'start_date', 'option_name', 'voided_at', 'row_kind', 'component_key', 'component_category', 'component_label', 'term_months', 'expires_at', 'coverage', 'claim_id', 'claim_at', 'claim_note', 'claim_resolution', 'created_at', 'updated_at']

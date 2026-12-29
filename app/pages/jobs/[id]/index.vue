@@ -16,6 +16,8 @@ import { balanceOf, depositDue, statusOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { currentCoverageForEquipment, warrantyIdForJob } from '~/utils/warranty'
 import { JOB_CUSTOMER_REQUIRED, jobHasCustomer } from '~/utils/jobCustomer'
+import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
+import { fitTextarea } from '~/utils/autoGrow'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
@@ -122,10 +124,32 @@ function setStatus(s: JobStatus) {
   applyJobStatus(job.value, s)
   if (s === 'completed') ensureWarrantiesForJob(job.value)
 }
+const invoicing = ref(false)
+const notesField = ref<HTMLTextAreaElement>()
+function growNotes(el: EventTarget | HTMLTextAreaElement | null | undefined = notesField.value) {
+  fitTextarea(el)
+}
+function setJobNotes(value: string) {
+  if (!job.value) return
+  job.value.notes = value
+  job.value.updatedAt = new Date().toISOString()
+  void nextTick(() => growNotes())
+}
+watch(() => job.value?.notes, () => { void nextTick(() => growNotes()) }, { immediate: true, flush: 'post' })
+onMounted(() => {
+  growNotes()
+  void document.fonts?.ready.then(() => growNotes())
+})
 function completeAndInvoice() {
+  if (invoicing.value) return
   if (needCustomer()) return
+  if (job.value && !job.value.invoiceId && !jobHasLineItems(job.value)) {
+    toast.show(JOB_LINE_ITEMS_REQUIRED)
+    return
+  }
+  invoicing.value = true
   let inv
-  try { inv = invoiceJob(job.value!) } catch (e) { toast.show((e as Error).message || JOB_CUSTOMER_REQUIRED); return }
+  try { inv = invoiceJob(job.value!) } catch (e) { invoicing.value = false; toast.show((e as Error).message || JOB_CUSTOMER_REQUIRED); return }
   const orgId = session.member?.orgId
   // Complete & invoice lands on invoiced. Kick delivery after the job uploads
   // so the finished email is not left as "No send recorded yet."
@@ -133,6 +157,7 @@ function completeAndInvoice() {
     if (orgId) void sendJobFinishedNotifications(useSupabaseClient(), orgId, true)
   })
   router.push(`/invoices/${inv.id}`)
+  invoicing.value = false
 }
 
 /** The one big button: whatever comes next for this job. */
@@ -298,6 +323,10 @@ async function confirmAgain() {
           {{ JOB_CUSTOMER_REQUIRED }}
           <NuxtLink :to="`/jobs/${job.id}/edit`" class="btn" style="margin-top:8px;min-height:44px">Add customer</NuxtLink>
         </p>
+        <p v-if="can.revenue && !job.invoiceId && !jobHasLineItems(job) && job.status !== 'cancelled' && job.status !== 'paid'" class="warn-box job-gate" role="alert" data-testid="job-needs-items" style="margin:10px 0 0">
+          <span>{{ JOB_LINE_ITEMS_REQUIRED }}</span>
+          <NuxtLink :to="`/jobs/${job.id}/edit`" class="btn" style="min-height:44px">Add line items</NuxtLink>
+        </p>
         <UButton v-if="next && !isMoney" block size="xl" :color="next.color" :icon="next.icon" class="next" @click="next.run">{{ next.label }}</UButton>
         <div v-else-if="job.status === 'paid'" class="paid-banner"><UIcon name="i-lucide-badge-check" class="size-6" /> Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
         <UButton v-if="unscheduled && maySchedule" variant="soft" color="neutral" block size="lg" class="mt-1.5 min-h-[44px]" data-testid="start-job" @click="setStatus('in_progress')">Start job</UButton>
@@ -357,16 +386,27 @@ async function confirmAgain() {
         <div v-for="it in job.items" :key="it.id" class="list-row">
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
         </div>
+        <div v-if="can.revenue && !job.items.length" class="list-row muted">No line items yet</div>
         <div v-if="can.revenue" class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
         <div v-if="can.revenue && historical?.invoiceNumber" class="list-row" data-testid="job-hist-invoice"><span class="grow muted">Imported invoice</span><strong class="tabular">#{{ historical.invoiceNumber }}</strong></div>
         <div v-if="can.revenue && historical" class="list-row muted" data-testid="job-imported">Imported from Housecall Pro history</div>
+      </div>
+
+      <div class="section-title">Job notes</div>
+      <div class="card pad job-notes-card">
+        <div class="note-head">
+          <label for="job-notes">Only your team sees these</label>
+          <DictateButton :model-value="job.notes ?? ''" @update:model-value="setJobNotes" />
+        </div>
+        <textarea id="job-notes" ref="notesField" class="input job-notes" rows="3" :value="job.notes ?? ''" placeholder="Gate code, parking, what the tech should know…" data-testid="job-notes" @input="setJobNotes(($event.target as HTMLTextAreaElement).value); growNotes($event.target)" />
+        <UButton v-if="(job.notes ?? '').trim()" variant="ghost" size="lg" class="mt-1.5 min-h-[44px]" data-testid="job-notes-clear" @click="setJobNotes('')">Clear notes</UButton>
       </div>
 
       <div class="section-title">Photos</div>
       <PhotoGrid :job-id="job.id" :job="job" addable />
 
       <div class="section-title">Linked</div>
-      <div class="list">
+      <div class="list linked-list">
         <NuxtLink v-if="equipment && job.customerId" :to="`/equipment/${equipment.id}`" class="list-row"><span class="grow"><strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }}</strong><div class="sub">{{ [equipment.brand, equipment.model, equipment.size].filter(Boolean).join(' · ') }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="invoice && can.revenue" :to="`/invoices/${invoice.id}`" class="list-row">
@@ -502,5 +542,12 @@ async function confirmAgain() {
 .act.present { background: var(--ui-primary); color: var(--color-on-primary); }
 .chev { width: 20px; height: 20px; color: var(--ink-3); flex: 0 0 auto; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }
+.job-gate { flex-direction: column; align-items: stretch; }
+.job-gate .btn { align-self: flex-start; }
+.job-notes-card { padding: 16px; min-width: 0; }
+.note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.note-head label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
+.job-notes { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 88px; width: 100%; overflow: hidden; resize: none; }
+.linked-list .sub { white-space: normal; overflow: visible; text-overflow: unset; }
 .list-row:disabled { opacity: .45; }
 </style>

@@ -49,6 +49,29 @@ describe('job customer gate', () => {
     expect(() => requireJobCustomer(job(), customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))).toThrow(JOB_CUSTOMER_REQUIRED)
   })
 
+  it('reuses a name-only saved customer instead of creating a duplicate', () => {
+    const customers: SavedCustomer[] = [{
+      id: 'c-name', notes: '', createdAt: '', name: 'QA2-561 Delete customer', phone: '', email: '', address: '',
+    }]
+    const j = job({
+      customer: { name: 'QA2-561 Delete customer', phone: '', email: '', address: '' },
+      status: 'scheduled',
+      invoiceId: undefined,
+    })
+    const create = (d: Customer): SavedCustomer => {
+      const c = { id: 'c-dup', notes: '', createdAt: '', ...d }
+      customers.push(c)
+      return c
+    }
+    expect(prepareJobCustomer(j, customers, create)).toBe(true)
+    expect(j.customerId).toBe('c-name')
+    expect(customers).toHaveLength(1)
+    j.customerId = undefined
+    expect(repairJobCustomers({ jobs: [j], invoices: [], warranties: [], customers }, create)).toBe(true)
+    expect(customers).toHaveLength(1)
+    expect(j.customerId).toBe('c-name')
+  })
+
   it('links a named job to a saved customer before finishing', () => {
     const customers: SavedCustomer[] = []
     const j = job({ customer: person('Pat Homeowner'), status: 'completed' })

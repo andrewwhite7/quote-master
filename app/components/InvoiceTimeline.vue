@@ -20,5 +20,6 @@ defineProps<{ invoice: Invoice, quickBill?: boolean }>()
 
 <style scoped>
 ol.card { list-style: none; padding: 0; margin: 0; }
-time { margin-left: auto; }
+li.list-row { flex-wrap: wrap; align-items: baseline; row-gap: 4px; }
+time { margin-left: auto; white-space: normal; overflow-wrap: anywhere; text-align: right; }
 </style>

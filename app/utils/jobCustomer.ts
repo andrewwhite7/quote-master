@@ -6,7 +6,7 @@
 // repairing records that were snapshotted too early.
 
 import type { Customer, Invoice, Job, SavedCustomer, WarrantyRecord } from './types'
-import { fillBlankDetails, findCustomer, hasCustomerDetails, pickDetails } from './customers'
+import { fillBlankDetails, findCustomer, hasCustomerDetails, nameKey, pickDetails } from './customers'
 
 export const JOB_CUSTOMER_REQUIRED = 'Add a customer before completing or invoicing this job.'
 
@@ -32,6 +32,24 @@ function sameCustomer(a: Customer | undefined, b: Customer): boolean {
 
 function nameless(customer: Customer | undefined, customerId?: string): boolean {
   return !text(customer?.name) && !text(customerId)
+}
+
+/**
+ * A saved customer a job may link to. Phone or email can match, but two jobs
+ * that already have different names stay separate even when they share a
+ * phone. Linking must not rename the job.
+ */
+function findSavedCustomerForJob(customers: SavedCustomer[], details: Customer): SavedCustomer | undefined {
+  const found = findCustomer(customers, details)
+  if (found) return found
+  // A name with no phone, email, or address does not match findCustomer,
+  // which needs a shared address. Reuse the one saved customer with that
+  // exact name so a retry cannot create a second record.
+  if (text(details.phone) || text(details.email) || text(details.address)) return undefined
+  const jobName = nameKey(details.name)
+  if (!jobName) return undefined
+  const named = customers.filter((c) => nameKey(c.name) === jobName)
+  return named.length === 1 ? named[0] : undefined
 }
 
 /**
@@ -64,7 +82,7 @@ export function prepareJobCustomer(
   }
   if (!job.customerId && (hasCustomerDetails(job.customer) || text(job.customer?.name))) {
     const details = pickDetails(job.customer)
-    const found = findCustomer(customers, details)
+    const found = findSavedCustomerForJob(customers, details)
     const saved = found ?? createCustomer(details)
     job.customerId = saved.id
     applySaved(saved)

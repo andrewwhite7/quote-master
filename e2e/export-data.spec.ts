@@ -32,7 +32,7 @@ test('an owner downloads a ZIP of this company only', async ({ page, team }, tes
     })).error).toBeNull()
     expect((await admin.from('invoices').insert({
       org_id: otherId, id: `oi-${stamp}`, number: number + 2, deleted: false,
-      data: { status: 'paid', total: 9, customer: secretCustomer, payments: [{ id: 'sp', method: 'cash', amount: 9, at: '2026-01-01T00:00:00.000Z', by: 'x' }] },
+      data: { status: 'paid', total: 9, customer: secretCustomer, items: [{ id: 'si', name: 'Secret line', qty: 1, price: 9 }], payments: [{ id: 'sp', method: 'cash', amount: 9, at: '2026-01-01T00:00:00.000Z', by: 'x' }] },
     })).error).toBeNull()
 
     expect((await admin.from('customers').insert({
@@ -67,6 +67,7 @@ test('an owner downloads a ZIP of this company only', async ({ page, team }, tes
       org_id: team.orgId, id: `i-${stamp}`, number: number + 3, deleted: false,
       data: {
         status: 'partial', total: 21, customer: { name: mine }, jobId: `j-${stamp}`,
+        items: [{ id: 'ii', name: 'Springs', qty: 1, price: 21 }],
         payments: [{ id: 'p1', method: 'cash', amount: 10.5, at: '2026-03-04T12:00:00.000Z', by: 'owner' }],
       },
     })).error).toBeNull()
