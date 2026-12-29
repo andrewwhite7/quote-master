@@ -13,6 +13,7 @@ import {
 } from '~/utils/warranty'
 import { dayKey, dayLabel } from '~/utils/jobs'
 import { pickDetails } from '~/utils/customers'
+import { warrantyCustomer } from '~/utils/jobCustomer'
 import { uid } from '~/utils/helpers'
 
 definePageMeta({ layout: 'default', compactTabs: false })
@@ -31,7 +32,8 @@ const job = computed(() => record.value?.jobId ? state.jobs.find((j) => j.id ===
 const quote = computed(() => record.value?.quoteId ? state.quotes.find((q) => q.id === record.value!.quoteId) : undefined)
 const invoice = computed(() => record.value?.invoiceId ? state.invoices.find((i) => i.id === record.value!.invoiceId) : undefined)
 const jobGone = computed(() => !!record.value?.jobId && !job.value)
-const tel = computed(() => record.value ? callUrl(record.value.customer.phone) : '')
+const shownCustomer = computed(() => record.value ? warrantyCustomer(record.value, job.value) : { name: '', phone: '', email: '', address: '' })
+const tel = computed(() => callUrl(shownCustomer.value.phone))
 const mapUrl = computed(() => navigateUrl(record.value?.serviceAddress || ''))
 const sourceLabel = (r: WarrantyRecord) => r.source === 'job' ? 'From a completed job' : r.source === 'housecall' ? 'Backfilled · Housecall era' : 'Added by hand'
 const compTerm = (c: WarrantyComponent) =>
@@ -256,7 +258,7 @@ if (isNew) {
   <div v-else-if="record">
     <header class="topbar">
       <div class="side"><UButton to="/warranties" variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn">Warranties</UButton></div>
-      <h1>{{ record.customer.name || 'Warranty' }}</h1>
+      <h1>{{ shownCustomer.name || 'Warranty' }}</h1>
       <div class="side end">
         <button v-if="can.manage && !record.voidedAt" class="btn ghost sm" @click="openEdit">Edit</button>
       </div>
@@ -279,9 +281,9 @@ if (isNew) {
         <div v-if="record.serviceAddress" class="addr">{{ record.serviceAddress }}</div>
         <div class="actions">
           <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
-          <a v-if="tel" :href="textUrl(record.customer.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
+          <a v-if="tel" :href="textUrl(shownCustomer.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
           <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
-          <NuxtLink v-if="record.customerId" :to="`/customers/${record.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
+          <NuxtLink v-if="record.customerId || job?.customerId" :to="`/customers/${record.customerId || job!.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
         <p v-if="record.notes" style="white-space:pre-line;margin:12px 0 0;color:var(--ink-2)">{{ record.notes }}</p>
       </div>

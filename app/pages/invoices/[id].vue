@@ -10,6 +10,7 @@ import { balanceOf, depositDue, payAmountFor, paidTotal, paymentProblem, payment
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 import { termLabel, warrantyIdForJob } from '~/utils/warranty'
+import { invoiceCustomer } from '~/utils/jobCustomer'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
@@ -147,7 +148,8 @@ async function emailInvoice() {
     toast.show(`${inv.value!.status === 'paid' ? 'Receipt' : 'Invoice'} emailed to ${r.to}`)
   } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
 }
-const hasEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inv.value?.customer.email.trim() ?? ''))
+const billTo = computed(() => inv.value ? invoiceCustomer(inv.value, job.value) : { name: '', phone: '', email: '', address: '' })
+const hasEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billTo.value.email.trim()))
 
 // Paid: ask first, in the app (browser pop-ups can be blocked, and then the
 // tap silently did nothing).
@@ -197,10 +199,11 @@ function pay() {
         <div class="amount tabular" data-testid="invoice-total">{{ money(inv.total) }}</div>
         <div v-if="inv.status === 'partial'" class="part-line" data-testid="balance">{{ money(paid) }} paid · <strong>{{ money(balance) }}</strong> still due</div>
         <div class="bill">
-          <strong>{{ inv.customer.name }}</strong>
+          <strong>{{ billTo.name }}</strong>
           <div v-if="inv.serviceAddress" class="muted">{{ inv.serviceAddress }}</div>
           <div v-if="equipment" class="muted">Equipment: {{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}<template v-if="equipment.size"> · {{ equipment.size }}</template></div>
-          <div v-if="inv.customer.phone || inv.customer.email" class="muted">{{ [inv.customer.phone, inv.customer.email].filter(Boolean).join(' · ') }}</div>
+          <div v-if="billTo.phone || billTo.email" class="muted">{{ [billTo.phone, billTo.email].filter(Boolean).join(' · ') }}</div>
+          <NuxtLink v-if="job" :to="`/jobs/${job.id}/edit`" class="muted" style="display:inline-block;margin-top:8px;min-height:44px">{{ billTo.name ? 'Change customer on the job' : 'Add a customer on the job' }}</NuxtLink>
         </div>
         <UButton v-if="inv.status !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
         <div v-else class="paid-banner">
@@ -250,7 +253,7 @@ function pay() {
       <div class="list">
         <button class="list-row" :disabled="linkBusy || !hasEmail" @click="emailInvoice">
           <span class="ico"><UIcon name="i-lucide-mail" class="size-5" /></span>
-          <span class="grow"><strong>{{ inv.status === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? inv.customer.email : 'Add the customer’s email on the job first' }}</div></span>
+          <span class="grow"><strong>{{ inv.status === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? billTo.email : 'Add the customer’s email on the job first' }}</div></span>
         </button>
         <button class="list-row" :disabled="linkBusy" @click="copyPayLink">
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>

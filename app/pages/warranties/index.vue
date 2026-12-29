@@ -5,6 +5,7 @@
 import type { WarrantyRecord } from '~/utils/types'
 import { hasOpenClaim, recordStatus, searchWarranties, sortForRegister } from '~/utils/warranty'
 import { dayLabel } from '~/utils/jobs'
+import { warrantyCustomer } from '~/utils/jobCustomer'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -28,7 +29,10 @@ const matches = (r: WarrantyRecord, f: Filter): boolean => {
   }
 }
 const counts = computed(() => Object.fromEntries(FILTERS.map((f) => [f, state.warranties.filter((r) => matches(r, f)).length])) as Record<Filter, number>)
-const list = computed(() => sortForRegister(searchWarranties(state.warranties, search.value)).filter((r) => matches(r, filter.value)))
+const list = computed(() => {
+  const searchable = state.warranties.map((r) => ({ ...r, customer: warrantyCustomer(r, state.jobs.find((j) => j.id === r.jobId)) }))
+  return sortForRegister(searchWarranties(searchable, search.value)).filter((r) => matches(r, filter.value))
+})
 </script>
 
 <template>
@@ -59,7 +63,7 @@ const list = computed(() => sortForRegister(searchWarranties(state.warranties, s
       <div v-else class="wstack">
         <NuxtLink v-for="r in list" :key="r.id" :to="`/warranties/${r.id}`" class="list-row card wrow">
           <span class="grow">
-            <strong class="ellipsis" style="display:block">{{ r.customer.name || 'No name' }}</strong>
+            <strong class="ellipsis" style="display:block">{{ warrantyCustomer(r, state.jobs.find((j) => j.id === r.jobId)).name || 'No name' }}</strong>
             <div class="sub">{{ [r.serviceAddress, `Installed ${dayLabel(r.startDate)}`].filter(Boolean).join(' · ') }}</div>
             <WarrantyChips :record="r" style="margin-top:6px" />
           </span>
