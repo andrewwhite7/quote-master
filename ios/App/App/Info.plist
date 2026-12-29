@@ -26,6 +26,10 @@
 	<string>SquatchFlow uses the microphone so you can dictate job notes instead of typing.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>SquatchFlow uses the camera so you can attach photos to jobs and quotes.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>SquatchFlow uses your location to accept in-person card payments with Tap to Pay on iPhone.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>SquatchFlow uses Bluetooth only if a card reader is connected. Tap to Pay on iPhone does not need a separate reader.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>SquatchFlow lets you attach existing photos to jobs and quotes.</string>
 	<key>LSRequiresIPhoneOS</key>

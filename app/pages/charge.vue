@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import type { StripePaymentElement, StripeCheckoutLoadActionsSuccess } from '@stripe/stripe-js'
+import { App as CapApp } from '@capacitor/app'
 import { money } from '~/utils/helpers'
 import { declineReason, recordCardDecline } from '~/utils/invoiceTimeline'
+import { tapToPayOffered } from '~/utils/tapToPay'
+import { isNativeApp } from '~/utils/nativeApp'
 
 interface Summary {
   number: number
@@ -28,7 +31,10 @@ const orgId = session.member?.orgId
 const back = invoiceId ? `/invoices/${invoiceId}` : `/jobs/${jobId}`
 const storageKey = `charge:${orgId}:${back}`
 const info = ref<Summary>()
-const phase = ref<'loading' | 'choose' | 'entry' | 'processing' | 'checking' | 'resume' | 'success' | 'error' | 'duplicate' | 'unavailable'>('loading')
+const phase = ref<'loading' | 'choose' | 'entry' | 'processing' | 'checking' | 'resume' | 'success' | 'error' | 'duplicate' | 'unavailable' | 'tapping'>('loading')
+const tap = useTapToPay()
+const tapIntent = ref('')
+const tapStorageKey = `tap:${orgId}:${back}`
 const message = ref('')
 const amount = ref<number>()
 const email = ref('')
@@ -41,8 +47,9 @@ let timer: ReturnType<typeof setTimeout>
 let stopped = false
 let attempt = ''
 const request = (action: string, extra = {}) => api<Summary>('/api/invoices/charge', 'POST', { orgId, invoiceId, jobId, attempt, action, ...extra })
-const busy = computed(() => ['loading', 'processing', 'checking'].includes(phase.value))
-const statusText = computed(() => opening.value ? 'Opening secure card form…' : phase.value === 'checking' ? 'Still confirming with Stripe. Checking automatically. Do not charge again.' : 'Checking invoice…')
+const busy = computed(() => ['loading', 'processing', 'checking', 'tapping'].includes(phase.value))
+const statusText = computed(() => opening.value ? 'Opening secure card form…' : phase.value === 'tapping' ? 'Hold the card or phone near the top of this iPhone.' : phase.value === 'checking' ? 'Still confirming with Stripe. Checking automatically. Do not charge again.' : 'Checking invoice…')
+const chargeKind = computed(() => amount.value === info.value?.balance ? 'balance' : amount.value === info.value?.due ? 'deposit' : 'custom')
 const valid = computed(() => typeof amount.value === 'number' && info.value && amount.value >= 0.5 && amount.value <= info.value.balance && Number(amount.value.toFixed(2)) === amount.value)
 
 function remember(id: string) {
@@ -159,6 +166,73 @@ async function start() {
   }
 }
 
+function rememberTap(id: string) {
+  tapIntent.value = id
+  try {
+    if (id) sessionStorage.setItem(tapStorageKey, id)
+    else sessionStorage.removeItem(tapStorageKey)
+  } catch { /* Server also tracks the open PaymentIntent. */ }
+}
+
+async function pollTap(id: string) {
+  if (stopped) return
+  phase.value = 'checking'
+  try {
+    const result = await tap.status({ orgId: orgId!, invoiceId, jobId, paymentIntentId: id })
+    if (stopped) return
+    info.value = {
+      ...(info.value ?? { previous: null, key: undefined }),
+      number: result.number,
+      balance: result.balance,
+      due: result.due,
+      status: result.status as Summary['status'],
+      amount: result.amount,
+      previous: info.value?.previous ?? null,
+      state: result.state as Summary['state'],
+    }
+    if (result.state === 'paid') {
+      rememberTap('')
+      phase.value = 'success'
+      void sync.run()
+      return
+    }
+    if (result.state === 'duplicate') {
+      rememberTap('')
+      phase.value = 'duplicate'
+      return
+    }
+    if (result.state === 'pending') {
+      timer = setTimeout(() => pollTap(id), 3000)
+      return
+    }
+    rememberTap('')
+    message.value = 'This tap is no longer open. Review the balance before trying again.'
+    phase.value = 'choose'
+  } catch {
+    if (!stopped) timer = setTimeout(() => pollTap(id), 3000)
+  }
+}
+
+async function startTap() {
+  if (busy.value || !online.value || !valid.value || !tap.available.value || !orgId) return
+  message.value = ''
+  phase.value = 'tapping'
+  try {
+    const started = await tap.collect({ orgId, invoiceId, jobId, kind: chargeKind.value, amount: amount.value!, balance: info.value!.balance })
+    rememberTap(started.paymentIntentId)
+    await pollTap(started.paymentIntentId)
+  } catch (e) {
+    const text = (e as Error).message
+    message.value = text
+    if (tapIntent.value) return pollTap(tapIntent.value)
+    phase.value = 'choose'
+    if (/declin/i.test(text)) {
+      const found = state.invoices.find((i) => i.id === invoiceId)
+      if (found) { recordCardDecline(found, text); void sync.run() }
+    }
+  }
+}
+
 async function confirmCard() {
   if (phase.value !== 'entry' || !actions || !online.value) return
   phase.value = 'processing'
@@ -193,21 +267,34 @@ async function confirmCard() {
 watch(phase, (value) => { if (value !== 'loading' && value !== 'checking' && value !== 'entry') opening.value = false })
 
 function updateOnline() { online.value = navigator.onLine }
+async function onResume() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  if (!tapIntent.value || stopped) return
+  await pollTap(tapIntent.value)
+}
+
 onMounted(async () => {
   updateOnline()
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
+  document.addEventListener('visibilitychange', onResume)
+  if (isNativeApp()) void CapApp.addListener('resume', onResume)
   try { attempt = sessionStorage.getItem(storageKey) || '' } catch { /* Storage disabled */ }
+  try { tapIntent.value = sessionStorage.getItem(tapStorageKey) || '' } catch { /* Storage disabled */ }
+  if (tapToPayOffered()) void tap.probe()
   if (online.value && !attempt) await sync.run()
-  await check()
+  if (tapIntent.value && online.value) await pollTap(tapIntent.value)
+  else await check()
 })
-onBeforeRouteLeave(() => phase.value !== 'processing')
+onBeforeRouteLeave(() => phase.value !== 'processing' && phase.value !== 'tapping')
 onBeforeUnmount(() => {
   stopped = true
   clearTimeout(timer)
   element?.destroy()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
+  document.removeEventListener('visibilitychange', onResume)
+  if (phase.value === 'tapping') void tap.cancelCollect()
 })
 </script>
 
@@ -229,7 +316,9 @@ onBeforeUnmount(() => {
         <UIcon name="i-lucide-loader-circle" class="animate-spin size-5 shrink-0" aria-hidden="true" />
         <span>{{ statusText }}</span>
       </p>
-      <p v-else-if="phase === 'processing'" role="status" class="sr-only">Processing payment…</p>
+      <p v-else-if="phase === 'processing' || phase === 'tapping'" role="status" class="sr-only">{{ phase === 'tapping' ? 'Waiting for the customer to tap.' : 'Processing payment…' }}</p>
+      <p v-if="phase === 'tapping'" class="muted">Ask the customer to hold their card or phone at the top of the iPhone. You can cancel if they need to stop.</p>
+      <UButton v-if="phase === 'tapping'" block variant="soft" @click="tap.cancelCollect()">Cancel tap</UButton>
       <p v-if="message && !busy && phase !== 'success'" role="alert" class="warn-box">{{ message }}</p>
       <template v-if="phase === 'choose' && info && info.status !== 'paid'">
         <UButton variant="soft" @click="amount = info.balance">Full balance {{ money(info.balance) }}</UButton>
@@ -237,7 +326,9 @@ onBeforeUnmount(() => {
         <label class="field">Amount to charge ($)
           <input v-model.number="amount" class="input" type="number" min="0.50" step="0.01" inputmode="decimal" :max="info.balance">
         </label>
-        <UButton block size="xl" :disabled="!online || !valid" @click="start">Enter card securely</UButton>
+        <UButton v-if="tap.available.value" block size="xl" icon="i-lucide-nfc" :disabled="!online || !valid" data-testid="tap-to-pay" @click="startTap">Tap to Pay {{ money(amount || 0) }}</UButton>
+        <UButton block size="xl" :variant="tap.available.value ? 'soft' : undefined" :disabled="!online || !valid" @click="start">Enter card securely</UButton>
+        <p v-if="tap.available.value" class="muted">Customer taps a contactless card or phone on this iPhone. Card entry and a pay link stay available.</p>
       </template>
       <template v-if="phase === 'unavailable'">
         <p data-testid="stripe-not-connected">Connect Stripe in Settings to take cards here. You can still send a pay link or record a payment.</p>

@@ -30,6 +30,7 @@ export async function invoiceCheckout(event: H3Event, link: { org_id: string, in
   if (blocked) throw createError({ statusCode: 403, statusMessage: blocked })
   const onAccount = { stripeAccount }
   const db = adminClient()
+  await releaseTerminalIntent(link.org_id, link.invoice_id, row)
 
   // One open checkout per invoice: expire the previous one so it can't be paid
   // later on top of this one (e.g. a second tab).

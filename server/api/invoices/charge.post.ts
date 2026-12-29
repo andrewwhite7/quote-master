@@ -18,11 +18,15 @@ export default defineEventHandler(async (event) => {
     invoiceId = job.data.invoiceId
   }
   if (typeof invoiceId !== 'string' || !invoiceId) throw createError({ statusCode: 400, statusMessage: 'Missing invoice' })
-  const { data: row } = await db.from('invoices').select('number,data,deleted,checkout_session_id')
+  const { data: row } = await db.from('invoices').select('number,data,deleted,checkout_session_id,terminal_payment_intent_id')
     .eq('org_id', orgId).eq('id', invoiceId).eq('deleted', false).maybeSingle()
   if (!row || (role === 'tech' && row.data.jobId !== jobId)) throw createError({ statusCode: 404, statusMessage: 'Invoice unavailable' })
   const inv = publicInvoice(row.number, row.data)
   const previous = row.checkout_session_id ?? null
+  if (action === 'start' && row.terminal_payment_intent_id) {
+    const recorded = paymentsOf(row.data).some(p => p.stripe?.sessionId === row.terminal_payment_intent_id || p.stripe?.paymentIntentId === row.terminal_payment_intent_id)
+    if (!recorded) throw createError({ statusCode: 409, statusMessage: 'A Tap to Pay payment is open. Finish or cancel it first.' })
+  }
   const info = { number: row.number, balance: inv.balance, due: inv.deposit?.due ?? 0, status: inv.status, previous }
   if (attempt) {
     const paid = paymentsOf(row.data).find(p => p.by === 'stripe' && p.stripe?.sessionId === attempt)
