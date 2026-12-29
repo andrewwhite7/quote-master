@@ -181,6 +181,11 @@ export interface SyncStatus {
    * (photos are not sync records). Filled in by the chip, not by Sync.
    */
   photosFailed?: number
+  /**
+   * Rows whose upload kept coming back with no saved copy. Held after a few
+   * tries so sync does not rewrite them every few seconds.
+   */
+  stuck?: number
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -412,6 +417,10 @@ export class Sync {
   private staleRetries = 0
   /** Stale-revision retries gave up and left records dirty. Retry once the run goes idle. */
   private staleLeftover = false
+  /** Consecutive upserts that returned no row, by table:id. */
+  private missingUploads = new Map<string, number>()
+  /** Rows held after repeated uploads that returned no saved copy, keyed by table:id to the held fingerprint. */
+  private stuckRows = new Map<string, string>()
   /** Sign-out, tab handoff, or the document going away: don't start or finish another push. */
   private stopped = false
   /** Handoff in progress: let the current run finish, but don't start the next one. */
@@ -1390,7 +1399,7 @@ export class Sync {
       const list = this.list(table) as Item[]
       const synced = this.meta.synced[table]
       const dirty = list.filter((x) => {
-        if (!this.isDirty(table, x) || this.rowRefused(table, x)) return false
+        if (!this.isDirty(table, x) || this.rowRefused(table, x) || this.rowStuck(table, x)) return false
         // A bill can be created mid-push, after jobs were snapshotted.
         // Hold a new invoice only while that job is still on this device and
         // has not uploaded. A job that is gone locally, or an invoice with no
@@ -1533,12 +1542,22 @@ export class Sync {
         // returns no row still left the local copy dirty. Retry those too:
         // otherwise a finished run sits idle on "N changes uploading".
         const skipped = rows.filter((row) => !saved.has(row.id) && !this.refusedThisPush.has(row.id))
-        if (skipped.length && this.staleRetries < 3) {
+        const stillMissing: typeof skipped = []
+        for (const row of skipped) {
+          const key = `${table}:${row.id}`
+          const n = (this.missingUploads.get(key) ?? 0) + 1
+          this.missingUploads.set(key, n)
+          // A 200 with no row is not a save. Retry a few times, then hold it
+          // so a row the server keeps omitting cannot rewrite every few seconds.
+          if (n >= 8) this.holdStuckRow(table, row.id, row.data)
+          else stillMissing.push(row)
+        }
+        if (stillMissing.length && this.staleRetries < 3) {
           this.staleRetries++
           this.again = true
           const since = this.meta.lastPull[table]
           if (since) this.meta.lastPull[table] = new Date(Date.parse(since) - 120_000).toISOString()
-        } else if (skipped.length) {
+        } else if (stillMissing.length) {
           this.staleLeftover = true
         }
         for (const r of data) {
@@ -1575,6 +1594,7 @@ export class Sync {
             takePayment(sent as Invoice, r.data)
           }
           if (unchangedSinceSend) synced[r.id] = this.fpOf(local)
+          this.missingUploads.delete(`${table}:${r.id}`)
         }
       }
 
@@ -1988,6 +2008,19 @@ export class Sync {
     return !!mark && mark.fp === this.fpOf(x)
   }
 
+  /** Stop retrying a row the server accepted but did not return. */
+  private rowStuck(table: Table, x: Item) {
+    return this.stuckRows.get(`${table}:${x.id}`) === this.fpOf(x)
+  }
+
+  /** Stop retrying a row the server accepted but did not return. */
+  private holdStuckRow(table: Table, id: string, sent: Item) {
+    const key = `${table}:${id}`
+    if (this.stuckRows.has(key)) return
+    this.stuckRows.set(key, this.fpOf(sent))
+    this.notice("A change couldn't be confirmed by the server. It is kept on this device.")
+  }
+
   /** Hold a permanently rejected row on this device and tell the person once. */
   private holdRefusedRow(table: Table, id: string, sent: Item) {
     const key = `${table}:${id}`
@@ -2011,6 +2044,13 @@ export class Sync {
     this.status.pending = this.countDirty() + Number(this.status.settingsPending)
     this.pruneRefused()
     this.status.refused = this.countRefused()
+    for (const [key, held] of this.stuckRows) {
+      const i = key.indexOf(':')
+      const table = key.slice(0, i) as Table
+      const row = (this.list(table) as Item[]).find((x) => x.id === key.slice(i + 1))
+      if (!row || this.fpOf(row) !== held) this.stuckRows.delete(key)
+    }
+    this.status.stuck = this.stuckRows.size
   }
 
   /**
@@ -2075,7 +2115,7 @@ export class Sync {
     for (const table of ALL) {
       if (managerOnly(table) && !this.canManage) continue
       const list = this.list(table) as Item[]
-      n += list.filter((x) => this.isDirty(table, x) && !this.rowRefused(table, x)).length
+      n += list.filter((x) => this.isDirty(table, x) && !this.rowRefused(table, x) && !this.rowStuck(table, x)).length
       const ids = new Set(list.map((x) => x.id))
       n += Object.keys(this.meta.synced[table]).filter((id) => !ids.has(id)).length
     }
@@ -2090,7 +2130,7 @@ export class Sync {
       if (this.meta.refresh?.includes(table)) continue
       const list = this.list(table) as Item[]
       for (const x of list) {
-        if (!this.isDirty(table, x) || this.rowRefused(table, x)) continue
+        if (!this.isDirty(table, x) || this.rowRefused(table, x) || this.rowStuck(table, x)) continue
         if (table === 'warranties' && this.meta.heldWarranties?.[x.id]) continue
         return true
       }

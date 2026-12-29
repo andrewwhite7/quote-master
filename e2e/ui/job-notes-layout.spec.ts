@@ -73,11 +73,10 @@ test('job notes and empty-item warning fit phone, iPad, and desktop in both them
       await scheme(page, dark)
       await expect(page.getByTestId('job-notes')).toHaveValue(LONG)
       await expect(page.getByTestId('job-needs-items')).toBeVisible()
-      const notesFit = await page.getByTestId('job-notes').evaluate((el) => {
+      await expect.poll(async () => page.getByTestId('job-notes').evaluate((el) => {
         const box = el as HTMLTextAreaElement
-        return { scroll: box.scrollHeight, client: box.clientHeight }
-      })
-      expect(notesFit.client, `${dark ? 'dark' : 'light'} ${vp.name} notes height`).toBeGreaterThanOrEqual(notesFit.scroll - 2)
+        return box.clientHeight >= box.scrollHeight - 2
+      }), { message: `${dark ? 'dark' : 'light'} ${vp.name} notes height` }).toBe(true)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(overflow, `${dark ? 'dark' : 'light'} ${vp.name}`).toBeLessThanOrEqual(1)
       await page.screenshot({ path: `${ARTIFACTS}/job-notes-${dark ? 'dark' : 'light'}-${vp.name}.png`, fullPage: true })

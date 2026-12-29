@@ -6,7 +6,7 @@ import { JOB_CUSTOMER_REQUIRED, jobHasCustomer, prepareJobCustomer, propagateJob
 import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
-import { applyPayment, depositAmountFor, paymentProblem, statusOf } from '~/utils/payments'
+import { applyPayment, depositAmountFor, paidTotal, paymentProblem, statusOf } from '~/utils/payments'
 import { defaultPricebook, initialCompanySettings } from '~/utils/seedGuard'
 import { applyBrand } from '~/utils/brand'
 import { activateUser, deactivateLocalDb, dget, dset, dwipe, flushLocalDb, idbFlagKey, onLocalDbWrite } from '~/utils/localDb'
@@ -738,6 +738,11 @@ function settleInvoiceStatus(s: State) {
   for (const inv of s.invoices) {
     const next = statusOf(inv)
     if (inv.status === next) continue
+    // The server stores a $0 invoice with no payment as unpaid
+    // (normalize_invoice_payments). Rewriting that to Paid dirties the row,
+    // the next upload is forced back to unpaid, and sync never settles.
+    // A new $0 invoice is already created as Paid; leave a stored unpaid one.
+    if (next === 'paid' && inv.status === 'unpaid' && paidTotal(inv) <= 0) continue
     inv.status = next
     inv.updatedAt = new Date().toISOString()
   }

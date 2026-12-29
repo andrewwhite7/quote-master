@@ -80,7 +80,7 @@ test('a blocked empty-job invoice still syncs without a reload', async ({ page }
   await expect(page.getByTestId('job-status')).toHaveText('Not scheduled')
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()
   await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}`))
-  await expect(page.getByText(/Add at least one line item/)).toBeVisible()
+  await expect(page.getByTestId('job-needs-items')).toBeVisible()
   await page.goto(`/customers/${customerId}`)
   await expect(page.getByText('Not scheduled').first()).toBeVisible()
   await page.goto('/settings')

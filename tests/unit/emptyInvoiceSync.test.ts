@@ -117,3 +117,62 @@ it('returns pending to 0 after a blocked empty-job invoice, without a reload', a
     expect(currentSync()!.status.state).toBe('idle')
   }, { timeout: 8000, interval: 50 })
 })
+
+it('does not keep rewriting a pre-existing empty unpaid invoice', async () => {
+  const invoicePosts: string[] = []
+  const stored = new Map<string, { id: string, data: Record<string, unknown>, deleted: boolean, updated_at: string, rev: number, number: number }>()
+  const emptyInvoice = (id: string, number: number) => ({
+    id, number, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
+    status: 'unpaid', jobId: `j-${id}`, customer: { name: 'Legacy', phone: '', email: '', address: '' },
+    serviceAddress: '', description: 'Diagnostic', items: [], total: 0, payments: [],
+  })
+  for (const [id, number] of [['mxz8hleyob97tq', 1090], ['mxz9c1jwip3ute', 1091]] as const) {
+    stored.set(id, { id, data: emptyInvoice(id, number), deleted: false, updated_at: '2026-12-01T00:00:00.000Z', rev: 4, number })
+  }
+  const from = (name: string) => {
+    let pending: unknown = null
+    const b: Record<string, unknown> = {}
+    const result = () => {
+      if (name === 'organizations') return { data: { settings: { businessName: 'Example Co' }, next_quote_number: 1001, next_invoice_number: 1100 }, error: null }
+      if (pending) return { data: pending, error: null }
+      if (name === 'invoices') return { data: [...stored.values()], error: null }
+      return { data: [], error: null }
+    }
+    for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'in', 'abortSignal']) b[m] = () => b
+    b.single = () => Promise.resolve(result())
+    b.upsert = (rows: Array<{ id: string, data: Record<string, unknown>, number?: number, rev?: number }>) => {
+      if (name === 'invoices') invoicePosts.push(...rows.map((r) => r.id))
+      pending = rows.map((r) => {
+        const prev = stored.get(r.id)
+        // Same rule as normalize_invoice_payments: $0 with no payment stays unpaid.
+        const data = { ...r.data }
+        const payments = Array.isArray(data.payments) ? data.payments : []
+        if (name === 'invoices' && payments.length === 0) data.status = 'unpaid'
+        const saved = { id: r.id, data, deleted: false, updated_at: new Date().toISOString(), rev: (prev?.rev ?? 0) + 1, number: r.number ?? prev?.number ?? 0 }
+        if (name === 'invoices') stored.set(r.id, saved)
+        return saved
+      })
+      return b
+    }
+    b.update = () => b
+    b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej)
+    return b
+  }
+  stubApp()
+  vi.stubGlobal('useSupabaseClient', () => ({
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'owner-1' }, access_token: 't' } } }) },
+    from,
+    rpc: () => { const p = Promise.resolve({ data: [], error: null }); return Object.assign(p, { abortSignal: () => p }) },
+  }))
+  mem.set('qm.org-empty-sync.owner-1.invoices', JSON.stringify([emptyInvoice('mxz8hleyob97tq', 1090), emptyInvoice('mxz9c1jwip3ute', 1091)]))
+  await initStore(member())
+  await vi.waitFor(() => {
+    expect(currentSync()!.status.pending).toBe(0)
+    expect(currentSync()!.status.state).toBe('idle')
+  }, { timeout: 8000, interval: 50 })
+  const posts = invoicePosts.length
+  await new Promise((r) => setTimeout(r, 1500))
+  expect(invoicePosts.length).toBe(posts)
+  expect(currentSync()!.status.pending).toBe(0)
+  expect(useStore().state.invoices.map((inv) => inv.status)).toEqual(['unpaid', 'unpaid'])
+})

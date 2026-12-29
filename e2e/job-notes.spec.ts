@@ -76,6 +76,7 @@ test('a tech can read and edit job notes and still cannot see the total', async 
   const jobId = await createJob(page, `Tech notes ${rand()}`, notes)
   const tech = await createUser(team, 'tech', `tech-notes-w${info.workerIndex}`)
   await admin.from('members').update({ display_name: 'Tess Tech' }).eq('org_id', team.orgId).eq('user_id', tech.id)
+  await expect.poll(async () => (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).maybeSingle()).data?.data?.id ?? null).toBe(jobId)
   const row = (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).maybeSingle()).data
   await admin.from('jobs').update({ data: { ...row!.data, assigneeId: tech.id, assigneeName: 'Tess Tech' } }).eq('org_id', team.orgId).eq('id', jobId)
 

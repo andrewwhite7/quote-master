@@ -124,6 +124,49 @@ it('retries a customer and empty job when the first upsert returns no row', asyn
   }
 })
 
+it('stops tight-looping a row whose upsert keeps returning no saved copy', async () => {
+  let posts = 0
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: () => {
+          if (table === 'invoices') posts++
+          return query(() => ({ data: [], error: null }))
+        },
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: () => query(() => ({ data: [], error: null })),
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, catalog: [], templates: [], equipment: [], photos: [], warranties: [], customers: [], jobs: [],
+    invoices: [{
+      id: 'inv-miss', number: 1090, status: 'unpaid', total: 0, items: [], payments: [],
+      customer: { name: 'Legacy', phone: '', email: '', address: '' },
+    }],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1101 },
+  } as unknown as SyncState
+  store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'owner', synced: emptySynced, settings: '' }))
+  const sync = new Sync(db, 'org', true, state, KEY, () => {}, () => {}, () => true, () => {})
+  try {
+    await sync.run()
+    const start = Date.now()
+    while ((sync.status.stuck ?? 0) === 0 && Date.now() - start < 20_000) {
+      await new Promise((r) => setTimeout(r, 40))
+    }
+    expect(sync.status.stuck).toBe(1)
+    expect(sync.status.pending).toBe(0)
+    const held = posts
+    await new Promise((r) => setTimeout(r, 400))
+    expect(posts).toBe(held)
+    expect(posts).toBeLessThan(12)
+  } finally {
+    sync.stop()
+  }
+})
+
 it('holds a rejected empty invoice and its refused job instead of uploading forever', async () => {
   const { sync, state, uploaded } = setup((table, row) => {
     if (table === 'jobs' && row.id === 'j-bad') return true
