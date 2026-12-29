@@ -33,8 +33,12 @@ test('cannot invoice a nameless job, and attaching a customer updates the invoic
   await expect(page).toHaveURL(/\/invoices\//)
   await expect(page.getByText(name)).toBeVisible()
 
-  const jobId = (await admin.from('jobs').select('id, data').eq('org_id', team.orgId).eq('deleted', false)).data!
-    .find((j) => j.data.quoteId === qid)!.id
+  let jobId = ''
+  await expect.poll(async () => {
+    const jobs = (await admin.from('jobs').select('id, data').eq('org_id', team.orgId).eq('deleted', false)).data ?? []
+    jobId = jobs.find((j) => j.data.quoteId === qid)?.id ?? ''
+    return jobId
+  }).not.toBe('')
   await expect.poll(async () => {
     const inv = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('deleted', false)).data!
       .find((i) => i.data.jobId === jobId)
@@ -46,6 +50,16 @@ test('cannot invoice a nameless job, and attaching a customer updates the invoic
   await page.getByPlaceholder('Jane Smith').fill(corrected)
   await page.getByPlaceholder('jane@email.com').fill(`riley-${rand()}@example.com`)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
+
+  await expect.poll(async () => {
+    const inv = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('deleted', false)).data!
+      .find((i) => i.data.jobId === jobId)
+    return inv?.data.customer?.name
+  }).toBe(corrected)
+  await expect.poll(async () => {
+    const rec = (await admin.from('warranties').select('data').eq('org_id', team.orgId).eq('id', `w_${jobId}`).maybeSingle()).data
+    return rec?.data.customer?.name
+  }).toBe(corrected)
 
   await page.goto('/invoices')
   await expect(page.getByText(corrected)).toBeVisible()
