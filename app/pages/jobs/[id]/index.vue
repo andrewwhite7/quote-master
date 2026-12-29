@@ -326,7 +326,7 @@ async function confirmAgain() {
         <UButton v-if="next && !isMoney" block size="xl" :color="next.color" :icon="next.icon" class="next" :disabled="invoiceBlocked" :aria-disabled="invoiceBlocked || undefined" @click="next.run">{{ next.label }}</UButton>
         <div v-else-if="job.status === 'paid'" class="paid-banner"><UIcon name="i-lucide-badge-check" class="size-6" /> Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
         <UButton v-if="unscheduled && maySchedule" variant="soft" color="neutral" block size="lg" class="mt-1.5 min-h-[44px]" data-testid="start-job" @click="setStatus('in_progress')">Start job</UButton>
-        <UButton v-if="can.revenue && job.status === 'scheduled'" variant="ghost" block size="lg" class="mt-1.5" @click="completeAndInvoice">Complete & invoice now</UButton>
+        <UButton v-if="can.revenue && job.status === 'scheduled'" variant="ghost" block size="lg" class="mt-1.5" :disabled="!jobHasLineItems(job)" :aria-disabled="!jobHasLineItems(job) || undefined" @click="completeAndInvoice">Complete & invoice now</UButton>
         <UButton v-if="can.revenue && job.status === 'in_progress'" variant="ghost" block size="lg" class="mt-1.5" @click="setStatus('completed')">Mark completed (invoice later)</UButton>
       </div>
 

@@ -22,12 +22,11 @@ const { session } = useSession()
 const { members } = useTeam()
 const toast = useAppToast()
 
-// The stored status can lag for legacy rows (a $0 invoice saved as unpaid), so
-// show the same derived status the invoice list uses.
-const inv = computed(() => {
-  const found = can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined
-  return found ? { ...found, status: statusOf(found) } : undefined
-})
+// Return the store object itself: payments, deposits and send history mutate it
+// in place. The stored status can lag for legacy rows (a $0 invoice saved as
+// unpaid), so show the same derived status the invoice list uses.
+const inv = computed(() => can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined)
+const invStatus = computed(() => inv.value ? statusOf(inv.value) : 'unpaid')
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
 /** The warranty record this invoice's job generated, and its one-line summary. */
 const warrantyRecord = computed(() => inv.value ? state.warranties.find((r) => r.id === warrantyIdForJob(inv.value!.jobId)) : undefined)
@@ -47,7 +46,7 @@ const paid = computed(() => inv.value ? paidTotal(inv.value) : 0)
 const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
 // The money bar only exists on an unpaid invoice; reserve room for it only then.
-const hasBar = computed(() => !!inv.value && inv.value.status !== 'paid')
+const hasBar = computed(() => !!inv.value && invStatus.value !== 'paid')
 const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 40px + var(--syncchip-h, 0px))'
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const barAmount = computed(() => {
@@ -77,10 +76,10 @@ const updateOnline = () => { online.value = navigator.onLine }
 onMounted(() => { updateOnline(); addEventListener('online', updateOnline); addEventListener('offline', updateOnline) })
 onBeforeUnmount(() => { removeEventListener('online', updateOnline); removeEventListener('offline', updateOnline) })
 const celebratePaid = ref(false)
-watch(() => inv.value?.status, (next, prev) => {
+watch(() => invStatus.value, (next, prev) => {
   if (next === 'paid' && prev && prev !== 'paid') celebratePaid.value = true
 })
-const paying = ref(route.query.pay === '1' && inv.value?.status !== 'paid')
+const paying = ref(route.query.pay === '1' && invStatus.value !== 'paid')
 const method = ref<PaymentMethod | ''>('')
 const amount = ref<number | string>(inv.value ? payAmountFor(inv.value) : 0)
 const amountProblem = computed(() => inv.value ? paymentProblem(inv.value, Number(amount.value)) : 'Invoice unavailable.')
@@ -125,7 +124,7 @@ async function getLink() {
 }
 /** Remember how and when the pay link went out (synced with the invoice). */
 function markSent(via: 'email' | 'shared') {
-  if (inv.value!.status === 'paid') return // Receipts are separate from invoice delivery.
+  if (invStatus.value === 'paid') return // Receipts are separate from invoice delivery.
   recordInvoiceSend(inv.value!, via)
   void sync.run()
 }
@@ -150,7 +149,7 @@ async function emailInvoice() {
     const r = await api<{ to: string, url: string }>('/api/invoices/email', 'POST', { orgId: session.member!.orgId, invoiceId: inv.value!.id })
     payUrl.value = r.url
     markSent('email')
-    toast.show(`${inv.value!.status === 'paid' ? 'Receipt' : 'Invoice'} emailed to ${r.to}`)
+    toast.show(`${invStatus.value === 'paid' ? 'Receipt' : 'Invoice'} emailed to ${r.to}`)
   } catch (e) { toast.show((e as Error).message) } finally { linkBusy.value = false }
 }
 const billTo = computed(() => inv.value ? invoiceCustomer(inv.value, job.value) : { name: '', phone: '', email: '', address: '' })
@@ -159,7 +158,7 @@ const hasEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billTo.value.e
 // Paid: ask first, in the app (browser pop-ups can be blocked, and then the
 // tap silently did nothing).
 const confirmingDelete = ref(false)
-const deleteTitle = computed(() => inv.value?.status === 'paid' ? 'Delete a paid invoice?' : inv.value?.status === 'partial' ? 'Delete a part-paid invoice?' : 'Delete this invoice?')
+const deleteTitle = computed(() => invStatus.value === 'paid' ? 'Delete a paid invoice?' : invStatus.value === 'partial' ? 'Delete a part-paid invoice?' : 'Delete this invoice?')
 function remove() {
   confirmingDelete.value = true
 }
@@ -182,7 +181,7 @@ function pay() {
   if (problem) { error.value = problem; return }
   recordPayment(i, method.value, a, session.member?.userId ?? '')
   paying.value = false
-  toast.show(i.status === 'paid' ? `Paid in full · ${money(paidTotal(i))} by ${methodLabel(method.value)}` : `${money(a)} recorded by ${methodLabel(method.value)} · ${money(balanceOf(i))} still due`)
+  toast.show(statusOf(i) === 'paid' ? `Paid in full · ${money(paidTotal(i))} by ${methodLabel(method.value)}` : `${money(a)} recorded by ${methodLabel(method.value)} · ${money(balanceOf(i))} still due`)
   if (route.query.pay) router.replace({ query: {} })
 }
 </script>
@@ -197,12 +196,12 @@ function pay() {
     <div class="page" :style="hasBar ? barPad : undefined">
       <div class="card head">
         <div class="row">
-          <StatusBadge :status="INVOICE_STATUS[inv.status]" size="lg" data-testid="invoice-status" />
+          <StatusBadge :status="INVOICE_STATUS[invStatus]" size="lg" data-testid="invoice-status" />
           <span class="spacer" />
           <span class="muted">{{ fmt(inv.createdAt) }}</span>
         </div>
         <div class="amount tabular" data-testid="invoice-total">{{ money(inv.total) }}</div>
-        <div v-if="inv.status === 'partial'" class="part-line" data-testid="balance">{{ money(paid) }} paid · <strong>{{ money(balance) }}</strong> still due</div>
+        <div v-if="invStatus === 'partial'" class="part-line" data-testid="balance">{{ money(paid) }} paid · <strong>{{ money(balance) }}</strong> still due</div>
         <div class="bill">
           <strong>{{ billTo.name }}</strong>
           <div v-if="inv.serviceAddress" class="muted">{{ inv.serviceAddress }}</div>
@@ -210,7 +209,7 @@ function pay() {
           <div v-if="billTo.phone || billTo.email" class="muted">{{ [billTo.phone, billTo.email].filter(Boolean).join(' · ') }}</div>
           <NuxtLink v-if="job" :to="`/jobs/${job.id}/edit`" class="muted" style="display:inline-block;margin-top:8px;min-height:44px">{{ billTo.name ? 'Change customer on the job' : 'Add a customer on the job' }}</NuxtLink>
         </div>
-        <UButton v-if="inv.status !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
+        <UButton v-if="invStatus !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
         <div v-else class="paid-banner">
           <div v-if="celebratePaid" class="celebrate-mark">
             <CelebrationBurst />
@@ -248,7 +247,7 @@ function pay() {
           <span class="tabular" style="font-weight:700">{{ money(p.amount) }}</span>
         </div>
         <div v-if="!payments.length" class="list-row muted">No payments yet</div>
-        <div v-if="inv.status !== 'paid'" class="list-row balance-row">
+        <div v-if="invStatus !== 'paid'" class="list-row balance-row">
           <span class="grow"><strong>{{ inv.deposit && depDue > 0 ? 'After deposit' : 'Balance due' }}</strong><div v-if="inv.deposit && depDue > 0" class="sub">{{ money(balance) }} − {{ money(depDue) }} deposit</div></span>
           <strong class="tabular" data-testid="balance-row">{{ money(afterDeposit) }}</strong>
         </div>
@@ -258,16 +257,16 @@ function pay() {
       <div class="list">
         <button class="list-row" :disabled="linkBusy || !hasEmail" @click="emailInvoice">
           <span class="ico"><UIcon name="i-lucide-mail" class="size-5" /></span>
-          <span class="grow"><strong>{{ inv.status === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? billTo.email : 'Add the customer’s email on the job first' }}</div></span>
+          <span class="grow"><strong>{{ invStatus === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? billTo.email : 'Add the customer’s email on the job first' }}</div></span>
         </button>
         <button class="list-row" :disabled="linkBusy" @click="copyPayLink">
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
           <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'A page where the customer can view this invoice, no account' }}</div></span>
         </button>
-        <div v-if="inv.status !== 'paid'" class="list-row send-status" data-testid="send-status">
+        <div v-if="invStatus !== 'paid'" class="list-row send-status" data-testid="send-status">
           <span class="ico"><UIcon :name="sentInfo ? sentInfo.icon : 'i-lucide-circle-dashed'" class="size-5" /></span>
           <span class="grow"><strong>{{ sentInfo ? `${sentInfo.label} · ${sentInfo.when}` : 'Not sent yet' }}</strong></span>
-          <span class="inv-state"><UIcon :name="INVOICE_STATUS[inv.status].icon" class="size-4" /> {{ inv.status === 'unpaid' ? 'Due' : INVOICE_STATUS[inv.status].label }}</span>
+          <span class="inv-state"><UIcon :name="INVOICE_STATUS[invStatus].icon" class="size-4" /> {{ invStatus === 'unpaid' ? 'Due' : INVOICE_STATUS[invStatus].label }}</span>
         </div>
       </div>
       <div class="section-title">Items</div>
@@ -290,8 +289,8 @@ function pay() {
         <div class="grab" />
         <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">{{ deleteTitle }}</h2>
         <p style="margin:0 0 16px;color:var(--ink-2)">
-          <template v-if="inv.status === 'paid'">{{ invoiceLabel(inv.number) }} was paid {{ money(paid) }}{{ inv.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month and puts the job back to Completed.{{ inv.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</template>
-          <template v-else-if="inv.status === 'partial'">{{ invoiceLabel(inv.number) }} has {{ money(paid) }} recorded and {{ money(balance) }} still due. Deleting removes those payments from reports and puts the job back to Completed.</template>
+          <template v-if="invStatus === 'paid'">{{ invoiceLabel(inv.number) }} was paid {{ money(paid) }}{{ inv.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month and puts the job back to Completed.{{ inv.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</template>
+          <template v-else-if="invStatus === 'partial'">{{ invoiceLabel(inv.number) }} has {{ money(paid) }} recorded and {{ money(balance) }} still due. Deleting removes those payments from reports and puts the job back to Completed.</template>
           <template v-else>{{ invoiceLabel(inv.number) }} will be removed and its job will return to Completed.</template>
         </p>
         <UButton color="error" block size="xl" class="sheet-cta" @click="doRemove">Delete invoice</UButton>
