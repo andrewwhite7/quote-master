@@ -73,6 +73,7 @@ test('job notes and empty-item warning fit phone, iPad, and desktop in both them
       await scheme(page, dark)
       await expect(page.getByTestId('job-notes')).toHaveValue(LONG)
       await expect(page.getByTestId('job-needs-items')).toBeVisible()
+      await page.evaluate(() => document.fonts?.ready)
       await expect.poll(async () => page.getByTestId('job-notes').evaluate((el) => {
         const box = el as HTMLTextAreaElement
         return box.clientHeight >= box.scrollHeight - 2

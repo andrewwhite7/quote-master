@@ -29,8 +29,11 @@ const notesField = ref<HTMLTextAreaElement>()
 function growNotes(el: EventTarget | HTMLTextAreaElement | null | undefined = notesField.value) {
   fitTextarea(el)
 }
-watch(notes, () => { void nextTick(() => growNotes()) })
-onMounted(() => growNotes())
+watch(notes, () => { void nextTick(() => growNotes()) }, { immediate: true, flush: 'post' })
+onMounted(() => {
+  growNotes()
+  void document.fonts?.ready.then(() => growNotes())
+})
 const nameInput = ref<HTMLInputElement>()
 const completedField = ref<{ commit: () => boolean, focus: () => void }>()
 const itemsEditor = ref<{ focusProblem: (kind: 'name' | 'money') => void }>()

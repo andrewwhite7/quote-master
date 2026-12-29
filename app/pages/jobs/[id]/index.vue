@@ -129,8 +129,11 @@ function setJobNotes(value: string) {
   job.value.updatedAt = new Date().toISOString()
   void nextTick(() => growNotes())
 }
-watch(() => job.value?.notes, () => { void nextTick(() => growNotes()) })
-onMounted(() => growNotes())
+watch(() => job.value?.notes, () => { void nextTick(() => growNotes()) }, { immediate: true, flush: 'post' })
+onMounted(() => {
+  growNotes()
+  void document.fonts?.ready.then(() => growNotes())
+})
 function completeAndInvoice() {
   if (invoicing.value) return
   if (needCustomer()) return
