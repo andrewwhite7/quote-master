@@ -102,6 +102,14 @@ jobs:
         if: success() && steps.gate.outputs.skip == 'false'
         run: npm run build
         env:
+          # Nuxt bakes the public Supabase URL and key into the client at build
+          # time. Without them /login never renders and sign-in cannot start.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PROJECT_REF: cotooydvktvngmtwahmg
           NODE_OPTIONS: --max-old-space-size=4096
 
       - name: Visual gate
