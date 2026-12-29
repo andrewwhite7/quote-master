@@ -21,7 +21,7 @@
 
   /* Links and selection. Blue for navy (True Safe); other brands set
      --brand-link* (utils/brand.ts) so links match their color. */
-  --md-sys-color-secondary: var(--brand-link, #1f6fcf);
+  --md-sys-color-secondary: var(--brand-link, #1a62b8);
   --md-sys-color-on-secondary: #ffffff;
   --md-sys-color-secondary-container: var(--brand-link-soft, #eaf2fd);
   --md-sys-color-on-secondary-container: var(--brand-link-on-soft, #123c6b);

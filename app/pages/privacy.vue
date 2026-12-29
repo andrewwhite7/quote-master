@@ -73,8 +73,8 @@ p { margin: 0 0 20px; }
 ul { margin: 0 0 20px; padding-left: 22px; }
 li { margin-bottom: 10px; }
 strong { font-weight: 800; }
-a { color: var(--blue, #1f6fcf); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; display: inline-block; min-height: 44px; line-height: 44px; }
-a:focus-visible { outline: 3px solid var(--blue, #1f6fcf); outline-offset: 3px; border-radius: 3px; }
+a { color: var(--blue, #1a62b8); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; display: inline-block; min-height: 44px; line-height: 44px; }
+a:focus-visible { outline: 3px solid var(--blue, #1a62b8); outline-offset: 3px; border-radius: 3px; }
 @media (max-width: 480px) {
   .privacy { font-size: var(--text-body); padding-left: 18px; padding-right: 18px; }
 }
