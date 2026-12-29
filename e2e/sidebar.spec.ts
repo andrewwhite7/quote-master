@@ -90,7 +90,7 @@ test('sidebar collapses, stays collapsed after reload, and the money bar follows
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
   await show.click()
-  await expect.poll(async () => page.evaluate(() => getComputedStyle(document.querySelector('.main .page')!).paddingLeft)).toBe('16px')
+  await expect.poll(async () => page.evaluate(() => getComputedStyle(document.querySelector('.main .page')!).paddingLeft)).toBe('24px')
 
   // Phones keep the tab bar. The saved choice must not collapse that layout.
   await page.setViewportSize({ width: 375, height: 812 })
