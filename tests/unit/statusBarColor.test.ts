@@ -15,7 +15,7 @@ describe('watchStatusBarBackground', () => {
     mode.value = 'dark'
     await nextTick()
     expect(colors).toEqual([THEME_COLOR_LIGHT, THEME_COLOR_DARK])
-    expect(THEME_COLOR_DARK).toBe('#0a101e')
+    expect(THEME_COLOR_DARK).toBe('#0b1120')
 
     mode.value = 'light'
     await nextTick()
@@ -26,6 +26,9 @@ describe('watchStatusBarBackground', () => {
   it('is what the native status bar plugin applies', () => {
     const plugin = readFileSync(new URL('../../app/plugins/statusBar.client.ts', import.meta.url), 'utf8')
     expect(plugin).toContain('watchStatusBarBackground')
+    expect(plugin).toContain('Style.Light')
+    expect(plugin).toContain('Style.Dark')
     expect(plugin).not.toMatch(/setBackgroundColor\(\{\s*color:\s*['"]#/)
+    expect(plugin).not.toMatch(/setStyle\(\{\s*style:\s*Style\.Dark\s*\}\)/)
   })
 })

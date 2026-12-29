@@ -8,6 +8,7 @@
 //   with a quiet caption. Outdoor readability beats a gradient.
 // Counts and routes only. No prices are computed here.
 import type { Invoice, Job, Quote } from './types'
+import { formatArrivalWindow } from './jobs'
 import { isPaid } from './payments'
 
 export interface TodayHero {
@@ -54,11 +55,11 @@ export function todayHero(opts: {
 }): TodayHero {
   const waiting = count(opts.waiting)
   const jobs = count(opts.jobsToday)
-  const onSchedule = jobs === 1 ? '1 job on today’s schedule' : `${jobs} jobs on today’s schedule`
-  if (opts.revenue && waiting > 0) return { value: waiting, label: 'Waiting on customer', detail: onSchedule, showCount: true }
+  const waitingDetail = waiting === 1 ? '1 quote sent, still waiting' : `${waiting} quotes sent, still waiting`
+  if (opts.revenue && waiting > 0) return { value: waiting, label: 'Waiting on customer', detail: waitingDetail, showCount: true }
   if (opts.revenue && jobs === 0) return { value: 0, label: 'All clear', detail: 'Nothing is waiting, and the day is open.', showCount: false }
   if (opts.revenue) return { value: jobs, label: 'Jobs today', detail: 'Nothing waiting on a customer.', showCount: true }
-  const window = typeof opts.nextWindow === 'string' ? opts.nextWindow.trim() : ''
+  const window = formatArrivalWindow(opts.nextWindow)
   if (jobs === 0) return { value: 0, label: 'All clear', detail: 'You’re clear for today.', showCount: false }
   return {
     value: jobs,

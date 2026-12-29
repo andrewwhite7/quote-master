@@ -19,11 +19,11 @@ export default defineNuxtConfig({
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         // Light-mode shell default. themeColor.client.ts updates this same
         // tag (no custom key) when the resolved color mode changes.
-        { name: 'theme-color', content: '#1B3A5C' },
+        { name: 'theme-color', content: '#e8eef4' },
         { name: 'robots', content: 'noindex, nofollow' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
         { name: 'mobile-web-app-capable', content: 'yes' },
-        { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' },
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
         { name: 'apple-mobile-web-app-title', content: 'SquatchFlow' },
       ],
       link: [

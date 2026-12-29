@@ -110,8 +110,8 @@ describe('status bar inset', () => {
     expect(config.ios?.contentInset).toBe('never')
     expect(config.plugins?.StatusBar).toMatchObject({
       overlaysWebView: true,
-      style: 'DARK',
-      backgroundColor: '#1B3A5C',
+      style: 'LIGHT',
+      backgroundColor: '#e8eef4',
     })
   })
 })

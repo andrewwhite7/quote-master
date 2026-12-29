@@ -54,6 +54,16 @@ describe('brand swatches', () => {
     expect(ours).toMatch(/--color-navy-900:\s*#1b3a5c/i)
   })
 
+  it('default navy links stay AA on the light canvas', () => {
+    const tokens = readFileSync(new URL('../../app/assets/tokens.css', import.meta.url), 'utf8')
+    const link = tokens.match(/--brand-link,\s*(#[0-9a-f]{6})/i)?.[1]
+    const canvas = tokens.match(/--sf-canvas:\s*(#[0-9a-f]{6})/i)?.[1]
+    expect(link).toBeTruthy()
+    expect(canvas).toBeTruthy()
+    expect(contrast(fromHex(link!), fromHex(canvas!))).toBeGreaterThanOrEqual(AA)
+    expect(contrast(fromHex(link!), WHITE)).toBeGreaterThanOrEqual(AA)
+  })
+
   for (const s of BRAND_SWATCHES) {
     describe(s.label, () => {
       const slate900 = color('slate', 900), slate950 = color('slate', 950)

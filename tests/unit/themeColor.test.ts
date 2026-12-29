@@ -4,16 +4,20 @@ import { useHead } from '@unhead/vue'
 import { createHead } from '@unhead/vue/client'
 import { computed, effectScope, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { THEME_COLOR_DARK, THEME_COLOR_LIGHT, themeColorFor } from '../../app/utils/themeColor'
+import { THEME_COLOR_DARK, THEME_COLOR_LIGHT, statusBarStyleFor, themeColorFor } from '../../app/utils/themeColor'
 
 describe('themeColorFor', () => {
-  it('matches the dark background in dark mode', () => {
+  it('matches the dark canvas in dark mode', () => {
     expect(themeColorFor('dark')).toBe(THEME_COLOR_DARK)
-    expect(THEME_COLOR_DARK).toBe('#0a101e')
+    expect(THEME_COLOR_DARK).toBe('#0b1120')
   })
-  it('keeps brand navy otherwise', () => {
+  it('matches the light canvas otherwise', () => {
     expect(themeColorFor('light')).toBe(THEME_COLOR_LIGHT)
-    expect(THEME_COLOR_LIGHT).toBe('#1B3A5C')
+    expect(THEME_COLOR_LIGHT).toBe('#e8eef4')
+  })
+  it('uses dark status-bar glyphs on the light canvas and light glyphs on dark', () => {
+    expect(statusBarStyleFor('light')).toBe('default')
+    expect(statusBarStyleFor('dark')).toBe('black-translucent')
   })
 })
 
@@ -54,11 +58,11 @@ describe('theme-color meta', () => {
 
   it('renders a single tag that follows dark and light mode', async () => {
     const { document, colorMode, scope } = await render('dark')
-    let tags = await themeTags(document, '#0a101e')
+    let tags = await themeTags(document, '#0b1120')
     expect(tags).toHaveLength(1)
 
     colorMode.value = 'light'
-    tags = await themeTags(document, '#1B3A5C')
+    tags = await themeTags(document, '#e8eef4')
     expect(tags).toHaveLength(1)
 
     colorMode.value = 'dark'
@@ -72,7 +76,8 @@ describe('theme-color meta', () => {
     expect(plugin).not.toMatch(/\{\s*key\s*:/)
     expect(plugin).not.toMatch(/^\s*key\s*:/m)
     const config = readFileSync(new URL('../../nuxt.config.ts', import.meta.url), 'utf8')
-    expect(config).toContain("{ name: 'theme-color', content: '#1B3A5C' }")
+    expect(config).toContain("{ name: 'theme-color', content: '#e8eef4' }")
+    expect(config).toContain("{ name: 'apple-mobile-web-app-status-bar-style', content: 'default' }")
   })
 })
 

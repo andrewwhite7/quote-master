@@ -7,11 +7,11 @@ describe('todayHero', () => {
     expect(todayHero({ revenue: true, waiting: 3, jobsToday: 4 })).toEqual({
       value: 3,
       label: 'Waiting on customer',
-      detail: '4 jobs on today’s schedule',
+      detail: '3 quotes sent, still waiting',
       showCount: true,
     })
     expect(todayHero({ revenue: true, waiting: 128, jobsToday: 1 }).value).toBe(128)
-    expect(todayHero({ revenue: true, waiting: 1, jobsToday: 1 }).detail).toBe('1 job on today’s schedule')
+    expect(todayHero({ revenue: true, waiting: 1, jobsToday: 1 }).detail).toBe('1 quote sent, still waiting')
   })
   it('falls back to today’s jobs when nothing is waiting', () => {
     expect(todayHero({ revenue: true, waiting: 0, jobsToday: 2 })).toEqual({
@@ -34,7 +34,7 @@ describe('todayHero', () => {
     expect(todayHero({ revenue: false, waiting: 9, jobsToday: 2, nextWindow: '8–10 AM' })).toEqual({
       value: 2,
       label: 'Jobs today',
-      detail: 'Next is 8–10 AM',
+      detail: 'Next is 8:00 AM–10:00 AM',
       showCount: true,
     })
     expect(todayHero({ revenue: false, waiting: 0, jobsToday: 1, nextWindow: '  ' }).detail).toBe('Your list for today')

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Fixed 76px time rail for Jobs and Today rows. Start time bold, AM/PM or end
-// time muted under it, "Any time" when there is no window. Free-text windows
-// ("Morning", "After 3 PM") wrap at a smaller size instead of overflowing.
+// Fixed time rail for Jobs and Today rows. Start and end both carry AM/PM
+// ("10:00 AM" over "12:00 PM") so the row matches the Next up card.
+// "Any time" when there is no window. Free-text windows wrap instead of overflowing.
 import { timeRail } from '~/utils/jobs'
 
 const props = defineProps<{ window?: string }>()
@@ -20,7 +20,7 @@ const parts = computed(() => (props.window ? timeRail(props.window) : null))
 
 <style scoped>
 .when {
-  flex: 0 0 76px; width: 76px; min-width: 0; overflow: hidden;
+  flex: 0 0 88px; width: 88px; min-width: 0; overflow: hidden;
   display: grid; gap: 2px; line-height: 1.15; font-size: 13px;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
