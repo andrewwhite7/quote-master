@@ -37,11 +37,14 @@ test('a job reuses an existing saved customer with the same name and phone', asy
   const customers = (await admin.from('customers').select('id, data').eq('org_id', team.orgId).eq('deleted', false)).data ?? []
   const saved = customers.find((r) => r.data.name === name)!
   expect(saved.data.email).toBe(email)
-  const jobs = (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('deleted', false)).data ?? []
-  const linked = jobs.filter((j) => j.data.customer?.name === name)
-  expect(linked).toHaveLength(2)
+  let linked: Array<{ data: { customer?: { name?: string, email?: string }, customerId?: string } }> = []
+  await expect.poll(async () => {
+    const jobs = (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('deleted', false)).data ?? []
+    linked = jobs.filter((j) => j.data.customer?.name === name)
+    return linked.length
+  }).toBe(2)
   expect(new Set(linked.map((j) => j.data.customerId))).toEqual(new Set([saved.id]))
-  expect(linked.every((j) => j.data.customer.email === email)).toBe(true)
+  expect(linked.every((j) => j.data.customer?.email === email)).toBe(true)
 })
 
 test('a shared phone with a clearly different name does not reuse the other customer', async ({ page, team }) => {

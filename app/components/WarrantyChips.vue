@@ -14,7 +14,7 @@ const monthYear = (key: string) => fromDayKey(key).toLocaleDateString('en-US', {
 const chips = computed<Array<{ key: string, style: StatusStyle }>>(() => {
   const out: Array<{ key: string, style: StatusStyle }> = []
   for (const c of props.record.components as WarrantyComponent[]) {
-    const st = componentStatus(c, undefined, props.record)
+    const st = componentStatus(c)
     if (st === 'superseded' && !props.includeSuperseded) continue
     const cat = WARRANTY_CATEGORY_LABEL[c.category]
     let text = cat
@@ -24,7 +24,6 @@ const chips = computed<Array<{ key: string, style: StatusStyle }>>(() => {
     else if (st === 'none') text = `${cat} · No warranty`
     else if (st === 'manufacturer') text = `${cat} · Manufacturer`
     else if (st === 'superseded') text = `${cat} · Replaced`
-    else if (st === 'voided') text = `${cat} · Voided`
     out.push({ key: c.key, style: { ...WARRANTY_STATUS[st], label: text } })
   }
   if (props.record.voidedAt) out.unshift({ key: '__voided', style: WARRANTY_STATUS.voided })

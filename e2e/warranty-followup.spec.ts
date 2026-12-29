@@ -23,7 +23,7 @@ test('an option free-text warranty covers a custom cable line', async ({ page, t
     await warranty.getByRole('button', { name: 'Custom…' }).click()
   }
   await opt.getByPlaceholder('e.g. 5-year spring warranty').fill('1-year parts & labor')
-  await opt.getByRole('button', { name: '+ Add item' }).click()
+  await opt.getByRole('button', { name: 'Add line item' }).click()
   await page.getByRole('button', { name: /Custom item/ }).click()
   await opt.getByRole('textbox', { name: 'Item name' }).last().fill('Lift Cables (Pair)')
   await opt.getByRole('spinbutton', { name: 'Price' }).last().fill('90')
