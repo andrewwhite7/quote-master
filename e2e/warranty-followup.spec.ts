@@ -26,7 +26,8 @@ test('an option free-text warranty covers a custom cable line', async ({ page, t
   await opt.getByRole('button', { name: 'Add line item' }).click()
   await page.getByRole('button', { name: /Custom item/ }).click()
   await opt.getByRole('textbox', { name: 'Item name' }).last().fill('Lift Cables (Pair)')
-  await opt.getByRole('spinbutton', { name: 'Price' }).last().fill('90')
+  await opt.getByLabel('Price').last().fill('90')
+  await opt.getByPlaceholder('e.g. Protect').fill('Cable refresh')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(async () => (await dbQuote(team.orgId, qid))?.customer_name).toBe(name)
 
