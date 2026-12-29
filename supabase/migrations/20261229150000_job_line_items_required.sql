@@ -6,6 +6,12 @@
 -- and jobs already invoiced or paid can still be updated so they keep
 -- syncing. Completing a job with no items is still allowed.
 --
+-- These gates are AFTER triggers. Sync writes with INSERT ... ON CONFLICT
+-- DO UPDATE, and PostgreSQL fires BEFORE INSERT before conflict checking
+-- with TG_OP = INSERT. An AFTER INSERT is skipped when the row already
+-- exists, and AFTER UPDATE then sees the real OLD row, so editing notes
+-- on an existing empty invoiced/paid job or invoice still syncs.
+--
 -- Apply on the dev project first. Do not apply this to production from a
 -- coding session. This file is not applied by the coding agent.
 
@@ -52,7 +58,7 @@ $$;
 
 drop trigger if exists require_job_line_items_to_invoice on public.jobs;
 create trigger require_job_line_items_to_invoice
-  before insert or update on public.jobs
+  after insert or update on public.jobs
   for each row execute function public.require_job_line_items_to_invoice();
 
 create or replace function public.require_invoice_line_items()
@@ -85,7 +91,7 @@ $$;
 
 drop trigger if exists require_invoice_line_items on public.invoices;
 create trigger require_invoice_line_items
-  before insert on public.invoices
+  after insert on public.invoices
   for each row execute function public.require_invoice_line_items();
 
 revoke execute on function public.job_has_line_items(jsonb) from public, anon;
