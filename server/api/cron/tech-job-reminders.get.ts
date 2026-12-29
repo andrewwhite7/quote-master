@@ -1,4 +1,4 @@
-// Vercel cron: morning-of and 1-hour-before emails for the assigned tech.
+// Vercel cron: day-before, morning-of, and 1-hour-before emails for the assigned tech.
 // Same CRON_SECRET check as the customer reminder cron. Counts only.
 import process from 'node:process'
 import { cronAuthorized } from '../../utils/cronAuth'

@@ -607,8 +607,8 @@ async function setTechClaim(next: boolean) {
           <USwitch
             :model-value="notify.notifyTechJobReminders"
             :ui="{ root: 'min-h-11 items-center' }"
-            label="Tech job reminders (morning-of & 1 hour before)"
-            description="Email the assigned tech at 7:00 AM on the job day and again 1 hour before start. On unless you turn it off. Works even if they never open the app."
+            label="Tech job reminders (evening-before, morning-of & 1 hour before)"
+            description="Email the assigned tech at 6:00 PM the evening before, at 7:00 AM on the job day, and again 1 hour before start. On unless you turn it off. Works even if they never open the app."
             data-testid="notify-tech-job-reminders"
             @update:model-value="setNotifyFlag('notifyTechJobReminders', $event === true)"
           />

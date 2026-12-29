@@ -46,7 +46,7 @@ export interface NotificationSettings {
   notifyJobBooked: boolean
   notifyDayBefore: boolean
   notifyJobFinished: boolean
-  /** Assigned-tech morning-of and 1-hour-before emails. Missing = on. */
+  /** Assigned-tech day-before, morning-of, and 1-hour-before emails. Missing = on. */
   notifyTechJobReminders: boolean
   /** Reserved for #280. v1 writes and reads email only. */
   notifyChannel: Record<NotificationKind, 'email'>
