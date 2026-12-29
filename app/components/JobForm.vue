@@ -9,6 +9,7 @@ import { ARRIVAL_WINDOWS, closedDaysOf, dayKey, dayLabel, isClosedDay, jobTotal,
 import { money } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { memberLabel } from '~/composables/useTeam'
+import { fitTextarea } from '~/utils/autoGrow'
 
 const props = defineProps<{ job: Job, mode: 'create' | 'edit' | 'quick-bill' }>()
 const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }], cancel: [] }>()
@@ -24,6 +25,12 @@ const notes = computed({
   get: () => j.notes ?? '',
   set: (value: string) => { j.notes = value },
 })
+const notesField = ref<HTMLTextAreaElement>()
+function growNotes(el: EventTarget | HTMLTextAreaElement | null | undefined = notesField.value) {
+  fitTextarea(el)
+}
+watch(notes, () => { void nextTick(() => growNotes()) })
+onMounted(() => growNotes())
 const nameInput = ref<HTMLInputElement>()
 const completedField = ref<{ commit: () => boolean, focus: () => void }>()
 const itemsEditor = ref<{ focusProblem: (kind: 'name' | 'money') => void }>()
@@ -256,7 +263,7 @@ function pickAnotherDay() {
     <div class="card pad" style="margin-top:10px">
       <div class="field">
         <div class="note-head"><label for="job-form-notes">Job notes (only your team sees these)</label><DictateButton v-model="notes" /></div>
-        <textarea id="job-form-notes" v-model="notes" class="input job-notes" rows="3" placeholder="Gate code, parking, what the tech should know…" data-testid="job-form-notes" />
+        <textarea id="job-form-notes" ref="notesField" v-model="notes" class="input job-notes" rows="3" placeholder="Gate code, parking, what the tech should know…" data-testid="job-form-notes" @input="growNotes($event.target)" />
       </div>
     </div>
     <div style="margin-top:10px"><LineItemsEditor ref="itemsEditor" v-model="j.items" :problem="itemProblem" :problem-message="itemMessage" /></div>
@@ -302,7 +309,7 @@ function pickAnotherDay() {
 .pad { padding: var(--space-4); }
 .note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
 .note-head label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
-.job-notes { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 88px; }
+.job-notes { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 88px; overflow: hidden; resize: none; }
 .name-limit { display: block; margin: var(--space-1) 2px 0; color: var(--color-text-muted); font-size: var(--qm-text-xs); text-align: right; }
 select.input { appearance: auto; }
 .confirm-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; cursor: pointer; }

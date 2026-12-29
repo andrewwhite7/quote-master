@@ -25,11 +25,20 @@ async function seed(page: Page, membership: typeof owner | typeof tech, notes: s
     }))
     localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([{
       id: 'j-notes', createdAt: '2026-12-28T12:00:00.000Z', updatedAt: '2026-12-28T12:00:00.000Z',
-      status: 'in_progress', customer: { name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '123 Main St' },
+      status: lines.length ? 'invoiced' : 'scheduled', customer: { name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '123 Main St' },
       customerId: 'c-notes', serviceAddress: '123 Main St, Garland, TX', description: 'Scheduled diagnostic',
-      notes: n, items: lines, scheduledDate: '2026-12-28', arrivalWindow: '8–10 AM',
+      notes: n, items: lines, scheduledDate: lines.length ? '2026-12-28' : '', arrivalWindow: lines.length ? '8–10 AM' : '',
+      invoiceId: lines.length ? 'inv-notes' : undefined,
       assigneeId: m.role === 'tech' ? m.userId : '', assigneeName: m.role === 'tech' ? m.displayName : '',
     }]))
+    if (lines.length) {
+      localStorage.setItem(`qm.${m.orgId}.${m.userId}.invoices`, JSON.stringify([{
+        id: 'inv-notes', number: 1102, createdAt: '2026-12-28T16:28:00.000Z', updatedAt: '2026-12-28T16:28:00.000Z',
+        status: 'unpaid', jobId: 'j-notes', customer: { name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '123 Main St' },
+        customerId: 'c-notes', serviceAddress: '123 Main St, Garland, TX', description: 'Scheduled diagnostic',
+        items: lines, total: 0, payments: [],
+      }]))
+    }
     localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify([{
       id: 'c-notes', name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '123 Main St', notes: '',
     }]))
@@ -64,11 +73,35 @@ test('job notes and empty-item warning fit phone, iPad, and desktop in both them
       await scheme(page, dark)
       await expect(page.getByTestId('job-notes')).toHaveValue(LONG)
       await expect(page.getByTestId('job-needs-items')).toBeVisible()
+      const notesFit = await page.getByTestId('job-notes').evaluate((el) => {
+        const box = el as HTMLTextAreaElement
+        return { scroll: box.scrollHeight, client: box.clientHeight }
+      })
+      expect(notesFit.client, `${dark ? 'dark' : 'light'} ${vp.name} notes height`).toBeGreaterThanOrEqual(notesFit.scroll - 2)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(overflow, `${dark ? 'dark' : 'light'} ${vp.name}`).toBeLessThanOrEqual(1)
       await page.screenshot({ path: `${ARTIFACTS}/job-notes-${dark ? 'dark' : 'light'}-${vp.name}.png`, fullPage: true })
     }
   }
+})
+
+test('linked invoice timestamp stays fully visible at phone width', async ({ page }) => {
+  await seed(page, owner, 'Gate code 4411', [{ id: 'i1', name: 'Diagnostic', qty: 1, price: 0 }])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/jobs/j-notes')
+  const time = page.getByTestId('invoice-timeline').locator('time')
+  await expect(time).toBeVisible()
+  const clipped = await time.evaluate((el) => el.scrollWidth - el.clientWidth)
+  expect(clipped).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: `${ARTIFACTS}/job-invoice-timeline-phone.png`, fullPage: true })
+})
+
+test('customer job list says Not scheduled when the job has no date', async ({ page }) => {
+  await seed(page, owner, '')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/customers/c-notes')
+  await expect(page.getByText('Not scheduled').first()).toBeVisible()
+  await expect(page.getByText('Scheduled', { exact: true })).toHaveCount(0)
 })
 
 test('tech sees job notes and not the owner total', async ({ page }) => {

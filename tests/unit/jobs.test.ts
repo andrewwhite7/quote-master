@@ -3,7 +3,7 @@
 // touches the setting keeps the original behavior. An empty list means no
 // closed days and no warnings anywhere.
 import { describe, expect, it } from 'vitest'
-import { closedDaysOf, confirmationDue, isClosedDay, scheduledLabel, weekdayName } from '../../app/utils/jobs'
+import { closedDaysOf, confirmationDue, isClosedDay, jobStatusLabel, scheduledLabel, weekdayName } from '../../app/utils/jobs'
 import { seedSettings } from '../../app/utils/seed'
 
 const SUNDAY = '2026-12-06'
@@ -52,6 +52,13 @@ describe('weekdayName', () => {
     expect(weekdayName(SUNDAY)).toBe('Sunday')
     expect(weekdayName(WEDNESDAY)).toBe('Wednesday')
     expect(weekdayName('')).toBe('')
+  })
+})
+
+describe('jobStatusLabel', () => {
+  it('calls a scheduled job with no date Not scheduled', () => {
+    expect(jobStatusLabel({ status: 'scheduled', scheduledDate: '' })).toBe('Not scheduled')
+    expect(jobStatusLabel({ status: 'scheduled', scheduledDate: '2026-12-29' })).toBe('Scheduled')
   })
 })
 

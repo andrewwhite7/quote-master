@@ -1088,10 +1088,17 @@ export class Sync {
       this.status.retrying = true
       return
     }
-    // Idle with nothing scheduled: push is holding the leftovers back (a
-    // tech copy, or a table waiting for its full pull). Leave retrying false
-    // so the chip does not sit on "N to upload".
-    if (this.status.state === 'idle') { this.retryDelay = RETRY_BASE_MS; return }
+    // A finished run can still have uploadable leftovers: a customer or job
+    // whose upsert returned no row, or an invoice waiting on its job. Retry
+    // those. Held warranties and refused rows stay put until the person acts.
+    if (this.status.state === 'idle') {
+      if (!this.hasUploadablePending()) { this.retryDelay = RETRY_BASE_MS; return }
+      const delay = immediate ? 0 : Math.min(this.retryDelay, RETRY_MAX_MS)
+      this.retryTimer = setTimeout(() => this.run(), delay)
+      this.retryDelay = immediate ? RETRY_BASE_MS : Math.min(this.retryDelay * 2, RETRY_MAX_MS)
+      this.status.retrying = true
+      return
+    }
     const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false
     const shortProbe = browserOnline && this.status.state === 'offline'
     const cap = retryCap(
@@ -1522,7 +1529,10 @@ export class Sync {
         // copy is surely included), combine, and upload in the same run.
         if (table === 'jobs' && data.length) this.jobUploadCommitted = true
         const saved = new Set(data.map((r) => r.id))
-        const skipped = hasRev(table) ? rows.filter((row) => !saved.has(row.id) && !this.refusedThisPush.has(row.id)) : []
+        // Customers, equipment, and photos have no revision, but an upsert that
+        // returns no row still left the local copy dirty. Retry those too:
+        // otherwise a finished run sits idle on "N changes uploading".
+        const skipped = rows.filter((row) => !saved.has(row.id) && !this.refusedThisPush.has(row.id))
         if (skipped.length && this.staleRetries < 3) {
           this.staleRetries++
           this.again = true
@@ -2070,6 +2080,24 @@ export class Sync {
       n += Object.keys(this.meta.synced[table]).filter((id) => !ids.has(id)).length
     }
     return n
+  }
+
+  /** Dirty rows the next push can still send. Held warranties and refused rows wait. */
+  private hasUploadablePending(): boolean {
+    if (this.settingsDirty()) return true
+    for (const table of ALL) {
+      if (managerOnly(table) && !this.canManage) continue
+      if (this.meta.refresh?.includes(table)) continue
+      const list = this.list(table) as Item[]
+      for (const x of list) {
+        if (!this.isDirty(table, x) || this.rowRefused(table, x)) continue
+        if (table === 'warranties' && this.meta.heldWarranties?.[x.id]) continue
+        return true
+      }
+      const ids = new Set(list.map((x) => x.id))
+      if (Object.keys(this.meta.synced[table]).some((id) => !ids.has(id))) return true
+    }
+    return false
   }
 
   private settingsDirty() {

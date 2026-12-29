@@ -73,6 +73,57 @@ it('uploads a completed empty job and a notes edit', async () => {
   expect(sync.status.refused ?? 0).toBe(0)
 })
 
+it('retries a customer and empty job when the first upsert returns no row', async () => {
+  let customerAttempts = 0
+  let jobAttempts = 0
+  const uploaded: Record<string, string[]> = {}
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => {
+          if (table === 'customers') customerAttempts++
+          if (table === 'jobs') jobAttempts++
+          // First reply looks successful but names no row, which used to leave
+          // the customer dirty with no retry (customers have no revision).
+          if ((table === 'customers' && customerAttempts === 1) || (table === 'jobs' && jobAttempts === 1)) {
+            return query(() => ({ data: [], error: null }))
+          }
+          ;(uploaded[table] ??= []).push(...rows.map((r) => r.id))
+          return query(() => ({ data: rows.map((r) => ({ id: r.id, rev: 1 })), error: null }))
+        },
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: () => query(() => ({ data: [], error: null })),
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, catalog: [], templates: [], equipment: [], photos: [], warranties: [], invoices: [],
+    customers: [{ id: 'c-sync', name: 'QA2-561R Sync', phone: '', email: '', address: '', notes: '', createdAt: '2026-12-29T00:00:00.000Z' }],
+    jobs: [{
+      id: 'j-sync', status: 'scheduled', items: [], notes: '',
+      customer: { name: 'QA2-561R Sync', phone: '', email: '', address: '' }, customerId: 'c-sync',
+    }],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1101 },
+  } as unknown as SyncState
+  store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'owner', synced: emptySynced, settings: '' }))
+  const sync = new Sync(db, 'org', true, state, KEY, () => {}, () => {}, () => true, () => {})
+  try {
+    await sync.run()
+    const start = Date.now()
+    while (sync.status.pending > 0 && Date.now() - start < 8000) {
+      await new Promise((r) => setTimeout(r, 40))
+      if (sync.status.state === 'idle' && !sync.status.retrying) await sync.run()
+    }
+    expect(uploaded.customers).toEqual(['c-sync'])
+    expect(uploaded.jobs).toEqual(['j-sync'])
+    expect(sync.status.pending).toBe(0)
+  } finally {
+    sync.stop()
+  }
+})
+
 it('holds a rejected empty invoice and its refused job instead of uploading forever', async () => {
   const { sync, state, uploaded } = setup((table, row) => {
     if (table === 'jobs' && row.id === 'j-bad') return true

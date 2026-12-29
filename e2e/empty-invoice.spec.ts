@@ -63,6 +63,30 @@ test('an explicit $0 line can invoice as paid free or warranty work', async ({ p
   await expect.poll(async () => (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).maybeSingle()).data?.data.status).toBe('paid')
 })
 
+test('a blocked empty-job invoice still syncs without a reload', async ({ page }) => {
+  const name = `Sync stall ${rand()}`
+  await page.goto('/customers')
+  await page.getByRole('button', { name: 'Customer', exact: true }).click()
+  await expect(page).toHaveURL(/\/customers\/.+/)
+  await page.getByPlaceholder('Jane Smith').fill(name)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  const customerId = page.url().split('/customers/')[1]!
+  await page.goto(`/jobs/new?customer=${customerId}`)
+  await page.getByPlaceholder(/Broken spring/).fill('Scheduled diagnostic')
+  await page.getByRole('button', { name: 'Create job' }).click()
+  await confirmClosedDay(page)
+  await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
+  const jobId = page.url().split('/jobs/')[1]!
+  await expect(page.getByTestId('job-status')).toHaveText('Not scheduled')
+  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}`))
+  await expect(page.getByText(/Add at least one line item/)).toBeVisible()
+  await page.goto(`/customers/${customerId}`)
+  await expect(page.getByText('Not scheduled').first()).toBeVisible()
+  await page.goto('/settings')
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 30_000 })
+})
+
 test('quick bill still refuses a blank or zero-price bill', async ({ page }) => {
   await page.goto('/invoices/quick-bill')
   await page.getByPlaceholder('Jane Smith').fill(`Quick ${rand()}`)

@@ -17,6 +17,7 @@ import { money } from '~/utils/helpers'
 import { currentCoverageForEquipment, warrantyIdForJob } from '~/utils/warranty'
 import { JOB_CUSTOMER_REQUIRED, jobHasCustomer } from '~/utils/jobCustomer'
 import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
+import { fitTextarea } from '~/utils/autoGrow'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
@@ -118,11 +119,18 @@ function setStatus(s: JobStatus) {
   if (s === 'completed') ensureWarrantiesForJob(job.value)
 }
 const invoicing = ref(false)
+const notesField = ref<HTMLTextAreaElement>()
+function growNotes(el: EventTarget | HTMLTextAreaElement | null | undefined = notesField.value) {
+  fitTextarea(el)
+}
 function setJobNotes(value: string) {
   if (!job.value) return
   job.value.notes = value
   job.value.updatedAt = new Date().toISOString()
+  void nextTick(() => growNotes())
 }
+watch(() => job.value?.notes, () => { void nextTick(() => growNotes()) })
+onMounted(() => growNotes())
 function completeAndInvoice() {
   if (invoicing.value) return
   if (needCustomer()) return
@@ -381,7 +389,7 @@ async function confirmAgain() {
           <label for="job-notes">Only your team sees these</label>
           <DictateButton :model-value="job.notes ?? ''" @update:model-value="setJobNotes" />
         </div>
-        <textarea id="job-notes" class="input job-notes" rows="3" :value="job.notes ?? ''" placeholder="Gate code, parking, what the tech should know…" data-testid="job-notes" @input="setJobNotes(($event.target as HTMLTextAreaElement).value)" />
+        <textarea id="job-notes" ref="notesField" class="input job-notes" rows="3" :value="job.notes ?? ''" placeholder="Gate code, parking, what the tech should know…" data-testid="job-notes" @input="setJobNotes(($event.target as HTMLTextAreaElement).value); growNotes($event.target)" />
         <UButton v-if="(job.notes ?? '').trim()" variant="ghost" size="lg" class="mt-1.5 min-h-[44px]" data-testid="job-notes-clear" @click="setJobNotes('')">Clear notes</UButton>
       </div>
 
@@ -389,7 +397,7 @@ async function confirmAgain() {
       <PhotoGrid :job-id="job.id" :job="job" addable />
 
       <div class="section-title">Linked</div>
-      <div class="list">
+      <div class="list linked-list">
         <NuxtLink v-if="equipment && job.customerId" :to="`/equipment/${equipment.id}`" class="list-row"><span class="grow"><strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }}</strong><div class="sub">{{ [equipment.brand, equipment.model, equipment.size].filter(Boolean).join(' · ') }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="invoice && can.revenue" :to="`/invoices/${invoice.id}`" class="list-row">
@@ -530,6 +538,7 @@ async function confirmAgain() {
 .job-notes-card { padding: 16px; min-width: 0; }
 .note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
 .note-head label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
-.job-notes { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 88px; width: 100%; }
+.job-notes { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 88px; width: 100%; overflow: hidden; resize: none; }
+.linked-list .sub { white-space: normal; overflow: visible; text-overflow: unset; }
 .list-row:disabled { opacity: .45; }
 </style>
