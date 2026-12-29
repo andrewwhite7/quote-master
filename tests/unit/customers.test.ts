@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { hasCustomerDetails, pickDetails } from '../../app/utils/customers'
+import type { SavedCustomer } from '../../app/utils/types'
+import { fillBlankDetails, findCustomer, hasCustomerDetails, namesCompatible, pickDetails } from '../../app/utils/customers'
+
+const saved = (id: string, name: string, extra: Partial<SavedCustomer> = {}): SavedCustomer => ({
+  id, name, phone: '2145550100', email: '', address: '', notes: '', createdAt: '', ...extra,
+})
 
 describe('pickDetails', () => {
   it('keeps a full customer and trims the fields', () => {
@@ -13,5 +18,43 @@ describe('pickDetails', () => {
     expect(hasCustomerDetails({ name: 'Jo' } as never)).toBe(true)
     expect(hasCustomerDetails({ name: 'J' } as never)).toBe(false)
     expect(hasCustomerDetails(undefined)).toBe(false)
+  })
+})
+
+describe('findCustomer', () => {
+  it('skips a first phone match whose name belongs to someone else', () => {
+    const list = [saved('c-open', 'Open Day'), saved('c-other', 'Other Day')]
+    expect(findCustomer(list, { name: 'Other Day', phone: '214-555-0100', email: '', address: '' })?.id).toBe('c-other')
+  })
+
+  it('reuses a saved customer with the same name and phone', () => {
+    const list = [saved('c-pat', 'Pat Homeowner', { email: 'pat@example.com', address: '1 Main St' })]
+    expect(findCustomer(list, { name: 'Pat Homeowner', phone: '2145550100', email: '', address: '' })?.id).toBe('c-pat')
+  })
+
+  it('treats case, spacing, and punctuation as the same name', () => {
+    expect(namesCompatible('Pat  Homeowner.', 'pat homeowner')).toBe(true)
+    const list = [saved('c-pat', 'Pat Homeowner')]
+    expect(findCustomer(list, { name: '  PAT   HOMEOWNER. ', phone: '2145550100', email: '', address: '' })?.id).toBe('c-pat')
+  })
+
+  it('links a first name to a full name only when the phone or email matches exactly', () => {
+    const list = [saved('c-pat', 'Pat Homeowner', { email: 'pat@example.com' })]
+    expect(findCustomer(list, { name: 'Pat', phone: '2145550100', email: '', address: '' })?.id).toBe('c-pat')
+    expect(findCustomer(list, { name: 'Pat', phone: '', email: 'pat@example.com', address: '' })?.id).toBe('c-pat')
+    expect(findCustomer(list, { name: 'Pat', phone: '', email: '', address: '1 Main St' })).toBeUndefined()
+  })
+
+  it('never links a job to a different person who shares a phone', () => {
+    const list = [saved('c-open', 'Open Day')]
+    expect(findCustomer(list, { name: 'Other Day', phone: '2145550100', email: '', address: '' })).toBeUndefined()
+    expect(namesCompatible('Open Day', 'Other Day', true)).toBe(false)
+    expect(namesCompatible('Ann', 'Anna', true)).toBe(false)
+  })
+
+  it('fills blanks and never overwrites existing customer data', () => {
+    const target = { name: 'Pat Homeowner', phone: '2145550100', email: '', address: '1 Main St' }
+    expect(fillBlankDetails(target, { name: 'Someone Else', phone: '999', email: 'pat@example.com', address: '9 Other' })).toBe(true)
+    expect(target).toEqual({ name: 'Pat Homeowner', phone: '2145550100', email: 'pat@example.com', address: '1 Main St' })
   })
 })

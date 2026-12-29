@@ -3,6 +3,44 @@ import type { Customer, Quote, SavedCustomer } from './types'
 export const digits = (s: string) => (s || '').replace(/\D/g, '').slice(-10)
 const norm = (s: string) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ')
 
+/** Name tokens: case, spacing, and punctuation do not make two names different. */
+export function nameTokens(s: string): string[] {
+  return (s || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .filter(Boolean)
+}
+
+export const nameKey = (s: string) => nameTokens(s).join(' ')
+
+const phoneMatch = (a: Customer, b: Customer) => {
+  const pa = digits(a.phone), pb = digits(b.phone)
+  return pa.length >= 7 && pa === pb
+}
+
+const emailMatch = (a: Customer, b: Customer) => {
+  const ea = norm(a.email), eb = norm(b.email)
+  return !!ea && ea === eb
+}
+
+/**
+ * Names that can belong to the same person. Exact match after case,
+ * whitespace, and punctuation. A first name vs a full name is allowed only
+ * when `allowFirstName` is set (phone or email already matched exactly).
+ * Clearly different names stay separate.
+ */
+export function namesCompatible(a: string, b: string, allowFirstName = false): boolean {
+  const ta = nameTokens(a), tb = nameTokens(b)
+  if (!ta.length || !tb.length) return true
+  if (ta.join(' ') === tb.join(' ')) return true
+  if (!allowFirstName) return false
+  const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta]
+  return short.length === 1 && long.length > 1 && long[0] === short[0]
+}
+
 /**
  * Is this the same person? Conservative on purpose, so two different
  * "John Smith"s never get merged:
@@ -11,15 +49,27 @@ const norm = (s: string) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ')
  * - same name AND same address.
  */
 export function sameCustomer(a: Customer, b: Customer) {
-  const pa = digits(a.phone), pb = digits(b.phone)
-  if (pa.length >= 7 && pa === pb) return true
-  const ea = norm(a.email), eb = norm(b.email)
-  if (ea && ea === eb) return true
-  return !!norm(a.name) && norm(a.name) === norm(b.name) && !!norm(a.address) && norm(a.address) === norm(b.address)
+  if (phoneMatch(a, b) || emailMatch(a, b)) return true
+  return !!nameKey(a.name) && nameKey(a.name) === nameKey(b.name) && !!norm(a.address) && norm(a.address) === norm(b.address)
 }
 
+/**
+ * Saved customer this person may link to. Considers every phone/email/name
+ * match, not only the first, and refuses a record whose name clearly belongs
+ * to someone else.
+ */
 export function findCustomer(list: SavedCustomer[], c: Customer) {
-  return list.find((x) => sameCustomer(x, c))
+  const compatible = list.filter((x) => {
+    if (!sameCustomer(x, c)) return false
+    return namesCompatible(x.name, c.name, phoneMatch(x, c) || emailMatch(x, c))
+  })
+  if (!compatible.length) return undefined
+  const incoming = nameKey(c.name)
+  if (incoming) {
+    const exact = compatible.find((x) => nameKey(x.name) === incoming)
+    if (exact) return exact
+  }
+  return compatible[0]
 }
 
 /** Saved customers matching what's being typed (name, phone, email or address). */
@@ -44,6 +94,19 @@ export const pickDetails = (c?: Partial<Customer> | null): Customer => ({
   email: text(c?.email),
   address: text(c?.address),
 })
+
+/** Copy source fields onto target only where target is blank. Never overwrites. */
+export function fillBlankDetails(target: Customer, source: Partial<Customer> | null | undefined): boolean {
+  const from = pickDetails(source)
+  let changed = false
+  for (const field of ['name', 'phone', 'email', 'address'] as const) {
+    if (!text(target[field]) && from[field]) {
+      target[field] = from[field]
+      changed = true
+    }
+  }
+  return changed
+}
 
 export function quotesForCustomer(quotes: Quote[], id: string) {
   return quotes.filter((q) => q.customerId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))

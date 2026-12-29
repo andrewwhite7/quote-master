@@ -93,13 +93,19 @@ export const termLabel = (months: number | null): string => {
 const daysBetween = (a: string, b: string) => Math.round((fromDayKey(b).getTime() - fromDayKey(a).getTime()) / 86_400_000)
 
 /** A component's coverage status today. Coverage runs THROUGH expiresAt. */
-export function componentStatus(c: WarrantyComponent, today = dayKey()): WarrantyStatusKey {
+export function componentStatus(
+  c: WarrantyComponent,
+  today = dayKey(),
+  record?: Pick<WarrantyRecord, 'voidedAt'> | null,
+): WarrantyStatusKey {
+  const on = today || dayKey()
+  if (record?.voidedAt) return 'voided'
   if (c.supersededAt) return 'superseded'
   if (c.coverage === 'none') return 'none'
   if (c.coverage === 'manufacturer') return 'manufacturer'
   if (c.lifetime || c.termMonths === null || !c.expiresAt) return 'lifetime'
-  if (today > c.expiresAt) return 'expired'
-  return daysBetween(today, c.expiresAt) <= 90 ? 'expiring' : 'covered'
+  if (on > c.expiresAt) return 'expired'
+  return daysBetween(on, c.expiresAt) <= 90 ? 'expiring' : 'covered'
 }
 
 const ACTIVE: WarrantyStatusKey[] = ['covered', 'lifetime', 'expiring', 'manufacturer']
@@ -166,9 +172,9 @@ export function buildComponents(input: {
   /**
    * What term was actually sold for this line, most specific first: the
    * line's own term, the option's structured terms, the pricebook item's
-   * structured term, the item's warranty text, and (springs only) the
-   * option's warranty text. Nothing stated anywhere → not found, and the
-   * component is recorded with NO coverage.
+   * structured term, the item's warranty text, and the option's free-text
+   * warranty. Nothing stated anywhere → not found, and the component is
+   * recorded with NO coverage.
    */
   const resolveTerm = (line: LineItem, category: WarrantyComponentCategory): Term => {
     if (line.warrantyMonths !== undefined) return { found: true, months: line.warrantyMonths }
@@ -178,10 +184,8 @@ export function buildComponents(input: {
     if (item && item.warrantyMonths !== undefined) return { found: true, months: item.warrantyMonths }
     const fromItemText = parseWarrantyText(item?.warranty)
     if (fromItemText) return { found: true, months: fromItemText.months }
-    if (category === 'springs') {
-      const fromOptionText = parseWarrantyText(input.option?.warranty)
-      if (fromOptionText) return { found: true, months: fromOptionText.months }
-    }
+    const fromOptionText = parseWarrantyText(input.option?.warranty)
+    if (fromOptionText) return { found: true, months: fromOptionText.months }
     return NOT_FOUND
   }
 

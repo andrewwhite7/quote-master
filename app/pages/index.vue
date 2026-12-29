@@ -672,7 +672,7 @@ section { display: flex; flex-direction: column; align-items: stretch; min-width
   color: var(--ui-primary);
 }
 .next.live .next-k { color: var(--ui-success, var(--color-success)); }
-.next-when { flex: 0 0 auto; font-size: 15px; font-weight: 700; color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.next-when { flex: 1 1 8rem; min-width: 0; font-size: 15px; font-weight: 700; color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; text-align: right; }
 .next-name {
   font-size: 20px; font-weight: 700; line-height: 1.25; color: var(--sf-ink, var(--ink));
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

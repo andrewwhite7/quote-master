@@ -230,6 +230,20 @@ describe('terms and dates', () => {
     expect(byCategory(textOnly.items, textOnly).springs).toMatchObject({ termMonths: 24, coverage: 'covered' })
   })
 
+  it('an option free-text warranty covers parts the same way a pricebook item warranty does', () => {
+    const opt = option('Cable refresh', [line('Lift Cables (Pair)'), line('Cable Drums (Pair)')], '1-year parts & labor')
+    const c = byCategory(opt.items, opt)
+    expect(c.cables).toMatchObject({ termMonths: 12, coverage: 'covered', expiresAt: '2027-12-04' })
+    expect(c.drums).toMatchObject({ termMonths: 12, coverage: 'covered' })
+    const rec = buildWarrantyRecord(job(opt.items, { quoteId: 'q-1' }), quoteFor(opt), catalog, '2026-12-04T17:00:00.000Z')
+    expect(rec?.components.map((x) => x.category).sort()).toEqual(['cables', 'drums'])
+  })
+
+  it('a pricebook item term still wins over the option free-text warranty', () => {
+    const opt = option('High-Cycle Spring Pair', [line('High-Cycle Springs', { catalogId: 'spr-2', variantId: 'pair' })], '1-year parts & labor')
+    expect(byCategory(opt.items, opt).springs).toMatchObject({ termMonths: 60, coverage: 'covered' })
+  })
+
   it('adds months across month lengths and leap years', () => {
     expect(addMonthsDayKey('2026-01-31', 1)).toBe('2026-02-28')
     expect(addMonthsDayKey('2024-02-29', 12)).toBe('2025-02-28')
@@ -332,6 +346,8 @@ describe('record generation', () => {
     const rec = buildWarrantyRecord(j, quoteFor(opt), catalog, '2026-12-04T17:00:00.000Z')!
     expect(recordStatus(rec, '2027-01-01')).toBe('covered')
     expect(recordStatus({ ...rec, voidedAt: '2027-01-02T00:00:00.000Z' }, '2027-01-03')).toBe('voided')
+    expect(componentStatus(rec.components[0]!, '2027-01-03', { voidedAt: '2027-01-02T00:00:00.000Z' })).toBe('voided')
+    expect(componentStatus(rec.components[0]!, '2027-01-03')).toBe('lifetime')
     expect(searchWarranties([rec], '5550100')).toHaveLength(1)
     expect(searchWarranties([rec], 'main st')).toHaveLength(1)
     expect(searchWarranties([rec], 'nobody')).toHaveLength(0)

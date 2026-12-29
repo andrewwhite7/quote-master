@@ -8,7 +8,7 @@ import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedu
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
 import type { ConfirmationResult, Job, JobStatus } from '~/utils/types'
-import { applyJobStatus, closedDaysOf, dayLabel, invoiceLabel, isClosedDay, isImportedCompleted, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
+import { applyJobStatus, closedDaysOf, dayLabel, formatArrivalWindow, invoiceLabel, isClosedDay, isImportedCompleted, JOB_FLOW, jobDisplayTotal, jobHistorical, scheduledLabel, weekdayName } from '~/utils/jobs'
 import { depositFactFromInvoice } from '~/utils/estimatePresent'
 import { reconcile } from '~/utils/sync'
 import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
@@ -26,6 +26,12 @@ const { sendConfirmation, requestConfirmation, deliverRequested } = useJobs()
 const toast = useAppToast()
 
 const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
+const scheduleChipLabel = computed(() => {
+  const j = job.value
+  if (!j?.scheduledDate) return 'Not scheduled'
+  const window = formatArrivalWindow(j.arrivalWindow)
+  return window ? `${dayLabel(j.scheduledDate)}, ${window}` : dayLabel(j.scheduledDate)
+})
 const invoice = computed(() => job.value?.invoiceId ? state.invoices.find((i) => i.id === job.value!.invoiceId) : undefined)
 const equipment = computed(() => job.value?.equipmentId ? state.equipment.find((e) => e.id === job.value!.equipmentId) : undefined)
 const quote = computed(() => job.value?.quoteId ? state.quotes.find((q) => q.id === job.value!.quoteId) : undefined)
@@ -270,11 +276,11 @@ async function confirmAgain() {
         </div>
         <button v-if="maySchedule" type="button" class="sched-chip" data-testid="schedule-chip" @click="openSchedule">
           <UIcon name="i-lucide-calendar" class="size-5" />
-          <span>{{ job.scheduledDate ? scheduledLabel(job) : 'Not scheduled' }}</span>
+          <span>{{ scheduleChipLabel }}</span>
         </button>
         <div v-else class="sched-chip static">
           <UIcon name="i-lucide-calendar" class="size-5" />
-          <span>{{ job.scheduledDate ? scheduledLabel(job) : 'Not scheduled' }}</span>
+          <span>{{ scheduleChipLabel }}</span>
         </div>
       </div>
 
@@ -304,12 +310,12 @@ async function confirmAgain() {
         <button v-if="maySchedule" type="button" class="when when-tap" data-testid="when-card" :aria-label="job.scheduledDate ? 'Reschedule job' : 'Choose a date'" @click="openSchedule">
           <div v-if="job.scheduledDate" class="when-day">{{ dayLabel(job.scheduledDate) }}</div>
           <div v-else class="when-day none">Not scheduled</div>
-          <div v-if="job.arrivalWindow" class="when-win tabular">{{ job.arrivalWindow }}</div>
+          <div v-if="job.arrivalWindow" class="when-win tabular">{{ formatArrivalWindow(job.arrivalWindow) }}</div>
           <UIcon name="i-lucide-calendar-plus" class="size-5 when-ico" />
         </button>
         <div v-else class="when">
           <div v-if="job.scheduledDate" class="when-day">{{ dayLabel(job.scheduledDate) }}</div>
-          <div v-if="job.arrivalWindow" class="when-win tabular">{{ job.arrivalWindow }}</div>
+          <div v-if="job.arrivalWindow" class="when-win tabular">{{ formatArrivalWindow(job.arrivalWindow) }}</div>
         </div>
         <div v-if="depositFact" class="assignee" data-testid="job-deposit">Deposit <strong class="tabular">{{ money(depositFact.amount) }}</strong> · <strong :class="depositFact.due > 0 ? 'dep-unpaid' : 'dep-paid'">{{ depositFact.due > 0 ? 'Unpaid' : 'Paid' }}</strong></div>
         <p v-if="onClosedDay" class="warn-box" style="margin:10px 0 0"><UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" /><span>{{ closedNote }}</span></p>
@@ -477,7 +483,7 @@ async function confirmAgain() {
 .dep-unpaid { color: var(--red); }
 .dep-paid { color: var(--green); }
 .when-day.none { color: var(--ink-2); font-size: var(--qm-text-lg); }
-.when-win { font-size: var(--qm-text-xl); font-weight: 700; color: var(--ink); }
+.when-win { font-size: var(--qm-text-xl); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
 .addr { font-size: var(--qm-text-lg); margin-top: 8px; overflow-wrap: anywhere; min-width: 0; }
 .assignee { margin-top: 6px; color: var(--ink-2); overflow-wrap: anywhere; }
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(72px, 100%), 1fr)); gap: 8px; margin-top: 14px; min-width: 0; }
