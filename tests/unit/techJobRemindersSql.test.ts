@@ -8,7 +8,7 @@ const sql = readFileSync(
   'utf8',
 )
 const dayBeforeSql = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261229150000_tech_job_reminders_day_before.sql'),
+  join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261229160000_tech_job_reminders_day_before.sql'),
   'utf8',
 )
 
