@@ -30,7 +30,7 @@ test('Present approval: one job; Schedule job from the approved screen; Done goe
   await expect(page.getByTestId('present-schedule')).toHaveText('Reschedule job')
   await page.getByTestId('present-done-btn').click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
-  await expect(page.getByTestId('when-card')).toContainText('10 AM–12 PM')
+  await expect(page.getByTestId('when-card')).toContainText('10:00 AM–12:00 PM')
 
   // Still one job after the dust settles.
   await expect.poll(async () => (await jobsFor(team.orgId, qid))[0]?.data.arrivalWindow).toBe('10 AM–12 PM')

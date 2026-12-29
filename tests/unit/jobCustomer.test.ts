@@ -168,4 +168,84 @@ describe('propagating a job customer', () => {
     expect(other.customerId).not.toBe(open.customerId)
     expect(customers.map((c) => c.name)).toEqual(['Open Day', 'Other Day'])
   })
+
+  it('reuses QA566 Pat Matchson when the job is QA566 Pat with the same phone and uppercased email', () => {
+    const customers: SavedCustomer[] = [{
+      id: 'c-qa566', notes: '', createdAt: '', name: 'QA566 Pat Matchson',
+      phone: '555-0101-566', email: 'qa566.pat@example.com', address: '',
+    }]
+    const j = job({
+      customer: { name: 'QA566 Pat', phone: '555-0101-566', email: 'QA566.PAT@EXAMPLE.COM', address: '' },
+      status: 'scheduled',
+    })
+    expect(prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))).toBe(true)
+    expect(j.customerId).toBe('c-qa566')
+    expect(customers).toHaveLength(1)
+    expect(customers[0]!.name).toBe('QA566 Pat Matchson')
+    expect(customers[0]!.email).toBe('qa566.pat@example.com')
+  })
+
+  it('reuses an existing saved customer with the same name and phone', () => {
+    const customers: SavedCustomer[] = [{ id: 'c-pat', notes: '', createdAt: '', ...person('Pat Homeowner') }]
+    const j = job({ customer: person('Pat Homeowner'), status: 'scheduled' })
+    expect(prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))).toBe(true)
+    expect(j.customerId).toBe('c-pat')
+    expect(customers).toHaveLength(1)
+    expect(j.customer.name).toBe('Pat Homeowner')
+  })
+
+  it('links the later same-name phone match instead of creating a duplicate', () => {
+    const customers: SavedCustomer[] = [
+      { id: 'c-open', notes: '', createdAt: '', name: 'Open Day', phone: '2145550100', email: '', address: '' },
+      { id: 'c-other', notes: '', createdAt: '', name: 'Other Day', phone: '2145550100', email: '', address: '' },
+    ]
+    const j = job({ customer: { name: 'Other Day', phone: '2145550100', email: '', address: '' } })
+    prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))
+    expect(j.customerId).toBe('c-other')
+    expect(customers).toHaveLength(2)
+  })
+
+  it('copies a missing email and address from the saved customer onto the job, and fills customer blanks', () => {
+    const customers: SavedCustomer[] = [{
+      id: 'c-pat', notes: '', createdAt: '', name: 'Pat Homeowner', phone: '469-555-0100', email: 'pat@example.com', address: '1 Main St',
+    }]
+    const j = job({ customer: { name: 'Pat Homeowner', phone: '469-555-0100', email: '', address: '' } })
+    expect(prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))).toBe(true)
+    expect(j.customer.email).toBe('pat@example.com')
+    expect(j.customer.address).toBe('1 Main St')
+    expect(j.serviceAddress).toBe('1 Main St')
+
+    const sparse: SavedCustomer[] = [{
+      id: 'c-2', notes: '', createdAt: '', name: 'Riley Homeowner', phone: '469-555-0199', email: '', address: '',
+    }]
+    const withEmail = job({
+      id: 'job-2',
+      customer: { name: 'Riley Homeowner', phone: '469-555-0199', email: 'riley@example.com', address: '2 Oak St' },
+    })
+    prepareJobCustomer(withEmail, sparse, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))
+    expect(sparse[0]!.email).toBe('riley@example.com')
+    expect(sparse[0]!.address).toBe('2 Oak St')
+    expect(sparse[0]!.name).toBe('Riley Homeowner')
+  })
+
+  it('does not overwrite a saved customer email or address that is already filled', () => {
+    const customers: SavedCustomer[] = [{
+      id: 'c-pat', notes: '', createdAt: '', name: 'Pat Homeowner', phone: '469-555-0100', email: 'keep@example.com', address: '1 Main St',
+    }]
+    const j = job({ customer: { name: 'Pat Homeowner', phone: '469-555-0100', email: 'new@example.com', address: '9 Other St' } })
+    prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))
+    expect(customers[0]!.email).toBe('keep@example.com')
+    expect(customers[0]!.address).toBe('1 Main St')
+    expect(j.customer.email).toBe('new@example.com')
+    expect(j.customer.address).toBe('9 Other St')
+  })
+
+  it('a second prepare pass writes nothing after blanks are filled', () => {
+    const customers: SavedCustomer[] = [{
+      id: 'c-pat', notes: '', createdAt: '', name: 'Pat Homeowner', phone: '469-555-0100', email: 'pat@example.com', address: '1 Main St',
+    }]
+    const j = job({ customer: { name: 'Pat Homeowner', phone: '469-555-0100', email: '', address: '' } })
+    expect(prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))).toBe(true)
+    expect(prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))).toBe(false)
+  })
 })

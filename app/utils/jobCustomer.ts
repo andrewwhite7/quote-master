@@ -6,7 +6,7 @@
 // repairing records that were snapshotted too early.
 
 import type { Customer, Invoice, Job, SavedCustomer, WarrantyRecord } from './types'
-import { findCustomer, hasCustomerDetails, pickDetails } from './customers'
+import { fillBlankDetails, findCustomer, hasCustomerDetails, nameKey, pickDetails } from './customers'
 
 export const JOB_CUSTOMER_REQUIRED = 'Add a customer before completing or invoicing this job.'
 
@@ -41,25 +41,21 @@ function nameless(customer: Customer | undefined, customerId?: string): boolean 
  */
 function findSavedCustomerForJob(customers: SavedCustomer[], details: Customer): SavedCustomer | undefined {
   const found = findCustomer(customers, details)
-  if (found) {
-    const savedName = text(found.name).toLowerCase()
-    const jobName = text(details.name).toLowerCase()
-    if (savedName && jobName && savedName !== jobName) return undefined
-    return found
-  }
+  if (found) return found
   // A name with no phone, email, or address does not match findCustomer,
   // which needs a shared address. Reuse the one saved customer with that
   // exact name so a retry cannot create a second record.
   if (text(details.phone) || text(details.email) || text(details.address)) return undefined
-  const jobName = text(details.name).toLowerCase()
+  const jobName = nameKey(details.name)
   if (!jobName) return undefined
-  const named = customers.filter((c) => text(c.name).toLowerCase() === jobName)
+  const named = customers.filter((c) => nameKey(c.name) === jobName)
   return named.length === 1 ? named[0] : undefined
 }
 
 /**
  * Fill a job's customer snapshot from the saved customer, and link or create
- * a saved customer when the job has a name but no id. Returns true when the
+ * a saved customer when the job has a name but no id. Missing email/address
+ * copy across; existing values are never overwritten. Returns true when the
  * job or the customer list changed.
  */
 export function prepareJobCustomer(
@@ -68,27 +64,28 @@ export function prepareJobCustomer(
   createCustomer: (details: Customer) => SavedCustomer,
 ): boolean {
   let changed = false
-  if (job.customerId) {
-    const saved = customers.find((c) => c.id === job.customerId)
-    if (saved && !text(job.customer?.name)) {
-      job.customer = pickDetails(saved)
-      if (!text(job.serviceAddress)) job.serviceAddress = saved.address
+  const snapshot = pickDetails(job.customer)
+  if (!job.customer) job.customer = snapshot
+
+  const applySaved = (saved: SavedCustomer) => {
+    if (fillBlankDetails(job.customer, saved)) changed = true
+    if (fillBlankDetails(saved, snapshot)) changed = true
+    if (!text(job.serviceAddress) && text(job.customer.address || saved.address)) {
+      job.serviceAddress = text(job.customer.address || saved.address)
       changed = true
     }
+  }
+
+  if (job.customerId) {
+    const saved = customers.find((c) => c.id === job.customerId)
+    if (saved) applySaved(saved)
   }
   if (!job.customerId && (hasCustomerDetails(job.customer) || text(job.customer?.name))) {
     const details = pickDetails(job.customer)
     const found = findSavedCustomerForJob(customers, details)
     const saved = found ?? createCustomer(details)
     job.customerId = saved.id
-    // Keep the name already on the job. A shared phone must not rewrite it
-    // to whoever was saved first.
-    if (!text(details.name) && text(saved.name)) {
-      job.customer = pickDetails(saved)
-      if (!text(job.serviceAddress)) job.serviceAddress = saved.address
-    } else {
-      job.customer = details
-    }
+    applySaved(saved)
     changed = true
   }
   return changed
