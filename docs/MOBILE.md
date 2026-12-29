@@ -229,7 +229,14 @@ The native shell still loads the hosted web app. After pulling a Tap to Pay chan
 
 Payments are direct charges on the shop’s connected Stripe account. The server creates the connection token, Terminal Location, and `card_present` PaymentIntent. The invoice is marked paid by the same `record_stripe_payment` path as Checkout (webhook `payment_intent.succeeded`, with a status poll as backup). Use Stripe test mode only.
 
-Apple must grant `com.apple.developer.proximity-reader.payment.acceptance` for team `HV8MJRTN8R` before a signed device build can take a real tap. See the Tap to Pay pull request for the portal checklist.
+Apple must grant `com.apple.developer.proximity-reader.payment.acceptance` for team `HV8MJRTN8R` before a signed device build can take a real tap. **Do not add that key to `App.entitlements` until Apple approves Case-ID 24067428.** Adding it earlier makes every TestFlight and App Store archive fail to sign. After approval, add:
+
+```xml
+<key>com.apple.developer.proximity-reader.payment.acceptance</key>
+<true/>
+```
+
+Then regenerate the development and App Store profiles. See the Tap to Pay pull request for the portal checklist.
 
 ## Follow-ups (not this PR)
 

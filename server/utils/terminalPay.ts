@@ -73,16 +73,16 @@ export async function ensureTerminalLocation(orgId: string) {
     display_name: org.business.slice(0, 100) || 'Shop',
     address,
     metadata: { orgId },
-  }, acct({ stripeAccount }, { idempotencyKey: `terminal-location:${orgId}:${stripeAccount ?? 'platform'}` }))
-  const { data: claimed } = await db.from('organizations')
+  }, acct({ stripeAccount }, { idempotencyKey: `terminal-location:${orgId}:${stripeAccount ?? 'platform'}:${existing || 'first'}` }))
+  const update = db.from('organizations')
     .update({ stripe_terminal_location_id: created.id })
     .eq('id', orgId)
-    .is('stripe_terminal_location_id', null)
-    .select('stripe_terminal_location_id')
-    .maybeSingle()
+  const claim = existing ? update.eq('stripe_terminal_location_id', existing) : update.is('stripe_terminal_location_id', null)
+  const { data: claimed } = await claim.select('stripe_terminal_location_id').maybeSingle()
   if (!claimed) {
     const { data: again } = await db.from('organizations').select('stripe_terminal_location_id').eq('id', orgId).maybeSingle()
-    if (again?.stripe_terminal_location_id) return { locationId: again.stripe_terminal_location_id as string, stripeAccount, displayName: created.display_name }
+    const saved = typeof again?.stripe_terminal_location_id === 'string' ? again.stripe_terminal_location_id : ''
+    if (saved && saved !== existing) return { locationId: saved, stripeAccount, displayName: created.display_name }
   }
   return { locationId: created.id, stripeAccount, displayName: created.display_name }
 }

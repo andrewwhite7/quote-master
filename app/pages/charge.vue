@@ -46,6 +46,7 @@ let actions: StripeCheckoutLoadActionsSuccess | undefined
 let timer: ReturnType<typeof setTimeout>
 let stopped = false
 let attempt = ''
+let resumeHandle: { remove: () => Promise<void> } | undefined
 const request = (action: string, extra = {}) => api<Summary>('/api/invoices/charge', 'POST', { orgId, invoiceId, jobId, attempt, action, ...extra })
 const busy = computed(() => ['loading', 'processing', 'checking', 'tapping'].includes(phase.value))
 const statusText = computed(() => opening.value ? 'Opening secure card form…' : phase.value === 'tapping' ? 'Hold the card or phone near the top of this iPhone.' : phase.value === 'checking' ? 'Still confirming with Stripe. Checking automatically. Do not charge again.' : 'Checking invoice…')
@@ -218,7 +219,10 @@ async function startTap() {
   message.value = ''
   phase.value = 'tapping'
   try {
-    const started = await tap.collect({ orgId, invoiceId, jobId, kind: chargeKind.value, amount: amount.value!, balance: info.value!.balance })
+    const started = await tap.collect(
+      { orgId, invoiceId, jobId, kind: chargeKind.value, amount: amount.value!, balance: info.value!.balance },
+      (id) => rememberTap(id),
+    )
     rememberTap(started.paymentIntentId)
     await pollTap(started.paymentIntentId)
   } catch (e) {
@@ -278,7 +282,7 @@ onMounted(async () => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
   document.addEventListener('visibilitychange', onResume)
-  if (isNativeApp()) void CapApp.addListener('resume', onResume)
+  if (isNativeApp()) resumeHandle = await CapApp.addListener('resume', onResume)
   try { attempt = sessionStorage.getItem(storageKey) || '' } catch { /* Storage disabled */ }
   try { tapIntent.value = sessionStorage.getItem(tapStorageKey) || '' } catch { /* Storage disabled */ }
   if (tapToPayOffered()) void tap.probe()
@@ -294,6 +298,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
   document.removeEventListener('visibilitychange', onResume)
+  void resumeHandle?.remove()
   if (phase.value === 'tapping') void tap.cancelCollect()
 })
 </script>

@@ -70,7 +70,7 @@ export function useTapToPay() {
     return loc
   }
 
-  async function collect(opts: { orgId: string, invoiceId: string, jobId: string, kind: string, amount: number, balance: number }) {
+  async function collect(opts: { orgId: string, invoiceId: string, jobId: string, kind: string, amount: number, balance: number }, onIntent?: (id: string) => void) {
     const loc = await prepare(opts.orgId)
     const { StripeTerminal, TerminalConnectTypes } = await import('@capacitor-community/stripe-terminal')
     const { readers } = await StripeTerminal.discoverReaders({ type: TerminalConnectTypes.TapToPay, locationId: loc.locationId })
@@ -85,6 +85,7 @@ export function useTapToPay() {
     const started = await api<{ paymentIntentId: string, clientSecret: string, amount: number, status: string }>('/api/terminal/intent', 'POST', {
       orgId: opts.orgId, invoiceId: opts.invoiceId, jobId: opts.jobId, kind: opts.kind, amount: opts.amount, balance: opts.balance,
     })
+    onIntent?.(started.paymentIntentId)
     if (started.status === 'succeeded' || started.status === 'processing') return started
     try {
       await StripeTerminal.collectPaymentMethod({ paymentIntent: started.clientSecret })
@@ -92,7 +93,8 @@ export function useTapToPay() {
     } catch (e) {
       const message = tapToPayErrorMessage(e)
       if (/canceled/i.test(message)) {
-        await api('/api/terminal/cancel', 'POST', { orgId: opts.orgId, invoiceId: opts.invoiceId, jobId: opts.jobId, paymentIntentId: started.paymentIntentId }).catch(() => {})
+        const canceled = await api<{ state: string }>('/api/terminal/cancel', 'POST', { orgId: opts.orgId, invoiceId: opts.invoiceId, jobId: opts.jobId, paymentIntentId: started.paymentIntentId }).catch(() => ({ state: 'pending' }))
+        if (canceled.state === 'ready') onIntent?.('')
       }
       throw new Error(message)
     }
