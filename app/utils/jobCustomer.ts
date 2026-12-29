@@ -41,11 +41,20 @@ function nameless(customer: Customer | undefined, customerId?: string): boolean 
  */
 function findSavedCustomerForJob(customers: SavedCustomer[], details: Customer): SavedCustomer | undefined {
   const found = findCustomer(customers, details)
-  if (!found) return undefined
-  const savedName = text(found.name).toLowerCase()
+  if (found) {
+    const savedName = text(found.name).toLowerCase()
+    const jobName = text(details.name).toLowerCase()
+    if (savedName && jobName && savedName !== jobName) return undefined
+    return found
+  }
+  // A name with no phone, email, or address does not match findCustomer,
+  // which needs a shared address. Reuse the one saved customer with that
+  // exact name so a retry cannot create a second record.
+  if (text(details.phone) || text(details.email) || text(details.address)) return undefined
   const jobName = text(details.name).toLowerCase()
-  if (savedName && jobName && savedName !== jobName) return undefined
-  return found
+  if (!jobName) return undefined
+  const named = customers.filter((c) => text(c.name).toLowerCase() === jobName)
+  return named.length === 1 ? named[0] : undefined
 }
 
 /**

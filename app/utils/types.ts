@@ -325,6 +325,11 @@ export interface Job {
   /** Where the work happens. Starts as the customer's address. */
   serviceAddress: string
   description: string
+  /**
+   * Internal shop notes for the office and the assigned tech. Never shown
+   * on quotes, invoices, the customer portal, or customer emails.
+   */
+  notes?: string
   items: LineItem[]
   /** Local calendar day, YYYY-MM-DD. Empty = not scheduled yet. */
   scheduledDate: string

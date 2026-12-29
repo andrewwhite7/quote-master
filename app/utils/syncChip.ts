@@ -52,6 +52,10 @@ export function syncChipFor(
   if (n > 0) {
     return { kind: 'refused', label: `${n} change${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} attention`, icon: 'i-lucide-triangle-alert' }
   }
+  const stuck = st.stuck ?? 0
+  if (stuck > 0) {
+    return { kind: 'refused', label: `${stuck} change${stuck > 1 ? 's' : ''} not confirmed`, icon: 'i-lucide-triangle-alert' }
+  }
   if (photoChip) return photoChip
   if (st.pending <= 0 || (st.state !== 'syncing' && !st.retrying)) return null
   const since = clock?.pendingSince
