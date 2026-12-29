@@ -25,7 +25,7 @@ test('cannot invoice a nameless job, and attaching a customer updates the invoic
   await page.getByRole('link', { name: 'Add customer' }).click()
   await page.getByPlaceholder('Jane Smith').fill(name)
   await page.getByPlaceholder('jane@email.com').fill(`pat-${rand()}@example.com`)
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   await expect(page.getByTestId('job-needs-customer')).toHaveCount(0)
 
@@ -45,7 +45,7 @@ test('cannot invoice a nameless job, and attaching a customer updates the invoic
   const corrected = `Riley Customer ${rand()}`
   await page.getByPlaceholder('Jane Smith').fill(corrected)
   await page.getByPlaceholder('jane@email.com').fill(`riley-${rand()}@example.com`)
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
 
   await page.goto('/invoices')
   await expect(page.getByText(corrected)).toBeVisible()
