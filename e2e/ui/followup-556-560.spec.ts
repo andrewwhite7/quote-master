@@ -32,7 +32,7 @@ async function seed(page: Page, scheme: 'light' | 'dark', extra: Record<string, 
     }
     localStorage.setItem('qm.membership', JSON.stringify(m))
     localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify(more.jobs ?? [job]))
-    localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify([{
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.customers`, JSON.stringify(more.customers ?? [{
       id: 'c-ui', name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '1 Oak St', notes: '', createdAt: '2026-12-01T12:00:00.000Z',
     }]))
     localStorage.setItem(`qm.${m.orgId}.${m.userId}.warranties`, JSON.stringify(more.warranties ?? []))
@@ -66,6 +66,35 @@ for (const scheme of ['light', 'dark'] as const) {
     })
   }
 }
+
+test('Today shows the saved customer name when the job was typed differently', async ({ page }) => {
+  await seed(page, 'light', {
+    jobs: [{
+      id: 'j-next', createdAt: '2026-12-01T12:00:00.000Z', updatedAt: '2026-12-01T12:00:00.000Z',
+      status: 'scheduled', customer: { name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '1 Oak St' },
+      customerId: 'c-jordan', serviceAddress: '1 Oak St', description: 'Spring replacement',
+      items: [{ id: 'i1', name: 'Springs', qty: 1, price: 400 }],
+      scheduledDate: todayKey(), arrivalWindow: '8–10 AM',
+      assigneeId: membership.userId, assigneeName: 'Owner',
+    }, {
+      id: 'j-ui', createdAt: '2026-12-01T12:00:00.000Z', updatedAt: '2026-12-01T12:00:00.000Z',
+      status: 'scheduled', customer: { name: 'qa566 PAT MATCHSON', phone: '5550101566', email: '', address: '1 Oak St' },
+      customerId: 'c-ui', serviceAddress: '1 Oak St', description: 'Cable check',
+      items: [{ id: 'i2', name: 'Cables', qty: 1, price: 90 }],
+      scheduledDate: todayKey(), arrivalWindow: '10–12 PM',
+      assigneeId: membership.userId, assigneeName: 'Owner',
+    }],
+    customers: [{
+      id: 'c-jordan', name: 'Jordan Example', phone: '2145550100', email: 'jordan@example.com', address: '1 Oak St', notes: '', createdAt: '2026-12-01T12:00:00.000Z',
+    }, {
+      id: 'c-ui', name: 'QA566 Pat Matchson', phone: '5550101566', email: 'qa566.pat@example.com', address: '1 Oak St', notes: '', createdAt: '2026-12-01T12:00:00.000Z',
+    }],
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.getByTestId('todays-jobs')).toContainText('QA566 Pat Matchson')
+  await expect(page.getByTestId('todays-jobs')).not.toContainText('qa566 PAT MATCHSON')
+})
 
 test('Next up wraps a long free-text arrival window instead of overflowing', async ({ page }) => {
   await seed(page, 'light', { arrivalWindow: 'After the morning route, call when you are twenty minutes out from the north side' })

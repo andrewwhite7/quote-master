@@ -82,6 +82,25 @@ it('refuses to invoice or complete a job with no customer', async () => {
   expect(saved.status).toBe('in_progress')
 })
 
+it('addJob reuses QA566 Pat Matchson when the job is QA566 Pat with the same phone and uppercased email', async () => {
+  stubApp()
+  await initStore(member())
+  currentSync()?.stop()
+  const { addJob, blankJob, state } = useStore()
+  state.customers.push({
+    id: 'c-qa566', name: 'QA566 Pat Matchson', phone: '555-0101-566',
+    email: 'qa566.pat@example.com', address: '', notes: '', createdAt: '2026-12-29T00:00:00.000Z',
+  })
+  const job = blankJob()
+  job.customer = { name: 'QA566 Pat', phone: '555-0101-566', email: 'QA566.PAT@EXAMPLE.COM', address: '' }
+  job.description = 'Spring check'
+  job.items = [{ id: 'li-1', name: 'Service call', qty: 1, price: 80 }]
+  const saved = addJob(job)
+  expect(saved.customerId).toBe('c-qa566')
+  expect(state.customers.filter((c) => c.phone === '555-0101-566' || c.email.toLowerCase() === 'qa566.pat@example.com')).toHaveLength(1)
+  expect(state.customers.find((c) => c.id === 'c-qa566')?.name).toBe('QA566 Pat Matchson')
+})
+
 it('invoices a job once a customer is attached, and a later correction updates the invoice and warranty', async () => {
   stubApp()
   await initStore(member())

@@ -47,6 +47,24 @@ test('a job reuses an existing saved customer with the same name and phone', asy
   expect(linked.every((j) => j.data.customer?.email === email)).toBe(true)
 })
 
+test('a first name reuses the full-name customer when phone and email match', async ({ page, team }) => {
+  const full = `QA566 Pat Matchson ${rand()}`
+  const first = full.replace(/ Matchson.*/, '')
+  const phone = '555-0101-566'
+  const email = `qa566-pat-${rand()}@example.com`
+  await createJob(page, full, phone, email)
+  await expect.poll(async () => {
+    const rows = (await admin.from('customers').select('id, data').eq('org_id', team.orgId).eq('deleted', false)).data ?? []
+    return rows.filter((r) => r.data.name === full).length
+  }).toBe(1)
+
+  await createJob(page, first, phone, email.toUpperCase())
+  await expect.poll(async () => {
+    const rows = (await admin.from('customers').select('id, data').eq('org_id', team.orgId).eq('deleted', false)).data ?? []
+    return rows.filter((r) => r.data.phone === phone || String(r.data.email || '').toLowerCase() === email).map((r) => r.data.name)
+  }).toEqual([full])
+})
+
 test('a shared phone with a clearly different name does not reuse the other customer', async ({ page, team }) => {
   const phone = '469-555-0188'
   const first = `Open Match ${rand()}`

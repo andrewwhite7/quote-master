@@ -169,6 +169,22 @@ describe('propagating a job customer', () => {
     expect(customers.map((c) => c.name)).toEqual(['Open Day', 'Other Day'])
   })
 
+  it('reuses QA566 Pat Matchson when the job is QA566 Pat with the same phone and uppercased email', () => {
+    const customers: SavedCustomer[] = [{
+      id: 'c-qa566', notes: '', createdAt: '', name: 'QA566 Pat Matchson',
+      phone: '555-0101-566', email: 'qa566.pat@example.com', address: '',
+    }]
+    const j = job({
+      customer: { name: 'QA566 Pat', phone: '555-0101-566', email: 'QA566.PAT@EXAMPLE.COM', address: '' },
+      status: 'scheduled',
+    })
+    expect(prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))).toBe(true)
+    expect(j.customerId).toBe('c-qa566')
+    expect(customers).toHaveLength(1)
+    expect(customers[0]!.name).toBe('QA566 Pat Matchson')
+    expect(customers[0]!.email).toBe('qa566.pat@example.com')
+  })
+
   it('reuses an existing saved customer with the same name and phone', () => {
     const customers: SavedCustomer[] = [{ id: 'c-pat', notes: '', createdAt: '', ...person('Pat Homeowner') }]
     const j = job({ customer: person('Pat Homeowner'), status: 'scheduled' })

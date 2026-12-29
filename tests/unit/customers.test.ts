@@ -45,6 +45,19 @@ describe('findCustomer', () => {
     expect(findCustomer(list, { name: 'Pat', phone: '', email: '', address: '1 Main St' })).toBeUndefined()
   })
 
+  it('reuses QA566 Pat Matchson for QA566 Pat when phone and email match', () => {
+    const list = [saved('c-qa566', 'QA566 Pat Matchson', {
+      phone: '555-0101-566', email: 'qa566.pat@example.com',
+    })]
+    expect(namesCompatible('QA566 Pat Matchson', 'QA566 Pat', true)).toBe(true)
+    expect(findCustomer(list, {
+      name: 'QA566 Pat', phone: '555-0101-566', email: 'QA566.PAT@EXAMPLE.COM', address: '',
+    })?.id).toBe('c-qa566')
+    expect(findCustomer(list, {
+      name: 'QA566 Pat', phone: '', email: '', address: '1 Main St',
+    })).toBeUndefined()
+  })
+
   it('never links a job to a different person who shares a phone', () => {
     const list = [saved('c-open', 'Open Day')]
     expect(findCustomer(list, { name: 'Other Day', phone: '2145550100', email: '', address: '' })).toBeUndefined()

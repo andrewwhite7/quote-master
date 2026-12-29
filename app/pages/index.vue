@@ -182,7 +182,12 @@ const iconFor = (c: { id: string }) => {
   return 'i-lucide-file-clock'
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-const customerName = (j: { customer?: { name?: string } }) => presentPerson(j.customer?.name, 'No name')
+const customerName = (j: { customer?: { name?: string }, customerId?: string }) => {
+  const saved = j.customerId && Array.isArray(state.customers)
+    ? state.customers.find((c) => c.id === j.customerId)
+    : undefined
+  return presentPerson(saved?.name || j.customer?.name, 'No name')
+}
 /** Price only when the job actually has a line-item list. A missing list is not $0. */
 const rowTotal = (j: { items?: unknown }) => Array.isArray(j.items)
   ? jobTotal({ items: j.items.filter((i) => !!i && typeof i === 'object') })

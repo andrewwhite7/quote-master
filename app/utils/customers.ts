@@ -28,8 +28,9 @@ const emailMatch = (a: Customer, b: Customer) => {
 
 /**
  * Names that can belong to the same person. Exact match after case,
- * whitespace, and punctuation. A first name vs a full name is allowed only
- * when `allowFirstName` is set (phone or email already matched exactly).
+ * whitespace, and punctuation. A shorter name that starts the longer name
+ * ("Pat", or "QA566 Pat" vs "QA566 Pat Matchson") is allowed only when
+ * `allowFirstName` is set (phone or email already matched exactly).
  * Clearly different names stay separate.
  */
 export function namesCompatible(a: string, b: string, allowFirstName = false): boolean {
@@ -38,7 +39,7 @@ export function namesCompatible(a: string, b: string, allowFirstName = false): b
   if (ta.join(' ') === tb.join(' ')) return true
   if (!allowFirstName) return false
   const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta]
-  return short.length === 1 && long.length > 1 && long[0] === short[0]
+  return short.length < long.length && short.every((token, i) => long[i] === token)
 }
 
 /**
