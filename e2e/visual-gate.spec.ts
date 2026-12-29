@@ -29,6 +29,20 @@ async function overflowReport(page: Page) {
     const W = document.documentElement.clientWidth
     const H = document.documentElement.clientHeight
     const docOverflow = Math.max(0, document.documentElement.scrollWidth - W)
+    const clippedByScroller = (el: HTMLElement) => {
+      let parent = el.parentElement
+      while (parent && parent !== document.body) {
+        const overflowX = getComputedStyle(parent).overflowX
+        if (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'hidden' || overflowX === 'clip') {
+          const box = parent.getBoundingClientRect()
+          // Intentional horizontal scrollers (quote filters) and clipped swipe
+          // actions may extend past the viewport; the clip box itself must not.
+          if (box.left >= -1 && box.right <= W + 1) return true
+        }
+        parent = parent.parentElement
+      }
+      return false
+    }
     const offenders: string[] = []
     for (const node of document.querySelectorAll('body *')) {
       const el = node as HTMLElement
@@ -37,7 +51,7 @@ async function overflowReport(page: Page) {
       const r = el.getBoundingClientRect()
       if (r.width < 2 || r.height < 2) continue
       if (r.bottom < 0 || r.top > H) continue
-      if (r.right > W + 1 || r.left < -1) {
+      if ((r.right > W + 1 || r.left < -1) && !clippedByScroller(el)) {
         const name = el.getAttribute('data-testid') || el.className?.toString().slice(0, 40) || el.tagName
         offenders.push(`${name} left=${Math.round(r.left)} right=${Math.round(r.right)}`)
         if (offenders.length >= 8) break
