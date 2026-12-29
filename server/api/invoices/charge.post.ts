@@ -18,20 +18,19 @@ export default defineEventHandler(async (event) => {
     invoiceId = job.data.invoiceId
   }
   if (typeof invoiceId !== 'string' || !invoiceId) throw createError({ statusCode: 400, statusMessage: 'Missing invoice' })
-  const { data: row } = await db.from('invoices').select('number,data,deleted,checkout_session_id,terminal_payment_intent_id')
-    .eq('org_id', orgId).eq('id', invoiceId).eq('deleted', false).maybeSingle()
+  const { data: row } = await selectInvoicePayRow(orgId, invoiceId, { deleted: false })
   if (!row || (role === 'tech' && row.data.jobId !== jobId)) throw createError({ statusCode: 404, statusMessage: 'Invoice unavailable' })
-  const inv = publicInvoice(row.number, row.data)
+  const inv = publicInvoice(row.number, row.data as never)
   const previous = row.checkout_session_id ?? null
   if (action === 'start' && row.terminal_payment_intent_id) {
-    const recorded = paymentsOf(row.data).some(p => p.stripe?.sessionId === row.terminal_payment_intent_id || p.stripe?.paymentIntentId === row.terminal_payment_intent_id)
+    const recorded = paymentsOf(row.data as never).some(p => p.stripe?.sessionId === row.terminal_payment_intent_id || p.stripe?.paymentIntentId === row.terminal_payment_intent_id)
     if (!recorded) throw createError({ statusCode: 409, statusMessage: 'A Tap to Pay payment is open. Finish or cancel it first.' })
   }
   const info = { number: row.number, balance: inv.balance, due: inv.deposit?.due ?? 0, status: inv.status, previous }
   if (attempt) {
-    const paid = paymentsOf(row.data).find(p => p.by === 'stripe' && p.stripe?.sessionId === attempt)
+    const paid = paymentsOf(row.data as never).find(p => p.by === 'stripe' && p.stripe?.sessionId === attempt)
     if (paid) return { ...info, state: 'paid', amount: paid.amount }
-    if (row.data.stripeDuplicates?.some((p: { sessionId: string }) => p.sessionId === attempt)) return { ...info, state: 'duplicate' }
+    if ((row.data.stripeDuplicates as Array<{ sessionId: string }> | undefined)?.some(p => p.sessionId === attempt)) return { ...info, state: 'duplicate' }
   }
   // A company that can't take cards through Stripe gets a distinct state on
   // load, so staff are never offered card entry that would only return a 409.
@@ -43,10 +42,10 @@ export default defineEventHandler(async (event) => {
     if (previous !== body.previous || inv.balance !== body.balance || !['deposit', 'balance', 'custom'].includes(body.kind)) {
       throw createError({ statusCode: 409, statusMessage: 'Invoice changed. Check the balance before charging.' })
     }
-    const session = await invoiceCheckout(event, { org_id: orgId, invoice_id: invoiceId }, row, { kind: body.kind, amount: body.amount })
+    const session = await invoiceCheckout(event, { org_id: orgId, invoice_id: invoiceId }, row as never, { kind: body.kind, amount: body.amount })
     return { ...info, state: 'created', previous: session.id }
   }
-  if (!previous || paymentsOf(row.data).some(p => p.stripe?.sessionId === previous)) return { ...info, state: 'ready' }
+  if (!previous || paymentsOf(row.data as never).some(p => p.stripe?.sessionId === previous)) return { ...info, state: 'ready' }
   const { client, stripeAccount } = await stripeForOrg(orgId)
   const options = acct({ stripeAccount })
   const session = await client.checkout.sessions.retrieve(previous, undefined, options)

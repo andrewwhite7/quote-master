@@ -56,7 +56,11 @@ export async function terminalAddress(client: Stripe, stripeAccount: string | un
 export async function ensureTerminalLocation(orgId: string) {
   const { client, stripeAccount } = await stripeForOrg(orgId)
   const db = adminClient()
-  const { data: orgRow } = await db.from('organizations').select('stripe_terminal_location_id, name, settings').eq('id', orgId).maybeSingle()
+  const orgRead = await db.from('organizations').select('stripe_terminal_location_id, name, settings').eq('id', orgId).maybeSingle()
+  if (orgRead.error && missingDbColumn(orgRead.error, 'stripe_terminal_location_id')) {
+    throw createError({ statusCode: 503, statusMessage: 'Tap to Pay needs the Terminal database update. Apply it on dev first.' })
+  }
+  const orgRow = orgRead.data
   const existing = typeof orgRow?.stripe_terminal_location_id === 'string' ? orgRow.stripe_terminal_location_id : ''
   const options = acct({ stripeAccount })
   if (existing) {

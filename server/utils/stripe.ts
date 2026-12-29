@@ -135,9 +135,9 @@ export async function invoiceForToken(token: string) {
   const db = adminClient()
   const { data: link } = await db.from('invoice_links').select('*').eq('token', token).maybeSingle()
   if (!link || link.revoked) throw createError({ statusCode: 404, statusMessage: 'Invoice not found' })
-  const { data: row } = await db.from('invoices').select('number, data, deleted, checkout_session_id, terminal_payment_intent_id').eq('org_id', link.org_id).eq('id', link.invoice_id).maybeSingle()
+  const { data: row } = await selectInvoicePayRow(link.org_id, link.invoice_id)
   if (!row || row.deleted) throw createError({ statusCode: 410, statusMessage: 'This invoice is no longer available' })
-  return { link, row: row as { number: number, data: InvoiceData & Record<string, unknown>, deleted: boolean, checkout_session_id: string | null, terminal_payment_intent_id: string | null } }
+  return { link, row: { ...row, data: row.data as InvoiceData & Record<string, unknown> } }
 }
 
 /** Create (or reuse) the pay link for an invoice. The invoice must be uploaded. */

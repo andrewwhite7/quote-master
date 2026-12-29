@@ -33,9 +33,7 @@ export async function staffInvoice(event: H3Event, body: { orgId?: unknown, invo
     invoiceId = job.data.invoiceId
   }
   if (typeof invoiceId !== 'string' || !invoiceId) throw createError({ statusCode: 400, statusMessage: 'Missing invoice' })
-  const { data: row } = await db.from('invoices')
-    .select('number,data,deleted,checkout_session_id,terminal_payment_intent_id')
-    .eq('org_id', orgId).eq('id', invoiceId).eq('deleted', false).maybeSingle()
+  const { data: row } = await selectInvoicePayRow(orgId, invoiceId, { deleted: false })
   if (!row || (role === 'tech' && row.data.jobId !== jobId)) throw createError({ statusCode: 404, statusMessage: 'Invoice unavailable' })
-  return { orgId, role, user, invoiceId, jobId, row: row as StaffInvoiceRow }
+  return { orgId, role, user, invoiceId, jobId, row: row as unknown as StaffInvoiceRow }
 }

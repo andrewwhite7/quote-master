@@ -42,8 +42,7 @@ export default defineEventHandler(async (event) => {
   if (outcome === 'paid' || outcome === 'partial' || outcome === 'duplicate') {
     await notifyPayment(orgId, invoiceId, outcome, { id: pi.id, amount_total: pi.amount } as never, pi.id)
   }
-  const { data: fresh } = await adminClient().from('invoices').select('number,data,deleted,checkout_session_id,terminal_payment_intent_id')
-    .eq('org_id', orgId).eq('id', invoiceId).maybeSingle()
+  const { data: fresh } = await selectInvoicePayRow(orgId, invoiceId)
   const next = publicInvoice(fresh?.number ?? row.number, (fresh?.data ?? row.data) as never)
   const recorded = paymentsOf((fresh?.data ?? row.data) as never).find(p => p.stripe?.sessionId === pi.id || p.stripe?.paymentIntentId === pi.id)
   if (outcome === 'duplicate') return { number: next.number, balance: next.balance, due: next.deposit?.due ?? 0, status: next.status, state: 'duplicate' }

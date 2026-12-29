@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
 import { accountColumns, clearedColumns } from './stripeConnect'
 import { keyLivemode } from './stripe'
+import { missingDbColumn } from './invoicePaySelect'
 
 // Shared processing for the two Stripe webhook endpoints:
 //   POST /api/stripe/webhook          platform-account events (legacy True Safe, #239 subscriptions)
@@ -161,6 +162,12 @@ export async function handleConnectEvent(evt: Stripe.Event, deps: Deps): Promise
     ? accountColumns(evt.data.object as Stripe.Account)
     : clearedColumns
   const { error: upErr } = await deps.db.from('organizations').update(patch).eq('id', org.id)
+  if (upErr && patch === clearedColumns && missingDbColumn(upErr, 'stripe_terminal_location_id')) {
+    const { stripe_terminal_location_id: _ignored, ...rest } = clearedColumns
+    const { error: retryErr } = await deps.db.from('organizations').update(rest).eq('id', org.id)
+    if (retryErr) throw fail(500, 'Could not update company')
+    return { received: true, outcome: 'deauthorized' }
+  }
   if (upErr) throw fail(500, 'Could not update company')
   return { received: true, outcome: evt.type === 'account.updated' ? 'synced' : 'deauthorized' }
 }
