@@ -117,6 +117,10 @@ it('refuses to invoice a job with no line items and does not issue a number or m
   expect(saved.status).toBe('in_progress')
   expect(saved.invoiceId).toBeUndefined()
   expect(state.settings.nextInvoiceNumber).toBe(next)
+  expect(state.customers.filter((c) => c.name === 'Pat Homeowner')).toHaveLength(1)
+  expect(() => invoiceJob(saved)).toThrow(JOB_LINE_ITEMS_REQUIRED)
+  expect(state.customers.filter((c) => c.name === 'Pat Homeowner')).toHaveLength(1)
+  expect(state.settings.nextInvoiceNumber).toBe(next)
 })
 
 it('still requires a customer before the line-item gate', async () => {

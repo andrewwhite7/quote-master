@@ -139,7 +139,9 @@ const PAGE = 1000
  */
 export function isPermanentRejection(e: { code?: unknown, message?: string } | null | undefined): boolean {
   const c = typeof e?.code === 'string' ? e.code : ''
-  return c === '42501' || c.startsWith('22') || c.startsWith('23')
+  if (c === '42501' || c.startsWith('22') || c.startsWith('23')) return true
+  // Some gateways return the trigger text without the SQLSTATE.
+  return /Add at least one line item before invoicing this job|Add a customer before completing or invoicing this job/.test(e?.message ?? '')
 }
 
 const ALL: Table[] = ['quotes', 'customers', 'catalog_items', 'templates', 'jobs', 'invoices', 'equipment', 'photos', 'warranties']
@@ -1388,7 +1390,14 @@ export class Sync {
         // job id, uploads as before so it cannot stay dirty forever.
         if (table === 'invoices' && !synced[x.id]) {
           const jobId = (x as Invoice).jobId
-          if (jobId && this.s.jobs.some(j => j.id === jobId) && !Object.hasOwn(this.meta.synced.jobs, jobId)) return false
+          const job = jobId ? this.s.jobs.find(j => j.id === jobId) : undefined
+          // A refused job will not upload, so its new invoice must not sit
+          // in the outbox as "uploading" forever.
+          if (job && this.rowRefused('jobs', job)) {
+            this.holdRefusedRow('invoices', x.id, x)
+            return false
+          }
+          if (jobId && job && !Object.hasOwn(this.meta.synced.jobs, jobId)) return false
         }
         return true
       })
