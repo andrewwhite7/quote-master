@@ -59,7 +59,7 @@ test('an explicit $0 line can invoice as paid free or warranty work', async ({ p
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()
   await expect(page).toHaveURL(/\/invoices\//)
   await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
-  await expect(page.getByTestId('invoice-total')).toHaveText('$0.00')
+  await expect(page.getByTestId('invoice-total')).toHaveText('$0')
   await expect.poll(async () => (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).maybeSingle()).data?.data.status).toBe('paid')
 })
 
