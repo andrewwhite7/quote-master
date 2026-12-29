@@ -14,8 +14,12 @@ function save(job: Job) {
   const saved = state.jobs.find(j => j.id === job.id)
   job.source = 'quick-bill'
   job.status = 'completed'
-  const invoice = invoiceJob(saved ?? addJob(job))
-  router.replace(`/invoices/${invoice.id}`)
+  try {
+    const invoice = invoiceJob(saved ?? addJob(job))
+    router.replace(`/invoices/${invoice.id}`)
+  } catch {
+    // invoiceJob refuses a job with no customer; the form already asks for a name.
+  }
 }
 </script>
 

@@ -15,6 +15,7 @@ import { INVOICE_STATUS, JOB_STATUS, jobStatus } from '~/utils/status'
 import { balanceOf, depositDue, statusOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { currentCoverageForEquipment, warrantyIdForJob } from '~/utils/warranty'
+import { JOB_CUSTOMER_REQUIRED, jobHasCustomer } from '~/utils/jobCustomer'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
@@ -104,13 +105,21 @@ const closedNote = computed(() => {
   return name ? `This is a ${day}. ${name} is closed on ${day}s.` : `This is a ${day}. We are closed on ${day}s.`
 })
 
+function needCustomer() {
+  if (job.value && jobHasCustomer(job.value)) return false
+  toast.show(JOB_CUSTOMER_REQUIRED)
+  return true
+}
 function setStatus(s: JobStatus) {
   if (!job.value) return
+  if (s === 'completed' && needCustomer()) return
   applyJobStatus(job.value, s)
   if (s === 'completed') ensureWarrantiesForJob(job.value)
 }
 function completeAndInvoice() {
-  const inv = invoiceJob(job.value!)
+  if (needCustomer()) return
+  let inv
+  try { inv = invoiceJob(job.value!) } catch (e) { toast.show((e as Error).message || JOB_CUSTOMER_REQUIRED); return }
   const orgId = session.member?.orgId
   // Complete & invoice lands on invoiced. Kick delivery after the job uploads
   // so the finished email is not left as "No send recorded yet."
@@ -279,6 +288,10 @@ async function confirmAgain() {
         <ol class="steps" aria-label="Job progress">
           <li v-for="(s, i) in JOB_FLOW" :key="s" :class="{ done: stepIndex >= 0 && i < stepIndex, now: i === stepIndex, paid: s === 'paid' }">{{ JOB_STATUS[s].label }}</li>
         </ol>
+        <p v-if="!jobHasCustomer(job) && job.status !== 'cancelled' && job.status !== 'paid'" class="warn-box" role="alert" data-testid="job-needs-customer" style="margin:10px 0 0">
+          {{ JOB_CUSTOMER_REQUIRED }}
+          <NuxtLink :to="`/jobs/${job.id}/edit`" class="btn" style="margin-top:8px;min-height:44px">Add customer</NuxtLink>
+        </p>
         <UButton v-if="next && !isMoney" block size="xl" :color="next.color" :icon="next.icon" class="next" @click="next.run">{{ next.label }}</UButton>
         <div v-else-if="job.status === 'paid'" class="paid-banner"><UIcon name="i-lucide-badge-check" class="size-6" /> Paid<template v-if="invoice?.payment"> · {{ money(invoice.payment.amount) }}</template></div>
         <UButton v-if="unscheduled && maySchedule" variant="soft" color="neutral" block size="lg" class="mt-1.5 min-h-[44px]" data-testid="start-job" @click="setStatus('in_progress')">Start job</UButton>

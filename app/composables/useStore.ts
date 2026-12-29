@@ -2,6 +2,7 @@ import { hasDiscount } from '../../shared/utils/linePricing'
 import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
 import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
+import { jobHasCustomer, prepareJobCustomer, propagateJobCustomer, repairJobCustomers, requireJobCustomer } from '~/utils/jobCustomer'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
 import { applyPayment, depositAmountFor, paymentProblem, statusOf } from '~/utils/payments'
@@ -547,7 +548,18 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   })
   // Quotes written before Customers existed (or on a device that hasn't seen
   // the customer yet) get linked to a saved customer. Runs after every sync.
-  const link = () => { if (!holding || !state) return; linkUnsavedCustomers(s); settleInvoiceStatus(s); settleJobs(s); reconcileWarranties(s) }
+  const link = () => {
+    if (!holding || !state) return
+    linkUnsavedCustomers(s)
+    settleInvoiceStatus(s)
+    settleJobs(s)
+    repairJobCustomers(s, (details) => {
+      const c: SavedCustomer = { id: uid(), notes: '', createdAt: new Date().toISOString(), ...details }
+      s.customers.unshift(c)
+      return c
+    }, { writeDownstream: canManage })
+    reconcileWarranties(s)
+  }
   stops.push(watch(() => sync?.status.lastSynced, link))
   sync.run().then(link)
 
@@ -1036,10 +1048,7 @@ export function useStore() {
   const jobForQuote = (quoteId: string) => s.jobs.find((j) => j.quoteId === quoteId && j.status !== 'cancelled')
   /** Add a job made in the form. Saves (or links) its customer too. */
   function addJob(j: Job) {
-    if (!j.customerId && hasCustomerDetails(j.customer)) {
-      const found = findCustomer(s.customers, j.customer)
-      j.customerId = (found ?? newCustomer(pickDetails(j.customer))).id
-    }
+    prepareJobCustomer(j, s.customers, (details) => newCustomer(details))
     s.jobs.unshift(j)
     return s.jobs[0]!
   }
@@ -1047,8 +1056,13 @@ export function useStore() {
   function invoiceJob(job: Job): Invoice {
     const j = s.jobs.find(candidate => candidate.id === job.id)
     if (!j?.id) throw new Error('Save the job before invoicing it.')
+    requireJobCustomer(j, s.customers, (details) => newCustomer(details))
     const existing = j.invoiceId ? s.invoices.find((i) => i.id === j.invoiceId) : undefined
-    if (existing) { ensureWarrantiesForJob(j); return existing }
+    if (existing) {
+      propagateJobCustomer(s, j, j.customerId)
+      ensureWarrantiesForJob(j)
+      return existing
+    }
     const now = new Date().toISOString()
     // Quick bill's invoice date is the day the work was done, not the moment
     // the invoice was typed. Other invoices keep the creation time.
@@ -1076,8 +1090,22 @@ export function useStore() {
    * idempotent and a job that installed nothing warrantable gets no record.
    */
   function ensureWarrantiesForJob(j: Job): WarrantyRecord | undefined {
+    requireJobCustomer(j, s.customers, (details) => newCustomer(details))
     if (!j.completedAt) j.completedAt = new Date().toISOString()
     return generateForJob(s, j)
+  }
+  /** After a job edit: keep the saved customer linked and copy it onto the invoice and warranty. */
+  function syncJobCustomer(job: Job, previousCustomerId?: string) {
+    const j = s.jobs.find((candidate) => candidate.id === job.id) ?? job
+    prepareJobCustomer(j, s.customers, (details) => newCustomer(details))
+    if (canManageRole()) propagateJobCustomer(s, j, previousCustomerId)
+    if (jobHasCustomer(j) && (j.status === 'completed' || j.status === 'invoiced' || j.status === 'paid')) {
+      generateForJob(s, j)
+    }
+    return j
+  }
+  function canManageRole() {
+    return lastMembership?.role === 'owner' || lastMembership?.role === 'admin'
   }
   /** Insert or replace a warranty record (manual create, backfill, office edits). */
   function saveWarrantyRecord(rec: WarrantyRecord): WarrantyRecord {
@@ -1245,7 +1273,7 @@ export function useStore() {
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
     blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
-    ensureWarrantiesForJob, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
+    ensureWarrantiesForJob, syncJobCustomer, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,
     exportAll, importAll, resetTemplates, addOnFromCatalog,
   }

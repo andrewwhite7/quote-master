@@ -152,6 +152,7 @@ it.each([
   currentSync()?.stop()
   const { state, newQuote, markApproved, invoiceJob, setDeposit, recordPayment } = useStore()
   const quote = newQuote()
+  quote.customer = { name: 'Pat Example', phone: '', email: '', address: '' }
   quote.showItems = true
   quote.options = [{
     id: 'option', tier: '', name: 'Repair', features: [],
