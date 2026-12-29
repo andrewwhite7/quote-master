@@ -14,9 +14,18 @@ import { adminClient } from './team'
 
 /** Morning-of mail goes out at 7:00 in the company timezone. */
 export const TECH_MORNING_OF_HOUR = 7
+/** Day-before mail goes out at 18:00 in the company timezone. */
+export const TECH_DAY_BEFORE_HOUR = 18
+/**
+ * Day-before stays open for one hour so the 15-minute cron can retry a
+ * failed 6:00 PM send. After 19:00, a job created or assigned for tomorrow
+ * waits for the morning-of email instead of a late evening send.
+ */
+export const TECH_DAY_BEFORE_WINDOW_MIN = 60
 export const TECH_MORNING_OF = 'tech_morning_of' as const
 export const TECH_1H_BEFORE = 'tech_1h_before' as const
-export type TechReminderType = typeof TECH_MORNING_OF | typeof TECH_1H_BEFORE
+export const TECH_DAY_BEFORE = 'tech_day_before' as const
+export type TechReminderType = typeof TECH_MORNING_OF | typeof TECH_1H_BEFORE | typeof TECH_DAY_BEFORE
 
 /**
  * Delivery channel for assigned-tech reminders. Email ships now. SMS can
@@ -43,6 +52,7 @@ export interface TechReminderJob {
   arrivalWindow?: string
   assigneeId?: string
   assigneeName?: string
+  createdAt?: string
 }
 
 export interface TechReminderCounts {
@@ -53,6 +63,7 @@ export interface TechReminderCounts {
 }
 
 export interface TechReminderRunResult {
+  dayBefore: TechReminderCounts
   morningOf: TechReminderCounts
   oneHourBefore: TechReminderCounts
 }
@@ -60,6 +71,7 @@ export interface TechReminderRunResult {
 export const emptyTechReminderCounts = (): TechReminderCounts => ({ sent: 0, redirected: 0, skipped: 0, failed: 0 })
 
 export const emptyTechReminderResult = (): TechReminderRunResult => ({
+  dayBefore: emptyTechReminderCounts(),
   morningOf: emptyTechReminderCounts(),
   oneHourBefore: emptyTechReminderCounts(),
 })
@@ -200,6 +212,36 @@ export function inOneHourBeforeWindow(at: Date, start: Date | null): boolean {
   return until > 0 && until <= TECH_1H_BEFORE_MS
 }
 
+/** UTC instant of 18:00 company time on the local calendar day of `at`. */
+export function dayBeforeSendStartUtc(at: Date, timeZone: string): Date {
+  return zonedLocalToUtc(timeZone, todayInZone(at, timeZone), `${String(TECH_DAY_BEFORE_HOUR).padStart(2, '0')}:00`)
+}
+
+function isoAtOrAfter(iso: unknown, start: Date): boolean {
+  const ms = Date.parse(String(iso ?? ''))
+  return Number.isFinite(ms) && ms >= start.getTime()
+}
+
+/**
+ * True from 18:00 until 19:00 company time on the evening before the job.
+ * A job created at or after 18:00 that evening is late: morning-of covers
+ * it, so it does not get a delayed day-before mail. The window also closes
+ * at 19:00, so a job assigned after that hour waits for morning-of.
+ */
+export function inDayBeforeWindow(
+  at: Date,
+  timeZone: string,
+  job: Pick<TechReminderJob, 'scheduledDate' | 'createdAt'>,
+): boolean {
+  if (String(job.scheduledDate ?? '') !== techTomorrowInZone(at, timeZone)) return false
+  const local = partsInTimeZone(at, timeZone)
+  const now = local.hour * 60 + local.minute
+  const open = TECH_DAY_BEFORE_HOUR * 60
+  if (now < open || now >= open + TECH_DAY_BEFORE_WINDOW_MIN) return false
+  if (isoAtOrAfter(job.createdAt, dayBeforeSendStartUtc(at, timeZone))) return false
+  return true
+}
+
 export type TechReminderSkip =
   | 'job-gone'
   | 'cancelled'
@@ -235,6 +277,8 @@ export function techReminderEligibility(
   if (job.status !== 'scheduled') return { ok: false, reason: 'wrong-status' }
   if (o.type === TECH_MORNING_OF) {
     if (!inMorningOfWindow(o.at, o.timeZone, job)) return { ok: false, reason: 'wrong-window' }
+  } else if (o.type === TECH_DAY_BEFORE) {
+    if (!inDayBeforeWindow(o.at, o.timeZone, job)) return { ok: false, reason: 'wrong-window' }
   } else if (!inOneHourBeforeWindow(o.at, jobStartUtc(o.timeZone, job))) {
     return { ok: false, reason: 'wrong-window' }
   }
@@ -258,8 +302,8 @@ function shortWhen(job: TechReminderJob): string {
   return day || window || 'Today'
 }
 
-function clockLabel(job: TechReminderJob): string {
-  return oneLine(job.arrivalWindow) || 'today'
+function clockLabel(job: TechReminderJob, fallback: string): string {
+  return oneLine(job.arrivalWindow) || fallback
 }
 
 export function techReminderEmail(o: {
@@ -275,7 +319,7 @@ export function techReminderEmail(o: {
   const { job } = o
   const name = oneLine(job.customer?.name) || 'your job'
   const when = shortWhen(job)
-  const clock = clockLabel(job)
+  const clock = clockLabel(job, o.type === TECH_DAY_BEFORE ? 'tomorrow' : 'today')
   const address = oneLine(job.serviceAddress)
   const phone = oneLine(job.customer?.phone)
   const tel = callUrl(phone)
@@ -286,14 +330,18 @@ export function techReminderEmail(o: {
   const appleUrl = address ? navigateUrl(address, true) : ''
   const who = oneLine(o.assigneeName)
 
-  const subject = (o.type === TECH_MORNING_OF
-    ? `Reminder: ${name} today at ${clock}`
-    : `Starting in 1 hour: ${name} at ${clock}`
+  const subject = (o.type === TECH_DAY_BEFORE
+    ? `Reminder: ${name} tomorrow at ${clock}`
+    : o.type === TECH_MORNING_OF
+      ? `Reminder: ${name} today at ${clock}`
+      : `Starting in 1 hour: ${name} at ${clock}`
   ).slice(0, 200)
 
-  const intro = o.type === TECH_MORNING_OF
-    ? 'This job is on your schedule today.'
-    : 'This job starts in about 1 hour.'
+  const intro = o.type === TECH_DAY_BEFORE
+    ? 'This job is on your schedule tomorrow.'
+    : o.type === TECH_MORNING_OF
+      ? 'This job is on your schedule today.'
+      : 'This job starts in about 1 hour.'
 
   const row = (k: string, v: string) =>
     `<tr><td style="padding:8px 12px 8px 0;color:#667085;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:8px 0;font-weight:700">${v}</td></tr>`
@@ -408,7 +456,8 @@ async function sendDueForOrg(
 ): Promise<'ok' | 'stop'> {
   const settings = readNotificationSettings(org.settings)
   const today = todayInZone(at, settings.timeZone)
-  const dates = type === TECH_1H_BEFORE ? [today, techTomorrowInZone(at, settings.timeZone)] : [today]
+  const tomorrow = techTomorrowInZone(at, settings.timeZone)
+  const dates = type === TECH_1H_BEFORE ? [today, tomorrow] : type === TECH_DAY_BEFORE ? [tomorrow] : [today]
   const db = adminClient()
   const { data: jobs, error: jobsError } = await db.from('jobs')
     .select('id, data, deleted')
@@ -485,7 +534,7 @@ async function sendDueForOrg(
 }
 
 /**
- * Reconcile morning-of and 1-hour-before tech emails. Default on. Counts only.
+ * Reconcile day-before, morning-of, and 1-hour-before tech emails. Default on. Counts only.
  */
 export async function runTechJobReminders(o: {
   at?: Date
@@ -507,10 +556,13 @@ export async function runTechJobReminders(o: {
     if (budget.left <= 0) break
     if (o.qaSandboxOnly && org.qa_sandbox !== true) continue
     if (!techRemindersEnabled(org.settings)) {
+      out.dayBefore.skipped++
       out.morningOf.skipped++
       out.oneHourBefore.skipped++
       continue
     }
+    if (await sendDueForOrg(org, TECH_DAY_BEFORE, at, o.origin, budget, out.dayBefore) === 'stop') return out
+    if (budget.left <= 0) break
     if (await sendDueForOrg(org, TECH_MORNING_OF, at, o.origin, budget, out.morningOf) === 'stop') return out
     if (budget.left <= 0) break
     if (await sendDueForOrg(org, TECH_1H_BEFORE, at, o.origin, budget, out.oneHourBefore) === 'stop') return out

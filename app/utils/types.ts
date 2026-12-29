@@ -269,7 +269,7 @@ export interface Settings extends FinancingSettings {
   notifyJobBooked?: boolean
   notifyDayBefore?: boolean
   notifyJobFinished?: boolean
-  /** Assigned-tech morning-of and 1-hour-before emails. Missing = on. */
+  /** Assigned-tech day-before, morning-of, and 1-hour-before emails. Missing = on. */
   notifyTechJobReminders?: boolean
   /** Reserved for #280. v1 is email only. */
   notifyChannel?: { job_booked?: 'email', day_before?: 'email', job_finished?: 'email' }
