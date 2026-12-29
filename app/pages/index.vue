@@ -182,7 +182,12 @@ const iconFor = (c: { id: string }) => {
   return 'i-lucide-file-clock'
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-const customerName = (j: { customer?: { name?: string } }) => presentPerson(j.customer?.name, 'No name')
+const customerName = (j: { customer?: { name?: string }, customerId?: string }) => {
+  const saved = j.customerId && Array.isArray(state.customers)
+    ? state.customers.find((c) => c.id === j.customerId)
+    : undefined
+  return presentPerson(saved?.name || j.customer?.name, 'No name')
+}
 /** Price only when the job actually has a line-item list. A missing list is not $0. */
 const rowTotal = (j: { items?: unknown }) => Array.isArray(j.items)
   ? jobTotal({ items: j.items.filter((i) => !!i && typeof i === 'object') })
@@ -672,7 +677,7 @@ section { display: flex; flex-direction: column; align-items: stretch; min-width
   color: var(--ui-primary);
 }
 .next.live .next-k { color: var(--ui-success, var(--color-success)); }
-.next-when { flex: 0 0 auto; font-size: 15px; font-weight: 700; color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.next-when { flex: 1 1 8rem; min-width: 0; font-size: 15px; font-weight: 700; color: var(--sf-ink, var(--ink)); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; text-align: right; }
 .next-name {
   font-size: 20px; font-weight: 700; line-height: 1.25; color: var(--sf-ink, var(--ink));
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

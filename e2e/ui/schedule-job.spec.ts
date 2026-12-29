@@ -68,7 +68,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await sheet.getByRole('button', { name: '8–10 AM', exact: true }).click()
       await page.getByTestId('sched-save').click()
       await expect(sheet).toHaveCount(0)
-      await expect(page.getByTestId('when-card')).toContainText('8–10 AM')
+      await expect(page.getByTestId('when-card')).toContainText('8:00 AM–10:00 AM')
       await expect(page.getByRole('button', { name: 'Start job', exact: true })).toBeVisible()
       const offer = page.getByRole('button', { name: 'Send confirmation email', exact: true })
       await expect(offer).toBeVisible()
@@ -83,7 +83,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('heading', { name: 'Reschedule job', exact: true })).toBeVisible()
       await sheet.getByRole('button', { name: '2–4 PM', exact: true }).click()
       await page.getByTestId('sched-save').click()
-      await expect(page.getByTestId('when-card')).toContainText('2–4 PM')
+      await expect(page.getByTestId('when-card')).toContainText('2:00 PM–4:00 PM')
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
     })
   }

@@ -288,7 +288,8 @@ if (isNew) {
         <p v-if="record.notes" style="white-space:pre-line;margin:12px 0 0;color:var(--ink-2)">{{ record.notes }}</p>
       </div>
 
-      <p v-if="jobGone" class="warn-box" style="margin-top:12px">The job this record came from was deleted. The coverage still stands unless you void it.</p>
+      <p v-if="jobGone && !record.voidedAt" class="warn-box" style="margin-top:12px">The job this record came from was deleted. The coverage still stands unless you void it.</p>
+      <p v-else-if="jobGone && record.voidedAt" class="warn-box" style="margin-top:12px">The job this record came from was deleted. This warranty is voided, so the parts are not covered.</p>
 
       <div class="section-title">Coverage</div>
       <div class="list">
@@ -297,7 +298,7 @@ if (isNew) {
             <strong>{{ c.label }}</strong>
             <div class="sub">{{ WARRANTY_CATEGORY_LABEL[c.category] }} · {{ compTerm(c) }}<template v-if="c.notes"> · {{ c.notes }}</template></div>
           </span>
-          <StatusBadge :status="WARRANTY_STATUS[componentStatus(c)]" />
+          <StatusBadge :status="WARRANTY_STATUS[componentStatus(c, undefined, record)]" />
         </div>
         <div v-if="!record.components.length" class="list-row muted">No parts on this record</div>
       </div>
@@ -355,7 +356,7 @@ if (isNew) {
           <label v-for="c in record.components" :key="c.key" class="list-row" style="cursor:pointer">
             <input type="checkbox" :value="c.key" v-model="claimKeys" style="width:20px;height:20px">
             <span class="grow"><strong>{{ c.label }}</strong><div class="sub">{{ compTerm(c) }}</div></span>
-            <StatusBadge :status="WARRANTY_STATUS[componentStatus(c)]" />
+            <StatusBadge :status="WARRANTY_STATUS[componentStatus(c, undefined, record)]" />
           </label>
         </div>
         <button class="btn primary block" style="margin-top:16px;min-height:54px" :disabled="!claimNote.trim()" @click="logClaim">Log claim</button>
