@@ -321,6 +321,13 @@ html.dark .pills button.on::before { content: "\2713\00a0"; }
   box-shadow: var(--qm-shadow-lg); animation: up .2s ease;
 }
 
+/* Leave room for the invoice card inset, badge and total. Avoid sliding
+   through them on entry. Other pages keep the standard top-bar offset. */
+html:has(.invoice-summary) .app-toast-viewport {
+  top: calc(var(--topbar-safe) + var(--update-h, 0px) + 108px + var(--invoice-summary-h, 0px));
+}
+html:has(.invoice-summary) .app-toast[data-state="open"] { animation: none; }
+
 /* Dark mode: Nuxt UI's default toast is a dark card on a dark page with a faint
    ring. Lift it to the highest surface, full-contrast text, and a visible edge. */
 html.dark .app-toast {

@@ -119,6 +119,17 @@ describe('deposit write failures', () => {
     expect(inv.deposit).toEqual(held)
   })
 
+  it('explains that an offline deposit is local and will sync later', async () => {
+    const inv = invoice(held)
+    const result = await persistDepositWrite({
+      invoice: inv, previous: undefined, previousUpdatedAt: inv.updatedAt,
+      action: 'set', run: async () => {}, stillDirty: () => true,
+      status: () => ({ state: 'idle', error: '' }), onLine: () => false,
+    })
+    expect(result).toEqual({ ok: true, message: expect.stringMatching(/saved offline.*sync/i) })
+    expect(inv.deposit).toEqual(held)
+  })
+
   it('keeps an offline remove so the deposit can upload later', async () => {
     const inv = invoice()
     const result = await persistDepositWrite({
@@ -131,7 +142,7 @@ describe('deposit write failures', () => {
       stillDirty: () => true,
       onLine: () => false,
     })
-    expect(result).toEqual({ ok: true })
+    expect(result).toEqual({ ok: true, message: expect.stringMatching(/removed offline/i) })
     expect(inv.deposit).toBeUndefined()
   })
 })
