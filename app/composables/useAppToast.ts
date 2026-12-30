@@ -1,10 +1,13 @@
 // The app's toast ("Quote deleted · Undo"), drawn by Nuxt UI's toaster.
-// One at a time: a new one replaces the last, except a success toast waits
-// while an unread error or offline notice is still up. Action toasts (Undo)
-// stay 5s. Errors and offline/sync notices stay about 6s and have a close
-// button. Sticky notices (ms 0) stay until dismissed. Toasts sit at the top,
-// below the top bar, so they do not cover bottom action rows such as the
-// invoice deposit Remove button.
+// One at a time: a new one replaces the last, except a plain success toast
+// waits while a timed error or offline notice is still up. Action (Undo)
+// toasts never wait: they show immediately so an editor can dismiss its own
+// id on unmount. Sticky notices (ms 0) are not held either. Queued plain
+// toasts get their own id; dismiss(that id) drops the queue entry and leaves
+// the showing toast alone. Action toasts stay 5s. Errors and offline/sync
+// notices stay about 6s and have a close button. Sticky notices stay until
+// dismissed. Toasts sit at the top, below the top bar, so they do not cover
+// bottom action rows such as the invoice deposit Remove button.
 // Reka UI's own timer pauses on hover/focus and touch screens never send the
 // pointerleave that resumes it, so the toast could stay forever on iPhone. We run our own
 // timer per toast as well.
@@ -31,8 +34,10 @@ function isHoldKind(kind: ToastKind) {
 
 let current: string | number | undefined
 let currentKind: ToastKind = 'success'
+let currentMs = 0
 let timer: ReturnType<typeof setTimeout> | undefined
-let queued: { text: string, action?: ToastAction, ms?: number, kind: ToastKind } | undefined
+let queuedSeq = 0
+let queued: { id: string, text: string, ms: number, kind: ToastKind } | undefined
 
 function clearTimer() {
   if (timer !== undefined) clearTimeout(timer)
@@ -57,9 +62,10 @@ export function useAppToast() {
       if (current === id) {
         current = undefined
         currentKind = 'success'
+        currentMs = 0
         const next = queued
         queued = undefined
-        if (next) present(next.text, next.action, next.ms ?? (next.action ? ACTION_TOAST_MS : next.kind === 'success' ? PLAIN_TOAST_MS : ERROR_TOAST_MS), next.kind)
+        if (next) present(next.text, undefined, next.ms, next.kind)
       }
     }
     const hold = isHoldKind(kind) || ms === 0
@@ -80,6 +86,7 @@ export function useAppToast() {
     }).id
     current = id
     currentKind = kind
+    currentMs = ms
     if (ms > 0) timer = setTimeout(close, ms)
     return id
   }
@@ -89,10 +96,13 @@ export function useAppToast() {
     const act = isAction(action) ? action : undefined
     const kind = opts?.kind ?? inferToastKind(text)
     const duration = ms ?? opts?.ms ?? (act ? ACTION_TOAST_MS : kind === 'success' ? PLAIN_TOAST_MS : ERROR_TOAST_MS)
-    // A newer success must not wipe an unread error or offline notice.
-    if (current !== undefined && isHoldKind(currentKind) && kind === 'success') {
-      queued = { text, action: act, ms: duration, kind }
-      return current
+    // Undo toasts always show now, so the editor that owns them can dismiss
+    // that id. Sticky notices (ms 0) are not held either.
+    const holdSuccess = !act && kind === 'success' && current !== undefined && isHoldKind(currentKind) && currentMs !== 0
+    if (holdSuccess) {
+      const id = `queued-${++queuedSeq}`
+      queued = { id, text, ms: duration, kind }
+      return id
     }
     queued = undefined
     return present(text, act, duration, kind)
@@ -101,14 +111,20 @@ export function useAppToast() {
   // Drop a toast, but only if it is still the one showing: a newer toast must
   // not be removed by an old owner (e.g. an editor unmounting).
   function dismiss(id: string | number | undefined) {
-    if (id === undefined || id !== current) return
+    if (id === undefined) return
+    if (queued?.id === id) {
+      queued = undefined
+      return
+    }
+    if (id !== current) return
     clearTimer()
     toast.remove(id)
     current = undefined
     currentKind = 'success'
+    currentMs = 0
     const next = queued
     queued = undefined
-    if (next) present(next.text, next.action, next.ms ?? (next.action ? ACTION_TOAST_MS : next.kind === 'success' ? PLAIN_TOAST_MS : ERROR_TOAST_MS), next.kind)
+    if (next) present(next.text, undefined, next.ms, next.kind)
   }
 
   return { show, dismiss }
@@ -120,4 +136,5 @@ export function resetAppToast() {
   clearTimer()
   current = undefined
   currentKind = 'success'
+  currentMs = 0
 }
