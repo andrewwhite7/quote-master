@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SavedCustomer } from '~/utils/types'
 import { pickerEmptyCopy } from '~/utils/emptyState'
+import { isDraftCustomer } from '~/utils/customers'
 
 const emit = defineEmits<{ pick: [c: SavedCustomer], new: [], close: [] }>()
 const { state } = useStore()
@@ -10,12 +11,13 @@ const list = computed(() => {
   const s = search.value.trim().toLowerCase()
   const d = s.replace(/\D/g, '')
   return state.customers
+    .filter((c) => !isDraftCustomer(c.id, state.draftCustomerIds))
     .filter((c) => !s || [c.name, c.address, c.email].some((x) => x.toLowerCase().includes(s)) || (d.length >= 3 && c.phone.replace(/\D/g, '').includes(d)))
     .slice(0, 60)
 })
 const pickerEmpty = computed(() => pickerEmptyCopy({
   kind: 'customers',
-  total: state.customers.length,
+  total: state.customers.filter((c) => !isDraftCustomer(c.id, state.draftCustomerIds)).length,
   query: search.value,
 }))
 </script>

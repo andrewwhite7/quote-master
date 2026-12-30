@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Quotes and customers deleted in the last 30 days, from the database.
+// Quotes, customers, and jobs deleted in the last 30 days, from the database.
 // Restoring one brings it back on every device at the next sync.
-import type { Quote, SavedCustomer } from '~/utils/types'
+import type { Job, Quote, SavedCustomer } from '~/utils/types'
 import { money, optionTotal } from '~/utils/helpers'
+import { dayLabel } from '~/utils/jobs'
 
 const supabase = useSupabaseClient()
 const { session } = useSession()
@@ -12,8 +13,10 @@ const me = session.member!
 
 interface QuoteRow { id: string, number: number, data: Quote, updated_at: string }
 interface CustomerRow { id: string, data: SavedCustomer, updated_at: string }
+interface JobRow { id: string, data: Job, updated_at: string }
 const quoteRows = ref<QuoteRow[]>([])
 const customerRows = ref<CustomerRow[]>([])
+const jobRows = ref<JobRow[]>([])
 const loading = ref(true)
 const error = ref('')
 const busy = ref('')
@@ -24,17 +27,20 @@ async function load() {
   // A record deleted a moment ago may not have uploaded yet: send it first.
   if (navigator.onLine) await sync.run().catch(() => {})
   const since = new Date(Date.now() - 30 * 864e5).toISOString()
-  const [quotes, customers] = await Promise.all([
+  const [quotes, customers, jobs] = await Promise.all([
     supabase.from('quotes').select('id, number, data, updated_at')
       .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
     supabase.from('customers').select('id, data, updated_at')
       .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
+    supabase.from('jobs').select('id, data, updated_at')
+      .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
   ])
   loading.value = false
-  const fail = quotes.error || customers.error
+  const fail = quotes.error || customers.error || jobs.error
   if (fail) { error.value = navigator.onLine ? fail.message : 'Connect to the internet to see deleted items.'; return }
   quoteRows.value = (quotes.data ?? []) as QuoteRow[]
   customerRows.value = (customers.data ?? []) as CustomerRow[]
+  jobRows.value = (jobs.data ?? []) as JobRow[]
 }
 onMounted(load)
 
@@ -70,6 +76,25 @@ async function restoreCustomer(r: CustomerRow) {
   show(`${r.data.name || 'Customer'} restored`)
 }
 
+async function restoreJob(r: JobRow) {
+  busy.value = r.id
+  const { error: e } = await supabase.from('jobs').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id)
+  if (e) {
+    busy.value = ''
+    show(navigator.onLine ? e.message : "You're offline. Try again with signal.")
+    return
+  }
+  // Deleting a job also deletes its invoice. Bring that invoice back with it.
+  const invoiceId = r.data.invoiceId
+  if (invoiceId) {
+    await supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', invoiceId)
+  }
+  busy.value = ''
+  jobRows.value = jobRows.value.filter((x) => x.id !== r.id)
+  await sync.run()
+  show('Job restored')
+}
+
 const range = (q: Quote) => {
   const t = (q.options ?? []).map(optionTotal)
   if (!t.length) return ''
@@ -77,7 +102,8 @@ const range = (q: Quote) => {
   return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`
 }
 const daysLeft = (at: string) => Math.max(0, 30 - Math.floor((Date.now() - Date.parse(at)) / 864e5))
-const empty = computed(() => !quoteRows.value.length && !customerRows.value.length)
+const empty = computed(() => !quoteRows.value.length && !customerRows.value.length && !jobRows.value.length)
+const jobLabel = (j: Job) => j.customer?.name?.trim() || j.serviceAddress?.trim() || 'Job'
 </script>
 
 <template>
@@ -88,10 +114,10 @@ const empty = computed(() => !quoteRows.value.length && !customerRows.value.leng
       <div class="side end" />
     </header>
     <div class="page">
-      <p class="muted" style="margin:4px 4px 14px;font-size:14px">Deleted quotes and customers stay here for 30 days. Older ones are kept in your records but no longer listed.</p>
+      <p class="muted" style="margin:4px 4px 14px;font-size:14px">Deleted quotes, customers, and jobs stay here for 30 days. Older ones are kept in your records but no longer listed.</p>
       <p v-if="error" class="muted">{{ error }}</p>
       <div v-else-if="loading" class="muted" style="padding:20px 4px">Loading…</div>
-      <div v-else-if="empty" class="card empty"><h2>Nothing here</h2><p class="muted" style="margin:0">No quotes or customers deleted in the last 30 days.</p></div>
+      <div v-else-if="empty" class="card empty"><h2>Nothing here</h2><p class="muted" style="margin:0">No quotes, customers, or jobs deleted in the last 30 days.</p></div>
       <div v-else class="list">
         <div v-for="r in customerRows" :key="`c-${r.id}`" class="list-row">
           <span class="grow">
@@ -99,6 +125,13 @@ const empty = computed(() => !quoteRows.value.length && !customerRows.value.leng
             <div class="sub">Customer · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
           <button class="btn sm" :disabled="busy === r.id" @click="restoreCustomer(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+        </div>
+        <div v-for="r in jobRows" :key="`j-${r.id}`" class="list-row">
+          <span class="grow">
+            <strong class="ellipsis" style="display:block">{{ jobLabel(r.data) }}</strong>
+            <div class="sub">Job · {{ r.data.scheduledDate ? dayLabel(r.data.scheduledDate) : 'Not scheduled' }} · {{ daysLeft(r.updated_at) }} days left</div>
+          </span>
+          <button class="btn sm" :disabled="busy === r.id" @click="restoreJob(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in quoteRows" :key="`q-${r.id}`" class="list-row">
           <span class="grow">

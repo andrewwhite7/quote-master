@@ -15,11 +15,12 @@ definePageMeta({ layout: 'default', compactTabs: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, sync, newQuote, deleteCustomer, equipmentFor } = useStore()
+const { state, sync, newQuote, deleteCustomer, equipmentFor, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft } = useStore()
 const { can, session } = useSession()
 const api = useApi()
 const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
+const isDraft = computed(() => !!c.value && isUnsavedCustomer(c.value.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
 const equipment = computed(() => c.value ? equipmentFor(c.value.id) : [])
 const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === c.value!.id).sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)) : [])
@@ -45,10 +46,17 @@ watch(() => c.value && [c.value.name, c.value.phone, c.value.email, c.value.addr
   }
 })
 
-// Tapped "+ Customer" and left without typing anything: don't keep a blank record.
+// A new customer stays a draft until Save. Leaving discards it, even if an
+// address suggestion filled the address. Saved customers keep the old blank
+// cleanup for a record that was already stored empty.
 onBeforeRouteLeave(() => {
   const x = c.value
-  if (x && ![x.name, x.phone, x.email, x.address, x.notes].some((v) => v.trim()) && !quotes.value.length && !jobs.value.length) deleteCustomer(x.id)
+  if (!x) return
+  if (isUnsavedCustomer(x.id)) {
+    discardCustomerDraft(x.id)
+    return
+  }
+  if (![x.name, x.phone, x.email, x.address, x.notes].some((v) => v.trim()) && !quotes.value.length && !jobs.value.length) deleteCustomer(x.id)
 })
 
 const tel = computed(() => c.value ? callUrl(c.value.phone) : '')
@@ -83,10 +91,14 @@ const range = (q: Quote) => {
 }
 const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
 let savedT: ReturnType<typeof setTimeout> | undefined
+function cancelDraft() {
+  router.replace('/customers')
+}
 async function saveNow() {
   if (saveState.value === 'saving') return
   saveMark('tap')
   saveState.value = 'saving'
+  if (c.value && isUnsavedCustomer(c.value.id)) commitCustomerDraft(c.value.id)
   sync.persist()
   saveMark('persisted')
   const done = sync.run()
@@ -186,19 +198,22 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
     <header class="topbar">
       <div class="side"><UButton to="/customers" variant="ghost" size="lg" class="back-btn" aria-label="‹ Customers">‹ Customers</UButton></div>
       <h1>{{ c.name || 'New customer' }}</h1>
-      <div class="side end"><UButton size="lg" class="min-h-[44px] min-w-[44px] justify-center" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : 'Save' }}</UButton></div>
+      <div class="side end">
+        <UButton v-if="isDraft" size="lg" variant="ghost" class="min-h-[44px] min-w-[44px] justify-center" @click="cancelDraft">Cancel</UButton>
+        <UButton size="lg" class="min-h-[44px] min-w-[44px] justify-center" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : 'Save' }}</UButton>
+      </div>
     </header>
 
     <div class="page">
-      <div v-if="c.phone || c.email || c.address" class="actions">
+      <div v-if="!isDraft && (c.phone || c.email || c.address)" class="actions">
         <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
         <a v-if="tel" :href="textUrl(c.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
         <a v-if="c.email" :href="`mailto:${c.email}`" class="act"><UIcon name="i-lucide-mail" class="size-5" />Email</a>
         <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
       </div>
 
-      <div class="section-title">Customer link</div>
-      <div class="card pad portal-card">
+      <div v-if="!isDraft" class="section-title">Customer link</div>
+      <div v-if="!isDraft" class="card pad portal-card">
         <p class="portal-lead">One link for this customer’s quotes, invoices, and warranties. It works for 90 days. Costs and team notes stay hidden.</p>
         <p v-if="portalState === 'off'" class="portal-note" role="status">This link is off. The old link no longer opens.</p>
         <p v-else-if="!can.manage && portalState === 'none'" class="portal-note">An owner or admin can create this link.</p>
@@ -226,12 +241,12 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         <label class="field" style="grid-column:1/-1"><span>Notes (only your team sees these)</span><textarea v-model="c.notes" class="input" rows="3" placeholder="Gate code, dog in the yard, door size, springs installed…" /></label>
       </div>
 
-      <div class="section-title">
+      <div v-if="!isDraft" class="section-title">
         Equipment <span class="count">{{ equipment.length }}</span>
         <span class="spacer" />
         <UButton :to="`/equipment/new?customer=${c.id}`" size="md" variant="soft" icon="i-lucide-plus" class="add-link" aria-label="Add equipment">Add</UButton>
       </div>
-      <div class="list">
+      <div v-if="!isDraft" class="list">
         <NuxtLink v-for="e in equipment" :key="e.id" :to="`/equipment/${e.id}`" class="list-row">
           <span class="grow">
             <strong>{{ e.kind === 'door' ? 'Door' : 'Opener' }}<template v-if="e.brand || e.model"> · {{ [e.brand, e.model].filter(Boolean).join(' ') }}</template></strong>
@@ -242,12 +257,12 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         <div v-if="!equipment.length" class="list-row muted">No doors or openers on file yet</div>
       </div>
 
-      <div class="section-title">
+      <div v-if="!isDraft" class="section-title">
         Warranties <span class="count">{{ warranties.length }}</span>
         <span class="spacer" />
         <NuxtLink v-if="can.manage" :to="`/warranties/new?customer=${c.id}`" class="btn soft add-link" aria-label="Add warranty">+ Add</NuxtLink>
       </div>
-      <div class="list">
+      <div v-if="!isDraft" class="list">
         <NuxtLink v-for="r in warranties" :key="r.id" :to="`/warranties/${r.id}`" class="list-row">
           <span class="grow">
             <strong>{{ r.optionName || 'Warranty record' }}</strong>
@@ -260,15 +275,15 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         <div v-if="!warranties.length" class="list-row muted">No warranty records yet — they appear when a job is completed</div>
       </div>
 
-      <div class="section-title">Photos</div>
-      <PhotoGrid :customer-id="c.id" />
+      <div v-if="!isDraft" class="section-title">Photos</div>
+      <PhotoGrid v-if="!isDraft" :customer-id="c.id" />
 
-      <div class="section-title">
+      <div v-if="!isDraft" class="section-title">
         Quotes <span class="count">{{ quotes.length }}</span>
         <span class="spacer" />
         <span v-if="won && can.revenue" class="won-total tabular">{{ money(won) }} approved</span>
       </div>
-      <div class="list">
+      <div v-if="!isDraft" class="list">
         <NuxtLink v-for="q in quotes" :key="q.id" :to="`/q/${q.id}`" class="list-row">
           <span class="grow">
             <strong>#{{ q.number }} · {{ q.title }}</strong>
@@ -282,10 +297,10 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         <button class="list-row" style="color:var(--blue);font-weight:700" :disabled="!c.name.trim()" @click="choosing = true">+ New quote for {{ c.name || 'this customer' }}</button>
       </div>
 
-      <div class="section-title">
+      <div v-if="!isDraft" class="section-title">
         Jobs <span class="count">{{ jobs.length }}</span>
       </div>
-      <div class="list">
+      <div v-if="!isDraft" class="list">
         <NuxtLink v-for="j in jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row">
           <span class="grow">
             <strong>{{ dayLabel(j.scheduledDate) }}<template v-if="j.arrivalWindow"> · {{ j.arrivalWindow }}</template></strong>
@@ -298,12 +313,12 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         </NuxtLink>
         <NuxtLink class="list-row" style="color:var(--blue);font-weight:700" :to="`/jobs/new?customer=${c.id}`">+ New job for {{ c.name || 'this customer' }}</NuxtLink>
       </div>
-      <div v-if="can.revenue" class="section-title">
+      <div v-if="!isDraft && can.revenue" class="section-title">
         Invoices <span class="count">{{ invoices.length }}</span>
         <span class="spacer" />
         <span v-if="paid" class="tabular" style="color:var(--green);text-transform:none;letter-spacing:0">{{ money(paid) }} paid</span>
       </div>
-      <div v-if="can.revenue" class="list">
+      <div v-if="!isDraft && can.revenue" class="list">
         <NuxtLink v-for="i in invoices" :key="i.id" :to="`/invoices/${i.id}`" class="list-row">
           <span class="grow"><strong>{{ invoiceLabel(i.number) }}</strong><div class="sub">{{ quoteDate(i) }}</div></span>
           <span style="text-align:right">
@@ -313,7 +328,8 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         </NuxtLink>
         <div v-if="!invoices.length" class="list-row muted">No invoices yet</div>
       </div>
-      <button class="btn danger block" style="margin-top:28px" @click="remove">Delete customer</button>
+      <button v-if="!isDraft" class="btn danger block" style="margin-top:28px" @click="remove">Delete customer</button>
+      <button v-else class="btn block" style="margin-top:28px;min-height:44px" @click="cancelDraft">Cancel</button>
     </div>
 
     <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
@@ -350,6 +366,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
 .section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .back-btn { padding-left: 4px; }
+.topbar .side.end { display: flex; align-items: center; gap: 4px; }
 /* Body size, not the 22px section-title size it sits inside (issue #83). */
 .won-total { font-size: var(--text-body); font-weight: 600; line-height: 1.4; color: var(--green); }
 .topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }

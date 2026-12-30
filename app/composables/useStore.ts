@@ -1,7 +1,7 @@
 import { hasDiscount } from '../../shared/utils/linePricing'
 import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
-import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
+import { customersForStorage, findCustomer, hasCustomerDetails, isDraftCustomer, pickDetails } from '~/utils/customers'
 import { JOB_CUSTOMER_REQUIRED, jobHasCustomer, prepareJobCustomer, propagateJobCustomer, repairJobCustomers, requireJobCustomer } from '~/utils/jobCustomer'
 import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
@@ -34,6 +34,8 @@ interface State {
   quotes: Quote[]
   activity: Record<string, QuoteActivity>
   customers: SavedCustomer[]
+  /** Ids of "+ Customer" drafts that must not persist until Save. */
+  draftCustomerIds: string[]
   templates: Template[]
   catalog: CatalogItem[]
   jobs: Job[]
@@ -392,6 +394,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   const s = reactive<State>({
     quotes: read<Quote[]>(k('quotes')) ?? [],
     customers: read<SavedCustomer[]>(k('customers')) ?? [],
+    draftCustomerIds: [],
     activity: read<Record<string, QuoteActivity>>(k('activity')) ?? {},
     templates: read<Template[]>(k('templates')) ?? [],
     catalog: read<CatalogItem[]>(k('catalog')) ?? [],
@@ -423,7 +426,8 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     if (!writable()) return
     for (const c of COLLECTIONS) {
       if (!writable()) return
-      dset(k(c), JSON.stringify(toRaw(s[c])))
+      const value = c === 'customers' ? customersForStorage(toRaw(s.customers), s.draftCustomerIds) : toRaw(s[c])
+      dset(k(c), JSON.stringify(value))
     }
   }
   const toast = useAppToast()
@@ -844,10 +848,29 @@ export function useStore() {
   }
 
   // ---------------------------------------------------------- customers
-  function newCustomer(details: Partial<Customer> = {}): SavedCustomer {
+  function newCustomer(details: Partial<Customer> = {}, draft = false): SavedCustomer {
     const c: SavedCustomer = { id: uid(), name: '', phone: '', email: '', address: '', notes: '', createdAt: new Date().toISOString(), ...details }
     s.customers.unshift(c)
+    if (draft && !s.draftCustomerIds.includes(c.id)) s.draftCustomerIds.push(c.id)
     return c
+  }
+  function isUnsavedCustomer(id: string) {
+    return isDraftCustomer(id, s.draftCustomerIds)
+  }
+  /** Keep a "+ Customer" draft: it can persist and upload from here. */
+  function commitCustomerDraft(id: string) {
+    const i = s.draftCustomerIds.indexOf(id)
+    if (i >= 0) s.draftCustomerIds.splice(i, 1)
+  }
+  /** Drop a "+ Customer" draft. It was never saved, so this is not a delete. */
+  function discardCustomerDraft(id: string) {
+    if (!isDraftCustomer(id, s.draftCustomerIds)) return
+    const i = s.draftCustomerIds.indexOf(id)
+    if (i >= 0) s.draftCustomerIds.splice(i, 1)
+    const ci = s.customers.findIndex((c) => c.id === id)
+    if (ci >= 0) s.customers.splice(ci, 1)
+    for (const photo of [...s.photos.filter((p) => p.customerId === id)]) deletePhoto(photo.id)
+    for (const item of [...s.equipment.filter((e) => e.customerId === id)]) deleteEquipment(item.id)
   }
   /** Put a saved customer on a quote (copies their details onto it). */
   function useCustomerOnQuote(q: Quote, c: SavedCustomer) {
@@ -1318,7 +1341,7 @@ export function useStore() {
     /** This device's copy is confirmed for the signed-in person and role (see `confirmed`). */
     confirmed: readonly(confirmed),
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
-    newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
+    newCustomer, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
     blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, commitSetDeposit, commitRemoveDeposit, deleteJob, deleteInvoice,
     ensureWarrantiesForJob, syncJobCustomer, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,

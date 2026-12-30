@@ -476,8 +476,8 @@ async function confirmAgain() {
         <h2 id="del-h" style="font-size:21px;margin:4px 0 8px">{{ deleteTitle }}</h2>
         <p style="margin:0 0 16px;color:var(--ink-2)">
           <template v-if="invoice?.status === 'paid'">Its invoice {{ invoiceLabel(invoice.number) }} was paid {{ money(invoice.payment?.amount ?? invoice.total) }}{{ invoice.payment?.method === 'card' ? ' by card through Stripe' : '' }}. Deleting removes it from Paid this month.{{ invoice.payment?.method === 'card' ? ' It doesn’t refund the customer; do that in Stripe.' : '' }}</template>
-          <template v-else-if="invoice">The job and invoice {{ invoiceLabel(invoice.number) }} will be removed from active records. You can undo immediately afterward.</template>
-          <template v-else>This job will be removed from active records. You can undo immediately afterward.</template>
+          <template v-else-if="invoice">The job and invoice {{ invoiceLabel(invoice.number) }} will be removed from active records. You can undo immediately afterward, or restore the job from Recently deleted within 30 days.</template>
+          <template v-else>This job will be removed from active records. You can undo immediately afterward, or restore it from Recently deleted within 30 days.</template>
         </p>
         <UButton color="error" block size="xl" class="sheet-cta" @click="doRemove">Delete job{{ invoice ? ' and invoice' : '' }}</UButton>
         <UButton variant="soft" color="neutral" block size="xl" class="sheet-cta" style="margin-top:8px" @click="confirmingDelete = false">Keep it</UButton>

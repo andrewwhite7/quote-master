@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Address field with Google suggestions. If the server has no Google Maps
 // key (or a request fails), it's still an ordinary address field.
-import { ADDRESS_BLUR_CLOSE_MS, addressFromDetails, addressPickMoved } from '~/utils/addressPick'
+import { ADDRESS_BLUR_CLOSE_MS, addressFromDetails, addressListBox, addressPickMoved } from '~/utils/addressPick'
 
 const model = defineModel<string>({ required: true })
 const props = withDefaults(defineProps<{ placeholder?: string, disabled?: boolean }>(), { placeholder: '123 Main St, Garland', disabled: false })
@@ -15,6 +15,9 @@ const open = ref(false)
 const suggestions = ref<Suggestion[]>([])
 const active = ref(-1)
 const unavailable = ref(false)
+const root = ref<HTMLElement>()
+const listPlace = ref<'below' | 'above'>('below')
+const listMax = ref(280)
 let timer: ReturnType<typeof setTimeout> | undefined
 let seq = 0
 let sessionToken = ''
@@ -27,6 +30,35 @@ function newSession() {
   sessionToken = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)
 }
 function close() { open.value = false; active.value = -1 }
+
+function reservedBottom() {
+  if (typeof window === 'undefined') return 0
+  const css = getComputedStyle(document.documentElement)
+  const px = (name: string) => {
+    const n = Number.parseFloat(css.getPropertyValue(name))
+    return Number.isFinite(n) ? n : 0
+  }
+  return Math.max(px('--tabbar-h'), px('--safe-bottom') + px('--tabbar')) + px('--actionbar-h') + px('--syncchip-h')
+}
+function reservedTop() {
+  if (typeof window === 'undefined') return 0
+  const bar = document.querySelector('.topbar')
+  return bar instanceof HTMLElement ? bar.getBoundingClientRect().bottom : 0
+}
+function placeList() {
+  const el = root.value
+  if (!el || typeof window === 'undefined') return
+  const box = el.getBoundingClientRect()
+  const next = addressListBox({
+    fieldTop: box.top,
+    fieldBottom: box.bottom,
+    viewportHeight: window.innerHeight,
+    reservedBottom: reservedBottom(),
+    reservedTop: reservedTop(),
+  })
+  listPlace.value = next.place
+  listMax.value = next.maxHeight
+}
 
 function onInput(value: string) {
   model.value = value
@@ -115,20 +147,33 @@ function onWindowKey(e: KeyboardEvent) {
     dismissList()
   }
 }
+function onWinMove() { if (open.value) placeList() }
 watch(open, (isOpen) => {
   if (typeof window === 'undefined') return
-  if (isOpen) window.addEventListener('keydown', onWindowKey)
-  else window.removeEventListener('keydown', onWindowKey)
+  if (isOpen) {
+    window.addEventListener('keydown', onWindowKey)
+    window.addEventListener('resize', onWinMove)
+    window.addEventListener('scroll', onWinMove, true)
+    void nextTick(placeList)
+  } else {
+    window.removeEventListener('keydown', onWindowKey)
+    window.removeEventListener('resize', onWinMove)
+    window.removeEventListener('scroll', onWinMove, true)
+  }
 })
 onBeforeUnmount(() => {
   clearTimeout(timer)
   clearTimeout(blurT)
-  if (typeof window !== 'undefined') window.removeEventListener('keydown', onWindowKey)
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onWindowKey)
+    window.removeEventListener('resize', onWinMove)
+    window.removeEventListener('scroll', onWinMove, true)
+  }
 })
 </script>
 
 <template>
-  <div class="addr-input">
+  <div ref="root" class="addr-input">
     <input
       class="input"
       :value="model"
@@ -142,12 +187,21 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       :aria-controls="listId"
       :aria-activedescendant="active >= 0 ? `${listId}-${active}` : undefined"
+      :title="model || undefined"
       @input="onInput(($event.target as HTMLInputElement).value)"
       @keydown="onKeydown"
       @focus="open = suggestions.length > 0"
       @blur="onBlur"
     >
-    <div v-if="open" :id="listId" class="addr-list" role="listbox" aria-label="Address suggestions">
+    <div
+      v-if="open"
+      :id="listId"
+      class="addr-list"
+      :class="{ above: listPlace === 'above' }"
+      :style="{ maxHeight: `${listMax}px` }"
+      role="listbox"
+      aria-label="Address suggestions"
+    >
       <button
         v-for="(s, i) in suggestions" :id="`${listId}-${i}`" :key="s.placeId" type="button" role="option"
         class="addr-option" :class="{ active: i === active }" :aria-selected="i === active"
@@ -163,15 +217,19 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.addr-input { position: relative; }
+.addr-input { position: relative; min-width: 0; }
+.addr-input .input { overflow: hidden; text-overflow: ellipsis; }
 .addr-list {
-  /* Below the sticky top bar (z-index 20) so the list cannot paint over it while the page scrolls. */
-  position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 15;
-  background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-md); box-shadow: var(--qm-shadow-lg); overflow: hidden;
+  /* Above the tab bar and docked action bars so a suggestion is never covered. */
+  position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 26;
+  background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-md); box-shadow: var(--qm-shadow-lg);
+  overflow: auto; overscroll-behavior: contain;
 }
+.addr-list.above { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 4px; }
 .addr-option {
   display: block; width: 100%; min-height: 46px; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line-2);
   background: var(--color-surface); text-align: left; font-size: var(--text-body); color: var(--ink);
+  overflow-wrap: anywhere;
 }
 .addr-option.active,
 .addr-option:active { background: var(--blue-soft); }

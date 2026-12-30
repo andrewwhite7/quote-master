@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SavedCustomer } from '~/utils/types'
 import { money } from '~/utils/helpers'
-import { quotesForCustomer } from '~/utils/customers'
+import { isDraftCustomer, quotesForCustomer } from '~/utils/customers'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
 import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 
@@ -18,6 +18,7 @@ const list = computed(() => {
   const s = search.value.trim().toLowerCase()
   const d = s.replace(/\D/g, '')
   return [...state.customers]
+    .filter((c) => !isDraftCustomer(c.id, state.draftCustomerIds))
     .filter((c) => !s || [c.name, c.address, c.email].some((x) => x.toLowerCase().includes(s)) || (d.length >= 3 && c.phone.replace(/\D/g, '').includes(d)))
     .sort((a, b) => a.name.localeCompare(b.name))
 })
@@ -36,7 +37,7 @@ const stats = computed(() => {
 })
 
 function add() {
-  const c = newCustomer()
+  const c = newCustomer({}, true)
   router.push(`/customers/${c.id}`)
 }
 function remove(c: SavedCustomer) {
@@ -53,7 +54,7 @@ function confirmRemove() {
 }
 const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
 const customersKind = computed(() => listEmptyKind({
-  total: state.customers.length,
+  total: state.customers.filter((c) => !isDraftCustomer(c.id, state.draftCustomerIds)).length,
   visible: list.value.length,
   query: search.value,
 }))

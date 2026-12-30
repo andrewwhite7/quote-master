@@ -52,6 +52,8 @@ export interface SyncState {
   /** Views per quote id. Comes from the server only; never uploaded. */
   activity: Record<string, QuoteActivity>
   customers: SavedCustomer[]
+  /** Unsaved "+ Customer" drafts. Never uploaded or treated as deletes. */
+  draftCustomerIds?: string[]
   catalog: CatalogItem[]
   templates: Template[]
   jobs: Job[]
@@ -1341,7 +1343,10 @@ export class Sync {
                 fallbackLocalAt: typeof (mine as { updatedAt?: unknown }).updatedAt === 'string' ? (mine as unknown as { updatedAt: string }).updatedAt : '',
               })
               reconcile(local as unknown as Record<string, unknown>, decided.merged as Record<string, unknown>)
-              if (decided.dropped.length) this.notify(replacedEditNotice(decided.dropped))
+              if (decided.dropped.length) {
+                this.parkDroppedFields(table, row.id, mine, decided.dropped)
+                this.notify(replacedEditNotice(decided.dropped))
+              }
               this.dropFieldEdits(table, row.id, decided.merged, server)
             } else {
               // No merge base: this device cannot prove which fields it changed.
@@ -1494,7 +1499,7 @@ export class Sync {
           ...(numbered(table) ? { number: (x as Quote | Invoice).number ?? null } : managerOnly(table) ? { position: list.indexOf(x) } : {}),
         }))
         if (!this.gate()) return
-        let data: Array<{ id: string, number?: number, data?: Quote & Invoice, rev?: number }> = []
+        let data: Array<{ id: string, number?: number, data?: Quote & Invoice, rev?: number, updated_at?: string }> = []
         let error: { message?: string, code?: unknown } | null = null
         if (!this.canManage && table === 'quotes') {
           for (const row of rows) {
@@ -1569,7 +1574,7 @@ export class Sync {
           }
           this.refusedThisPush = refused
         } else {
-          const sel = table === 'quotes' || table === 'invoices' ? 'id, number, data, rev' : hasRev(table) ? 'id, rev' : 'id'
+          const sel = table === 'quotes' || table === 'invoices' ? 'id, number, data, rev, updated_at' : hasRev(table) ? 'id, rev, updated_at' : 'id, updated_at'
           const send = (batch: typeof rows) => this.db.from(table).upsert(batch, { onConflict: 'org_id,id' }).abortSignal(this.limit()).select(sel)
           const result = await send(rows)
           data = (result.data ?? []) as unknown as typeof data
@@ -1630,6 +1635,7 @@ export class Sync {
             this.bases.set(`${table}:${r.id}`, JSON.stringify(r.data ? { ...(r.data as object), id: r.id } : sentRow))
             this.clearFieldEdits(table, r.id)
           }
+          await this.rememberUploadedClock(table, r)
           const local = list.find((x) => x.id === r.id)
           const sent = rows.find((row) => row.id === r.id)!.data
           if (!local) {
@@ -1794,6 +1800,23 @@ export class Sync {
     ;(this.meta.baseClock[table] ??= {})[id] = { serverAt, seenAt: new Date().toISOString() }
   }
 
+  /**
+   * A successful upload is the new merge base. Record the server clock too,
+   * or a record created on this device has no clock until a later clean pull.
+   * Tech upserts do not return updated_at, so those rows are read back.
+   */
+  private async rememberUploadedClock(table: Table, row: { id: string, updated_at?: string }) {
+    if (row.updated_at) {
+      this.rememberBaseClock(table, row.id, row.updated_at)
+      return
+    }
+    try {
+      const got = await this.db.from(table).select('updated_at').eq('org_id', this.orgId).eq('id', row.id).abortSignal(this.limit()).maybeSingle()
+      const at = (got.data as { updated_at?: string } | null)?.updated_at
+      if (at) this.rememberBaseClock(table, row.id, at)
+    } catch { /* the next clean pull still sets the clock */ }
+  }
+
   private clearFieldEdits(table: Table, id: string) {
     if (this.meta.fieldEdits?.[table]) delete this.meta.fieldEdits[table]![id]
   }
@@ -1885,6 +1908,18 @@ export class Sync {
     if (path) out.add(path)
   }
 
+  /** Keep the replaced offline field values so a same-field loss can be recovered. */
+  private parkDroppedFields(table: Table, id: string, local: Item, paths: string[]) {
+    try {
+      const values: Record<string, unknown> = {}
+      for (const path of paths) values[path] = readFieldPath(local, path)
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(dget(key) || '[]') as unknown[]
+      parked.push({ table, id, at: new Date().toISOString(), data: local, reason: 'same-field-replaced', dropped: paths, values })
+      dset(key, JSON.stringify(parked.slice(-50)))
+    } catch { /* storage full: the toast still tells them */ }
+  }
+
   /** Keep a local copy that cannot be merged, so a lost base never overwrites the server. */
   private parkLostBase(table: Table, id: string, local: Item) {
     try {
@@ -1939,6 +1974,7 @@ export class Sync {
   }
 
   private isDirty(table: Table, x: Item) {
+    if (table === 'customers' && this.s.draftCustomerIds?.includes(x.id)) return false
     if (this.isTechCaptured(table, x.id, x)) return false
     // Parked owner edit: the sanitized copy here is not an edit (#110).
     if (!this.canManage && this.meta.ownerHeld?.[table as 'jobs' | 'invoices']?.includes(x.id)) return false
