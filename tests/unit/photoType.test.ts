@@ -31,4 +31,9 @@ describe('photo MIME for iPhone Safari (#70)', () => {
     const file = new File([heic], 'IMG_0002.HEIC', { type: 'image/heic' })
     expect(await photoContentType(file)).toBe('image/heic')
   })
+
+  it('does not upload an unknown file as application/octet-stream', async () => {
+    const file = new File([Uint8Array.from([0, 1, 2, 3])], 'photo', { type: 'application/octet-stream' })
+    expect(await photoContentType(file)).toBe('image/jpeg')
+  })
 })

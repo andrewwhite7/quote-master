@@ -51,7 +51,8 @@ export async function photoContentType(file: Blob & { name?: string }): Promise<
   } catch {
     // Fall through to the file name.
   }
-  return photoTypeFromName(file.name) || declared || 'image/jpeg'
+  // Never hand storage application/octet-stream: the job-photos bucket refuses it.
+  return photoTypeFromName(file.name) || 'image/jpeg'
 }
 
 /** Keep the original bytes; only stamp a usable type when Safari left it blank. */

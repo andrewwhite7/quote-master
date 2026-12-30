@@ -1312,7 +1312,16 @@ export class Sync {
             const server = { ...row.data, id: row.id }
             const base = this.bases.get(`${table}:${row.id}`)
             const mine = JSON.parse(JSON.stringify(local))
-            reconcile(local as unknown as Record<string, unknown>, merge3(base ? JSON.parse(base) : server, mine, server) as Record<string, unknown>)
+            if (base) {
+              reconcile(local as unknown as Record<string, unknown>, merge3(JSON.parse(base), mine, server) as Record<string, unknown>)
+            } else {
+              // No merge base: this device cannot prove which fields it changed.
+              // Using the server copy as the base would let every local
+              // difference win and wipe the other device's edit. Keep theirs,
+              // park ours, and do not upload the unmerged copy.
+              this.parkLostBase(table, row.id, mine)
+              reconcile(local as unknown as Record<string, unknown>, server as Record<string, unknown>)
+            }
             this.bases.set(`${table}:${row.id}`, JSON.stringify(server))
             if (sameJson(local, server)) synced[row.id] = this.fpOf(local)
           }
@@ -1737,6 +1746,17 @@ export class Sync {
     if (!hasRev(table)) return
     delete this.revs(table)[id]
     this.bases.delete(`${table}:${id}`)
+  }
+
+  /** Keep a local copy that cannot be merged, so a lost base never overwrites the server. */
+  private parkLostBase(table: Table, id: string, local: Item) {
+    try {
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(dget(key) || '[]') as unknown[]
+      parked.push({ table, id, at: new Date().toISOString(), data: local, reason: 'lost-base' })
+      dset(key, JSON.stringify(parked.slice(-50)))
+    } catch { /* storage full: the notice still tells them */ }
+    this.notify('A change on this device could not be combined with a newer save. The other save was kept, and this device’s copy was set aside.')
   }
 
   /**
