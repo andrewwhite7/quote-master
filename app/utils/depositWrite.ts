@@ -44,7 +44,7 @@ export async function persistDepositWrite(opts: {
   stillDirty: () => boolean
   refreshSession?: () => Promise<boolean>
   onLine?: () => boolean
-}): Promise<{ ok: true } | { ok: false, message: string }> {
+}): Promise<{ ok: true, message?: string } | { ok: false, message: string }> {
   const online = () => (opts.onLine ? opts.onLine() : (typeof navigator === 'undefined' || navigator.onLine !== false))
 
   const settled = () => {
@@ -57,9 +57,17 @@ export async function persistDepositWrite(opts: {
     return 'dirty' as const
   }
 
+  const offline = {
+    ok: true as const,
+    message: opts.action === 'set'
+      ? 'Deposit saved offline on this device. It will sync when you reconnect.'
+      : 'Deposit removed offline on this device. It will sync when you reconnect.',
+  }
+
   await opts.run()
   let outcome = settled()
-  if (outcome === 'ok' || outcome === 'offline') return { ok: true }
+  if (outcome === 'ok') return { ok: true }
+  if (outcome === 'offline') return offline
 
   const auth = isAuthSyncError(opts.status().error)
   if (auth && opts.refreshSession) {
@@ -67,7 +75,8 @@ export async function persistDepositWrite(opts: {
     if (refreshed) {
       await opts.run()
       outcome = settled()
-      if (outcome === 'ok' || outcome === 'offline') return { ok: true }
+      if (outcome === 'ok') return { ok: true }
+      if (outcome === 'offline') return offline
     }
   }
 

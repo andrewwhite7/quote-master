@@ -44,7 +44,7 @@ const toaster = {
   // Evict the previous toast immediately, even during its exit animation.
   max: 1,
   position: 'top-center' as const,
-  ui: { viewport: 'top-[calc(var(--safe-top,0px)_+_var(--update-h,0px)_+_72px)]' },
+  ui: { viewport: 'app-toast-viewport top-[calc(var(--safe-top,0px)_+_var(--update-h,0px)_+_72px)]' },
 }
 </script>
 

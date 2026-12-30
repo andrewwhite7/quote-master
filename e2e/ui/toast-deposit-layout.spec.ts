@@ -70,13 +70,17 @@ test('deposit toast stays off Remove and the deposit description wraps', async (
       await page.getByRole('button', { name: /^(Request|Change) deposit$/ }).click()
       await page.getByRole('spinbutton', { name: 'Deposit value' }).fill('40')
       await page.getByRole('button', { name: 'Save deposit' }).click()
-      const toast = page.locator('.app-toast').filter({ hasText: /Deposit of .* requested/ })
+      const toast = page.locator('.app-toast').filter({ hasText: /Deposit saved offline/ })
       await expect(toast).toBeVisible()
       const depositRow = page.locator('.list-row', { hasText: 'Deposit requested' })
       const remove = page.getByRole('button', { name: 'Remove', exact: true })
       await expect(depositRow).toBeVisible()
       await expect(remove).toBeVisible()
       const t = (await toast.boundingBox())!
+      for (const id of ['invoice-status', 'invoice-total']) {
+        const box = (await page.getByTestId(id).boundingBox())!
+        expect(overlaps(t, box), `${vp.name} ${dark ? 'dark' : 'light'} toast vs ${id}`).toBe(false)
+      }
       const rowBox = (await depositRow.boundingBox())!
       const removeBox = (await remove.boundingBox())!
       expect(overlaps(t, rowBox), `${vp.name} ${dark ? 'dark' : 'light'} toast vs deposit row`).toBe(false)

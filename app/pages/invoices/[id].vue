@@ -21,6 +21,8 @@ const { can } = useSession()
 const { session } = useSession()
 const { members } = useTeam()
 const toast = useAppToast()
+const summary = useTemplateRef('summary')
+useBarHeight(summary, '--invoice-summary-h')
 
 // Return the store object itself: payments, deposits and send history mutate it
 // in place. The stored status can lag for legacy rows (a $0 invoice saved as
@@ -122,7 +124,7 @@ async function saveDeposit() {
     depositOpen.value = false
     if (amount !== undefined) toast.show(`Deposit of ${money(amount)} requested`)
     const result = await pending
-    if (!result.ok && seq === depositSeq) toast.show(result.message)
+    if (result.message && seq === depositSeq) toast.show(result.message)
   } finally {
     depositBusy.value = false
   }
@@ -135,7 +137,7 @@ async function onRemoveDeposit() {
     const pending = commitRemoveDeposit(inv.value)
     toast.show('Deposit removed')
     const result = await pending
-    if (!result.ok && seq === depositSeq) toast.show(result.message)
+    if (result.message && seq === depositSeq) toast.show(result.message)
   } finally {
     depositBusy.value = false
   }
@@ -223,12 +225,14 @@ function pay() {
     </header>
     <div class="page" :style="hasBar ? barPad : undefined">
       <div class="card head">
-        <div class="row">
-          <StatusBadge :status="INVOICE_STATUS[invStatus]" size="lg" data-testid="invoice-status" />
-          <span class="spacer" />
-          <span class="muted">{{ fmt(inv.createdAt) }}</span>
+        <div ref="summary" class="invoice-summary">
+          <div class="row">
+            <StatusBadge :status="INVOICE_STATUS[invStatus]" size="lg" data-testid="invoice-status" />
+            <span class="spacer" />
+            <span class="muted">{{ fmt(inv.createdAt) }}</span>
+          </div>
+          <div class="amount tabular" data-testid="invoice-total">{{ money(inv.total) }}</div>
         </div>
-        <div class="amount tabular" data-testid="invoice-total">{{ money(inv.total) }}</div>
         <div v-if="invStatus === 'partial'" class="part-line" data-testid="balance">{{ money(paid) }} paid · <strong>{{ money(balance) }}</strong> still due</div>
         <div class="bill">
           <strong>{{ billTo.name }}</strong>
