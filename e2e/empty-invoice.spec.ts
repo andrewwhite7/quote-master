@@ -19,7 +19,7 @@ test('cannot invoice a job with no line items, and adding a line unblocks it', a
   const name = `Empty ${rand()}`
   const jobId = await emptyJob(page, name)
   await expect(page.getByTestId('job-needs-items')).toBeVisible()
-  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page.getByRole('button', { name: 'Complete & invoice now' })).toBeDisabled()
   await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}`))
   await expect(page.getByTestId('job-status')).not.toHaveText('Paid')
   await expect.poll(async () => {
@@ -78,7 +78,7 @@ test('a blocked empty-job invoice still syncs without a reload', async ({ page }
   await expect(page).toHaveURL(/\/jobs\/(?!new)[^/?]+$/)
   const jobId = page.url().split('/jobs/')[1]!
   await expect(page.getByTestId('job-status')).toHaveText('Not scheduled')
-  await page.getByRole('button', { name: 'Complete & invoice now' }).click()
+  await expect(page.getByRole('button', { name: 'Complete & invoice now' })).toBeDisabled()
   await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}`))
   await expect(page.getByTestId('job-needs-items')).toBeVisible()
   await page.goto(`/customers/${customerId}`)

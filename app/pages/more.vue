@@ -11,7 +11,10 @@ const items = computed(() => navItems(can).filter((i) => i.more))
 
 async function doSignOut() {
   await sync.run()
-  if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+  // Rows held after repeated retries are no longer in `pending`, but signing
+  // out wipes them too.
+  const unsaved = (sync.status.pending ?? 0) + (sync.status.stuck ?? 0)
+  if (unsaved && !confirm(`${unsaved} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
   closeStore(true)
   await signOut()
   router.replace('/login')
