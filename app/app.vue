@@ -43,6 +43,8 @@ watch(syncNotice, (message) => {
 // bar publishes --tabbar-h. The quote editor's Send / Present bar and the
 // job / invoice money bar each publish --actionbar-h (only one is on screen).
 const toaster = {
+  // Evict the previous toast immediately, even during its exit animation.
+  max: 1,
   position: 'bottom-center' as const,
   ui: { viewport: 'bottom-[calc(max(var(--tabbar-h,0px)_+_var(--actionbar-h,0px),var(--safe-bottom,0px))_+_var(--syncchip-h,0px)_+_16px)]' },
 }
