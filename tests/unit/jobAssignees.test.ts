@@ -6,6 +6,7 @@ import {
   jobAssigneeNames,
   jobHasAssignee,
   jobIsUnassigned,
+  keepSavedAssignees,
   writeJobAssignees,
 } from '../../app/utils/jobAssignees'
 
@@ -38,5 +39,11 @@ describe('job assignees', () => {
 
   it('includes a later assigneeId write from an older client', () => {
     expect(jobAssigneeIds({ assigneeId: 'tech-3', assigneeIds: ['tech-1', 'tech-2'] })).toEqual(['tech-1', 'tech-2', 'tech-3'])
+  })
+
+  it('puts the saved crew back on a tech write', () => {
+    const saved = { assigneeId: 'tech-1', assigneeName: 'Tess', assigneeIds: ['tech-1', 'tech-2'], assigneeNames: ['Tess', 'Blair'] }
+    const edited = { assigneeId: 'tech-1', assigneeName: 'Tess', assigneeIds: ['tech-1', 'tech-2', 'tech-3'], assigneeNames: ['Tess', 'Blair', 'Cam'] }
+    expect(keepSavedAssignees(edited, saved)).toMatchObject(saved)
   })
 })

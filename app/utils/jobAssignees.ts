@@ -110,3 +110,11 @@ export function dataHasAssignee(data: unknown, userId: string): boolean {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false
   return jobHasAssignee(data as JobAssigneeFields, userId)
 }
+
+export const TECH_CREW_LOCKED = 'Only the owner can change who\'s on this job.'
+
+/** Copy the saved crew onto a tech write so a local crew edit never uploads. */
+export function keepSavedAssignees<T extends JobAssigneeFields>(job: T, saved: JobAssigneeFields | null | undefined): T {
+  if (!saved) return job
+  return writeJobAssignees(job, jobAssigneeIds(saved), jobAssigneeNames(saved))
+}

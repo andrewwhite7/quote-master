@@ -217,23 +217,29 @@ function runTodayEmptyAction() {
 const showOpen = computed(() => isTech.value && sync.status.techClaimEnabled === true)
 const openRows = ref<OpenJobView[]>([])
 const openNote = ref('')
+const openLoaded = ref(false)
 const claimingId = ref('')
+let openLoad = 0
 async function loadOpen() {
   if (!showOpen.value || !session.member) {
     openRows.value = []
+    openLoaded.value = false
     return
   }
+  const id = ++openLoad
   const { data, error } = await supabase.rpc('list_open_jobs', { p_org_id: session.member.orgId })
-  if (!showOpen.value) return
+  if (id !== openLoad || !showOpen.value) return
   if (error) {
     openRows.value = []
+    openLoaded.value = true
     if (!openNote.value) openNote.value = navigator.onLine ? 'Couldn’t load open jobs.' : 'You’re offline. Open jobs need a connection.'
     return
   }
   const rows = Array.isArray(data) ? data as { id?: string, data?: unknown }[] : []
   openRows.value = mapOpenJobRows(rows, today)
+  openLoaded.value = true
 }
-watch(showOpen, () => { void loadOpen() }, { immediate: true })
+watch([showOpen, () => sync.status.lastSynced, () => session.member?.orgId], () => { void loadOpen() }, { immediate: true })
 async function claimJob(id: string) {
   if (!session.member || claimingId.value) return
   claimingId.value = id
@@ -398,7 +404,7 @@ async function claimJob(id: string) {
 
         <section v-if="showOpen" aria-labelledby="open-h" data-testid="open-jobs">
           <div class="sec-head">
-            <h2 id="open-h">Open jobs <span class="count tabular">{{ openRows.length }}</span></h2>
+            <h2 id="open-h">Open jobs <span class="count tabular">{{ openLoaded ? openRows.length : '…' }}</span></h2>
           </div>
           <p v-if="openNote" class="open-note" role="alert">{{ openNote }}</p>
           <div class="job-list">
@@ -413,7 +419,7 @@ async function claimJob(id: string) {
                 {{ claimingId === j.id ? 'Claiming…' : 'Claim' }}
               </button>
             </div>
-            <div v-if="!openRows.length" class="open-row none" data-testid="no-open-jobs">
+            <div v-if="openLoaded && !openRows.length" class="open-row none" data-testid="no-open-jobs">
               <UIcon name="i-lucide-inbox" class="size-5" />
               <span class="grow">No open jobs right now</span>
             </div>

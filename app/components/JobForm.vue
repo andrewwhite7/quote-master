@@ -10,7 +10,7 @@ import { money } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { memberLabel } from '~/composables/useTeam'
 import { fitTextarea } from '~/utils/autoGrow'
-import { jobAssigneeIds, jobAssigneeNames, writeJobAssignees } from '~/utils/jobAssignees'
+import { formatJobAssignees, jobAssigneeIds, jobAssigneeNames, writeJobAssignees } from '~/utils/jobAssignees'
 
 const props = defineProps<{ job: Job, mode: 'create' | 'edit' | 'quick-bill' }>()
 const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }], cancel: [] }>()
@@ -46,7 +46,9 @@ const itemProblem = ref<'' | 'name' | 'money'>('')
 const itemMessage = ref('')
 const { members, refresh } = useTeam()
 const { state, equipmentFor } = useStore()
-const { can } = useSession()
+const { can, session } = useSession()
+const crewLocked = computed(() => session.member?.role === 'tech')
+const crewLabel = computed(() => formatJobAssignees(j))
 function partsCostNum(raw: string): number | undefined {
   if (raw.trim() === '') return undefined
   const n = Number(raw)
@@ -200,7 +202,8 @@ function trySave() {
 function save() {
   askClosedDay.value = false
   j.notes = (j.notes ?? '').trim()
-  writeJobAssignees(j, jobAssigneeIds(j), jobAssigneeNames(j))
+  if (crewLocked.value) writeJobAssignees(j, jobAssigneeIds(props.job), jobAssigneeNames(props.job))
+  else writeJobAssignees(j, jobAssigneeIds(j), jobAssigneeNames(j))
   j.updatedAt = new Date().toISOString()
   emit('save', structuredClone(toRaw(j)), { sendConfirmation: offerConfirmation.value && hasEmail.value && sendConfirmation.value })
 }
@@ -251,7 +254,8 @@ function pickAnotherDay() {
       </div>
       <div class="field" style="margin-top:14px">
         <span>Assigned to</span>
-        <AssigneePicker v-model="assigneeIds" :members="members" :extras="missingAssignees" />
+        <p v-if="crewLocked" class="crew-read" data-testid="assignee-readonly">{{ crewLabel }}</p>
+        <AssigneePicker v-else v-model="assigneeIds" :members="members" :extras="missingAssignees" />
       </div>
       <!-- v-show: a v-if here mounts a node on input and iPhone Safari closes the date picker. -->
       <p v-show="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">
@@ -318,6 +322,7 @@ function pickAnotherDay() {
 
 <style scoped>
 .pad { padding: var(--space-4); }
+.crew-read { margin: 6px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
 .note-head label { font-weight: 600; font-size: var(--text-md); color: var(--ink-2); }
 .job-notes { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 88px; overflow: hidden; resize: none; }
