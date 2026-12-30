@@ -269,7 +269,15 @@ export function takePayment(local: Invoice, server: Invoice) {
   const over = paidTotal({ ...local, payments: both }) > (Number(local.total) || 0) + 0.005
   const merged = over && theirs.length ? theirs : both
   if (JSON.stringify(mine) !== JSON.stringify(merged)) local.payments = merged
-  if (!local.deposit && server.deposit) local.deposit = server.deposit
+  // Payments never disappear, but a deposit can be removed on purpose.
+  // sync.run() pulls before it pushes, so copying server.deposit onto a
+  // local invoice that just cleared it put the old deposit back, then the
+  // following upload wrote that restored copy to the server.
+  if (!local.deposit && server.deposit) {
+    const localAt = Date.parse(local.updatedAt || '') || 0
+    const serverAt = Date.parse(server.updatedAt || '') || 0
+    if (localAt < serverAt) local.deposit = server.deposit
+  }
   if (server.stripe && !local.stripe) local.stripe = server.stripe
   if (server.stripeDuplicates?.length) {
     const seen = new Set((local.stripeDuplicates ?? []).map((d) => d.sessionId))

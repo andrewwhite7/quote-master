@@ -15,7 +15,7 @@ import { invoiceCustomer } from '~/utils/jobCustomer'
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
-const { state, sync, recordPayment, deleteInvoice, setDeposit, removeDeposit } = useStore()
+const { state, sync, recordPayment, deleteInvoice, commitSetDeposit, commitRemoveDeposit } = useStore()
 const api = useApi()
 const { can } = useSession()
 const { session } = useSession()
@@ -47,7 +47,7 @@ const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
 // The money bar only exists on an unpaid invoice; reserve room for it only then.
 const hasBar = computed(() => !!inv.value && invStatus.value !== 'paid')
-const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 40px + var(--syncchip-h, 0px))'
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px))'
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const barAmount = computed(() => {
   const n = inv.value ? payAmountFor(inv.value) : 0
@@ -106,11 +106,28 @@ function openDeposit() {
   depValue.value = inv.value.deposit?.value ?? ''
   depositOpen.value = true
 }
-function saveDeposit() {
-  if (!inv.value || !(depPreview.value > 0)) return
-  setDeposit(inv.value, depType.value, Number(depValue.value))
-  depositOpen.value = false
-  toast.show(`Deposit of ${money(inv.value.deposit!.amount)} requested`)
+const depositBusy = ref(false)
+async function saveDeposit() {
+  if (!inv.value || !(depPreview.value > 0) || depositBusy.value) return
+  depositBusy.value = true
+  try {
+    const result = await commitSetDeposit(inv.value, depType.value, Number(depValue.value))
+    if (!result.ok) { toast.show(result.message); return }
+    depositOpen.value = false
+    toast.show(`Deposit of ${money(inv.value.deposit!.amount)} requested`)
+  } finally {
+    depositBusy.value = false
+  }
+}
+async function onRemoveDeposit() {
+  if (!inv.value || depositBusy.value) return
+  depositBusy.value = true
+  try {
+    const result = await commitRemoveDeposit(inv.value)
+    if (!result.ok) toast.show(result.message)
+  } finally {
+    depositBusy.value = false
+  }
 }
 // ---- customer pay link and email
 const linkBusy = ref(false)
@@ -240,7 +257,7 @@ function pay() {
         <div v-if="inv.deposit" class="list-row">
           <span class="grow"><strong>Deposit requested</strong><div class="sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
           <span class="tabular" style="font-weight:700">{{ money(inv.deposit.amount) }}</span>
-          <UButton color="error" variant="ghost" size="sm" style="margin-left:6px" @click="removeDeposit(inv)">Remove</UButton>
+          <UButton color="error" variant="ghost" size="sm" class="min-h-[44px]" style="margin-left:6px" :disabled="depositBusy" @click="onRemoveDeposit">Remove</UButton>
         </div>
         <div v-for="p in payments" :key="p.id || p.at" class="list-row">
           <span class="grow"><strong>{{ methodLabel(p.method) }}</strong><div class="sub">{{ fmt(p.at) }}<template v-if="p.by === 'stripe'"> · online</template></div></span>
@@ -309,7 +326,7 @@ function pay() {
           <input v-model="depValue" class="input amount-in tabular" type="number" inputmode="decimal" min="0" step="0.01" :placeholder="depType === 'percent' ? '50' : '500'" aria-label="Deposit value">
         </label>
         <p class="muted" style="margin:8px 2px 0">Asks for {{ money(depPreview) }} of {{ money(inv.total) }}. It’s part of the total, not extra.</p>
-        <UButton color="primary" block size="xl" class="next" style="margin-top:16px" :disabled="!(depPreview > 0)" @click="saveDeposit">Save deposit</UButton>
+        <UButton color="primary" block size="xl" class="next" style="margin-top:16px" :disabled="!(depPreview > 0) || depositBusy" @click="saveDeposit">Save deposit</UButton>
       </div>
     </div>
     <div v-if="paying" class="sheet-backdrop" @click.self="paying = false">
@@ -342,9 +359,12 @@ function pay() {
 </template>
 
 <style scoped>
-.send-status { min-height: 52px; }
+.send-status { min-height: 52px; flex-wrap: wrap; row-gap: 4px; }
 .send-status .grow { min-width: 0; font-size: 14px; }
-.inv-state { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 700; font-size: 13px; flex-shrink: 0; }
+.inv-state { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 700; font-size: 13px; flex-shrink: 0; margin-left: auto; }
+@media (max-width: 430px) {
+  .send-status { padding-right: 4px; }
+}
 .head { padding: 18px; margin-top: 4px; }
 .back-btn { padding-left: 4px; }
 .amount { font-size: var(--text-display); font-weight: 800; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; margin: 12px 0 6px; }
