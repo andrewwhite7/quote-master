@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { techMaySeeJobLinkedInvoice } from '../../app/utils/jobLinkedInvoice'
+import { linkedJobInvoice, techMaySeeJobLinkedInvoice } from '../../app/utils/jobLinkedInvoice'
 import { sanitizeTechState, type SyncState } from '../../app/utils/sync'
 
 describe('tech linked invoice on a job (#584)', () => {
@@ -12,7 +12,7 @@ describe('tech linked invoice on a job (#584)', () => {
   it('lets any assigned tech see the linked invoice', () => {
     expect(techMaySeeJobLinkedInvoice(invoiced, 'tech-1')).toBe(true)
     expect(techMaySeeJobLinkedInvoice(invoiced, 'tech-2')).toBe(true)
-    expect(techMaySeeJobLinkedInvoice({ ...invoiced, status: 'paid' }, 'tech-2')).toBe(true)
+    expect(techMaySeeJobLinkedInvoice({ ...invoiced, status: 'paid' }, 'tech-2')).toBe(false)
   })
 
   it('hides the linked invoice from an unassigned tech', () => {
@@ -30,5 +30,23 @@ describe('tech linked invoice on a job (#584)', () => {
     sanitizeTechState(state)
     expect(state.invoices).toHaveLength(0)
     expect(state.jobs[0]!.invoiceId).toBeUndefined()
+  })
+})
+
+describe('linkedJobInvoice', () => {
+  const office = { id: 'inv-1', number: 1122, total: 100 }
+  const tech = { number: 1122, status: 'unpaid' }
+
+  it('shows only the authorized charge summary to a tech', () => {
+    expect(linkedJobInvoice(false, undefined, tech)).toEqual({ kind: 'tech', invoice: tech })
+  })
+
+  it('hides the link without a charge summary even with a cached office invoice', () => {
+    expect(linkedJobInvoice(false, office, undefined)).toBeUndefined()
+  })
+
+  it('keeps office links tied to the synced invoice alone', () => {
+    expect(linkedJobInvoice(true, office, undefined)).toEqual({ kind: 'office', invoice: office })
+    expect(linkedJobInvoice(true, undefined, tech)).toBeUndefined()
   })
 })
