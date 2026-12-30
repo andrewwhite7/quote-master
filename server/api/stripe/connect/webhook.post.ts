@@ -5,7 +5,7 @@ import { notifyPayment } from '../../../utils/stripeNotify'
 // Stripe → us, for events on connected accounts ("Events on Connected accounts"
 // endpoint in the Stripe dashboard; secret STRIPE_CONNECT_WEBHOOK_SECRET).
 // Handles account.updated, account.application.deauthorized and
-// checkout.session.completed. Every event carries evt.account, which must match
+// checkout.session.completed and payment_intent.succeeded (Tap to Pay). Every event carries evt.account, which must match
 // the company's saved account before anything is recorded.
 export default defineEventHandler(async (event) => {
   const secret = process.env.STRIPE_CONNECT_WEBHOOK_SECRET?.trim()

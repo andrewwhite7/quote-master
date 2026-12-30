@@ -221,7 +221,7 @@ describe('connect webhook', () => {
     const orgs = { [ORG]: { id: ORG, ...ready() } }
     const { db } = fakeDb(orgs)
     await handleConnectEvent(evt('account.application.deauthorized', { id: 'ca_1' }, ACCT), { db, notify })
-    expect(orgs[ORG]).toMatchObject({ stripe_account_id: null, stripe_livemode: null, stripe_details_submitted: false })
+    expect(orgs[ORG]).toMatchObject({ stripe_account_id: null, stripe_livemode: null, stripe_details_submitted: false, stripe_terminal_location_id: null })
     expect(decideRoute(orgs[ORG], test)).toEqual({ kind: 'none', reason: 'not-connected' })
   })
 })

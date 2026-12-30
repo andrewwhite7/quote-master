@@ -1,7 +1,7 @@
 import process from 'node:process'
 import type Stripe from 'stripe'
 import { verifyStripeWebhookEvent } from '../../utils/billingSignature'
-import { handleCheckoutCompleted } from '../../utils/stripeWebhook'
+import { handleCheckoutCompleted, handleTerminalPaymentSucceeded } from '../../utils/stripeWebhook'
 import { notifyPayment } from '../../utils/stripeNotify'
 
 // Stripe → us. The only place an invoice becomes paid by card, and the only
@@ -32,6 +32,9 @@ export default defineEventHandler(async (event) => {
   const billing = await dispatchCompanyBillingEvent(evt)
   if (billing) return billing
 
+  if (evt.type === 'payment_intent.succeeded') {
+    return handleTerminalPaymentSucceeded(evt, 'platform', { db: adminClient(), notify: notifyPayment })
+  }
   if (evt.type !== 'checkout.session.completed') return { received: true, ignored: evt.type }
   // Platform-account events only. A completed session is recorded only for the
   // legacy company (stripe_use_platform_account); every other company's card
