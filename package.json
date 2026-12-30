@@ -29,6 +29,7 @@
     "cap:android": "npm run cap:sync:dev && npx cap open android"
   },
   "dependencies": {
+    "@capacitor-community/stripe-terminal": "9.0.4",
     "@capacitor/android": "^9.1.1",
     "@capacitor/app": "^9.0.2",
     "@capacitor/browser": "^9.0.2",

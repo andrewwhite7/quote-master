@@ -17,5 +17,6 @@ private final class LaunchBridgeViewController: CAPBridgeViewController {
         webView?.isOpaque = false
         webView?.backgroundColor = .clear
         webView?.scrollView.backgroundColor = .clear
+        bridge?.registerPluginInstance(TapToPayNativePlugin())
     }
 }

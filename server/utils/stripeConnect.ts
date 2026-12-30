@@ -145,6 +145,7 @@ export const clearedColumns = {
   stripe_onboarding_complete: false,
   stripe_livemode: null,
   stripe_connected_at: null,
+  stripe_terminal_location_id: null,
 }
 
 /**

@@ -221,6 +221,23 @@ The web app already pads with `env(safe-area-inset-top)` (`viewport-fit=cover` i
 
 Do not set `contentInset` back to `automatic` while the CSS safe-area padding stays.
 
+## Tap to Pay on iPhone
+
+In-person card payments use Stripe Terminal (`@capacitor-community/stripe-terminal`) with the iPhone as the reader. The web charge screen shows **Tap to Pay** only inside the native iOS app on a supported iPhone. Safari, desktop, and Android keep the existing card form and pay link.
+
+The native shell still loads the hosted web app. After pulling a Tap to Pay change, run `npm run cap:sync:dev` on a Mac, then archive a new TestFlight build. Web deploys alone cannot add the Terminal SDK or the Apple entitlement.
+
+Payments are direct charges on the shop’s connected Stripe account. The server creates the connection token, Terminal Location, and `card_present` PaymentIntent. The invoice is marked paid by the same `record_stripe_payment` path as Checkout (webhook `payment_intent.succeeded`, with a status poll as backup). Use Stripe test mode only.
+
+Apple must grant `com.apple.developer.proximity-reader.payment.acceptance` for team `HV8MJRTN8R` before a signed device build can take a real tap. **Do not add that key to `App.entitlements` until Apple approves Case-ID 24067428.** Adding it earlier makes every TestFlight and App Store archive fail to sign. After approval, add:
+
+```xml
+<key>com.apple.developer.proximity-reader.payment.acceptance</key>
+<true/>
+```
+
+Then regenerate the development and App Store profiles. See the Tap to Pay pull request for the portal checklist.
+
 ## Follow-ups (not this PR)
 
 - Push notifications (APNs + FCM) for job/quote events.

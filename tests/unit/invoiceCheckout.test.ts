@@ -22,6 +22,7 @@ describe('invoice checkout', () => {
       publicInvoice, toCents, acct, qaSandboxChargeRefusal,
       stripeKey: () => '', getOrg: () => ({ business: 'Sandbox' }),
       stripeForOrg: () => ({ client: { checkout: { sessions } }, stripeAccount: 'acct_company' }),
+      releaseTerminalIntent: async () => {},
       adminClient: () => db, appOrigin: () => 'https://example.test', createError: (e: unknown) => e,
     }
     for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value)

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
 import { accountColumns, clearedColumns } from './stripeConnect'
 import { keyLivemode } from './stripe'
+import { missingDbColumn } from './invoicePaySelect'
 
 // Shared processing for the two Stripe webhook endpoints:
 //   POST /api/stripe/webhook          platform-account events (legacy True Safe, #239 subscriptions)
@@ -15,6 +16,8 @@ export interface Deps {
   notify: (orgId: string, invoiceId: string, outcome: string, session: Stripe.Checkout.Session, pi: string | null) => Promise<void>
 }
 export type Result = { received: true, ignored?: string, outcome?: string }
+
+const TERMINAL_ENTRY = 'terminal'
 
 const isUuidLike = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
 const fail = (statusCode: number, statusMessage: string) => createError({ statusCode, statusMessage })
@@ -83,12 +86,68 @@ export async function handleCheckoutCompleted(evt: Stripe.Event, source: Source,
   return { received: true, outcome }
 }
 
+/** payment_intent.succeeded for Tap to Pay (card_present). Checkout payments stay on checkout.session.completed. */
+export async function handleTerminalPaymentSucceeded(evt: Stripe.Event, source: Source, deps: Deps): Promise<Result> {
+  const pi = evt.data.object as Stripe.PaymentIntent
+  if (pi.metadata?.entry !== TERMINAL_ENTRY) return { received: true, ignored: 'not terminal' }
+  const orgId = pi.metadata?.orgId
+  const invoiceId = pi.metadata?.invoiceId
+  if (!isUuidLike(orgId) || !invoiceId) {
+    console.warn('[stripe] terminal payment without our metadata', pi.id)
+    return { received: true, ignored: 'not ours' }
+  }
+  if (pi.status !== 'succeeded') return { received: true, ignored: `status ${pi.status}` }
+
+  const { data: org, error: orgErr } = await deps.db.from('organizations')
+    .select('stripe_account_id, stripe_use_platform_account').eq('id', orgId).maybeSingle()
+  if (orgErr) throw fail(500, 'Could not check company')
+  if (!org) {
+    console.warn('[stripe] terminal payment for an unknown company', pi.id)
+    return { received: true, ignored: 'unknown org' }
+  }
+
+  if (source === 'platform') {
+    if (evt.account || org.stripe_use_platform_account !== true) {
+      console.warn('[stripe] platform terminal payment for a company that is not on the platform account; ignored', pi.id, orgId)
+      return { received: true, ignored: 'org not on platform account' }
+    }
+  } else if (!evt.account || !org.stripe_account_id || evt.account !== org.stripe_account_id) {
+    console.warn('[stripe] connect terminal payment account mismatch; ignored', pi.id, orgId, evt.account ?? 'no-account')
+    return { received: true, ignored: 'account mismatch' }
+  }
+  if (String(pi.currency).toLowerCase() !== 'usd' || String(pi.amount) !== String(pi.metadata?.amount)) {
+    console.warn('[stripe] terminal payment amount/currency mismatch; ignored', pi.id)
+    return { received: true, ignored: 'amount mismatch' }
+  }
+
+  const { data: outcome, error } = await deps.db.rpc('record_stripe_payment', {
+    p_event_id: evt.id,
+    p_event_type: evt.type,
+    p_org: orgId,
+    p_invoice: invoiceId,
+    p_amount: (pi.amount ?? 0) / 100,
+    p_paid_at: new Date(evt.created * 1000).toISOString(),
+    p_session_id: pi.id,
+    p_payment_intent: pi.id,
+  })
+  if (error) {
+    console.error('[stripe] could not record terminal payment', pi.id, error.message)
+    throw fail(500, 'Could not record payment')
+  }
+  console.info('[stripe]', outcome, { invoiceId, paymentIntent: pi.id, event: evt.id })
+  if (outcome === 'paid' || outcome === 'partial' || outcome === 'duplicate') {
+    await deps.notify(orgId, invoiceId, outcome, { id: pi.id, amount_total: pi.amount } as Stripe.Checkout.Session, pi.id)
+  }
+  return { received: true, outcome }
+}
+
 /** Events that only the Connect endpoint handles. */
 export async function handleConnectEvent(evt: Stripe.Event, deps: Deps): Promise<Result> {
   // Connect endpoints receive live and test events. Only the mode of our own key counts,
   // so a test-mode event can never record a payment or overwrite live account flags.
   if (evt.livemode !== keyLivemode()) return { received: true, ignored: 'mode mismatch' }
   if (evt.type === 'checkout.session.completed') return handleCheckoutCompleted(evt, 'connect', deps)
+  if (evt.type === 'payment_intent.succeeded') return handleTerminalPaymentSucceeded(evt, 'connect', deps)
   if (evt.type !== 'account.updated' && evt.type !== 'account.application.deauthorized') return { received: true, ignored: evt.type }
 
   // Find the company by the account the event names, never by metadata.
@@ -103,6 +162,12 @@ export async function handleConnectEvent(evt: Stripe.Event, deps: Deps): Promise
     ? accountColumns(evt.data.object as Stripe.Account)
     : clearedColumns
   const { error: upErr } = await deps.db.from('organizations').update(patch).eq('id', org.id)
+  if (upErr && patch === clearedColumns && missingDbColumn(upErr, 'stripe_terminal_location_id')) {
+    const { stripe_terminal_location_id: _ignored, ...rest } = clearedColumns
+    const { error: retryErr } = await deps.db.from('organizations').update(rest).eq('id', org.id)
+    if (retryErr) throw fail(500, 'Could not update company')
+    return { received: true, outcome: 'deauthorized' }
+  }
   if (upErr) throw fail(500, 'Could not update company')
   return { received: true, outcome: evt.type === 'account.updated' ? 'synced' : 'deauthorized' }
 }

@@ -29,6 +29,7 @@ beforeEach(async () => {
   const globals = {
     defineEventHandler: (fn: typeof handler) => fn, readBody: () => body, setHeader: vi.fn(),
     caller: () => ({ role: 'tech', user: { id: 'me' } }), adminClient: () => db,
+    selectInvoicePayRow: async () => ({ data: { number: 1, data: invoice, deleted: false, checkout_session_id: 'cs_current', terminal_payment_intent_id: null } }),
     isUuid: () => true, createError: (e: unknown) => e, publicInvoice, toCents,
     stripeForOrg: () => ({ client: { checkout: { sessions: { retrieve, expire } } } }),
     orgPaymentRoute: () => route,
