@@ -9,6 +9,7 @@ import type { SavedCustomer, WarrantyClaim, WarrantyComponent, WarrantyRecord } 
 import { WARRANTY_STATUS } from '~/utils/status'
 import {
   componentStatus, componentToDraft, draftToComponent, hasOpenClaim, recordStatus, termLabel,
+  warrantyJobNotice, warrantyJobSource,
   WARRANTY_CATEGORY_LABEL, type WarrantyComponentDraft,
 } from '~/utils/warranty'
 import { dayKey, dayLabel } from '~/utils/jobs'
@@ -31,7 +32,27 @@ const record = computed(() => isNew ? undefined : state.warranties.find((r) => r
 const job = computed(() => record.value?.jobId ? state.jobs.find((j) => j.id === record.value!.jobId) : undefined)
 const quote = computed(() => record.value?.quoteId ? state.quotes.find((q) => q.id === record.value!.quoteId) : undefined)
 const invoice = computed(() => record.value?.invoiceId ? state.invoices.find((i) => i.id === record.value!.invoiceId) : undefined)
-const jobGone = computed(() => !!record.value?.jobId && !job.value)
+// A tech cannot see every job. Missing from this device is not proof the
+// job was deleted, so only a deleted row (local or server) counts for them.
+const jobDeleted = ref(false)
+watch(() => [record.value?.jobId, job.value?.id, can.manage, session.member?.orgId] as const, async ([jobId, presentId, manage, orgId]) => {
+  jobDeleted.value = false
+  if (!jobId || presentId || manage || !orgId) return
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return
+  try {
+    const { data } = await useSupabaseClient().from('jobs').select('id, deleted').eq('org_id', orgId).eq('id', jobId).maybeSingle()
+    if (record.value?.jobId === jobId && data && (data as { deleted?: boolean }).deleted) jobDeleted.value = true
+  } catch {
+    // Offline or not visible: leave the deleted notice off.
+  }
+}, { immediate: true })
+const jobSource = computed(() => warrantyJobSource({
+  jobId: record.value?.jobId,
+  jobPresent: !!job.value,
+  jobDeleted: jobDeleted.value,
+  seesAllJobs: can.manage,
+}))
+const jobNotice = computed(() => record.value ? warrantyJobNotice(jobSource.value, !!record.value.voidedAt, can.manage) : '')
 const shownCustomer = computed(() => record.value ? warrantyCustomer(record.value, job.value) : { name: '', phone: '', email: '', address: '' })
 const tel = computed(() => callUrl(shownCustomer.value.phone))
 const mapUrl = computed(() => navigateUrl(record.value?.serviceAddress || ''))
@@ -288,8 +309,7 @@ if (isNew) {
         <p v-if="record.notes" style="white-space:pre-line;margin:12px 0 0;color:var(--ink-2)">{{ record.notes }}</p>
       </div>
 
-      <p v-if="jobGone && !record.voidedAt" class="warn-box" style="margin-top:12px">The job this record came from was deleted. The coverage still stands unless you void it.</p>
-      <p v-else-if="jobGone && record.voidedAt" class="warn-box" style="margin-top:12px">The job this record came from was deleted. This warranty is voided, so the parts are not covered.</p>
+      <p v-if="jobNotice" class="warn-box" data-testid="job-source-note" style="margin-top:12px">{{ jobNotice }}</p>
 
       <div class="section-title">Coverage</div>
       <div class="list">
