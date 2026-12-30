@@ -34,19 +34,17 @@ const reload = () => location.reload()
 const appToast = useAppToast()
 watch(syncNotice, (message) => {
   if (!message) return
-  appToast.show(message, undefined, syncNoticeSticky.value ? 0 : undefined)
+  appToast.show(message, { kind: 'notice', ms: syncNoticeSticky.value ? 0 : undefined })
   syncNoticeSticky.value = false
   syncNotice.value = ''
 })
-// Toasts sit just above whichever bottom bar is showing, and above the sync
-// chip while that chip is up (--syncchip-h is 0 when it is hidden). The tab
-// bar publishes --tabbar-h. The quote editor's Send / Present bar and the
-// job / invoice money bar each publish --actionbar-h (only one is on screen).
+// Toasts sit at the top, below the sticky top bar, so they stay off bottom
+// action rows (invoice deposit Remove, Record payment, tab bar, sync chip).
 const toaster = {
   // Evict the previous toast immediately, even during its exit animation.
   max: 1,
-  position: 'bottom-center' as const,
-  ui: { viewport: 'bottom-[calc(max(var(--tabbar-h,0px)_+_var(--actionbar-h,0px),var(--safe-bottom,0px))_+_var(--syncchip-h,0px)_+_16px)]' },
+  position: 'top-center' as const,
+  ui: { viewport: 'top-[calc(var(--safe-top,0px)_+_var(--update-h,0px)_+_72px)]' },
 }
 </script>
 

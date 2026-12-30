@@ -9,11 +9,11 @@ vi.stubGlobal('useToast', () => ({
   add: (t: any) => { const id = `t${++n}`; added.push({ ...t, id }); return { id } },
   remove: (id: any) => removed.push(id),
 }))
-const { useAppToast } = await import('../../app/composables/useAppToast')
+const { resetAppToast, useAppToast } = await import('../../app/composables/useAppToast')
 
 const line = (id: string): LineItem => ({ id, name: id, qty: 2, price: 10, cost: 4, addedBy: 'u1' })
 
-beforeEach(() => { added.length = 0; removed.length = 0 })
+beforeEach(() => { added.length = 0; removed.length = 0; resetAppToast() })
 
 describe('dismissing the undo toast when leaving the quote', () => {
   it('removes the toast that is still showing', () => {
