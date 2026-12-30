@@ -66,6 +66,17 @@ test('invoice toast clears Record payment and is replaced immediately on Remove'
     expect(t.x).toBeGreaterThanOrEqual(0)
     expect(t.x + t.width).toBeLessThanOrEqual(width + 1)
     await pay.click({ trial: true })
+    const depositRow = page.locator('.list-row', { hasText: 'Deposit requested' })
+    const remove = page.getByRole('button', { name: 'Remove', exact: true })
+    await expect(depositRow).toBeVisible()
+    const rowBox = (await depositRow.boundingBox())!
+    const removeBox = (await remove.boundingBox())!
+    expect(overlaps(t, rowBox)).toBe(false)
+    expect(overlaps(t, removeBox)).toBe(false)
+    await remove.click({ trial: true })
+    const desc = depositRow.locator('.dep-sub')
+    const clipped = await desc.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+    expect(clipped).toBe(false)
 
     if (width !== 390) return
     // Capture the first frame with the replacement. A retrying count assertion
