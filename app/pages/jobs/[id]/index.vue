@@ -164,7 +164,7 @@ function completeAndInvoice() {
 const isMoney = computed(() => job.value?.status === 'invoiced')
 // Room under the content is reserved only while the money bar is on screen.
 const hasBar = computed(() => isMoney.value && !!next.value)
-const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 40px + var(--syncchip-h, 0px))'
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px))'
 const depNow = computed(() => invoice.value ? depositDue(invoice.value) : 0)
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const dueNow = computed(() => money(depNow.value > 0 ? depNow.value : invoice.value ? balanceOf(invoice.value) : total.value))
@@ -212,6 +212,7 @@ const finishedJob = computed(() => can.revenue && !historical.value && job.value
   ['completed', 'invoiced', 'paid'].includes(job.value.status) ? job.value.id : undefined)
 const history = ref<FinishedMail[]>([])
 const mailError = ref('')
+const mailLoaded = ref(false)
 const resending = ref(false)
 const latestStatus = computed(() => history.value[0]?.status)
 const reasons: Record<string, string> = {
@@ -226,7 +227,10 @@ async function loadMail(resend = false) {
   const id = ++requestId
   const jobId = finishedJob.value
   const orgId = session.member?.orgId
-  if (!jobId || !orgId) return
+  if (!jobId || !orgId) {
+    if (id === requestId) mailLoaded.value = true
+    return
+  }
   if (resend) {
     more.value = false
     resending.value = true
@@ -243,6 +247,7 @@ async function loadMail(resend = false) {
   } catch (e) {
     if (id === requestId) mailError.value = (e as Error).message
   } finally {
+    if (id === requestId) mailLoaded.value = true
     if (resend) resending.value = false
   }
 }
@@ -251,6 +256,7 @@ async function loadMail(resend = false) {
 watch([finishedJob, () => session.member?.orgId], async ([id, orgId], old) => {
   history.value = []
   mailError.value = ''
+  mailLoaded.value = false
   await loadMail()
   if (!id || !orgId || !old || old[0] === id || history.value.length) return
   await sync.run().catch(() => {})
@@ -417,7 +423,10 @@ async function confirmAgain() {
         </NuxtLink>
         <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
         <template v-if="finishedJob">
-          <div v-if="mailError || !history.length" class="list-row muted">
+          <div v-if="!mailLoaded" class="list-row muted" data-testid="finished-mail-loading">
+            Job finished email · Checking send history…
+          </div>
+          <div v-else-if="mailError || !history.length" class="list-row muted">
             Job finished email · {{ mailError || 'No send recorded yet. Check sync.' }}
           </div>
           <div v-for="row in history" :key="row.created_at" class="list-row">

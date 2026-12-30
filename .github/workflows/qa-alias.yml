@@ -18,6 +18,11 @@
 # Until this file is on main, a new push is handled by pull_request
 # synchronize, which polls until the preview is READY.
 #
+# A push to `dev` must not leave qa.squatchflow.com or qa2.squatchflow.com on
+# the dev build. `push` waits until that deploy is READY, then re-points any
+# slot still held by an open labeled pull request. `status` does the same
+# when the SHA is not a labeled pull request head.
+#
 # VERCEL_TOKEN is passed only as an environment variable. The step does not
 # print it, and the alias call is the Vercel REST API (Authorization header),
 # not a CLI argument.
@@ -28,13 +33,15 @@ on:
   workflow_dispatch:
   pull_request:
     types: [labeled, synchronize]
+  push:
+    branches: [dev]
   deployment_status:
   status:
 
 # A new claim or push for the same slot replaces a poll that is still waiting.
 # qa and qa2 use different groups, so one slot does not cancel the other.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && format('qa-alias-{0}', github.event.label.name) || github.event_name == 'pull_request' && format('qa-alias-pr-{0}', github.event.pull_request.number) || github.event_name == 'deployment_status' && format('qa-alias-{0}', github.event.deployment.sha) || github.event_name == 'status' && format('qa-alias-{0}', github.event.sha) || 'qa-alias-labels' }}
+  group: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && format('qa-alias-{0}', github.event.label.name) || github.event_name == 'pull_request' && format('qa-alias-pr-{0}', github.event.pull_request.number) || github.event_name == 'deployment_status' && format('qa-alias-{0}', github.event.deployment.sha) || github.event_name == 'status' && format('qa-alias-{0}', github.event.sha) || github.event_name == 'push' && format('qa-alias-dev-{0}', github.sha) || 'qa-alias-labels' }}
   cancel-in-progress: true
 
 permissions:
@@ -48,6 +55,7 @@ jobs:
     name: Point QA host at preview
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' ||
       (
         github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
@@ -107,4 +115,6 @@ jobs:
           STATUS_SHA: ${{ github.event.sha }}
           STATUS_CONTEXT: ${{ github.event.context }}
           STATUS_STATE: ${{ github.event.state }}
+          GITHUB_SHA: ${{ github.sha }}
+          PUSH_SHA: ${{ github.sha }}
         run: node .github/scripts/qa-alias.mjs

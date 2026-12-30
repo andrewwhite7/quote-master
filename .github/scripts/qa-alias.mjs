@@ -80,6 +80,10 @@ export function classifyDeployment(dep, { sha } = {}) {
   if (ready !== 'READY') return { ok: false, reason: `Deployment is ${ready || 'not ready'}.`, pending: ready === 'BUILDING' || ready === 'QUEUED' || ready === 'INITIALIZING' }
   if (dep.target === 'production') return { ok: false, reason: 'Refusing to alias a production deployment.' }
   if (dep.target && dep.target !== 'preview') return { ok: false, reason: `Refusing a deployment targeted at ${dep.target}.` }
+  const branch = meta.githubCommitRef || dep.gitSource?.ref || ''
+  if (branch === 'dev' || branch === 'main') {
+    return { ok: false, reason: 'Refusing to alias a dev or main deployment to a QA slot.' }
+  }
   const id = dep.id || dep.uid || ''
   if (!DEPLOYMENT_ID.test(id)) return { ok: false, reason: 'Unexpected deployment id.' }
   const host = String(dep.url || '').replace(/^https:\/\//, '').replace(/\/.*$/, '')
@@ -542,12 +546,49 @@ export async function run(env, deps = {}) {
     const owners = pulls.filter((pr) => sameRepo(pr) && pr.head?.sha === sha && labelsOf(pr).length > 0)
     if (owners.length === 0) {
       log(`No open same-repo pull request with a QA slot is at ${sha}.`)
+      // A successful Vercel status for dev (or any other SHA) must not leave
+      // qa/qa2 on that build while a pull request still holds the slot.
+      await restoreHeldSlots(timeoutMs)
       return
     }
     await ensureLabels()
     for (const pr of owners) {
       for (const label of labelsOf(pr)) {
         await aliasSlot(pr.number, label, { timeoutMs, expectedSha: sha })
+      }
+    }
+  }
+
+  async function waitForReady(sha, timeoutMs) {
+    assertSha(sha)
+    await ensureProject()
+    const started = now()
+    while (true) {
+      const listed = await vercel('/v7/deployments', {
+        query: { projectId: PROJECT_ID, sha, limit: '20' },
+      })
+      if (listed.status !== 200) throw new Error(`Could not list deployments (${vercelError(listed)}).`)
+      const items = Array.isArray(listed.json?.deployments) ? listed.json.deployments : []
+      if (items.some((item) => (item.readyState || item.state) === 'READY')) return
+      if (now() - started >= timeoutMs) {
+        log(`No READY deployment for ${sha} after ${Math.round(timeoutMs / 1000)}s. Restoring QA slots anyway.`)
+        return
+      }
+      await sleep(timeouts.intervalMs)
+    }
+  }
+
+  async function restoreHeldSlots(timeoutMs) {
+    const pulls = await listOpenPulls()
+    const holders = pulls.filter((pr) => sameRepo(pr) && labelsOf(pr).length > 0)
+    if (holders.length === 0) {
+      log('No open pull request holds a QA slot.')
+      return
+    }
+    await ensureLabels()
+    for (const pr of holders) {
+      for (const label of labelsOf(pr)) {
+        await aliasSlot(pr.number, label, { timeoutMs })
       }
     }
   }
@@ -619,6 +660,18 @@ export async function run(env, deps = {}) {
       return
     }
     await aliasSha(env.STATUS_SHA, timeouts.readyMs)
+    return
+  }
+
+  if (event === 'push') {
+    // A push to dev updates only dev.squatchflow.com. Vercel can still move
+    // the qa/qa2 domains onto that deploy when those hosts are attached to
+    // the project. After the deploy is READY, put every slot still held by
+    // an open labeled pull request back on that pull request's preview.
+    const sha = env.GITHUB_SHA || env.PUSH_SHA || ''
+    assertSha(sha)
+    await waitForReady(sha, timeouts.buildMs)
+    await restoreHeldSlots(timeouts.readyMs)
     return
   }
 

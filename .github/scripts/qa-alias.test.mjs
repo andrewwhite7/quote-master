@@ -228,6 +228,8 @@ test('classifyDeployment accepts only a READY preview of this project and commit
   assert.equal(classifyDeployment({ ...good, url: 'quote-master.attacker.vercel.app' }, { sha: SHA_A }).ok, false)
   assert.equal(classifyDeployment({ ...good, id: 'not-a-deployment', uid: 'not-a-deployment' }, { sha: SHA_A }).ok, false)
   assert.equal(classifyDeployment({ ...good, readyState: 'BUILDING' }, { sha: SHA_A }).pending, true)
+  assert.equal(classifyDeployment({ ...good, meta: { ...good.meta, githubCommitRef: 'dev' } }, { sha: SHA_A }).ok, false)
+  assert.equal(classifyDeployment({ ...good, meta: { ...good.meta, githubCommitRef: 'main' } }, { sha: SHA_A }).ok, false)
 })
 
 test('a comment keeps the other slot when one slot is updated', () => {
@@ -421,7 +423,7 @@ test('a Vercel commit status aliases, and a different status does not', async ()
 
 test('a status for a commit nobody claimed does not call Vercel', async () => {
   const { state, deps } = harness({
-    pulls: [pr({ number: 11, sha: SHA_B, labels: ['qa-slot:qa'] })],
+    pulls: [pr({ number: 11, sha: SHA_B, labels: [] })],
     deployments: [deployment()],
   })
   await run(baseEnv({
@@ -432,6 +434,21 @@ test('a status for a commit nobody claimed does not call Vercel', async () => {
   }), deps)
   assert.equal(state.aliases.length, 0)
   assert.equal(state.calls.some((call) => call.href.includes('vercel.com')), false)
+})
+
+test('a status for a dev deploy restores a slot still held by an open pull request', async () => {
+  const preview = deployment({ id: 'dpl_Preview1', sha: SHA_B })
+  const { state, deps } = harness({
+    pulls: [pr({ number: 11, sha: SHA_B, labels: ['qa-slot:qa'] })],
+    deployments: [preview, deployment({ id: 'dpl_DevBuild', sha: SHA_A })],
+  })
+  await run(baseEnv({
+    GITHUB_EVENT_NAME: 'status',
+    STATUS_STATE: 'success',
+    STATUS_CONTEXT: 'Vercel',
+    STATUS_SHA: SHA_A,
+  }), deps)
+  assert.deepEqual(state.aliases, [{ id: preview.id, body: { alias: 'qa.squatchflow.com' } }])
 })
 
 test('status does not follow a newer head', async () => {
@@ -694,6 +711,8 @@ test('the workflow file does not give a fork the token', () => {
   assert.equal(yaml.includes('echo') && yaml.includes('VERCEL_TOKEN'), false)
   assert.match(yaml, /run: node \.github\/scripts\/qa-alias\.mjs/)
   assert.match(yaml, /types: \[labeled, synchronize\]/)
+  assert.match(yaml, /branches: \[dev\]/)
+  assert.match(yaml, /github.event_name == 'push'/)
   assert.equal(yaml.includes('unlabeled'), false)
   assert.equal(yaml.includes('closed'), false)
   assert.match(yaml, /head\.repo\.full_name == github\.repository/)

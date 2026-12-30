@@ -138,7 +138,7 @@ QA Bot and QA Bot 2 test a pull request on a hostname that does not change when 
 | `qa-slot:qa` | https://qa.squatchflow.com | QA Bot |
 | `qa-slot:qa2` | https://qa2.squatchflow.com | QA Bot 2 |
 
-Add the label to the pull request. The workflow waits for the preview of the current head (up to 15 minutes) and aliases it. A comment signed `— qa-alias bot` names the host and the full commit. A later push to that pull request points the same host at the new preview.
+Add the label to the pull request. The workflow waits for the preview of the current head (up to 15 minutes) and aliases it. A comment signed `— qa-alias bot` names the host and the full commit. A later push to that pull request points the same host at the new preview. A push to `dev` updates only `dev.squatchflow.com`. If Vercel moves a QA host onto that deploy, the workflow puts the slot back on the open labeled pull request.
 
 One open pull request holds a slot. Adding the label removes it from any other open pull request. Removing the label, or closing the pull request, leaves the alias where it is. The host keeps serving the last preview until another pull request claims the slot.
 
