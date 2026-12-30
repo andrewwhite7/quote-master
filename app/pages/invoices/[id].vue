@@ -107,14 +107,22 @@ function openDeposit() {
   depositOpen.value = true
 }
 const depositBusy = ref(false)
+// Each deposit action takes a number. Only the newest may toast its result,
+// so a slow earlier write can't announce itself after a later change.
+let depositSeq = 0
 async function saveDeposit() {
   if (!inv.value || !(depPreview.value > 0) || depositBusy.value) return
   depositBusy.value = true
+  const seq = ++depositSeq
   try {
-    const result = await commitSetDeposit(inv.value, depType.value, Number(depValue.value))
-    if (!result.ok) { toast.show(result.message); return }
+    const pending = commitSetDeposit(inv.value, depType.value, Number(depValue.value))
+    // The deposit is applied locally at once, so confirm now instead of
+    // waiting on the upload. A failed write replaces this with the error.
+    const amount = inv.value.deposit?.amount
     depositOpen.value = false
-    toast.show(`Deposit of ${money(inv.value.deposit!.amount)} requested`)
+    if (amount !== undefined) toast.show(`Deposit of ${money(amount)} requested`)
+    const result = await pending
+    if (!result.ok && seq === depositSeq) toast.show(result.message)
   } finally {
     depositBusy.value = false
   }
@@ -122,9 +130,12 @@ async function saveDeposit() {
 async function onRemoveDeposit() {
   if (!inv.value || depositBusy.value) return
   depositBusy.value = true
+  const seq = ++depositSeq
   try {
-    const result = await commitRemoveDeposit(inv.value)
-    if (!result.ok) toast.show(result.message)
+    const pending = commitRemoveDeposit(inv.value)
+    toast.show('Deposit removed')
+    const result = await pending
+    if (!result.ok && seq === depositSeq) toast.show(result.message)
   } finally {
     depositBusy.value = false
   }
@@ -278,7 +289,7 @@ function pay() {
         </button>
         <button class="list-row" :disabled="linkBusy" @click="copyPayLink">
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
-          <span class="grow"><strong>Share or copy pay link</strong><div class="sub">{{ payUrl || 'A page where the customer can view this invoice, no account' }}</div></span>
+          <span class="grow"><strong>Share or copy pay link</strong><div class="sub pay-sub">{{ payUrl || 'A page where the customer can view this invoice, no account' }}</div></span>
         </button>
         <div v-if="invStatus !== 'paid'" class="list-row send-status" data-testid="send-status">
           <span class="ico"><UIcon :name="sentInfo ? sentInfo.icon : 'i-lucide-circle-dashed'" class="size-5" /></span>
@@ -361,6 +372,7 @@ function pay() {
 <style scoped>
 .send-status { min-height: 52px; flex-wrap: wrap; row-gap: 4px; }
 .send-status .grow { min-width: 0; font-size: 14px; }
+.list-row .pay-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .inv-state { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 700; font-size: 13px; flex-shrink: 0; margin-left: auto; }
 @media (max-width: 430px) {
   .send-status { padding-right: 4px; }
