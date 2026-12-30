@@ -10,6 +10,7 @@ import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
 import { deletePhoto, listPhotos, markRowReady, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue, withPhotoOwner } from '~/utils/photoStore'
 import { PHOTO_NOT_SAVED, enqueuePhotoWork } from '~/utils/photoDefer'
+import { typedPhotoFile } from '~/utils/photoType'
 import { bindWrites, deferInput, photoTick, writable } from '~/utils/writeGate'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
 import { useStore } from './useStore'
@@ -495,7 +496,10 @@ export function usePhotos() {
     orgRef = orgId
     const now = new Date().toISOString()
     for (let i = 0; i < list.length; i++) {
-      const file = list[i]!
+      const picked = list[i]!
+      if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list.slice(i), job))
+      // iPhone Safari often leaves type empty; storage then refuses the upload.
+      const file = await typedPhotoFile(picked)
       if (!writable()) return holdPhotoWork(() => commitFiles(orgId, list.slice(i), job))
       const id = uid()
       const record: PhotoRecord = withPhotoOwner<PhotoRecord>({
@@ -505,7 +509,7 @@ export function usePhotos() {
         jobId: job.id,
         customerId: job.customerId,
         equipmentId: job.equipmentId,
-        contentType: file.type || 'application/octet-stream',
+        contentType: file.type || 'image/jpeg',
         size: file.size,
         takenAt: file.lastModified ? new Date(file.lastModified).toISOString() : now,
         createdAt: now,

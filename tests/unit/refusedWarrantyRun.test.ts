@@ -75,6 +75,7 @@ describe('refused warranty edit, full run', () => {
     } as unknown as SyncState
     store.set(KEY, JSON.stringify({
       first: false, lastPull: { warranties: '2026-12-06T00:00:00.000Z' }, rev: { warranties: { w1: 2 } }, role: 'tech', settings: '',
+      base: { warranties: { w1: JSON.stringify(office) } },
       synced: { ...emptySynced, warranties: { w1: 'old-fingerprint' } },
     }))
     const notices: string[] = []

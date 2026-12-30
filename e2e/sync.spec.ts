@@ -67,7 +67,7 @@ test('two devices editing the same quote keep both edits', async ({ page, browse
 })
 
 
-test('a save that lands during this device’s upload isn’t overwritten', async ({ page, team }) => {
+async function saveDuringUploadIsKept(page: Parameters<typeof newQuote>[0], team: { orgId: string }) {
   const id = await newQuote(page)
   await page.getByPlaceholder('Jane Smith').fill('Race Check')
   await expect.poll(async () => (await dbQuote(team.orgId, id))?.customer_name).toBe('Race Check')
@@ -100,7 +100,17 @@ test('a save that lands during this device’s upload isn’t overwritten', asyn
   expect(raced).toBe(true)
   expect((await dbQuote(team.orgId, id))!.data.note).toBe('Saved on the other device')
   await expect(page.getByPlaceholder(/What I found today/)).toHaveValue('Saved on the other device')
+}
+
+test('a save that lands during this device’s upload isn’t overwritten', async ({ page, team }) => {
+  await saveDuringUploadIsKept(page, team)
 })
+
+for (const tag of ['@iphone', '@ipad'] as const) {
+  test(`a save that lands during this device’s upload isn’t overwritten ${tag}`, { tag }, async ({ page, team }) => {
+    await saveDuringUploadIsKept(page, team)
+  })
+}
 
 test('an edit made before an app restart still merges with another device’s edit', async ({ page, browser, team }, info) => {
   const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>

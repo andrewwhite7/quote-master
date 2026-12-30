@@ -13,8 +13,10 @@
 // jobs, invoices and warranties carry a revision the server bumps on every
 // change, and an upload names the revision its copy is based on. If someone
 // else saved since, the server skips it; this device downloads the newer
-// copy, puts its own changes on top (merge3: both sides' changes kept, this
-// device wins where both changed the same value) and uploads again. Other
+// copy, puts its own changes on top (merge3: both sides' changes kept) and
+// uploads again. Where both changed the same field, the later edit wins:
+// the local field stamp is compared with the server row's updated_at, using
+// elapsed time from the merge base so a constant clock offset cancels. Other
 // tables: the device that uploads last wins.
 //
 // First sync of a device: records that exist in the database replace the
@@ -29,6 +31,7 @@ import { warrantyIdForJob } from './warranty'
 import { keepSavedAssignees, TECH_CREW_LOCKED } from './jobAssignees'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
+import { changedFieldPaths, fieldValueKey, preferNewerSameField, readFieldPath, replacedEditNotice, type BaseClock, type FieldStamp } from './fieldConflict'
 import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
 import { normalizeFinancingApplicationUrl } from './financing'
 import { requestOwnerWelcome } from './ownerWelcome'
@@ -78,6 +81,13 @@ interface Meta {
    * it survives an app restart.
    */
   base?: Partial<Record<Table, Record<string, string>>>
+  /**
+   * Server updated_at and this device's clock when that merge base was accepted.
+   * Same-field conflicts compare elapsed time from these two clocks.
+   */
+  baseClock?: Partial<Record<Table, Record<string, BaseClock>>>
+  /** Per-field local edit stamps, keyed by table, record id, and field path. */
+  fieldEdits?: Partial<Record<Table, Record<string, Record<string, FieldStamp>>>>
   /** The role this sync log was last used under. */
   role?: 'tech' | 'manager'
   /**
@@ -469,6 +479,8 @@ export class Sync {
   /** Existing-record refusals already told to the user, this session. */
   private toldExistingRefusal = new Set<string>()
   private toldJobRefusal = new Set<string>()
+  /** Last seen field values, so a stamp is written when the user changes a field, not again on reload. */
+  private fieldSnap = new Map<string, string>()
 
   constructor(
     private db: SupabaseClient,
@@ -508,6 +520,7 @@ export class Sync {
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
     this.rebuildBases()
+    this.snapshotFields()
     for (const table of ALL) this.remember(table)
     // Count before the first probe. Otherwise a reload with unsynced edits
     // reports nothing to upload until that probe finishes, and the chip stays
@@ -699,6 +712,7 @@ export class Sync {
   /** Upload soon (debounced). Call after any local change. */
   changed() {
     if (this.stopped) return
+    this.stampFieldEdits()
     // Anything that vanished from a list since last time was deleted here.
     for (const table of ALL) {
       const now = new Set((this.list(table) as Item[]).map((x) => x.id))
@@ -1248,11 +1262,12 @@ export class Sync {
       this.meta.first = false
     }
     if (!this.gate()) return
+    this.snapshotFields()
     this.saveMeta()
     this.announceDropped()
   }
 
-  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>, first: boolean) {
+  private merge(table: Table, rows: Array<{ id: string, data: Item, deleted: boolean, updated_at?: string, position?: number, number?: number, view_count?: number, last_viewed_at?: string | null, rev?: number }>, first: boolean) {
     if (table === 'quotes') {
       for (const r of rows) {
         if (r.deleted) { delete this.s.activity[r.id]; continue }
@@ -1303,15 +1318,46 @@ export class Sync {
         if (table === 'invoices') takePayment(local as Invoice, row.data as Invoice)
         if (hasRev(table) && row.rev != null) {
           const known = this.revs(table)[row.id]
-          if (known !== undefined && known !== row.rev) {
+          // A missing revision is stale too. After an iPhone restart the sync
+          // log can come back without rev; skipping the merge then uploads this
+          // copy against the newer server rev and wipes the other device's save.
+          if (known !== row.rev) {
             // Someone else saved since this copy's revision: put this device's
             // changes on top of theirs, then upload against their revision.
             const server = { ...row.data, id: row.id }
             const base = this.bases.get(`${table}:${row.id}`)
             const mine = JSON.parse(JSON.stringify(local))
-            reconcile(local as unknown as Record<string, unknown>, merge3(base ? JSON.parse(base) : server, mine, server) as Record<string, unknown>)
+            if (base) {
+              const parsed = JSON.parse(base) as Record<string, unknown>
+              const merged = merge3(parsed, mine, server) as Record<string, unknown>
+              const decided = preferNewerSameField({
+                base: parsed,
+                mine,
+                theirs: server,
+                merged,
+                stamps: this.meta.fieldEdits?.[table]?.[row.id],
+                serverAt: row.updated_at || (typeof (server as { updatedAt?: unknown }).updatedAt === 'string' ? (server as unknown as { updatedAt: string }).updatedAt : ''),
+                baseClock: this.meta.baseClock?.[table]?.[row.id],
+                fallbackLocalAt: typeof (mine as { updatedAt?: unknown }).updatedAt === 'string' ? (mine as unknown as { updatedAt: string }).updatedAt : '',
+              })
+              reconcile(local as unknown as Record<string, unknown>, decided.merged as Record<string, unknown>)
+              if (decided.dropped.length) this.notify(replacedEditNotice(decided.dropped))
+              this.dropFieldEdits(table, row.id, decided.merged, server)
+            } else {
+              // No merge base: this device cannot prove which fields it changed.
+              // Using the server copy as the base would let every local
+              // difference win and wipe the other device's edit. Keep theirs,
+              // park ours, and do not upload the unmerged copy.
+              this.parkLostBase(table, row.id, mine)
+              reconcile(local as unknown as Record<string, unknown>, server as Record<string, unknown>)
+            }
             this.bases.set(`${table}:${row.id}`, JSON.stringify(server))
-            if (sameJson(local, server)) synced[row.id] = this.fpOf(local)
+            this.rememberBaseClock(table, row.id, row.updated_at)
+            this.snapshotRecord(table, local)
+            if (sameJson(local, server)) {
+              synced[row.id] = this.fpOf(local)
+              this.clearFieldEdits(table, row.id)
+            }
           }
           this.revs(table)[row.id] = row.rev
         }
@@ -1336,7 +1382,10 @@ export class Sync {
       if (hasRev(table) && row.rev != null) {
         this.revs(table)[row.id] = row.rev
         this.bases.set(`${table}:${row.id}`, JSON.stringify(data))
+        this.rememberBaseClock(table, row.id, row.updated_at)
+        this.clearFieldEdits(table, row.id)
       }
+      if (local) this.snapshotRecord(table, local)
     }
     // First sync: lay pricebook/templates out in the order they were saved.
     if (first && managerOnly(table)) {
@@ -1579,6 +1628,7 @@ export class Sync {
             this.revs(table)[r.id] = r.rev
             const sentRow = rows.find((row) => row.id === r.id)!.data
             this.bases.set(`${table}:${r.id}`, JSON.stringify(r.data ? { ...(r.data as object), id: r.id } : sentRow))
+            this.clearFieldEdits(table, r.id)
           }
           const local = list.find((x) => x.id === r.id)
           const sent = rows.find((row) => row.id === r.id)!.data
@@ -1734,6 +1784,116 @@ export class Sync {
     if (!hasRev(table)) return
     delete this.revs(table)[id]
     this.bases.delete(`${table}:${id}`)
+    if (this.meta.baseClock?.[table]) delete this.meta.baseClock[table]![id]
+    this.clearFieldEdits(table, id)
+  }
+
+  private rememberBaseClock(table: Table, id: string, serverAt: string | undefined) {
+    if (!serverAt) return
+    this.meta.baseClock ??= {}
+    ;(this.meta.baseClock[table] ??= {})[id] = { serverAt, seenAt: new Date().toISOString() }
+  }
+
+  private clearFieldEdits(table: Table, id: string) {
+    if (this.meta.fieldEdits?.[table]) delete this.meta.fieldEdits[table]![id]
+  }
+
+  /** Drop stamps for fields that now match the server copy kept by the merge. */
+  private dropFieldEdits(table: Table, id: string, merged: unknown, server: unknown) {
+    const stamps = this.meta.fieldEdits?.[table]?.[id]
+    if (!stamps) return
+    for (const path of Object.keys(stamps)) {
+      if (sameJson(readFieldPath(merged, path), readFieldPath(server, path))) delete stamps[path]
+    }
+    if (!Object.keys(stamps).length) this.clearFieldEdits(table, id)
+  }
+
+  private snapshotFields() {
+    for (const table of REV) {
+      for (const x of this.list(table) as Item[]) this.snapshotRecord(table, x)
+    }
+  }
+
+  private snapshotRecord(table: Table, x: Item) {
+    const prefix = `${table}:${x.id}:`
+    for (const key of [...this.fieldSnap.keys()]) if (key.startsWith(prefix)) this.fieldSnap.delete(key)
+    for (const path of changedFieldPaths({}, x)) this.fieldSnap.set(prefix + path, fieldValueKey(readFieldPath(x, path)))
+    // Unchanged leaves still need a snapshot, or the next edit looks new.
+    this.snapshotLeaves(prefix, x, '')
+  }
+
+  private snapshotLeaves(prefix: string, value: unknown, path: string) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (!path && (k === 'id' || k === 'updatedAt' || k === 'createdAt' || k === 'number')) continue
+        this.snapshotLeaves(prefix, v, path ? `${path}.${k}` : k)
+      }
+      return
+    }
+    if (Array.isArray(value) && value.every((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string')) {
+      for (const row of value as Array<{ id: string }>) this.snapshotLeaves(prefix, row, `${path}[${row.id}]`)
+      return
+    }
+    if (path) this.fieldSnap.set(prefix + path, fieldValueKey(value))
+  }
+
+  /**
+   * Stamp a field the first time its value changes in this session.
+   * A reload snapshots the already-edited copy, so the original edit time
+   * kept in the sync log is not replaced with the reload time.
+   */
+  private stampFieldEdits() {
+    const at = new Date().toISOString()
+    for (const table of REV) {
+      for (const x of this.list(table) as Item[]) {
+        if (!this.isDirty(table, x)) { this.snapshotRecord(table, x); continue }
+        const prefix = `${table}:${x.id}:`
+        const paths = new Set<string>()
+        this.collectPaths(x, '', paths)
+        for (const path of paths) {
+          const key = prefix + path
+          const now = fieldValueKey(readFieldPath(x, path))
+          const before = this.fieldSnap.get(key)
+          if (before === now) continue
+          this.fieldSnap.set(key, now)
+          const baseJson = this.bases.get(`${table}:${x.id}`)
+          if (baseJson && fieldValueKey(readFieldPath(JSON.parse(baseJson), path)) === now) {
+            const stamps = this.meta.fieldEdits?.[table]?.[x.id]
+            if (stamps) delete stamps[path]
+            continue
+          }
+          this.meta.fieldEdits ??= {}
+          const byId = (this.meta.fieldEdits[table] ??= {})
+          ;(byId[x.id] ??= {})[path] = { at, value: now }
+        }
+      }
+    }
+  }
+
+  private collectPaths(value: unknown, path: string, out: Set<string>) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (!path && (k === 'id' || k === 'updatedAt' || k === 'createdAt' || k === 'number')) continue
+        this.collectPaths(v, path ? `${path}.${k}` : k, out)
+      }
+      return
+    }
+    if (Array.isArray(value) && value.every((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string')) {
+      for (const row of value as Array<{ id: string }>) this.collectPaths(row, `${path}[${row.id}]`, out)
+      return
+    }
+    if (path) out.add(path)
+  }
+
+  /** Keep a local copy that cannot be merged, so a lost base never overwrites the server. */
+  private parkLostBase(table: Table, id: string, local: Item) {
+    try {
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(dget(key) || '[]') as unknown[]
+      parked.push({ table, id, at: new Date().toISOString(), data: local, reason: 'lost-base' })
+      dset(key, JSON.stringify(parked.slice(-50)))
+    } catch { /* storage full: the notice still tells them */ }
+    this.notify('A change on this device could not be combined with a newer save. The other save was kept, and this device’s copy was set aside.')
   }
 
   /**
