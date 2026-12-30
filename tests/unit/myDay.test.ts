@@ -19,6 +19,10 @@ describe('todaysJobsFor', () => {
   it('tech mode shows only own jobs by id, in window order', () => {
     expect(todaysJobsFor(jobs, TODAY, { mineOnly: true, userId: 'me' }).map((j) => j.id)).toEqual(['early', 'late'])
   })
+  it('includes a job when this tech is one of several assignees', () => {
+    const shared = [job({ id: 'pair', assigneeId: 'you', assigneeIds: ['you', 'me'] })]
+    expect(todaysJobsFor(shared, TODAY, { mineOnly: true, userId: 'me' }).map((j) => j.id)).toEqual(['pair'])
+  })
   it('a tech’s Today, Next up, and day count leave out jobs with no assignee', () => {
     const list = todaysJobsFor(jobs, TODAY, { mineOnly: true, userId: 'me' })
     expect(list.every((j) => j.assigneeId === 'me')).toBe(true)

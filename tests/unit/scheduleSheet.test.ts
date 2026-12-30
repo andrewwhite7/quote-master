@@ -116,6 +116,13 @@ describe('tech scheduling stays inside tech_upsert_job', () => {
     expect(scheduleAssigneeProblem('tech', 'tech-1', 'tech-1', '')).toBe('')
   })
 
+  it('lets a tech keep a multi-assignee crew and refuses adding or dropping people', () => {
+    expect(techMayOpenSchedule('tech', 'tech-1', ['tech-1', 'tech-2'])).toBe(true)
+    expect(scheduleAssigneeProblem('tech', 'tech-1', ['tech-1', 'tech-2'], ['tech-1', 'tech-2'])).toBe('')
+    expect(scheduleAssigneeProblem('tech', 'tech-1', ['tech-1', 'tech-2'], ['tech-1'])).toBe(SCHEDULE_TECH_ASSIGNEE)
+    expect(techMayOpenSchedule('tech', 'tech-3', ['tech-1', 'tech-2'])).toBe(false)
+  })
+
   it('shows a tech only themselves in the assignee list', () => {
     const members = [
       { userId: 'tech-1', name: 'Tess' },

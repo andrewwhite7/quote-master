@@ -2,6 +2,7 @@
 // Only the signed-in tech's assigned jobs and the invoices on those jobs.
 // Never company totals, other techs, parts cost, or profit.
 import { isDoneJob } from './jobs'
+import { jobHasAssignee } from './jobAssignees'
 import { round2 } from './payments'
 import { monthKey } from './reportMetrics'
 
@@ -9,6 +10,7 @@ export interface MyMonthJob {
   id: string
   status: string
   assigneeId: string
+  assigneeIds?: string[]
   completedAt: string | null
   updatedAt: string | null
   deleted?: boolean
@@ -45,7 +47,7 @@ export function summarizeMyMonth(input: {
   let jobsDone = 0
   for (const job of input.jobs) {
     if (job.deleted) continue
-    if (job.assigneeId !== input.techId) continue
+    if (!jobHasAssignee(job, input.techId)) continue
     mine.add(job.id)
     if (!isDoneJob({ status: job.status as 'completed' })) continue
     const stamp = completionStamp(job)
@@ -82,6 +84,7 @@ export function myMonthJobsFromStored(rows: unknown): MyMonthJob[] {
       id,
       status: text(data.status) ?? '',
       assigneeId: typeof data.assigneeId === 'string' ? data.assigneeId.trim() : '',
+      assigneeIds: Array.isArray(data.assigneeIds) ? data.assigneeIds.filter((x): x is string => typeof x === 'string') : undefined,
       completedAt: text(data.completedAt),
       updatedAt: text(data.updatedAt),
     })

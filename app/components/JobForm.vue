@@ -10,6 +10,7 @@ import { money } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { memberLabel } from '~/composables/useTeam'
 import { fitTextarea } from '~/utils/autoGrow'
+import { jobAssigneeIds, jobAssigneeNames, writeJobAssignees } from '~/utils/jobAssignees'
 
 const props = defineProps<{ job: Job, mode: 'create' | 'edit' | 'quick-bill' }>()
 const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }], cancel: [] }>()
@@ -21,6 +22,7 @@ if (quick) useBarHeight(foot, '--actionbar-h')
 const completedDay = ref(dayKey())
 const j = reactive<Job>(structuredClone(toRaw(props.job)))
 if (j.notes == null) j.notes = ''
+writeJobAssignees(j, jobAssigneeIds(j), jobAssigneeNames(j))
 const notes = computed({
   get: () => j.notes ?? '',
   set: (value: string) => { j.notes = value },
@@ -73,17 +75,26 @@ let addrTouched = !!j.serviceAddress.trim() && j.serviceAddress !== j.customer.a
 watch(() => j.customer.address, (a, old) => { if (!addrTouched || j.serviceAddress === old) j.serviceAddress = a })
 const touchAddr = () => { addrTouched = true }
 
-// ---- assignee
-const assignee = computed({
-  get: () => j.assigneeId,
-  set: (id: string) => {
-    j.assigneeId = id
-    const m = members.value.find((x) => x.userId === id)
-    j.assigneeName = m ? memberLabel(m) : ''
+// ---- assignees (equal; no lead/helper)
+const assigneeIds = computed({
+  get: () => jobAssigneeIds(j),
+  set: (ids: string[]) => {
+    const prevIds = jobAssigneeIds(j)
+    const prevNames = jobAssigneeNames(j)
+    const names = ids.map((id) => {
+      const m = members.value.find((x) => x.userId === id)
+      if (m) return memberLabel(m)
+      const i = prevIds.indexOf(id)
+      return i >= 0 ? (prevNames[i] || 'Former team member') : 'Former team member'
+    })
+    writeJobAssignees(j, ids, names)
   },
 })
-// Assigned to someone who's no longer on the team list: still show them.
-const missingAssignee = computed(() => j.assigneeId && !members.value.some((m) => m.userId === j.assigneeId) ? j.assigneeName || 'Former team member' : '')
+const missingAssignees = computed(() => {
+  const ids = jobAssigneeIds(j)
+  const names = jobAssigneeNames(j)
+  return ids.flatMap((id, i) => members.value.some((m) => m.userId === id) ? [] : [{ userId: id, name: names[i] || 'Former team member' }])
+})
 
 // ---- schedule
 // A text date plus the shared calendar (see DateField). Stored as YYYY-MM-DD.
@@ -189,6 +200,7 @@ function trySave() {
 function save() {
   askClosedDay.value = false
   j.notes = (j.notes ?? '').trim()
+  writeJobAssignees(j, jobAssigneeIds(j), jobAssigneeNames(j))
   j.updatedAt = new Date().toISOString()
   emit('save', structuredClone(toRaw(j)), { sendConfirmation: offerConfirmation.value && hasEmail.value && sendConfirmation.value })
 }
@@ -236,14 +248,10 @@ function pickAnotherDay() {
     <div v-if="!quick" class="card pad sched">
       <div class="grid2">
         <div class="field"><label for="job-date">Date</label><DateField id="job-date" ref="dateField" v-model="j.scheduledDate" @invalid="dateInvalid = $event" /></div>
-        <label class="field">
-          <span>Assigned to</span>
-          <select v-model="assignee" class="input">
-            <option value="">Unassigned</option>
-            <option v-if="missingAssignee" :value="j.assigneeId">{{ missingAssignee }}</option>
-            <option v-for="m in members" :key="m.userId" :value="m.userId">{{ memberLabel(m) }}</option>
-          </select>
-        </label>
+      </div>
+      <div class="field" style="margin-top:14px">
+        <span>Assigned to</span>
+        <AssigneePicker v-model="assigneeIds" :members="members" :extras="missingAssignees" />
       </div>
       <!-- v-show: a v-if here mounts a node on input and iPhone Safari closes the date picker. -->
       <p v-show="closedDay" class="warn-box" role="alert" style="margin:12px 0 0">

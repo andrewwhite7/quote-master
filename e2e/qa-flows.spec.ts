@@ -102,9 +102,9 @@ async function createJob(page: Page, opts: {
   await date.fill(opts.date)
   await expect(date).toHaveValue(opts.date)
   if (opts.assignee) {
-    const who = page.getByLabel('Assigned to')
-    await expect(who.locator('option', { hasText: opts.assignee })).toHaveCount(1)
-    await who.selectOption({ label: opts.assignee })
+    const who = page.getByTestId('assignee-picker')
+    await expect(who.getByRole('button', { name: opts.assignee })).toBeVisible()
+    await who.getByRole('button', { name: opts.assignee }).click()
   }
   await page.getByRole('button', { name: 'Create job' }).click()
   await confirmClosedDay(page)

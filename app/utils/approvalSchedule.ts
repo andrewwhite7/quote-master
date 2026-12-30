@@ -5,6 +5,7 @@
 // the result only after that sheet has saved, including its Sunday confirm.
 import type { Job } from './types'
 import type { ScheduleRole } from './scheduleSheet'
+import { jobAssigneeIds, jobAssigneeNames, writeJobAssignees, type JobAssigneeFields } from './jobAssignees'
 import { scheduleAssigneeProblem, scheduleDateProblem } from './scheduleSheet'
 
 export interface OptionalSchedule {
@@ -12,6 +13,8 @@ export interface OptionalSchedule {
   arrivalWindow: string
   assigneeId: string
   assigneeName: string
+  assigneeIds?: string[]
+  assigneeNames?: string[]
 }
 
 /**
@@ -23,8 +26,8 @@ export function refusalToSchedule(input: {
   date: string
   role: ScheduleRole
   userId: string
-  jobAssigneeId: string
-  nextAssigneeId: string
+  jobAssigneeId: string | readonly string[] | JobAssigneeFields
+  nextAssigneeId: string | readonly string[] | JobAssigneeFields
 }): string {
   const dateProblem = scheduleDateProblem(true, false, input.date.trim())
   if (dateProblem) return dateProblem
@@ -38,12 +41,10 @@ export function refusalToSchedule(input: {
 export function applyOptionalSchedule(job: Job, draft: OptionalSchedule | null, now: string): Job | null {
   const date = draft?.scheduledDate?.trim() ?? ''
   if (!date) return null
-  return {
+  return writeJobAssignees({
     ...job,
     scheduledDate: date,
     arrivalWindow: (draft?.arrivalWindow ?? '').trim(),
-    assigneeId: draft?.assigneeId ?? '',
-    assigneeName: draft?.assigneeName ?? '',
     updatedAt: now,
-  }
+  }, jobAssigneeIds(draft ?? {}), jobAssigneeNames(draft ?? {}))
 }

@@ -2,8 +2,9 @@
 // is required here because this sheet only schedules; JobForm can still save
 // a job with no date. Closed-day copy matches JobForm. A tech may set a date
 // only where tech_upsert_job already allows it: the job is unassigned or
-// assigned to them, and the next assignee is blank or themselves.
+// assigned to them, and they do not add anyone else.
 import type { Role } from '~/composables/useSession'
+import { jobAssigneeIds, type JobAssigneeFields } from '~/utils/jobAssignees'
 import { dayLabel, isClosedDay, weekdayName } from '~/utils/jobs'
 
 export const SCHEDULE_DATE_FORMAT = 'Enter a date like 12/31/2026 or 2026-12-31.'
@@ -14,6 +15,21 @@ export const SCHEDULE_TECH_ASSIGNEE = 'Assign this job to yourself or leave it u
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export type ScheduleRole = Role | '' | undefined
+
+type AssigneeInput = string | readonly string[] | JobAssigneeFields | null | undefined
+
+function idsOf(value: AssigneeInput): string[] {
+  if (value == null) return []
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : []
+  if (Array.isArray(value)) return value.map((x) => String(x ?? '').trim()).filter(Boolean)
+  return jobAssigneeIds(value as JobAssigneeFields)
+}
+
+function sameIds(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false
+  const set = new Set(a)
+  return b.every((id) => set.has(id))
+}
 
 /** Same date checks as JobForm, plus a required date for this sheet. */
 export function scheduleDateProblem(committed: boolean, invalid: boolean, date: string): string {
@@ -57,19 +73,23 @@ export function scheduleSendsConfirmation(email: string, want: boolean, confirmI
   return confirmInSheet && want && canSendScheduleConfirmation(email)
 }
 
-/** tech_upsert_job accepts the current row only when its assignee is blank or this tech. */
-export function techMayOpenSchedule(role: ScheduleRole, userId: string, jobAssigneeId: string): boolean {
+/** tech_upsert_job accepts the current row only when it is unassigned or this tech is on it. */
+export function techMayOpenSchedule(role: ScheduleRole, userId: string, jobAssignees: AssigneeInput): boolean {
   if (role !== 'tech') return true
-  const assignee = jobAssigneeId ?? ''
-  return assignee === '' || (!!userId && assignee === userId)
+  const ids = idsOf(jobAssignees)
+  return ids.length === 0 || (!!userId && ids.includes(userId))
 }
 
 /** Reject a save tech_upsert_job would refuse. Owners and admins are unchanged. */
-export function scheduleAssigneeProblem(role: ScheduleRole, userId: string, jobAssigneeId: string, nextAssigneeId: string): string {
+export function scheduleAssigneeProblem(role: ScheduleRole, userId: string, jobAssignees: AssigneeInput, nextAssignees: AssigneeInput): string {
   if (role !== 'tech') return ''
-  if (!techMayOpenSchedule(role, userId, jobAssigneeId)) return SCHEDULE_TECH_JOB
-  const next = nextAssigneeId ?? ''
-  if (next !== '' && next !== userId) return SCHEDULE_TECH_ASSIGNEE
+  if (!techMayOpenSchedule(role, userId, jobAssignees)) return SCHEDULE_TECH_JOB
+  const current = idsOf(jobAssignees)
+  const next = idsOf(nextAssignees)
+  if (current.length > 1) {
+    return sameIds(current, next) ? '' : SCHEDULE_TECH_ASSIGNEE
+  }
+  if (next.some((id) => id !== userId)) return SCHEDULE_TECH_ASSIGNEE
   return ''
 }
 

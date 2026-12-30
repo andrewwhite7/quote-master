@@ -69,8 +69,8 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
     date: next.scheduledDate,
     role: session.member?.role,
     userId: session.member?.userId ?? '',
-    jobAssigneeId: j.assigneeId ?? '',
-    nextAssigneeId: next.assigneeId ?? '',
+    jobAssigneeId: j,
+    nextAssigneeId: next,
   })
   if (problem) {
     toast.show(problem === SCHEDULE_TECH_JOB || problem === SCHEDULE_TECH_ASSIGNEE ? problem : SCHEDULE_KEPT)
@@ -81,6 +81,8 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
     arrivalWindow: next.arrivalWindow,
     assigneeId: next.assigneeId ?? '',
     assigneeName: next.assigneeName ?? '',
+    assigneeIds: next.assigneeIds,
+    assigneeNames: next.assigneeNames,
   }, new Date().toISOString())
   if (!scheduled) {
     toast.show(SCHEDULE_KEPT)

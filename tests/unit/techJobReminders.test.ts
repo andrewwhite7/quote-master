@@ -179,12 +179,13 @@ describe('eligibility', () => {
   const atMorning = new Date('2026-12-28T13:15:00Z')
   const atHour = new Date('2026-12-28T13:15:00Z')
   const atDayBefore = new Date('2026-12-28T00:15:00Z') // 6:15 PM CST Dec 27
-  const decide = (o: { type?: typeof TECH_MORNING_OF | typeof TECH_1H_BEFORE | typeof TECH_DAY_BEFORE, job?: typeof job, assignee?: typeof assignee | null, row?: { deleted?: boolean }, at?: Date } = {}) =>
+  const decide = (o: { type?: typeof TECH_MORNING_OF | typeof TECH_1H_BEFORE | typeof TECH_DAY_BEFORE, job?: typeof job & { assigneeIds?: string[] }, assignee?: typeof assignee | null, row?: { deleted?: boolean }, at?: Date, assigneeId?: string } = {}) =>
     techReminderEligibility(o.row ?? row, o.job ?? job, {
       type: o.type ?? TECH_MORNING_OF,
       at: o.at ?? atMorning,
       timeZone: TZ,
       assignee: o.assignee === undefined ? assignee : o.assignee,
+      assigneeId: o.assigneeId,
     })
 
   it('accepts a scheduled assigned job with an email in each window', () => {
@@ -229,6 +230,19 @@ describe('eligibility', () => {
     expect(techReminderDedupeKey(job, TECH_DAY_BEFORE)).toEqual(techReminderDedupeKey({ ...job }, TECH_DAY_BEFORE))
     expect(techReminderDedupeKey(job, TECH_MORNING_OF)?.assignee_id).toBe('tech-1')
     expect(techReminderDedupeKey(job, TECH_1H_BEFORE)?.assignee_id).toBe('tech-1')
+    expect(techReminderDedupeKey({ ...job, assigneeIds: ['tech-1', 'tech-2'] }, TECH_DAY_BEFORE, 'tech-2')).toEqual({
+      reminder_type: TECH_DAY_BEFORE, scheduled_for: '2026-12-28T08:00', assignee_id: 'tech-2',
+    })
+  })
+  it('does not owe a reminder to a tech who was removed from the job', () => {
+    expect(decide({
+      job: { ...job, assigneeId: 'tech-2', assigneeIds: ['tech-2'] },
+      assigneeId: 'tech-1',
+    })).toEqual({ ok: false, reason: 'unassigned' })
+    expect(decide({
+      job: { ...job, assigneeIds: ['tech-1', 'tech-2'] },
+      assigneeId: 'tech-2',
+    })).toEqual({ ok: true })
   })
   it('accepts 1-hour-before at 9:15 AM CST for 10 AM–12 PM and at 1:15 PM CST for 2–4 PM', () => {
     expect(decide({

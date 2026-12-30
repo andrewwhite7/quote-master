@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { assignmentEmail, decideAssignmentAlert, failureReason, resultForDelivery, type AssignmentFacts } from '../../server/utils/jobAssignmentNotify'
 
 const base: AssignmentFacts = {
-  currentAssigneeId: 'tech-1', alertAssigneeId: 'tech-1', assignedBy: 'admin-1',
+  currentAssigneeIds: ['tech-1'], alertAssigneeId: 'tech-1', assignedBy: 'admin-1',
   jobFound: true, jobDeleted: false, jobStatus: 'scheduled',
   assignee: { active: true, email: 'tech@example.com' }, assignerRole: 'admin',
 }
@@ -14,7 +14,7 @@ describe('decideAssignmentAlert', () => {
     expect(decide({ assignerRole: 'owner' })).toEqual({ action: 'send' })
   })
   it.each([
-    ['unassigned', { currentAssigneeId: '' }],
+    ['unassigned', { currentAssigneeIds: [] }],
     ['self', { assignedBy: 'tech-1' }],
     ['inactive', { assignee: { active: false, email: 'tech@example.com' } }],
     ['foreign or unknown assignee', { assignee: null }],
@@ -23,13 +23,16 @@ describe('decideAssignmentAlert', () => {
     ['missing job', { jobFound: false }],
     ['cancelled', { jobStatus: 'cancelled' }],
     ['tech assigner', { assignerRole: 'tech' as const }],
-    ['reassigned again before processing', { currentAssigneeId: 'tech-2' }],
+    ['reassigned again before processing', { currentAssigneeIds: ['tech-2'] }],
   ])('skips: %s', (_n, o) => {
     expect(decide(o as Partial<AssignmentFacts>).action).toBe('skip')
   })
   it('A -> B -> A: the second A row sends, the stale B row does not', () => {
-    expect(decide({ currentAssigneeId: 'A', alertAssigneeId: 'A' }).action).toBe('send')
-    expect(decide({ currentAssigneeId: 'A', alertAssigneeId: 'B' }).action).toBe('skip')
+    expect(decide({ currentAssigneeIds: ['A'], alertAssigneeId: 'A' }).action).toBe('send')
+    expect(decide({ currentAssigneeIds: ['A'], alertAssigneeId: 'B' }).action).toBe('skip')
+  })
+  it('still sends when the alert tech is one of several current assignees', () => {
+    expect(decide({ currentAssigneeIds: ['tech-1', 'tech-2'], alertAssigneeId: 'tech-1' }).action).toBe('send')
   })
 })
 

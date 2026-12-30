@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { ReportQuoteFact } from '../../app/utils/reportMetrics'
 import {
+  closerForQuote,
   jobsFromStored,
+  quoteClosersFromStored,
   quoteCreatorsFromStored,
   summarizeTechScoreboard,
   type ReportJobFact,
@@ -40,7 +42,7 @@ function job(over: Partial<ReportJobFact> & Pick<ReportJobFact, 'id'>): ReportJo
 }
 
 describe('tech scoreboard aggregation', () => {
-  it('groups close rate, revenue, ticket, jobs, and time by assignee and sorts by revenue', () => {
+  it('groups close rate, revenue, ticket, jobs, and time by who closed the quote and sorts by revenue', () => {
     const rows = summarizeTechScoreboard({
       facts: [
         fact({ id: 'q-a1', status: 'approved', approvedAt: '2026-12-10T16:00:00.000Z', optionId: 'b', approvalTotal: 400 }),
@@ -58,7 +60,8 @@ describe('tech scoreboard aggregation', () => {
           completedAt: '2026-12-11T15:15:00.000Z',
         }),
       ],
-      creators: new Map([['q-a2', 'tech-a']]),
+      creators: new Map([['q-a1', 'tech-a'], ['q-a2', 'tech-a'], ['q-b1', 'tech-b']]),
+      members: new Map([['tech-a', 'Alex'], ['tech-b', 'Blair']]),
       month: MONTH,
       timeZone: ZONE,
     })
@@ -127,6 +130,8 @@ describe('tech scoreboard aggregation', () => {
     const rows = summarizeTechScoreboard({
       facts: [fact({ id: 'q1', status: 'approved', approvedAt: '2026-12-10T00:00:00.000Z', optionId: 'b', approvalTotal: 90 })],
       jobs: [job({ id: 'j1', quoteId: 'q1' })],
+      creators: new Map([['q1', 'tech-a']]),
+      members: new Map([['tech-a', 'Alex']]),
       month: MONTH,
       timeZone: ZONE,
     })
@@ -172,9 +177,56 @@ describe('tech scoreboard aggregation', () => {
         job({ id: 'j2', quoteId: 'q2', assigneeId: 'tech-b', assigneeName: 'Blair' }),
         job({ id: 'j3', assigneeId: 'tech-b', assigneeName: 'Blair', startedAt: null }),
       ],
+      creators: new Map([['q1', 'tech-a'], ['q2', 'tech-b']]),
+      members: new Map([['tech-a', 'Alex'], ['tech-b', 'Blair']]),
       month: MONTH,
       timeZone: ZONE,
     })
     expect(rows.map((r) => r.name)).toEqual(['Blair', 'Alex'])
+  })
+
+  it('credits the owner who closed the quote, not the tech later assigned to the job', () => {
+    const rows = summarizeTechScoreboard({
+      facts: [fact({ id: 'q-own', status: 'approved', approvedAt: '2026-12-10T16:00:00.000Z', optionId: 'b', approvalTotal: 400 })],
+      jobs: [job({ id: 'j-own', quoteId: 'q-own', assigneeId: 'tech-a', assigneeName: 'Alex' })],
+      creators: new Map([['q-own', 'owner-1']]),
+      closers: new Map([['q-own', 'owner-1']]),
+      members: new Map([['owner-1', 'Owner'], ['tech-a', 'Alex']]),
+      month: MONTH,
+      timeZone: ZONE,
+    })
+    expect(rows.find((r) => r.techId === 'owner-1')).toMatchObject({ revenue: 400, closeRate: 1, jobsDone: 0 })
+    expect(rows.find((r) => r.techId === 'tech-a')).toMatchObject({ revenue: 0, jobsDone: 1 })
+  })
+
+  it('credits a tech who closed their own quote', () => {
+    const rows = summarizeTechScoreboard({
+      facts: [fact({ id: 'q-tech', status: 'approved', approvedAt: '2026-12-10T16:00:00.000Z', optionId: 'b', approvalTotal: 180 })],
+      jobs: [job({ id: 'j-tech', quoteId: 'q-tech', assigneeId: 'tech-a', assigneeName: 'Alex' })],
+      creators: new Map([['q-tech', 'tech-a']]),
+      members: new Map([['tech-a', 'Alex']]),
+      month: MONTH,
+      timeZone: ZONE,
+    })
+    expect(rows.find((r) => r.techId === 'tech-a')).toMatchObject({ revenue: 180, closeRate: 1, jobsDone: 1 })
+  })
+
+  it('does not change sale credit when a job has several assignees', () => {
+    const rows = summarizeTechScoreboard({
+      facts: [fact({ id: 'q-multi', status: 'approved', approvedAt: '2026-12-10T16:00:00.000Z', optionId: 'b', approvalTotal: 250 })],
+      jobs: [job({
+        id: 'j-multi', quoteId: 'q-multi', assigneeId: 'tech-a', assigneeName: 'Alex',
+        assigneeIds: ['tech-a', 'tech-b'], assigneeNames: ['Alex', 'Blair'],
+      })],
+      closers: new Map([['q-multi', 'owner-1']]),
+      members: new Map([['owner-1', 'Owner'], ['tech-a', 'Alex'], ['tech-b', 'Blair']]),
+      month: MONTH,
+      timeZone: ZONE,
+    })
+    expect(rows.find((r) => r.techId === 'owner-1')).toMatchObject({ revenue: 250, jobsDone: 0 })
+    expect(rows.find((r) => r.techId === 'tech-a')?.jobsDone).toBe(1)
+    expect(rows.find((r) => r.techId === 'tech-b')?.jobsDone).toBe(1)
+    expect(closerForQuote('q-multi', new Map([['q-multi', 'owner-1']]), new Map([['q-multi', 'tech-a']])).techId).toBe('owner-1')
+    expect(quoteClosersFromStored([{ id: 'q-multi', data: { approval: { markedById: 'owner-1' } } }]).get('q-multi')).toBe('owner-1')
   })
 })

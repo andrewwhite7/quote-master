@@ -18,6 +18,7 @@ import { tuneUpEnabled } from '~/utils/tuneUp'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 import { todayEmptyCopy } from '~/utils/emptyState'
 import { presentPerson } from '~/utils/presentPerson'
+import { formatJobAssignees, writeJobAssignees } from '~/utils/jobAssignees'
 
 const { state, confirmed, sync } = useStore()
 const { can, session } = useSession()
@@ -197,8 +198,8 @@ const rowTotalLabel = (j: { items?: unknown }) => {
   const n = rowTotal(j)
   return n == null ? null : money(n)
 }
-const rowMeta = (j: { serviceAddress?: string, assigneeName?: string }) =>
-  [j.serviceAddress, presentPerson(j.assigneeName)].filter(Boolean).join(' · ')
+const rowMeta = (j: { serviceAddress?: string, assigneeName?: string, assigneeNames?: string[], assigneeId?: string, assigneeIds?: string[] }) =>
+  [j.serviceAddress, presentPerson(formatJobAssignees(j, ''))].filter(Boolean).join(' · ')
 const badgeFor = (j: { status?: string, scheduledDate?: string }) => {
   if (!j?.status || j.status === 'scheduled') return undefined
   return jobStatus(j as Parameters<typeof jobStatus>[0])
@@ -241,8 +242,7 @@ async function claimJob(id: string) {
     await api<{ job: { assigneeName?: string } }>('/api/jobs/claim', 'POST', { orgId: session.member.orgId, jobId: id })
     const local = state.jobs.find((j) => j.id === id)
     if (local) {
-      local.assigneeId = session.member.userId
-      local.assigneeName = session.member.displayName
+      writeJobAssignees(local, [session.member.userId], [session.member.displayName])
     }
     toast.show('You claimed this job')
     void sync.run()
