@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
         ref="fileInput"
         class="photo-file-input"
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         multiple
         tabindex="-1"
         aria-hidden="true"

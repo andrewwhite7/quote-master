@@ -68,6 +68,7 @@ describe('stale-revision retries', () => {
       first: false,
       lastPull: {},
       rev: { quotes: { q1: 1 } },
+      base: { quotes: { q1: JSON.stringify({ id: 'q1', note: '', number: 1, createdAt: '2020-01-01T00:00:00.000Z' }) } },
       synced: {
         quotes: { q1: 'not-the-local-copy' },
         customers: {}, catalog_items: {}, templates: {}, jobs: {}, invoices: {}, equipment: {}, photos: {},

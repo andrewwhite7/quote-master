@@ -24,10 +24,10 @@ async function directJob(page: Page, name: string) {
   return page.url().split('/jobs/')[1]!
 }
 
-async function choosePhoto(page: Page) {
+async function choosePhoto(page: Page, file: { name: string, mimeType: string, buffer: Buffer } = { name: 'door.png', mimeType: 'image/png', buffer: PNG }) {
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Add photos' }).click()
-  await (await chooser).setFiles({ name: 'door.png', mimeType: 'image/png', buffer: PNG })
+  await (await chooser).setFiles(file)
 }
 
 /** Offline reload needs the worker in control and the shell already cached. */
@@ -68,6 +68,15 @@ for (const tag of ['@iphone', '@ipad'] as const) {
     await expect(page.locator('.photo-state.uploaded')).toBeVisible()
   })
 
+  test(`iPhone photo with a blank MIME type still uploads ${tag}`, { tag }, async ({ page }) => {
+    await directJob(page, `Blank Mime ${rand()}`)
+    // Safari and WKWebView often omit File.type for a camera shot. Storage
+    // refuses application/octet-stream, so the chip never reaches Uploaded.
+    await choosePhoto(page, { name: 'IMG_0001.PNG', mimeType: '', buffer: PNG })
+    await expect(page.locator('.photo-alert')).toHaveCount(0)
+    await expect(page.locator('.photo-state.uploaded')).toBeVisible({ timeout: 25_000 })
+  })
+
   test(`address suggestions fill the field ${tag}`, { tag }, async ({ page }) => {
     await skipServiceWorker(page)
     await page.route('**/api/address/suggestions*', (r) => r.fulfill({
@@ -81,9 +90,38 @@ for (const tag of ['@iphone', '@ipad'] as const) {
       body: JSON.stringify({ available: true, address: '742 Evergreen Terrace, Garland, TX 75040' }),
     }))
     await newQuote(page)
-    await page.getByPlaceholder('123 Main St, Garland').fill('742 Ever')
-    await page.getByRole('option', { name: '742 Evergreen Terrace, Garland, TX' }).click()
-    await expect(page.getByPlaceholder('123 Main St, Garland')).toHaveValue('742 Evergreen Terrace, Garland, TX 75040')
+    const field = page.getByPlaceholder('123 Main St, Garland')
+    await field.fill('742 Ever')
+    const option = page.getByRole('option', { name: '742 Evergreen Terrace, Garland, TX' })
+    await expect(option).toBeVisible()
+    // Finger tap, not a mouse click: iOS blurs the field on touch and can
+    // delay the click until after a short blur timer would have closed the list.
+    await option.tap()
+    await expect(field).toHaveValue('742 Evergreen Terrace, Garland, TX 75040')
+  })
+
+  test(`address suggestion still fills after the field blurs mid-tap ${tag}`, { tag }, async ({ page }) => {
+    await skipServiceWorker(page)
+    await page.route('**/api/address/suggestions*', (r) => r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ available: true, suggestions: [{ placeId: 'p1', text: '742 Evergreen Terrace, Garland, TX' }] }),
+    }))
+    await page.route('**/api/address/details*', (r) => r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ available: true, address: '742 Evergreen Terrace, Garland, TX 75040' }),
+    }))
+    await newQuote(page)
+    const field = page.getByPlaceholder('123 Main St, Garland')
+    await field.fill('742 Ever')
+    const option = page.getByRole('option', { name: '742 Evergreen Terrace, Garland, TX' })
+    await expect(option).toBeVisible()
+    await option.dispatchEvent('pointerdown', { pointerType: 'touch' })
+    await field.evaluate((el) => (el as HTMLInputElement).blur())
+    await page.waitForTimeout(200)
+    await option.dispatchEvent('pointerup', { pointerType: 'touch' })
+    await expect(field).toHaveValue('742 Evergreen Terrace, Garland, TX 75040')
   })
 
   test(`brand color saves to the company ${tag}`, { tag }, async ({ page, team }) => {
