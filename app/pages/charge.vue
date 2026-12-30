@@ -5,6 +5,7 @@ import { money } from '~/utils/helpers'
 import { declineReason, recordCardDecline } from '~/utils/invoiceTimeline'
 import { tapToPayOffered } from '~/utils/tapToPay'
 import { isNativeApp } from '~/utils/nativeApp'
+import { chargeAmountProblem, friendlyChargeError, isChargeFetchFailure } from '~/utils/chargeAmount'
 
 interface Summary {
   number: number
@@ -51,7 +52,13 @@ const request = (action: string, extra = {}) => api<Summary>('/api/invoices/char
 const busy = computed(() => ['loading', 'processing', 'checking', 'tapping'].includes(phase.value))
 const statusText = computed(() => opening.value ? 'Opening secure card form…' : phase.value === 'tapping' ? 'Hold the card or phone near the top of this iPhone.' : phase.value === 'checking' ? 'Still confirming with Stripe. Checking automatically. Do not charge again.' : 'Checking invoice…')
 const chargeKind = computed(() => amount.value === info.value?.balance ? 'balance' : amount.value === info.value?.due ? 'deposit' : 'custom')
-const valid = computed(() => typeof amount.value === 'number' && info.value && amount.value >= 0.5 && amount.value <= info.value.balance && Number(amount.value.toFixed(2)) === amount.value)
+const amountProblem = computed(() => info.value ? chargeAmountProblem(amount.value, info.value.balance) : '')
+const valid = computed(() => !!info.value && !amountProblem.value)
+function showChargeError(error: unknown) {
+  const text = (error as Error).message || ''
+  if (!online.value || isChargeFetchFailure(text)) online.value = false
+  message.value = friendlyChargeError(text, online.value)
+}
 
 function remember(id: string) {
   attempt = id
@@ -85,10 +92,11 @@ async function check(mount = false, cancel = false) {
   } catch (e) {
     if (attempt || info.value?.state === 'pending') return later()
     phase.value = 'error'
-    message.value = (e as Error).message
+    showChargeError(e)
     return
   }
   if (stopped) return
+  if (typeof navigator !== 'undefined') online.value = navigator.onLine
   info.value = result
   if (result.state === 'pending') {
     message.value = ''
@@ -162,7 +170,7 @@ async function start() {
     remember(result.previous!)
     await check(true)
   } catch (e) {
-    message.value = (e as Error).message
+    showChargeError(e)
     await check()
   }
 }
@@ -226,7 +234,8 @@ async function startTap() {
     rememberTap(started.paymentIntentId)
     await pollTap(started.paymentIntentId)
   } catch (e) {
-    const text = (e as Error).message
+    const text = friendlyChargeError((e as Error).message, online.value)
+    if (!online.value || isChargeFetchFailure((e as Error).message)) online.value = false
     message.value = text
     if (tapIntent.value) return pollTap(tapIntent.value)
     phase.value = 'choose'
@@ -270,7 +279,10 @@ async function confirmCard() {
 
 watch(phase, (value) => { if (value !== 'loading' && value !== 'checking' && value !== 'entry') opening.value = false })
 
-function updateOnline() { online.value = navigator.onLine }
+function updateOnline() {
+  online.value = navigator.onLine
+  if (online.value && isChargeFetchFailure(message.value)) message.value = ''
+}
 async function onResume() {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   if (!tapIntent.value || stopped) return
@@ -329,8 +341,9 @@ onBeforeUnmount(() => {
         <UButton variant="soft" @click="amount = info.balance">Full balance {{ money(info.balance) }}</UButton>
         <UButton v-if="info.due" variant="soft" @click="amount = info.due">Deposit {{ money(info.due) }}</UButton>
         <label class="field">Amount to charge ($)
-          <input v-model.number="amount" class="input" type="number" min="0.50" step="0.01" inputmode="decimal" :max="info.balance">
+          <input v-model.number="amount" class="input" type="number" min="0.50" step="0.01" inputmode="decimal" :max="info.balance" :aria-invalid="!!amountProblem || undefined" aria-describedby="charge-amount-problem">
         </label>
+        <p v-if="amountProblem" id="charge-amount-problem" class="warn-box" role="alert" data-testid="charge-amount-problem">{{ amountProblem }}</p>
         <UButton v-if="tap.available.value" block size="xl" icon="i-lucide-nfc" :disabled="!online || !valid" data-testid="tap-to-pay" @click="startTap">Tap to Pay {{ money(amount || 0) }}</UButton>
         <UButton block size="xl" :variant="tap.available.value ? 'soft' : undefined" :disabled="!online || !valid" @click="start">Enter card securely</UButton>
         <p v-if="tap.available.value" class="muted">Customer taps a contactless card or phone on this iPhone. Card entry and a pay link stay available.</p>

@@ -6,6 +6,7 @@ import { companyHasAccess, paywallAction, paywallTerms, type CompanyBilling } fr
 import { fetchCompanyPlan } from '~/utils/fetchCompanyPlan'
 import { planScreenAfterCheck } from '~/utils/nativePlanStatus'
 import { isNativeApp } from '~/utils/nativeApp'
+import { unsavedSignOutCount } from '~/utils/signOutWarning'
 
 // Native: #247's status screen only. No Subscribe, Manage billing, price, or link.
 // Web: the company paywall.
@@ -206,32 +207,28 @@ async function openPortal() {
   }
 }
 
-async function doSignOut() {
+const signOutOpen = ref(false)
+const unsavedSignOut = ref(0)
+const liveSync = () => {
+  try { return useStore().sync } catch { return null }
+}
+function doSignOut() {
   // Read the live store here: CompanySwitcher can replace it while this page stays mounted.
-  const liveSync = () => {
-    try { return useStore().sync } catch { return null }
-  }
-  if (native) {
-    try {
-      const sync = liveSync()
-      if (sync) {
-        await sync.run()
-        if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
-        closeStore(true)
-      }
-    } catch {
-      // Store never started. Still sign out.
-    }
-    await signOut()
-    await router.replace('/login')
+  const sync = liveSync()
+  unsavedSignOut.value = unsavedSignOutCount(sync?.status)
+  if (unsavedSignOut.value > 0) {
+    signOutOpen.value = true
+    if (sync) void sync.run().then(() => { unsavedSignOut.value = unsavedSignOutCount(sync.status) })
     return
   }
-  if (busy.value) return
-  const sync = liveSync()
-  if (sync) {
-    await sync.run()
-    if (sync.status.pending && !confirm(`${sync.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
-    closeStore(true)
+  void finishSignOut()
+}
+async function finishSignOut() {
+  signOutOpen.value = false
+  try {
+    if (liveSync()) closeStore(true)
+  } catch {
+    // Store never started. Still sign out.
   }
   await signOut()
   await router.replace('/login')
@@ -323,6 +320,7 @@ async function doSignOut() {
       </div>
     </div>
   </div>
+  <SignOutConfirm :open="signOutOpen" :unsaved="unsavedSignOut" @confirm="finishSignOut" @cancel="signOutOpen = false" />
 </template>
 
 <style scoped>

@@ -7,6 +7,7 @@ import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
 import { applyPayment, depositAmountFor, paidTotal, paymentProblem, statusOf } from '~/utils/payments'
+import { cloneDeposit, persistDepositWrite } from '~/utils/depositWrite'
 import { defaultPricebook, initialCompanySettings } from '~/utils/seedGuard'
 import { applyBrand } from '~/utils/brand'
 import { activateUser, deactivateLocalDb, dget, dset, dwipe, flushLocalDb, idbFlagKey, onLocalDbWrite } from '~/utils/localDb'
@@ -1247,6 +1248,39 @@ export function useStore() {
     delete inv.deposit
     inv.updatedAt = new Date().toISOString()
   }
+  /**
+   * Persist a deposit set or remove. A failed money write restores the
+   * previous deposit so the screen never looks saved when the server
+   * rejected it. Offline edits stay local and upload later.
+   */
+  async function persistInvoiceDeposit(inv: Invoice, previous: ReturnType<typeof cloneDeposit>, previousUpdatedAt: string, action: 'set' | 'remove') {
+    const db = useSupabaseClient()
+    return persistDepositWrite({
+      invoice: inv,
+      previous,
+      previousUpdatedAt,
+      action,
+      run: () => syncer.run(),
+      status: () => syncer.status,
+      stillDirty: () => syncer.hasLocalEdits('invoices', inv),
+      refreshSession: async () => {
+        const { data, error } = await db.auth.refreshSession()
+        return !error && !!data.session
+      },
+    })
+  }
+  async function commitSetDeposit(inv: Invoice, type: 'amount' | 'percent', value: number) {
+    const previous = cloneDeposit(inv.deposit)
+    const previousUpdatedAt = inv.updatedAt
+    setDeposit(inv, type, value)
+    return persistInvoiceDeposit(inv, previous, previousUpdatedAt, inv.deposit ? 'set' : 'remove')
+  }
+  async function commitRemoveDeposit(inv: Invoice) {
+    const previous = cloneDeposit(inv.deposit)
+    const previousUpdatedAt = inv.updatedAt
+    removeDeposit(inv)
+    return persistInvoiceDeposit(inv, previous, previousUpdatedAt, 'remove')
+  }
 
   function exportAll() {
     return JSON.stringify({ app: 'quote-master', v: 1, exportedAt: new Date().toISOString(), ...toRaw(s) }, null, 2)
@@ -1285,7 +1319,7 @@ export function useStore() {
     confirmed: readonly(confirmed),
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
-    blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, deleteJob, deleteInvoice,
+    blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, commitSetDeposit, commitRemoveDeposit, deleteJob, deleteInvoice,
     ensureWarrantiesForJob, syncJobCustomer, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,
     exportAll, importAll, resetTemplates, addOnFromCatalog,

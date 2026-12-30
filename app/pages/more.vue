@@ -3,18 +3,27 @@
 // On iPad landscape and desktop these sit directly in the sidebar.
 import { navItems } from '~/utils/nav'
 import { closeStore } from '~/composables/useStore'
+import { unsavedSignOutCount } from '~/utils/signOutWarning'
 
 const { can, signOut } = useSession()
 const { sync } = useStore()
 const router = useRouter()
 const items = computed(() => navItems(can).filter((i) => i.more))
+const signOutOpen = ref(false)
+const unsaved = computed(() => unsavedSignOutCount(sync.status))
 
-async function doSignOut() {
-  await sync.run()
-  // Rows held after repeated retries are no longer in `pending`, but signing
-  // out wipes them too.
-  const unsaved = (sync.status.pending ?? 0) + (sync.status.stuck ?? 0)
-  if (unsaved && !confirm(`${unsaved} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+function doSignOut() {
+  // Count now and show the dialog immediately. sync.run() can take several
+  // seconds, which hid the warning. Uploads continue while the dialog is up.
+  if (unsaved.value > 0) {
+    signOutOpen.value = true
+    void sync.run()
+    return
+  }
+  void finishSignOut()
+}
+async function finishSignOut() {
+  signOutOpen.value = false
   closeStore(true)
   await signOut()
   router.replace('/login')
@@ -40,6 +49,7 @@ async function doSignOut() {
         <span class="grow"><strong>Sign out</strong><div class="sub">Leave this company on this device</div></span>
       </button>
     </div>
+    <SignOutConfirm :open="signOutOpen" :unsaved="unsaved" @confirm="finishSignOut" @cancel="signOutOpen = false" />
   </div>
 </template>
 

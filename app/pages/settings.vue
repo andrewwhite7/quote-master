@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { clampApr, DEFAULT_FINANCING_APR, financingApplicationUrlProblem, financingTerms, MAX_FINANCING_APR, normalizeFinancingApplicationUrl } from '~/utils/financing'
 import { serverBuild, type UpdateCheck } from '~/plugins/update.client'
 import { closeStore } from '~/composables/useStore'
+import { unsavedSignOutCount } from '~/utils/signOutWarning'
 import { clearDeviceAccountData } from '~/utils/accountCache'
 import { BRAND_SWATCHES, DEFAULT_BRAND } from '~/utils/brand'
 import { WEEKDAY_NAMES, closedDaysOf } from '~/utils/jobs'
@@ -165,9 +166,19 @@ async function saveNextNumber() {
 }
 
 // ---------- sign out ----------
-async function doSignOut() {
-  await sync.value.run()
-  if (sync.value.status.pending && !confirm(`${sync.value.status.pending} change(s) haven't uploaded yet and will be lost if you sign out. Sign out anyway?`)) return
+const signOutOpen = ref(false)
+const unsavedSignOut = computed(() => unsavedSignOutCount(sync.value.status))
+function doSignOut() {
+  // Show the warning from the current count. Waiting on sync.run() delayed it.
+  if (unsavedSignOut.value > 0) {
+    signOutOpen.value = true
+    void sync.value.run()
+    return
+  }
+  void finishSignOut()
+}
+async function finishSignOut() {
+  signOutOpen.value = false
   closeStore(true)
   await signOut()
   router.replace('/login')
@@ -996,6 +1007,7 @@ async function setTechClaim(next: boolean) {
         </div>
       </template>
     </UModal>
+    <SignOutConfirm :open="signOutOpen" :unsaved="unsavedSignOut" @confirm="finishSignOut" @cancel="signOutOpen = false" />
   </div>
 </template>
 
