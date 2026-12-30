@@ -3,7 +3,7 @@
 // Restoring one brings it back on every device at the next sync.
 import type { Job, Quote, SavedCustomer } from '~/utils/types'
 import { money, optionTotal } from '~/utils/helpers'
-import { dayLabel } from '~/utils/jobs'
+import { dayLabel, invoiceDeletedWithJob } from '~/utils/jobs'
 
 const supabase = useSupabaseClient()
 const { session } = useSession()
@@ -84,10 +84,30 @@ async function restoreJob(r: JobRow) {
     show(navigator.onLine ? e.message : "You're offline. Try again with signal.")
     return
   }
-  // Deleting a job also deletes its invoice. Bring that invoice back with it.
+  // Deleting a job also deletes its invoice. Bring that invoice back only when
+  // it was deleted with the job. An invoice deleted on its own stays deleted.
   const invoiceId = r.data.invoiceId
   if (invoiceId) {
-    await supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', invoiceId)
+    const { data: inv, error: invRead } = await supabase.from('invoices').select('id, deleted, updated_at')
+      .eq('org_id', me.orgId).eq('id', invoiceId).maybeSingle()
+    if (invRead) {
+      busy.value = ''
+      jobRows.value = jobRows.value.filter((x) => x.id !== r.id)
+      await sync.run()
+      show(navigator.onLine ? invRead.message : "You're offline. Try again with signal.")
+      return
+    }
+    const invoice = inv as { deleted?: boolean, updated_at?: string } | null
+    if (invoice?.deleted && invoiceDeletedWithJob(r.updated_at, invoice.updated_at || '')) {
+      const { error: invErr } = await supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', invoiceId)
+      if (invErr) {
+        busy.value = ''
+        jobRows.value = jobRows.value.filter((x) => x.id !== r.id)
+        await sync.run()
+        show(navigator.onLine ? invErr.message : "You're offline. Try again with signal.")
+        return
+      }
+    }
   }
   busy.value = ''
   jobRows.value = jobRows.value.filter((x) => x.id !== r.id)

@@ -145,6 +145,13 @@ export const isClosedDay = (key: string, closedDays: readonly number[]) => {
 /** 'Sunday' for a day key ('' when the key is not a valid day). */
 export const weekdayName = (key: string) => WEEKDAY_NAMES[weekdayOf(key)] ?? ''
 
+/** True when a deleted invoice was removed in the same window as its job. */
+export function invoiceDeletedWithJob(jobUpdatedAt: string, invoiceUpdatedAt: string, windowMs = 5 * 60_000) {
+  const jobAt = Date.parse(jobUpdatedAt)
+  const invAt = Date.parse(invoiceUpdatedAt)
+  return Number.isFinite(jobAt) && Number.isFinite(invAt) && Math.abs(jobAt - invAt) <= windowMs
+}
+
 export function dayLabel(key: string, today = dayKey()) {
   if (!key) return 'Not scheduled'
   if (key === today) return 'Today'

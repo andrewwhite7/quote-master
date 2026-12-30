@@ -19,7 +19,7 @@ test('leaving a new customer without Save does not create a record, and Cancel i
   await expect(page).toHaveURL(/\/customers\/.+/)
   await expect(page.getByRole('button', { name: 'Cancel' }).first()).toBeVisible()
   await page.getByPlaceholder('123 Main St, Garland').fill('123 Main St, Garland, TX 75040, USA')
-  await page.getByRole('button', { name: '‹ Customers' }).click()
+  await page.getByRole('link', { name: '‹ Customers' }).click()
   await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible()
   await expect(page.getByText('No name')).toHaveCount(0)
   expect(await page.locator('.cline').count()).toBe(listed)

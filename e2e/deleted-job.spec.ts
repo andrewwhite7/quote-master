@@ -29,6 +29,6 @@ test('a deleted job appears in Recently deleted and can be restored', async ({ p
   const row = page.locator('.list-row').filter({ hasText: name })
   await expect(row).toBeVisible()
   await row.getByRole('button', { name: 'Restore' }).click()
-  await expect(page.getByText('Job restored')).toBeVisible()
+  await expect(page.locator('[data-slot="title"]').filter({ hasText: 'Job restored' })).toBeVisible()
   await expect.poll(async () => (await admin.from('jobs').select('deleted').eq('org_id', team.orgId).eq('id', jobId).maybeSingle()).data?.deleted).toBe(false)
 })
