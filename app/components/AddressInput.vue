@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Address field with Google suggestions. If the server has no Google Maps
 // key (or a request fails), it's still an ordinary address field.
+import { ADDRESS_BLUR_CLOSE_MS, addressPickMoved } from '~/utils/addressPick'
+
 const model = defineModel<string>({ required: true })
 const props = withDefaults(defineProps<{ placeholder?: string, disabled?: boolean }>(), { placeholder: '123 Main St, Garland', disabled: false })
 
@@ -17,6 +19,9 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let seq = 0
 let sessionToken = ''
 let blurT: ReturnType<typeof setTimeout> | undefined
+/** Finger is on a suggestion. iOS blurs the field before the click arrives. */
+let picking: { placeId: string, x: number, y: number } | null = null
+let chosenId = ''
 
 function newSession() {
   sessionToken = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)
@@ -26,6 +31,7 @@ function close() { open.value = false; active.value = -1 }
 function onInput(value: string) {
   model.value = value
   active.value = -1
+  chosenId = ''
   clearTimeout(timer)
   if (unavailable.value || props.disabled || value.trim().length < 3 || !session.member) { close(); return }
   if (!sessionToken) newSession()
@@ -46,9 +52,13 @@ function onInput(value: string) {
 }
 
 async function choose(s: Suggestion) {
+  // pointerup and the following click both land here on a tap.
+  if (chosenId === s.placeId) return
+  chosenId = s.placeId
   model.value = s.text
   close()
   suggestions.value = []
+  picking = null
   const token = sessionToken
   sessionToken = '' // the next address starts a new billing session
   if (!session.member) return
@@ -68,8 +78,23 @@ function onKeydown(e: KeyboardEvent) {
 }
 function onBlur() {
   clearTimeout(blurT)
-  blurT = setTimeout(close, 150)
+  // Keep the list up while a tap is in flight, and longer than iOS's delayed click.
+  blurT = setTimeout(() => { if (!picking) close() }, ADDRESS_BLUR_CLOSE_MS)
 }
+function onOptionPointerDown(e: PointerEvent, s: Suggestion) {
+  // Keep focus on the field so Safari does not start the blur-close timer
+  // before the tap finishes.
+  e.preventDefault()
+  picking = { placeId: s.placeId, x: e.clientX, y: e.clientY }
+}
+function onOptionPointerUp(e: PointerEvent, s: Suggestion) {
+  const start = picking
+  picking = null
+  if (!start || start.placeId !== s.placeId) return
+  if (addressPickMoved(e.clientX - start.x, e.clientY - start.y)) return
+  void choose(s)
+}
+function onOptionPointerCancel() { picking = null }
 onBeforeUnmount(() => { clearTimeout(timer); clearTimeout(blurT) })
 </script>
 
@@ -97,6 +122,9 @@ onBeforeUnmount(() => { clearTimeout(timer); clearTimeout(blurT) })
       <button
         v-for="(s, i) in suggestions" :id="`${listId}-${i}`" :key="s.placeId" type="button" role="option"
         class="addr-option" :class="{ active: i === active }" :aria-selected="i === active"
+        @pointerdown="onOptionPointerDown($event, s)"
+        @pointerup="onOptionPointerUp($event, s)"
+        @pointercancel="onOptionPointerCancel"
         @mousedown.prevent
         @click="choose(s)"
       >{{ s.text }}</button>

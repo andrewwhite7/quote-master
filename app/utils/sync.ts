@@ -1303,7 +1303,10 @@ export class Sync {
         if (table === 'invoices') takePayment(local as Invoice, row.data as Invoice)
         if (hasRev(table) && row.rev != null) {
           const known = this.revs(table)[row.id]
-          if (known !== undefined && known !== row.rev) {
+          // A missing revision is stale too. After an iPhone restart the sync
+          // log can come back without rev; skipping the merge then uploads this
+          // copy against the newer server rev and wipes the other device's save.
+          if (known !== row.rev) {
             // Someone else saved since this copy's revision: put this device's
             // changes on top of theirs, then upload against their revision.
             const server = { ...row.data, id: row.id }
