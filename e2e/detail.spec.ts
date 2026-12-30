@@ -29,17 +29,12 @@ async function depositToast(page: Page) {
   await page.getByRole('button', { name: /^(Request|Change) deposit$/ }).click()
   await page.getByRole('spinbutton', { name: 'Deposit value' }).fill('40')
   await page.getByRole('button', { name: 'Save deposit' }).click()
-  // A new toast replaces the last, but the old one stays in the DOM until its
-  // exit animation ends. The open one is the one just shown. Wait until the
-  // leaving one is gone so the gap is that toast at rest, not two stacked.
-  const toasts = page.locator('.app-toast')
-  const toast = page.locator('.app-toast[data-state="open"]').last()
+  const toast = page.locator('.app-toast').filter({ hasText: /Deposit of .* requested/ })
   await expect(toast).toBeVisible()
-  await expect(toasts).toHaveCount(1)
   return toast
 }
 
-test('invoice toast sits above Record payment at 375, 768 and 1280', async ({ page }) => {
+test('invoice toast clears Record payment and is replaced immediately on Remove', async ({ page }) => {
   test.setTimeout(60_000)
   await directJob(page, `Toast ${rand()}`, 240)
   await page.getByRole('button', { name: 'Complete & invoice now' }).click()
@@ -71,16 +66,26 @@ test('invoice toast sits above Record payment at 375, 768 and 1280', async ({ pa
     expect(t.x).toBeGreaterThanOrEqual(0)
     expect(t.x + t.width).toBeLessThanOrEqual(width + 1)
     await pay.click({ trial: true })
+
+    if (width !== 390) return
+    // Capture the first frame with the replacement. A retrying count assertion
+    // would pass once the old toast finished its 200ms exit animation.
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    const count = await page.waitForFunction(() => {
+      const toasts = [...document.querySelectorAll('.app-toast')]
+      return toasts.some(el => el.textContent?.includes('Deposit removed')) && toasts.length
+    })
+    expect(await count.jsonValue()).toBe(1)
   }
 
-  for (const width of [375, 768, 1280]) await assertClear(width)
+  for (const width of [375, 390, 768, 1280]) await assertClear(width)
 
   await page.goto('/settings')
   await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await page.goto(invoiceUrl)
   await expect(pay).toBeVisible()
-  for (const width of [375, 768, 1280]) await assertClear(width)
+  for (const width of [375, 390, 768, 1280]) await assertClear(width)
 })
 
 for (const mode of ['light', 'dark']) {
