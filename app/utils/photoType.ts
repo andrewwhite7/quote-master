@@ -40,22 +40,33 @@ export function photoTypeFromBytes(bytes: Uint8Array): string {
   return ''
 }
 
-/** MIME type the storage bucket will accept for this picked file. */
-export async function photoContentType(file: Blob & { name?: string }): Promise<string> {
-  const declared = normalizePhotoType(file.type)
-  if (ALLOWED.has(declared)) return declared
-  try {
-    const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer())
-    const sniffed = photoTypeFromBytes(bytes)
-    if (sniffed) return sniffed
-  } catch {
-    // Fall through to the file name.
-  }
-  // Never hand storage application/octet-stream: the job-photos bucket refuses it.
-  return photoTypeFromName(file.name) || 'image/jpeg'
+export const UNSUPPORTED_PHOTO = 'That file is an unsupported photo.'
+
+/** True when the bytes are a JPEG, PNG, WebP, or HEIC/HEIF container. */
+export function photoBytesAreImage(bytes: Uint8Array): boolean {
+  return photoTypeFromBytes(bytes) !== ''
 }
 
-/** Keep the original bytes; only stamp a usable type when Safari left it blank. */
+/**
+ * MIME type the storage bucket will accept.
+ * The bytes decide. A name or a declared type is not enough: random bytes
+ * named .heic used to upload and sit as "Preview unavailable".
+ * A real iPhone HEIC keeps its container header, so it still uploads even
+ * when this browser cannot draw a preview.
+ */
+export async function photoContentType(file: Blob & { name?: string }): Promise<string> {
+  let bytes: Uint8Array
+  try {
+    bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+  } catch {
+    throw new Error(UNSUPPORTED_PHOTO)
+  }
+  const sniffed = photoTypeFromBytes(bytes)
+  if (sniffed && ALLOWED.has(sniffed)) return sniffed
+  throw new Error(UNSUPPORTED_PHOTO)
+}
+
+/** Keep the original bytes; stamp a usable type when Safari left it blank. */
 export async function typedPhotoFile(file: File): Promise<File> {
   const type = await photoContentType(file)
   if (file.type === type) return file

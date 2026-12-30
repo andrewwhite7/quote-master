@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { photoContentType, photoTypeFromBytes, photoTypeFromName, typedPhotoFile } from '../../app/utils/photoType'
+import { UNSUPPORTED_PHOTO, photoContentType, photoTypeFromBytes, photoTypeFromName, typedPhotoFile } from '../../app/utils/photoType'
 
 const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])
 const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
@@ -32,8 +32,14 @@ describe('photo MIME for iPhone Safari (#70)', () => {
     expect(await photoContentType(file)).toBe('image/heic')
   })
 
-  it('does not upload an unknown file as application/octet-stream', async () => {
-    const file = new File([Uint8Array.from([0, 1, 2, 3])], 'photo', { type: 'application/octet-stream' })
-    expect(await photoContentType(file)).toBe('image/jpeg')
+  it('rejects random bytes even when the file is named .heic', async () => {
+    const file = new File([Uint8Array.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])], 'door.heic', { type: 'image/heic' })
+    await expect(photoContentType(file)).rejects.toThrow(UNSUPPORTED_PHOTO)
+    await expect(typedPhotoFile(file)).rejects.toThrow(/unsupported photo/)
+  })
+
+  it('still accepts a real HEIC container the browser may not preview', async () => {
+    const file = new File([heic], 'IMG_0003.HEIC', { type: '' })
+    expect(await photoContentType(file)).toBe('image/heic')
   })
 })

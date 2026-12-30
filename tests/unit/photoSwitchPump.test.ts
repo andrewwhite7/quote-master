@@ -7,6 +7,8 @@ import type { Job } from '../../app/utils/types'
 // it, or the pump's write after the upload lands in the new person's queue.
 
 const addPhoto = vi.fn()
+/** Minimal JPEG header. The queue rejects bytes that are not a real image. */
+const jpegFile = () => new File([Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])], 'p.jpg', { type: 'image/jpeg' })
 vi.mock('../../app/composables/useStore', () => ({
   useStore: () => ({ state: { photos: [] }, sync: { tombstoneIds: () => [] as string[] }, addPhoto }),
 }))
@@ -42,7 +44,7 @@ describe('photo queue across a user switch, through the real pump (#204)', () =>
     setWriteHolding(true)
     await startPhotoSync(client, 'org')
 
-    const file = new File(['x'], 'p.jpg', { type: 'image/jpeg' })
+    const file = jpegFile()
     const adding = usePhotos().addFiles([file], { id: 'job-1' } as Job)
     await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
 
@@ -80,7 +82,7 @@ describe('a failed upload retries on its own (#210)', () => {
     setWriteHolding(true)
     await startPhotoSync(client, 'org')
 
-    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    await usePhotos().addFiles([jpegFile()], { id: 'job-1' } as Job)
     expect(failedPhotoCount()).toBe(1)
 
     up = true
@@ -97,7 +99,7 @@ describe('a failed upload retries on its own (#210)', () => {
     setPhotoOwner('A')
     setWriteHolding(true)
     await startPhotoSync(client, 'org')
-    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    await usePhotos().addFiles([jpegFile()], { id: 'job-1' } as Job)
     expect(upload).toHaveBeenCalledTimes(1)
 
     // Inside the first 15 s: no new upload, still counted.
@@ -126,7 +128,7 @@ describe('a failed upload retries on its own (#210)', () => {
     setPhotoOwner('A')
     setWriteHolding(true)
     await startPhotoSync(client, 'org')
-    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    await usePhotos().addFiles([jpegFile()], { id: 'job-1' } as Job)
     expect(failedPhotoCount()).toBe(1)
 
     vi.stubGlobal('navigator', { onLine: false })
@@ -145,7 +147,7 @@ describe('a failed upload retries on its own (#210)', () => {
     setPhotoOwner('A')
     setWriteHolding(true)
     await startPhotoSync(client, 'org')
-    await usePhotos().addFiles([new File(['x'], 'p.jpg', { type: 'image/jpeg' })], { id: 'job-1' } as Job)
+    await usePhotos().addFiles([jpegFile()], { id: 'job-1' } as Job)
     expect(failedPhotoCount()).toBe(1)
 
     up = true
