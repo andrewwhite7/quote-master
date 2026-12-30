@@ -56,6 +56,12 @@ describe('company without Stripe', () => {
 
 const metadata = { invoiceId: 'assigned', orgId: 'org', entry: 'staff', balance: '8000' }
 describe('assigned technician card collection', () => {
+  it('lets a second assigned technician collect on the same job', async () => {
+    job.assigneeId = 'other'
+    job.assigneeIds = ['other', 'me']
+    retrieve.mockResolvedValue({ status: 'open', metadata, client_secret: 'example', amount_total: 2000 })
+    await expect(handler({})).resolves.toMatchObject({ state: 'open' })
+  })
   it('rejects another technician and mismatched job links', async () => {
     job.assigneeId = 'other'
     await expect(handler({})).rejects.toMatchObject({ statusCode: 403 })

@@ -11,6 +11,7 @@ import { emailLayout, esc, isEmail } from './email'
 import { failureReason } from './jobAssignmentNotify'
 import { isHistoricalJob } from './jobFinishedNotify'
 import { adminClient } from './team'
+import { formatJobAssignees } from '../../app/utils/jobAssignees'
 
 export const DAY_BEFORE_KIND = 'day_before' as const
 /** Spec §7: at most 40 notification sends in one invocation. */
@@ -34,6 +35,9 @@ export interface DayBeforeJob {
   scheduledDate?: string
   arrivalWindow?: string
   assigneeName?: string
+  assigneeNames?: string[]
+  assigneeId?: string
+  assigneeIds?: string[]
 }
 
 export interface DayBeforeResult {
@@ -95,7 +99,7 @@ export function dayBeforeEmail(o: { business: string, phone?: string, website?: 
   const rows: Array<[string, string]> = [
     ['Date', date],
     ...(oneLine(job.arrivalWindow) ? [['Arrival window', oneLine(job.arrivalWindow)] as [string, string]] : []),
-    ...(oneLine(job.assigneeName) ? [['Technician', oneLine(job.assigneeName)] as [string, string]] : []),
+    ...(formatJobAssignees(job, '') ? [['Technician', formatJobAssignees(job, '')] as [string, string]] : []),
     ...(oneLine(job.serviceAddress) ? [['Address', oneLine(job.serviceAddress)] as [string, string]] : []),
     ...(String(job.description ?? '').trim() ? [['Work', String(job.description).trim()] as [string, string]] : []),
   ]

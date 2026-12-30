@@ -108,6 +108,12 @@ body:focus,
 }
 .tabular { font-variant-numeric: tabular-nums; }
 
+/* The Vercel preview toolbar floats over either edge of the viewport.
+   Keep its injected launcher off phone content without narrowing the page. */
+@media (width < 768px) {
+  vercel-live-feedback { display: none !important; }
+}
+
 /* ---------- App shell (tech side) ---------- */
 .topbar {
   position: sticky; top: var(--update-h, 0px); z-index: 20;

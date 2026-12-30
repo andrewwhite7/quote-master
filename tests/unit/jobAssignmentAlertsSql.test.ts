@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const url = process.env.WARRANTY_TEST_DATABASE_URL
 const migrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261213200000_job_assignment_alerts.sql')
+const assigneeIdsMigrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261230160000_job_assignee_ids.sql')
 const database = 'job_alerts_test'
 
 const ORG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -38,7 +39,7 @@ create function auth.uid() returns uuid language sql stable
   as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
 
 create type public.member_role as enum ('owner', 'admin', 'tech');
-create table public.organizations (id uuid primary key, name text not null);
+create table public.organizations (id uuid primary key, name text not null, tech_claim_enabled boolean not null default false);
 create table public.members (
   org_id uuid not null references public.organizations(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -52,8 +53,13 @@ create table public.jobs (
   deleted boolean not null default false,
   updated_by uuid default auth.uid() references auth.users(id) on delete set null,
   rev bigint not null default 0,
+  scheduled_date text generated always as (data ->> 'scheduledDate') stored,
+  updated_at timestamptz not null default now(),
+  created_by uuid,
   primary key (org_id, id)
 );
+create function public.job_without_money(value jsonb) returns jsonb language sql immutable as $$ select value $$;
+create function public.merge_job_private(old_data jsonb, new_data jsonb) returns jsonb language sql immutable as $$ select new_data $$;
 create function public.touch_row() returns trigger language plpgsql as $$
 begin new.updated_by := auth.uid(); return new; end $$;
 create trigger touch before update on public.jobs for each row execute function public.touch_row();
@@ -90,6 +96,7 @@ describe.skipIf(!url)('job assignment alerts', () => {
     await client.connect()
     await client.query(harness)
     await client.query(readFileSync(migrationPath, 'utf8'))
+    await client.query(readFileSync(assigneeIdsMigrationPath, 'utf8'))
   }, 30_000)
 
   afterAll(async () => {
@@ -113,6 +120,14 @@ describe.skipIf(!url)('job assignment alerts', () => {
     await save('j2', { assigneeId: TECH2 })
     await save('j2', { assigneeId: TECH })
     expect((await alerts('j2')).map((r) => r.assignee_id)).toEqual([TECH, TECH2, TECH])
+  })
+
+  it('records one alert per newly added tech and none for techs already on the job', async () => {
+    await as(ADMIN)
+    await save('j3', { status: 'scheduled', assigneeId: TECH, assigneeIds: [TECH] })
+    await save('j3', { status: 'scheduled', assigneeId: TECH, assigneeIds: [TECH, TECH2] })
+    await save('j3', { status: 'scheduled', assigneeId: TECH, assigneeIds: [TECH, TECH2], notes: 'edited' })
+    expect((await alerts('j3')).map((r) => r.assignee_id)).toEqual([TECH, TECH2])
   })
 
   it('records nothing for unassigned, self-assigned, deleted, cancelled or tech saves', async () => {

@@ -3,14 +3,15 @@ import { navigateUrl } from '../../app/utils/myDay'
 import { adminClient } from './team'
 import { button, emailLayout, esc, isEmail, sendEmail } from './email'
 import { getOrg } from './quotes'
+import { jobAssigneeIds } from '../../app/utils/jobAssignees'
 
 // Tells a team member a job was assigned to them. Delivery lives behind
 // notifyAssignee(): today it emails; push can be added there later without
 // touching the trigger, the endpoint or the send/skip rules.
 
 export interface AssignmentFacts {
-  /** The assignee on the saved row today (not what the alert row recorded). */
-  currentAssigneeId: string
+  /** Assignees on the saved row today (not what the alert row recorded). */
+  currentAssigneeIds: string[]
   /** What the alert row recorded. */
   alertAssigneeId: string
   assignedBy: string | null
@@ -29,9 +30,9 @@ export type AssignmentDecision =
 export function decideAssignmentAlert(f: AssignmentFacts): AssignmentDecision {
   if (!f.jobFound || f.jobDeleted) return { action: 'skip', reason: 'job-gone' }
   if (f.jobStatus === 'cancelled') return { action: 'skip', reason: 'cancelled' }
-  if (!f.currentAssigneeId) return { action: 'skip', reason: 'unassigned' }
-  // Reassigned again before this row was processed: that newer row speaks for it.
-  if (f.currentAssigneeId !== f.alertAssigneeId) return { action: 'skip', reason: 'reassigned' }
+  if (!f.currentAssigneeIds.length) return { action: 'skip', reason: 'unassigned' }
+  // Removed again before this row was processed: that newer save speaks for it.
+  if (!f.currentAssigneeIds.includes(f.alertAssigneeId)) return { action: 'skip', reason: 'reassigned' }
   if (f.assignedBy && f.assignedBy === f.alertAssigneeId) return { action: 'skip', reason: 'self' }
   if (f.assignerRole === 'tech') return { action: 'skip', reason: 'tech-assigner' }
   if (!f.assignee?.active) return { action: 'skip', reason: 'not-active-member' }
@@ -139,7 +140,7 @@ export function failureReason(e: unknown): string {
 export async function notifyAssignee(o: { orgId: string, jobId: string, assigneeId: string, assignedBy: string | null, origin: string }): Promise<NotifyResult> {
   const db = adminClient()
   const { data: job } = await db.from('jobs').select('data, deleted').eq('org_id', o.orgId).eq('id', o.jobId).maybeSingle()
-  const data = (job?.data ?? {}) as JobData & { assigneeId?: string, status?: string }
+  const data = (job?.data ?? {}) as JobData & { assigneeId?: string, assigneeIds?: string[], status?: string }
   const [{ data: assignee }, { data: assigner }] = await Promise.all([
     db.from('members').select('email, display_name, active').eq('org_id', o.orgId).eq('user_id', o.assigneeId).maybeSingle(),
     o.assignedBy
@@ -147,7 +148,7 @@ export async function notifyAssignee(o: { orgId: string, jobId: string, assignee
       : Promise.resolve({ data: null }),
   ])
   const decision = decideAssignmentAlert({
-    currentAssigneeId: String(data.assigneeId ?? ''),
+    currentAssigneeIds: jobAssigneeIds(data),
     alertAssigneeId: o.assigneeId,
     assignedBy: o.assignedBy,
     jobFound: !!job,

@@ -4,11 +4,13 @@
 // and attributed to the tech, how many of those are approved now.
 // Revenue and average ticket use quotes approved this month, same sold
 // amount as the company card (approval total, not invoices).
-// A quote is attributed to the assignee of its job when a job exists;
-// otherwise to the person who created the quote; otherwise Unassigned.
+// Sale credit (close rate, revenue, average ticket) comes from who closed
+// the quote: approval.markedById when an owner or admin marked it won, else
+// the quote creator. Job assignees never receive sale credit.
 // Jobs done and average time on job use finished jobs whose completion
-// month is the selected month. Average time needs both startedAt and
-// completedAt, with completion not before the start.
+// month is the selected month, credited to every assigned tech. Average
+// time needs both startedAt and completedAt, with completion not before
+// the start.
 import { formatJobDuration, isDoneJob, jobDurationMs } from './jobs'
 import { round2 } from './payments'
 import {
@@ -19,6 +21,7 @@ import {
   type ReportQuoteFact,
 } from './reportMetrics'
 import type { JobStatus } from './types'
+import { jobAssigneeIds, jobAssigneeNames } from './jobAssignees'
 
 export const UNASSIGNED_TECH_ID = ''
 export const UNASSIGNED_TECH_NAME = 'Unassigned'
@@ -29,6 +32,8 @@ export interface ReportJobFact {
   quoteId: string | null
   assigneeId: string
   assigneeName: string
+  assigneeIds?: string[]
+  assigneeNames?: string[]
   startedAt: string | null
   completedAt: string | null
   updatedAt: string | null
@@ -102,6 +107,8 @@ export function jobsFromStored(rows: unknown): ReportJobFact[] {
       quoteId: text(data.quoteId),
       assigneeId: trimId(data.assigneeId),
       assigneeName: typeof data.assigneeName === 'string' ? data.assigneeName.trim() : '',
+      assigneeIds: Array.isArray(data.assigneeIds) ? data.assigneeIds.filter((x): x is string => typeof x === 'string') : undefined,
+      assigneeNames: Array.isArray(data.assigneeNames) ? data.assigneeNames.filter((x): x is string => typeof x === 'string') : undefined,
       startedAt: text(data.startedAt),
       completedAt: text(data.completedAt),
       updatedAt: text(data.updatedAt),
@@ -123,6 +130,25 @@ export function quoteCreatorsFromStored(rows: unknown): Map<string, string> {
   return out
 }
 
+/**
+ * Who marked the quote won, when that id was stored. Customer-accepted
+ * quotes have no markedById. Older owner approvals may have a name only.
+ */
+export function quoteClosersFromStored(rows: unknown): Map<string, string> {
+  const out = new Map<string, string>()
+  if (!Array.isArray(rows)) return out
+  for (const raw of rows as Array<StoredQuoteCreator & { data?: unknown }>) {
+    if (!raw || raw.deleted === true) continue
+    const id = text(raw.id)
+    if (!id) continue
+    const data = raw.data && typeof raw.data === 'object' ? raw.data as Record<string, unknown> : {}
+    const approval = data.approval && typeof data.approval === 'object' ? data.approval as Record<string, unknown> : null
+    const closer = trimId(approval?.markedById)
+    if (closer) out.set(id, closer)
+  }
+  return out
+}
+
 export function memberNamesFromStored(rows: unknown): Map<string, string> {
   const out = new Map<string, string>()
   if (!Array.isArray(rows)) return out
@@ -135,18 +161,14 @@ export function memberNamesFromStored(rows: unknown): Map<string, string> {
   return out
 }
 
-function jobForQuote(jobs: ReportJobFact[], quoteId: string): ReportJobFact | undefined {
-  const matches = jobs.filter((j) => j.quoteId === quoteId && j.status !== 'cancelled')
-  return matches.find((j) => j.assigneeId) ?? matches[0]
-}
-
-function techForQuote(
+/** Sale credit: the person who closed the quote, never a job assignee. */
+export function closerForQuote(
   quoteId: string,
-  jobs: ReportJobFact[],
+  closers: Map<string, string>,
   creators: Map<string, string>,
 ): { techId: string, name: string } {
-  const job = jobForQuote(jobs, quoteId)
-  if (job?.assigneeId) return { techId: job.assigneeId, name: job.assigneeName }
+  const closer = closers.get(quoteId) ?? ''
+  if (closer) return { techId: closer, name: '' }
   const creator = creators.get(quoteId) ?? ''
   if (creator) return { techId: creator, name: '' }
   return { techId: UNASSIGNED_TECH_ID, name: UNASSIGNED_TECH_NAME }
@@ -195,17 +217,19 @@ export function summarizeTechScoreboard(input: {
   facts: ReportQuoteFact[]
   jobs: ReportJobFact[]
   creators?: Map<string, string>
+  closers?: Map<string, string>
   members?: Map<string, string>
   month: string
   timeZone: string
 }): TechScoreRow[] {
   const creators = input.creators ?? new Map<string, string>()
+  const closers = input.closers ?? new Map<string, string>()
   const members = input.members ?? new Map<string, string>()
   const buckets = new Map<string, Bucket>()
 
   for (const fact of input.facts) {
     if (!countsForReports(fact)) continue
-    const who = techForQuote(fact.id, input.jobs, creators)
+    const who = closerForQuote(fact.id, closers, creators)
     const sentAt = earliestIso([fact.firstSentAt, fact.lastSentAt])
     if (sentAt && monthKey(sentAt, input.timeZone) === input.month) {
       const row = bucketFor(buckets, who.techId, who.name)
@@ -225,18 +249,22 @@ export function summarizeTechScoreboard(input: {
     if (!status || !isDoneJob({ status })) continue
     const stamp = completionStamp(job)
     if (!stamp || monthKey(stamp, input.timeZone) !== input.month) continue
-    const techId = job.assigneeId
-    const row = bucketFor(buckets, techId, job.assigneeName)
-    row.jobsDone++
-    const duration = jobDurationMs({
-      status,
-      startedAt: job.startedAt ?? undefined,
-      completedAt: job.completedAt ?? undefined,
+    const ids = jobAssigneeIds(job)
+    const names = jobAssigneeNames(job)
+    const crew = ids.length ? ids : ['']
+    crew.forEach((techId, i) => {
+      const row = bucketFor(buckets, techId, names[i] || (techId ? '' : job.assigneeName))
+      row.jobsDone++
+      const duration = jobDurationMs({
+        status,
+        startedAt: job.startedAt ?? undefined,
+        completedAt: job.completedAt ?? undefined,
+      })
+      if (duration != null) {
+        row.timeSum += duration
+        row.timeCount++
+      }
     })
-    if (duration != null) {
-      row.timeSum += duration
-      row.timeCount++
-    }
   }
 
   const rows: TechScoreRow[] = [...buckets.values()]

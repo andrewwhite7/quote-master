@@ -2,6 +2,7 @@
 // what a tech already sees on an assigned job. Prices, costs, and margins
 // never leave this helper, even if the row still has them.
 import { dayLabel } from './jobs'
+import { jobIsUnassigned } from './jobAssignees'
 
 const DONE = new Set(['completed', 'invoiced', 'paid', 'cancelled'])
 
@@ -14,10 +15,9 @@ export interface OpenJobView {
 }
 
 /** True for an unassigned job that is not finished. A blank assignee is unassigned. */
-export function isOpenJob(job: { assigneeId?: unknown, status?: unknown, deleted?: unknown } | null | undefined): boolean {
+export function isOpenJob(job: { assigneeId?: unknown, assigneeIds?: unknown, status?: unknown, deleted?: unknown } | null | undefined): boolean {
   if (!job || job.deleted === true) return false
-  const assignee = typeof job.assigneeId === 'string' ? job.assigneeId.trim() : ''
-  if (assignee) return false
+  if (!jobIsUnassigned(job)) return false
   const status = typeof job.status === 'string' ? job.status : ''
   return !DONE.has(status)
 }
@@ -56,7 +56,7 @@ export function mapOpenJobRows(rows: Array<{ id?: unknown, data?: unknown }>, to
 export function openJobView(id: string, data: unknown, today?: string): OpenJobView | null {
   if (!id || !data || typeof data !== 'object') return null
   const job = dropOpenJobPrices(data) as Record<string, unknown>
-  if (!isOpenJob({ assigneeId: job.assigneeId, status: job.status, deleted: job.deleted })) return null
+  if (!isOpenJob({ assigneeId: job.assigneeId, assigneeIds: job.assigneeIds, status: job.status, deleted: job.deleted })) return null
   const customer = job.customer && typeof job.customer === 'object' ? job.customer as { name?: unknown } : {}
   const name = typeof customer.name === 'string' ? customer.name.trim() : ''
   const date = typeof job.scheduledDate === 'string' ? job.scheduledDate : ''

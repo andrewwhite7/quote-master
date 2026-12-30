@@ -35,6 +35,7 @@ beforeAll(async () => {
 
     do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
     do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
+    do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;
     grant authenticated to current_user;
     grant anon to current_user;
 
@@ -66,7 +67,26 @@ beforeAll(async () => {
       data jsonb not null,
       deleted boolean not null default false,
       scheduled_date text generated always as (data ->> 'scheduledDate') stored,
+      updated_at timestamptz not null default now(),
+      created_by uuid,
+      updated_by uuid,
+      rev bigint not null default 0,
       primary key (org_id, id)
+    );
+    create function public.merge_job_private(old_data jsonb, new_data jsonb) returns jsonb
+    language sql immutable as $$ select new_data $$;
+    create table public.job_assignment_alerts (
+      org_id uuid not null,
+      job_id text not null,
+      job_rev bigint not null,
+      assignee_id text not null,
+      assigned_by uuid,
+      status text not null default 'pending',
+      attempts integer not null default 0,
+      created_at timestamptz not null default now(),
+      claimed_at timestamptz,
+      sent_at timestamptz,
+      primary key (org_id, job_id, job_rev)
     );
 
     create function public.job_without_money(value jsonb)
@@ -108,6 +128,7 @@ beforeAll(async () => {
       ('${orgB}', 'job-1', '${JSON.stringify({ ...openJob, customer: { name: 'Other company' } })}'::jsonb);
   `)
   await db.exec(readFileSync('supabase/migrations/20261216120000_tech_claim.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261230160000_job_assignee_ids.sql', 'utf8'))
   await db.exec('grant select, update on public.organizations to authenticated; grant select on public.jobs, public.members to authenticated;')
 }, 30000)
 
@@ -118,7 +139,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.exec('reset role')
   await db.exec(`update public.organizations set tech_claim_enabled = false`)
-  await db.exec(`update public.jobs set data = data || '{"assigneeId":"","assigneeName":""}'::jsonb`)
+  await db.exec(`update public.jobs set data = data || '{"assigneeId":"","assigneeName":"","assigneeIds":[],"assigneeNames":[]}'::jsonb`)
   await db.exec('set role authenticated')
 })
 

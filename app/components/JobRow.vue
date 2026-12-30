@@ -70,7 +70,7 @@ const props = withDefaults(defineProps<{
   display: block; min-width: 0;
   font-size: 13px; font-weight: 500; line-height: 1.35;
   color: var(--sf-ink-2, var(--ink-2));
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: normal; overflow-wrap: anywhere;
 }
 .job-row-trail {
   flex: 0 0 auto; display: grid; justify-items: end; gap: 4px;

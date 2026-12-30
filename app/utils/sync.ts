@@ -26,6 +26,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { setWriteStopped } from './writeGate'
 import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from './types'
 import { warrantyIdForJob } from './warranty'
+import { keepSavedAssignees, TECH_CREW_LOCKED } from './jobAssignees'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
 import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
@@ -1463,8 +1464,13 @@ export class Sync {
           const refusedJobs = new Set<string>()
           for (const row of rows) {
             if (!this.gate()) return
-            const result = await this.db.rpc('tech_upsert_job', {
-              p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+            const base = this.bases.get(`jobs:${row.id}`)
+          const payload = keepSavedAssignees(
+            { ...(row.data as Job) },
+            base ? JSON.parse(base) as Job : null,
+          )
+          const result = await this.db.rpc('tech_upsert_job', {
+              p_org_id: this.orgId, p_id: row.id, p_data: payload, p_rev: (row as { rev?: number }).rev ?? 0,
             }).abortSignal(this.limit())
             if (!this.gate()) return
             if (result.error) {
@@ -1985,6 +1991,29 @@ export class Sync {
    */
   private async holdRefusedJob(id: string) {
     if (!this.gate()) return
+    // A crew change the server refused is not a reassignment. If this tech
+    // can still read the job, put the saved crew back and say why.
+    let server: { id: string, data: Job, deleted?: boolean, rev?: number } | undefined
+    if (typeof this.db.rpc === 'function') {
+      const pulled = await this.db.rpc('tech_job_rows', { p_org_id: this.orgId, p_since: null }).abortSignal(this.limit())
+      server = ((pulled.data ?? []) as Array<{ id: string, data: Job, deleted?: boolean, rev?: number }>)
+        .find((row) => row.id === id && !row.deleted)
+    }
+    const local = this.s.jobs.find((j) => j.id === id)
+    if (server && local) {
+      const restored = { ...server.data, id }
+      reconcile(local as unknown as Record<string, unknown>, restored as unknown as Record<string, unknown>)
+      if (server.rev != null) this.revs('jobs')[id] = server.rev
+      this.bases.set(`jobs:${id}`, JSON.stringify(restored))
+      this.meta.synced.jobs[id] = this.fpOf(local)
+      this.remember('jobs')
+      this.refreshPending()
+      if (!this.toldJobRefusal.has(id)) {
+        this.toldJobRefusal.add(id)
+        this.notice(TECH_CREW_LOCKED)
+      }
+      return
+    }
     const jobs = this.s.jobs
     const i = jobs.findIndex((j) => j.id === id)
     if (i >= 0) jobs.splice(i, 1)

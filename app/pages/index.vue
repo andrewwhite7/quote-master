@@ -18,6 +18,7 @@ import { tuneUpEnabled } from '~/utils/tuneUp'
 import { attentionCards, invoicesForMoney, payableInvoices, quickActions, todayHero, unscheduledJobs, waitingQuotes } from '~/utils/todayHome'
 import { todayEmptyCopy } from '~/utils/emptyState'
 import { presentPerson } from '~/utils/presentPerson'
+import { formatJobAssignees, writeJobAssignees } from '~/utils/jobAssignees'
 
 const { state, confirmed, sync } = useStore()
 const { can, session } = useSession()
@@ -197,8 +198,8 @@ const rowTotalLabel = (j: { items?: unknown }) => {
   const n = rowTotal(j)
   return n == null ? null : money(n)
 }
-const rowMeta = (j: { serviceAddress?: string, assigneeName?: string }) =>
-  [j.serviceAddress, presentPerson(j.assigneeName)].filter(Boolean).join(' · ')
+const rowMeta = (j: { serviceAddress?: string, assigneeName?: string, assigneeNames?: string[], assigneeId?: string, assigneeIds?: string[] }) =>
+  [j.serviceAddress, presentPerson(formatJobAssignees(j, ''))].filter(Boolean).join(' · ')
 const badgeFor = (j: { status?: string, scheduledDate?: string }) => {
   if (!j?.status || j.status === 'scheduled') return undefined
   return jobStatus(j as Parameters<typeof jobStatus>[0])
@@ -216,23 +217,29 @@ function runTodayEmptyAction() {
 const showOpen = computed(() => isTech.value && sync.status.techClaimEnabled === true)
 const openRows = ref<OpenJobView[]>([])
 const openNote = ref('')
+const openLoaded = ref(false)
 const claimingId = ref('')
+let openLoad = 0
 async function loadOpen() {
   if (!showOpen.value || !session.member) {
     openRows.value = []
+    openLoaded.value = false
     return
   }
+  const id = ++openLoad
   const { data, error } = await supabase.rpc('list_open_jobs', { p_org_id: session.member.orgId })
-  if (!showOpen.value) return
+  if (id !== openLoad || !showOpen.value) return
   if (error) {
     openRows.value = []
+    openLoaded.value = true
     if (!openNote.value) openNote.value = navigator.onLine ? 'Couldn’t load open jobs.' : 'You’re offline. Open jobs need a connection.'
     return
   }
   const rows = Array.isArray(data) ? data as { id?: string, data?: unknown }[] : []
   openRows.value = mapOpenJobRows(rows, today)
+  openLoaded.value = true
 }
-watch(showOpen, () => { void loadOpen() }, { immediate: true })
+watch([showOpen, () => sync.status.lastSynced, () => session.member?.orgId], () => { void loadOpen() }, { immediate: true })
 async function claimJob(id: string) {
   if (!session.member || claimingId.value) return
   claimingId.value = id
@@ -241,8 +248,7 @@ async function claimJob(id: string) {
     await api<{ job: { assigneeName?: string } }>('/api/jobs/claim', 'POST', { orgId: session.member.orgId, jobId: id })
     const local = state.jobs.find((j) => j.id === id)
     if (local) {
-      local.assigneeId = session.member.userId
-      local.assigneeName = session.member.displayName
+      writeJobAssignees(local, [session.member.userId], [session.member.displayName])
     }
     toast.show('You claimed this job')
     void sync.run()
@@ -398,7 +404,7 @@ async function claimJob(id: string) {
 
         <section v-if="showOpen" aria-labelledby="open-h" data-testid="open-jobs">
           <div class="sec-head">
-            <h2 id="open-h">Open jobs <span class="count tabular">{{ openRows.length }}</span></h2>
+            <h2 id="open-h">Open jobs <span class="count tabular">{{ openLoaded ? openRows.length : '…' }}</span></h2>
           </div>
           <p v-if="openNote" class="open-note" role="alert">{{ openNote }}</p>
           <div class="job-list">
@@ -413,7 +419,7 @@ async function claimJob(id: string) {
                 {{ claimingId === j.id ? 'Claiming…' : 'Claim' }}
               </button>
             </div>
-            <div v-if="!openRows.length" class="open-row none" data-testid="no-open-jobs">
+            <div v-if="openLoaded && !openRows.length" class="open-row none" data-testid="no-open-jobs">
               <UIcon name="i-lucide-inbox" class="size-5" />
               <span class="grow">No open jobs right now</span>
             </div>

@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { dataHasAssignee } from '../../app/utils/jobAssignees'
 
 export interface StaffInvoiceRow {
   number: number
@@ -29,7 +30,7 @@ export async function staffInvoice(event: H3Event, body: { orgId?: unknown, invo
   if (role === 'tech') {
     if (!jobId) throw createError({ statusCode: 403, statusMessage: 'Assigned job required' })
     const { data: job } = await db.from('jobs').select('data').eq('org_id', orgId).eq('id', jobId).eq('deleted', false).maybeSingle()
-    if (job?.data?.assigneeId !== user.id) throw createError({ statusCode: 403, statusMessage: 'Assigned job required' })
+    if (!job || !dataHasAssignee(job.data, user.id)) throw createError({ statusCode: 403, statusMessage: 'Assigned job required' })
     invoiceId = job.data.invoiceId
   }
   if (typeof invoiceId !== 'string' || !invoiceId) throw createError({ statusCode: 400, statusMessage: 'Missing invoice' })

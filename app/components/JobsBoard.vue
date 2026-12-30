@@ -6,6 +6,7 @@ import { unscheduledJobs, unscheduledNeedsLabel } from '~/utils/todayHome'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
 import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 import { presentPerson } from '~/utils/presentPerson'
+import { formatJobAssignees, jobAssigneeNames } from '~/utils/jobAssignees'
 
 const { state } = useStore()
 const { can } = useSession()
@@ -22,7 +23,7 @@ const groups = computed(() => {
   const s = search.value.trim().toLowerCase()
   const list = state.jobs.filter((j) =>
     (show.value === 'unscheduled' ? unscheduledJobs([j]).length > 0 : show.value === 'all' || isOpenJob(j))
-    && (!s || [j.customer?.name, j.serviceAddress, j.description, j.assigneeName].some((x) => (x ?? '').toLowerCase().includes(s))))
+    && (!s || [j.customer?.name, j.serviceAddress, j.description, j.assigneeName, ...jobAssigneeNames(j)].some((x) => (x ?? '').toLowerCase().includes(s))))
   return groupJobs(list, today)
 })
 const visibleJobs = computed(() => groups.value.reduce((n, g) => n + g.jobs.length, 0))
@@ -42,8 +43,8 @@ function resetJobFilters() {
   search.value = ''
   show.value = 'all'
 }
-const rowMeta = (j: { serviceAddress?: string, assigneeName?: string }) =>
-  [j.serviceAddress, presentPerson(j.assigneeName)].filter(Boolean).join(' · ')
+const rowMeta = (j: { serviceAddress?: string, assigneeName?: string, assigneeNames?: string[], assigneeId?: string, assigneeIds?: string[] }) =>
+  [j.serviceAddress, presentPerson(formatJobAssignees(j, ''))].filter(Boolean).join(' · ')
 </script>
 
 <template>

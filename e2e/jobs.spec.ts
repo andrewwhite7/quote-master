@@ -95,9 +95,9 @@ test('approved quote → job → assigned → Sunday warning → complete → in
   await expect(page.getByPlaceholder('Jane Smith')).toHaveValue('Job Person')
   await expect(page.getByPlaceholder('123 Main St, Garland')).toHaveValue('12 Oak Ln, Garland')
   expect(money(await page.locator('.job-total').innerText())).toBe(approvedTotal)
-  const who = page.getByLabel('Assigned to')
-  await expect(who.locator('option', { hasText: techName })).toHaveCount(1)
-  await who.selectOption({ label: techName })
+  const who = page.getByTestId('assignee-picker')
+  await expect(who.getByRole('button', { name: techName })).toBeVisible()
+  await who.getByRole('button', { name: techName }).click()
 
   // 4. Sunday: warned right away, and again before saving.
   const date = page.locator('#job-date')

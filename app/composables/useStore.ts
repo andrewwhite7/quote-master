@@ -973,7 +973,7 @@ export function useStore() {
     return {
       id: uid(), createdAt: now, updatedAt: now, status: 'scheduled',
       customer: { name: '', phone: '', email: '', address: '' }, serviceAddress: '',
-      description: '', notes: '', items: [], scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '',
+      description: '', notes: '', items: [], scheduledDate: '', arrivalWindow: '', assigneeId: '', assigneeName: '', assigneeIds: [], assigneeNames: [],
     }
   }
   /**

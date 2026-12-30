@@ -778,6 +778,47 @@ describe('warranty revisions in sync', () => {
     expect(sync.status.state).toBe('idle')
   })
 
+  it('strips a tech crew change before upload and restores the saved crew on 42501', async () => {
+    const server = new FakeServer()
+    const base: Job = {
+      id: 'job-crew', createdAt: '2026-12-04T15:00:00.000Z', updatedAt: '2026-12-04T15:00:00.000Z',
+      status: 'scheduled',
+      customer: { name: 'Test Person', phone: '', email: '', address: '1 Main St' },
+      serviceAddress: '1 Main St', description: '',
+      items: [{ id: 'li-springs', name: 'Springs', qty: 1, price: 0 }],
+      scheduledDate: '', arrivalWindow: '', assigneeId: 'tech-1', assigneeName: 'Tess',
+      assigneeIds: ['tech-1', 'tech-2'], assigneeNames: ['Tess', 'Blair'],
+    }
+    server.put('jobs', 'job-crew', base, 1)
+    server.techJobRows = [{ id: 'job-crew', data: structuredClone(base), deleted: false, updated_at: base.updatedAt, rev: 1 }]
+    const notices: string[] = []
+    const state = emptyState()
+    const sent: unknown[] = []
+    const client = server.client()
+    const rawRpc = (client as unknown as { rpc: (n: string, a?: Record<string, unknown>) => unknown }).rpc
+    ;(client as unknown as { rpc: unknown }).rpc = (name: string, args?: Record<string, unknown>) => {
+      if (name === 'tech_upsert_job') {
+        sent.push(args?.p_data)
+        const result = Promise.resolve({ data: [], error: { code: '42501', message: 'not assigned to this job' } })
+        return Object.assign(result, { abortSignal: () => result })
+      }
+      return rawRpc(name, args)
+    }
+    const sync = new Sync(client, 'org-1', false, state, 'test-meta-crew-lock', () => {}, () => {}, () => true, (t) => notices.push(t))
+    state.jobs = [structuredClone(base)]
+    await sync.run()
+    const job = state.jobs[0]!
+    job.assigneeIds = ['tech-1', 'tech-2', 'tech-3']
+    job.assigneeNames = ['Tess', 'Blair', 'Cam']
+    job.updatedAt = '2026-12-04T16:00:00.000Z'
+    await sync.run()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ assigneeIds: ['tech-1', 'tech-2'], assigneeId: 'tech-1' })
+    expect(state.jobs).toHaveLength(1)
+    expect(state.jobs[0]!.assigneeIds).toEqual(['tech-1', 'tech-2'])
+    expect(notices).toEqual(['Only the owner can change who\'s on this job.'])
+  })
+
   it('a tech write the server refuses as deleted (WD410) is dropped as gone, not marked synced (#197)', async () => {
     const server = new FakeServer()
     const rec = {

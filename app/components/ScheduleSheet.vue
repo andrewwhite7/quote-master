@@ -9,6 +9,7 @@
 import type { Job } from '~/utils/types'
 import { ARRIVAL_WINDOWS, closedDaysOf, dayLabel, isClosedDay, weekdayName } from '~/utils/jobs'
 import { memberLabel } from '~/composables/useTeam'
+import { formatJobAssignees, jobAssigneeIds, jobAssigneeNames, writeJobAssignees } from '~/utils/jobAssignees'
 import {
   canSendScheduleConfirmation,
   closedDayHeading,
@@ -25,7 +26,7 @@ const emit = defineEmits<{ close: [], saved: [job: Job, opts: { sendConfirmation
 
 const date = ref(props.job.scheduledDate)
 const win = ref(props.job.arrivalWindow)
-const assigneeId = ref(props.job.assigneeId ?? '')
+const assigneeIds = ref<string[]>(jobAssigneeIds(props.job))
 const { members, refresh } = useTeam()
 const { state } = useStore()
 const { session } = useSession()
@@ -33,6 +34,8 @@ onMounted(() => { refresh(); paintClosedNote() })
 
 const role = computed(() => session.member?.role)
 const userId = computed(() => session.member?.userId ?? '')
+const crewLocked = computed(() => role.value === 'tech')
+const crewLabel = computed(() => formatJobAssignees(props.job))
 const assigneeChoices = computed(() => scheduleAssigneeChoices(members.value, role.value, userId.value))
 
 const dateInvalid = ref(false)
@@ -53,10 +56,14 @@ function paintClosedNote() {
 }
 watch(() => (closedDay.value ? `${date.value}|${note.value}` : ''), paintClosedNote, { flush: 'post' })
 
-const missingAssignee = computed(() => {
-  if (!assigneeId.value || members.value.some((m) => m.userId === assigneeId.value)) return ''
-  if (scheduleAssigneeProblem(role.value, userId.value, props.job.assigneeId ?? '', assigneeId.value)) return ''
-  return props.job.assigneeName || 'Former team member'
+const missingAssignees = computed(() => {
+  const ids = jobAssigneeIds(props.job)
+  const names = jobAssigneeNames(props.job)
+  return ids.flatMap((id, i) => {
+    if (members.value.some((m) => m.userId === id)) return []
+    if (scheduleAssigneeProblem(role.value, userId.value, props.job, id)) return []
+    return [{ userId: id, name: names[i] || 'Former team member' }]
+  })
 })
 
 const hasEmail = computed(() => canSendScheduleConfirmation(props.job.customer.email))
@@ -81,18 +88,23 @@ function trySave() {
 }
 function save() {
   askClosedDay.value = false
-  const assigneeProblem = scheduleAssigneeProblem(role.value, userId.value, props.job.assigneeId ?? '', assigneeId.value)
+  const nextIds = crewLocked.value ? jobAssigneeIds(props.job) : assigneeIds.value
+  const assigneeProblem = scheduleAssigneeProblem(role.value, userId.value, props.job, nextIds)
   if (assigneeProblem) { error.value = assigneeProblem; return }
-  const m = assigneeChoices.value.find((x) => x.userId === assigneeId.value)
-    ?? members.value.find((x) => x.userId === assigneeId.value)
-  const next: Job = {
+  const prevIds = jobAssigneeIds(props.job)
+  const prevNames = jobAssigneeNames(props.job)
+  const names = nextIds.map((id) => {
+    const m = assigneeChoices.value.find((x) => x.userId === id) ?? members.value.find((x) => x.userId === id)
+    if (m) return memberLabel(m)
+    const i = prevIds.indexOf(id)
+    return i >= 0 ? (prevNames[i] || 'Former team member') : ''
+  })
+  const next: Job = writeJobAssignees({
     ...props.job,
     scheduledDate: date.value,
     arrivalWindow: win.value.trim(),
-    assigneeId: assigneeId.value,
-    assigneeName: m ? memberLabel(m) : assigneeId.value === props.job.assigneeId ? props.job.assigneeName : '',
     updatedAt: new Date().toISOString(),
-  }
+  }, nextIds, names)
   emit('saved', next, { sendConfirmation: scheduleSendsConfirmation(props.job.customer.email, sendConfirmation.value, !props.confirmAfterSave) })
 }
 function pickAnotherDay() {
@@ -117,14 +129,11 @@ function pickAnotherDay() {
         </div>
         <input v-model="win" class="input" style="margin-top:8px" placeholder="Or type one, e.g. 1–3 PM" aria-label="Arrival window">
       </div>
-      <label class="field" style="margin-top:14px">
+      <div class="field" style="margin-top:14px">
         <span>Assigned to</span>
-        <select v-model="assigneeId" class="input" aria-label="Assigned to">
-          <option value="">Unassigned</option>
-          <option v-if="missingAssignee" :value="job.assigneeId">{{ missingAssignee }}</option>
-          <option v-for="m in assigneeChoices" :key="m.userId" :value="m.userId">{{ memberLabel(m) }}</option>
-        </select>
-      </label>
+        <p v-if="crewLocked" class="crew-read" data-testid="assignee-readonly">{{ crewLabel }}</p>
+        <AssigneePicker v-else v-model="assigneeIds" :members="assigneeChoices" :extras="missingAssignees" />
+      </div>
       <label v-if="!confirmAfterSave" class="confirm-row" :class="{ off: !hasEmail }">
         <input v-model="sendConfirmation" type="checkbox" :disabled="!hasEmail" data-testid="sched-confirm">
         <span><strong>Send confirmation email</strong><span class="muted sub">{{ hasEmail ? `Date, arrival window and address to ${job.customer.email.trim()}` : 'Add the customer’s email to send one' }}</span></span>
@@ -159,6 +168,7 @@ select.input { appearance: auto; }
 .confirm-row input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 22px; accent-color: var(--green); }
 .confirm-row .sub { display: block; font-size: var(--text-md); margin-top: 2px; }
 .confirm-row.off { opacity: .6; }
+.crew-read { margin: 6px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .err { color: var(--red); font-weight: 600; margin: 14px 4px 0; }
 .save { min-height: 54px; margin-top: 16px; }
 </style>

@@ -88,7 +88,10 @@ beforeEach(() => {
     acct: (o: { stripeAccount?: string }, extra = {}) => o.stripeAccount ? { ...extra, stripeAccount: o.stripeAccount } : extra,
     staffInvoice: async (_e: unknown, body: { orgId: string, invoiceId?: string, jobId?: string }) => {
       if (body.orgId !== ORG || !role) throw Object.assign(new Error('no'), { statusCode: 403 })
-      if (role === 'tech' && job.assigneeId !== 'me') throw Object.assign(new Error('no'), { statusCode: 403 })
+      if (role === 'tech') {
+        const ids = Array.isArray(job.assigneeIds) ? job.assigneeIds as string[] : [job.assigneeId]
+        if (!ids.includes('me')) throw Object.assign(new Error('no'), { statusCode: 403 })
+      }
       return { orgId: ORG, role, user: { id: 'me' }, invoiceId: 'inv1', jobId: 'job', row: { number: 7, data: invoice, deleted: false, checkout_session_id: null, terminal_payment_intent_id: invoice.terminal_payment_intent_id ?? null } }
     },
     ensureTerminalLocation: async () => ({ locationId: 'tml_1', stripeAccount: 'acct_shop', displayName: 'Summit Garage Doors' }),

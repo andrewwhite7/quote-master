@@ -335,10 +335,20 @@ export interface Job {
   scheduledDate: string
   /** e.g. "8–10 AM". Free text. */
   arrivalWindow: string
-  /** Team member's user id. Empty = unassigned. */
+  /**
+   * First assigned team member's user id. Empty = unassigned.
+   * Kept in sync with assigneeIds[0] so older clients keep working.
+   */
   assigneeId: string
-  /** Their name when assigned, so it shows offline and after they leave. */
+  /** First assignee's name when assigned, so it shows offline and after they leave. */
   assigneeName: string
+  /**
+   * Every assigned team member, equal, no lead/helper. Missing on older
+   * jobs: readers treat assigneeId as a one-item list.
+   */
+  assigneeIds?: string[]
+  /** Names aligned with assigneeIds, stored so they show offline. */
+  assigneeNames?: string[]
   /** The approved quote this job came from. */
   quoteId?: string
   /** Door/opener being worked on. */
