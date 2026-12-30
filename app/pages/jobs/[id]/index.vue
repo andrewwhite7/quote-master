@@ -5,6 +5,7 @@ import { confirmationDetail, confirmationLabel } from '~/utils/jobs'
 import { confirmationMessage } from '~/composables/useJobs'
 import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedule } from '~/utils/scheduleSheet'
 import { formatJobAssignees, jobHasAssignee } from '~/utils/jobAssignees'
+import { techMaySeeJobLinkedInvoice } from '~/utils/jobLinkedInvoice'
 // The job screen. Made for a driveway: the next step is one big button.
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
@@ -27,6 +28,7 @@ const { state, sync, invoiceJob, deleteJob, ensureWarrantiesForJob } = useStore(
 const { can, session } = useSession()
 const { sendConfirmation, requestConfirmation, deliverRequested } = useJobs()
 const toast = useAppToast()
+const api = useApi()
 
 const job = computed(() => state.jobs.find((j) => j.id === route.params.id))
 const scheduleChipLabel = computed(() => {
@@ -36,6 +38,18 @@ const scheduleChipLabel = computed(() => {
   return window ? `${dayLabel(j.scheduledDate)}, ${window}` : dayLabel(j.scheduledDate)
 })
 const invoice = computed(() => job.value?.invoiceId ? state.invoices.find((i) => i.id === job.value!.invoiceId) : undefined)
+// Same rule as "View invoice & charge card": office roles, or a tech on this job.
+const techLinkedInvoice = computed(() => !can.revenue && techMaySeeJobLinkedInvoice(job.value, session.member?.userId ?? ''))
+const showLinkedInvoice = computed(() => can.revenue ? !!invoice.value : techLinkedInvoice.value)
+const techInvoice = ref<{ number: number, status: 'partial' | 'unpaid' | 'paid' }>()
+watch([techLinkedInvoice, () => job.value?.id, () => session.member?.orgId], async ([may, jobId, orgId]) => {
+  techInvoice.value = undefined
+  if (!may || !jobId || !orgId) return
+  try {
+    const info = await api<{ number: number, status: 'partial' | 'unpaid' | 'paid' }>('/api/invoices/charge', 'POST', { orgId, jobId, action: 'status' })
+    if (job.value?.id === jobId) techInvoice.value = { number: info.number, status: info.status }
+  } catch { /* Offline or refused: still show the invoice row, without a number. */ }
+}, { immediate: true })
 const equipment = computed(() => job.value?.equipmentId ? state.equipment.find((e) => e.id === job.value!.equipmentId) : undefined)
 const quote = computed(() => job.value?.quoteId ? state.quotes.find((q) => q.id === job.value!.quoteId) : undefined)
 /** Deposit the estimate asked for, read from the record (the invoice made from the quote), never recomputed. */
@@ -208,7 +222,6 @@ interface FinishedMail {
   claimed_at: string | null
   sent_at: string | null
 }
-const api = useApi()
 const finishedJob = computed(() => can.revenue && !historical.value && job.value &&
   ['completed', 'invoiced', 'paid'].includes(job.value.status) ? job.value.id : undefined)
 const history = ref<FinishedMail[]>([])
@@ -418,9 +431,13 @@ async function confirmAgain() {
       <div class="list linked-list">
         <NuxtLink v-if="equipment && job.customerId" :to="`/equipment/${equipment.id}`" class="list-row"><span class="grow"><strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }}</strong><div class="sub">{{ [equipment.brand, equipment.model, equipment.size].filter(Boolean).join(' · ') }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
-        <NuxtLink v-if="invoice && can.revenue" :to="`/invoices/${invoice.id}`" class="list-row">
+        <NuxtLink v-if="invoice && can.revenue" :to="`/invoices/${invoice.id}`" class="list-row" data-testid="job-linked-invoice">
           <span class="grow"><strong>Invoice {{ invoiceLabel(invoice.number) }}</strong><div class="sub">{{ money(invoice.total) }}</div></span>
           <StatusBadge :status="INVOICE_STATUS[statusOf(invoice)]" />
+        </NuxtLink>
+        <NuxtLink v-else-if="techLinkedInvoice" :to="{ path: '/charge', query: { job: job.id } }" class="list-row" data-testid="job-linked-invoice">
+          <span class="grow"><strong>Invoice{{ techInvoice ? ` ${invoiceLabel(techInvoice.number)}` : '' }}</strong><div class="sub">Charge card</div></span>
+          <StatusBadge v-if="techInvoice" :status="INVOICE_STATUS[techInvoice.status]" />
         </NuxtLink>
         <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
         <template v-if="finishedJob">
@@ -436,7 +453,7 @@ async function confirmAgain() {
             </span>
           </div>
         </template>
-        <div v-if="!finishedJob && !quote && !invoice && !job.confirmation" class="list-row muted">Nothing linked yet</div>
+        <div v-if="!finishedJob && !quote && !showLinkedInvoice && !job.confirmation" class="list-row muted">Nothing linked yet</div>
       </div>
     </div>
 

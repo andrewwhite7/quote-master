@@ -266,7 +266,7 @@ function pay() {
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list">
         <div v-if="inv.deposit" class="list-row">
-          <span class="grow"><strong>Deposit requested</strong><div class="sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
+          <span class="grow"><strong>Deposit requested</strong><div class="sub dep-sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
           <span class="tabular" style="font-weight:700">{{ money(inv.deposit.amount) }}</span>
           <UButton color="error" variant="ghost" size="sm" class="min-h-[44px]" style="margin-left:6px" :disabled="depositBusy" @click="onRemoveDeposit">Remove</UButton>
         </div>
@@ -372,7 +372,7 @@ function pay() {
 <style scoped>
 .send-status { min-height: 52px; flex-wrap: wrap; row-gap: 4px; }
 .send-status .grow { min-width: 0; font-size: 14px; }
-.list-row .pay-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.list-row .pay-sub, .list-row .dep-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .inv-state { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 700; font-size: 13px; flex-shrink: 0; margin-left: auto; }
 @media (max-width: 430px) {
   .send-status { padding-right: 4px; }

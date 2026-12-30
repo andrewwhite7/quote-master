@@ -7,10 +7,10 @@ vi.stubGlobal('useToast', () => ({
   add: (t: any) => { const id = `t${++n}`; added.push({ ...t, id }); return { id } },
   remove: (id: any) => removed.push(id),
 }))
-const { useAppToast } = await import('../../app/composables/useAppToast')
+const { ERROR_TOAST_MS, inferToastKind, resetAppToast, useAppToast } = await import('../../app/composables/useAppToast')
 
-beforeEach(() => { added.length = 0; removed.length = 0; vi.useFakeTimers() })
-afterEach(() => { useAppToast().show('reset', undefined, 0); vi.useRealTimers() })
+beforeEach(() => { added.length = 0; removed.length = 0; resetAppToast(); vi.useFakeTimers() })
+afterEach(() => { resetAppToast(); vi.useRealTimers() })
 
 describe('useAppToast timing', () => {
   it('uses 5s for action toasts and 2.4s otherwise, with a close button on actions', () => {
@@ -21,6 +21,27 @@ describe('useAppToast timing', () => {
     expect(added[0].close).toBeTruthy()
     expect(added[1].duration).toBe(2400)
     expect(added[1].close).toBe(false)
+  })
+  it('keeps errors and offline notices up for 6s with a close button', () => {
+    const t = useAppToast()
+    t.show('Could not save that mark')
+    t.show("Saved on this device. It uploads when there's signal.")
+    expect(inferToastKind('Could not save that mark')).toBe('error')
+    expect(inferToastKind("Saved on this device. It uploads when there's signal.")).toBe('notice')
+    expect(added[0].duration).toBe(ERROR_TOAST_MS)
+    expect(added[0].close).toBeTruthy()
+    expect(added[1].duration).toBe(ERROR_TOAST_MS)
+    expect(added[1].close).toBeTruthy()
+  })
+  it('does not let a success toast replace an unread error', () => {
+    const t = useAppToast()
+    const err = t.show('Could not copy. Open the quote and copy the link there.')
+    t.show('Saved')
+    expect(added).toHaveLength(1)
+    expect(added[0].title).toMatch(/Could not copy/)
+    vi.advanceTimersByTime(ERROR_TOAST_MS)
+    expect(removed).toContain(err)
+    expect(added.at(-1).title).toBe('Saved')
   })
   it('auto-dismisses on our own timer', () => {
     const id = useAppToast().show('Quote deleted', { label: 'Undo', run: () => {} })
@@ -50,6 +71,12 @@ describe('useAppToast timing', () => {
     expect(removed).not.toContain(a)
     vi.advanceTimersByTime(1900)
     expect(removed).toEqual([b])
+  })
+  it('a newer error replaces an earlier error immediately', () => {
+    const t = useAppToast()
+    t.show('Could not save')
+    t.show('Could not send the confirmation email')
+    expect(added.at(-1).title).toBe('Could not send the confirmation email')
   })
   it('ms 0 stays until dismissed and has a close button', () => {
     const id = useAppToast().show('Sync problem', undefined, 0)

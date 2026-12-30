@@ -223,9 +223,9 @@ describe('sync chip layout (#174)', () => {
     }
     // .page and the toaster use the chip's safe-area max().
     expect(css).toMatch(/\.page \{[^}]*max\(var\(--tabbar-h, 0px\), var\(--safe-bottom\)/)
-    expect(read('../../app/app.vue')).toContain('max(var(--tabbar-h,0px)_+_var(--actionbar-h,0px),var(--safe-bottom,0px))')
-    // The toaster lifts by the same height, and sits on its old spot when the chip is hidden.
-    expect(read('../../app/app.vue')).toContain('var(--syncchip-h,0px)')
+    // Toasts sit at the top, clear of the bottom chip, tab bar, and money bar.
+    expect(read('../../app/app.vue')).toContain("position: 'top-center'")
+    expect(read('../../app/app.vue')).toContain('var(--safe-top,0px)')
   })
 })
 
