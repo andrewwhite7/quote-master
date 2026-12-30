@@ -4,6 +4,7 @@ import { readNotificationSettings } from '../../../../shared/utils/customerNotif
 import { confirmationDetail, confirmationLabel } from '~/utils/jobs'
 import { confirmationMessage } from '~/composables/useJobs'
 import { canSendScheduleConfirmation, scheduleAssigneeProblem, techMayOpenSchedule } from '~/utils/scheduleSheet'
+import { formatJobAssignees, jobHasAssignee } from '~/utils/jobAssignees'
 // The job screen. Made for a driveway: the next step is one big button.
 import { navigateUrl } from '~/utils/myDay'
 import { callUrl, textUrl } from '~/utils/phone'
@@ -48,7 +49,7 @@ const unscheduled = computed(() => !!job.value && job.value.status === 'schedule
 const maySchedule = computed(() => {
   const j = job.value
   if (!j || j.status === 'cancelled' || j.status === 'paid') return false
-  return techMayOpenSchedule(session.member?.role, session.member?.userId ?? '', j.assigneeId ?? '')
+  return techMayOpenSchedule(session.member?.role, session.member?.userId ?? '', j)
 })
 
 // ---- schedule sheet (#95): date, window, assignee, without /edit
@@ -76,7 +77,7 @@ async function onScheduled(next: Job, opts: { sendConfirmation: boolean }) {
   const j = job.value
   if (!j) return
   const firstSchedule = !j.scheduledDate
-  const problem = scheduleAssigneeProblem(session.member?.role, session.member?.userId ?? '', j.assigneeId ?? '', next.assigneeId ?? '')
+  const problem = scheduleAssigneeProblem(session.member?.role, session.member?.userId ?? '', j, next)
   if (problem) { toast.show(problem); return }
   // Update in place: this screen holds a reference to the stored object, so the
   // existing store watch persists it and the sync queue uploads it.
@@ -360,7 +361,7 @@ async function confirmAgain() {
         <NuxtLink v-if="equipment" :to="`/equipment/${equipment.id}`" class="assignee" style="display:block">
           Equipment: <strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}</strong>
         </NuxtLink>
-        <div class="assignee">Assigned to <strong>{{ job.assigneeName || 'Unassigned' }}</strong></div>
+        <div class="assignee">Assigned to <strong>{{ formatJobAssignees(job) }}</strong></div>
         <div class="actions field-acts" data-testid="job-field-actions">
           <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5 shrink-0" />Call</a>
           <a v-if="tel" :href="textUrl(job.customer?.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5 shrink-0" />Text</a>
@@ -370,7 +371,7 @@ async function confirmAgain() {
         </div>
       </div>
 
-      <UButton v-if="job.status === 'invoiced' && (can.revenue || job.assigneeId === session.member?.userId)" block size="lg" icon="i-lucide-credit-card"
+      <UButton v-if="job.status === 'invoiced' && (can.revenue || jobHasAssignee(job, session.member?.userId ?? ''))" block size="lg" icon="i-lucide-credit-card"
         :to="can.revenue ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }">View invoice &amp; charge card</UButton>
       <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" v-if="invoice && can.revenue" :invoice="invoice" />
 

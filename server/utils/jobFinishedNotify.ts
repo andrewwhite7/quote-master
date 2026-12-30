@@ -8,6 +8,7 @@ import { orgPaymentRoute } from './stripeConnect'
 import { publicInvoice, toCents, type PublicInvoice } from './stripe'
 import { adminClient } from './team'
 import { readNotificationSettings } from '../../shared/utils/customerNotifications'
+import { formatJobAssignees } from '../../app/utils/jobAssignees'
 
 export const JOB_FINISHED_KIND = 'job_finished' as const
 export const FINISHED_STATUSES = ['completed', 'invoiced', 'paid'] as const
@@ -30,6 +31,9 @@ export interface JobFinishedJob {
   description?: string
   items?: Array<{ name?: string, qty?: number, price?: number, cost?: number, supplier?: string, supplierName?: string }>
   assigneeName?: string
+  assigneeNames?: string[]
+  assigneeId?: string
+  assigneeIds?: string[]
   invoiceId?: string
 }
 
@@ -388,7 +392,7 @@ export async function deliverJobFinished(o: {
     customerName: job?.customer?.name ?? '',
     description: job?.description,
     items: workItems(job?.items),
-    assigneeName: job?.assigneeName,
+    assigneeName: job ? formatJobAssignees(job, '') : '',
     serviceAddress: job?.serviceAddress,
     warrantyUrl,
     invoice,

@@ -11,6 +11,7 @@ import {
 import {
   jobsFromStored,
   memberNamesFromStored,
+  quoteClosersFromStored,
   quoteCreatorsFromStored,
   summarizeTechScoreboard,
 } from '../../../app/utils/techScoreboard'
@@ -102,6 +103,7 @@ async function loadScoreboardSources(db: ReportDb, orgId: string) {
     costQuotes: costQuotesFromStored(quotes),
     invoices: costInvoicesFromStored(invoices),
     creators: quoteCreatorsFromStored(quotes),
+    closers: quoteClosersFromStored(quotes),
     members: memberNamesFromStored(members),
   }
 }
@@ -134,6 +136,7 @@ export default defineEventHandler(async (event) => {
     facts,
     jobs: sources.jobs,
     creators: sources.creators,
+    closers: sources.closers,
     members: sources.members,
     month,
     timeZone,

@@ -11,6 +11,7 @@ import { button, emailLayout, esc, isEmail, sendEmail } from './email'
 import { failureReason, resultForDelivery } from './jobAssignmentNotify'
 import { isHistoricalJob } from './jobFinishedNotify'
 import { adminClient } from './team'
+import { jobAssigneeIds, jobAssigneeNames } from '../../app/utils/jobAssignees'
 
 /** Morning-of mail goes out at 7:00 in the company timezone. */
 export const TECH_MORNING_OF_HOUR = 7
@@ -52,6 +53,8 @@ export interface TechReminderJob {
   arrivalWindow?: string
   assigneeId?: string
   assigneeName?: string
+  assigneeIds?: string[]
+  assigneeNames?: string[]
   createdAt?: string
   /** When the current assignee was assigned, from job_assignment_alerts. */
   assignedAt?: string
@@ -247,11 +250,12 @@ export function inDayBeforeWindow(
 
 /** Claim key: one send per job, assignee, kind, and scheduled slot. */
 export function techReminderDedupeKey(
-  job: Pick<TechReminderJob, 'scheduledDate' | 'arrivalWindow' | 'assigneeId'>,
+  job: Pick<TechReminderJob, 'scheduledDate' | 'arrivalWindow' | 'assigneeId' | 'assigneeIds'>,
   type: TechReminderType,
+  assigneeId?: string,
 ): { reminder_type: TechReminderType, scheduled_for: string, assignee_id: string } | null {
   const scheduled_for = techReminderScheduleKey(job)
-  const assignee_id = String(job.assigneeId ?? '').trim()
+  const assignee_id = String(assigneeId ?? job.assigneeId ?? '').trim()
   if (!scheduled_for || !assignee_id) return null
   return { reminder_type: type, scheduled_for, assignee_id }
 }
@@ -283,6 +287,7 @@ export function techReminderEligibility(
     at: Date
     timeZone: string
     assignee: { active: boolean, email: string } | null
+    assigneeId?: string
   },
 ): { ok: true } | { ok: false, reason: TechReminderSkip } {
   if (!row || row.deleted === true || !job) return { ok: false, reason: 'job-gone' }
@@ -296,8 +301,9 @@ export function techReminderEligibility(
   } else if (!inOneHourBeforeWindow(o.at, jobStartUtc(o.timeZone, job))) {
     return { ok: false, reason: 'wrong-window' }
   }
-  const assigneeId = String(job.assigneeId ?? '').trim()
+  const assigneeId = String(o.assigneeId ?? job.assigneeId ?? '').trim()
   if (!assigneeId) return { ok: false, reason: 'unassigned' }
+  if (!jobAssigneeIds(job).includes(assigneeId)) return { ok: false, reason: 'unassigned' }
   if (!o.assignee?.active) return { ok: false, reason: 'not-active-member' }
   if (!isEmail(String(o.assignee.email ?? '').trim())) return { ok: false, reason: 'no-email' }
   return { ok: true }
@@ -515,57 +521,66 @@ async function sendDueForOrg(
   for (const row of (jobs ?? []) as Array<{ id: string, data: unknown, deleted: boolean }>) {
     if (budget.left <= 0) break
     const job = readTechReminderJob(row.data)
-    const assigneeId = String(job.assigneeId ?? '').trim()
-    if (type === TECH_DAY_BEFORE && assigneeId) {
-      job.assignedAt = assignedAt.get(`${row.id}\0${assigneeId}`)
-    }
-    const member = assigneeId ? byId.get(assigneeId) : undefined
-    const assignee = member
-      ? { active: member.active === true, email: String(member.email ?? '') }
-      : null
-    const gate = techReminderEligibility(row, job, { type, at, timeZone: settings.timeZone, assignee })
-    if (!gate.ok) {
-      if (gate.reason === 'no-email' || gate.reason === 'not-active-member' || gate.reason === 'unassigned') counts.skipped++
+    const assigneeIds = jobAssigneeIds(job)
+    if (!assigneeIds.length) {
+      counts.skipped++
       continue
     }
-    const dedupe = techReminderDedupeKey(job, type)
-    if (!dedupe) continue
-    const key: Key = { org_id: org.id, job_id: row.id, ...dedupe }
-    let attempt: number
-    try { attempt = await claim(key) } catch { counts.failed++; continue }
-    if (!attempt) continue
-    budget.left--
-    try {
-      const mail = techReminderEmail({
-        type, business, phone: s?.phone, website: s?.website, jobId: row.id, job, origin,
-        assigneeName: member?.display_name || job.assigneeName,
-      })
-      const delivered = await deliverTechReminder({
-        orgId: org.id,
-        qaSandbox: org.qa_sandbox === true,
-        toEmail: String(assignee!.email).trim(),
-        fromName: business,
-        replyTo: isEmail(s?.email) ? s?.email : undefined,
-        mail,
-      })
-      await mark(key, {
-        status: delivered.status,
-        outcome: delivered.reason ?? null,
-        sent_at: delivered.status === 'skipped' ? null : new Date().toISOString(),
-      })
-      counts[delivered.status]++
-    } catch (e) {
-      const reason = failureReason(e)
-      if (reason.startsWith('resend-429')) {
-        await mark(key, { status: 'pending', attempts: attempt - 1, outcome: reason, claimed_at: null })
-        counts.failed++
-        return 'stop'
+    for (const assigneeId of assigneeIds) {
+      if (budget.left <= 0) break
+      if (type === TECH_DAY_BEFORE) {
+        job.assignedAt = assignedAt.get(`${row.id}\0${assigneeId}`)
       }
-      await mark(key, { status: attempt >= TECH_REMINDER_MAX_ATTEMPTS ? 'failed' : 'pending', outcome: reason, claimed_at: null })
-      counts.failed++
-      console.error('[cron] tech reminder email failed', { orgId: org.id, jobId: row.id, type, attempt, reason })
+      const member = byId.get(assigneeId)
+      const assignee = member
+        ? { active: member.active === true, email: String(member.email ?? '') }
+        : null
+      const gate = techReminderEligibility(row, job, { type, at, timeZone: settings.timeZone, assignee, assigneeId })
+      if (!gate.ok) {
+        if (gate.reason === 'no-email' || gate.reason === 'not-active-member' || gate.reason === 'unassigned') counts.skipped++
+        continue
+      }
+      const dedupe = techReminderDedupeKey(job, type, assigneeId)
+      if (!dedupe) continue
+      const key: Key = { org_id: org.id, job_id: row.id, ...dedupe }
+      let attempt: number
+      try { attempt = await claim(key) } catch { counts.failed++; continue }
+      if (!attempt) continue
+      budget.left--
+      try {
+        const names = jobAssigneeNames(job)
+        const nameIndex = assigneeIds.indexOf(assigneeId)
+        const mail = techReminderEmail({
+          type, business, phone: s?.phone, website: s?.website, jobId: row.id, job, origin,
+          assigneeName: member?.display_name || names[nameIndex] || job.assigneeName,
+        })
+        const delivered = await deliverTechReminder({
+          orgId: org.id,
+          qaSandbox: org.qa_sandbox === true,
+          toEmail: String(assignee!.email).trim(),
+          fromName: business,
+          replyTo: isEmail(s?.email) ? s?.email : undefined,
+          mail,
+        })
+        await mark(key, {
+          status: delivered.status,
+          outcome: delivered.reason ?? null,
+          sent_at: delivered.status === 'skipped' ? null : new Date().toISOString(),
+        })
+        counts[delivered.status]++
+      } catch (e) {
+        const reason = failureReason(e)
+        if (reason.startsWith('resend-429')) {
+          await mark(key, { status: 'pending', attempts: attempt - 1, outcome: reason, claimed_at: null })
+          counts.failed++
+          return 'stop'
+        }
+        await mark(key, { status: attempt >= TECH_REMINDER_MAX_ATTEMPTS ? 'failed' : 'pending', outcome: reason, claimed_at: null })
+        counts.failed++
+        console.error('[cron] tech reminder email failed', { orgId: org.id, jobId: row.id, type, attempt, reason })
+      }
+      await sleep(TECH_REMINDER_SEND_GAP_MS)
     }
-    await sleep(TECH_REMINDER_SEND_GAP_MS)
   }
   return 'ok'
 }

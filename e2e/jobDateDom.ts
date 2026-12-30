@@ -21,7 +21,7 @@ export async function expectCreateDateInputKeepsFormNodes(page: Page) {
   await page.goto('/jobs/new')
   await members
   await expect(page.locator('.job-form')).toBeVisible()
-  await expect.poll(() => page.getByLabel('Assigned to').locator('option').count()).toBeGreaterThan(1)
+  await expect.poll(() => page.getByTestId('assignee-picker').getByRole('button').count()).toBeGreaterThan(0)
 
   const result = await page.locator('#job-date').evaluate(async (el: HTMLInputElement, dates: { thursday: string, sunday: string }) => {
     const form = el.closest('.job-form')!

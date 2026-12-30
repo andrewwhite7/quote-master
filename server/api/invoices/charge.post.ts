@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { paymentsOf } from '../../../app/utils/payments'
+import { dataHasAssignee } from '../../../app/utils/jobAssignees'
 
 export default defineEventHandler(async (event) => {
   setHeader(event, 'Cache-Control', 'no-store')
@@ -14,7 +15,7 @@ export default defineEventHandler(async (event) => {
   if (role === 'tech') {
     if (typeof jobId !== 'string') throw createError({ statusCode: 403, statusMessage: 'Assigned job required' })
     const { data: job } = await db.from('jobs').select('data').eq('org_id', orgId).eq('id', jobId).eq('deleted', false).maybeSingle()
-    if (job?.data?.assigneeId !== user.id) throw createError({ statusCode: 403, statusMessage: 'Assigned job required' })
+    if (!job || !dataHasAssignee(job.data, user.id)) throw createError({ statusCode: 403, statusMessage: 'Assigned job required' })
     invoiceId = job.data.invoiceId
   }
   if (typeof invoiceId !== 'string' || !invoiceId) throw createError({ statusCode: 400, statusMessage: 'Missing invoice' })

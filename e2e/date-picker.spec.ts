@@ -8,7 +8,7 @@ import { test, expect, admin, holds, confirmClosedDay } from './fixtures'
 const rand = () => Math.random().toString(36).slice(2, 8)
 
 async function openJobCalendar(page: Page, how: 'field' | 'button') {
-  await expect.poll(() => page.getByLabel('Assigned to').locator('option').count()).toBeGreaterThan(1)
+  await expect.poll(() => page.getByTestId('assignee-picker').getByRole('button').count()).toBeGreaterThan(0)
   const field = page.locator('#job-date')
   await field.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   if (how === 'field') await field.tap()

@@ -1,5 +1,6 @@
 import type { ConfirmationResult } from '../../../app/utils/types'
 import { callUrl } from '../../../app/utils/phone'
+import { formatJobAssignees } from '../../../app/utils/jobAssignees'
 
 // Booking confirmation email: date, arrival window and service address.
 // Reads the job from the database (the app uploads it first), so what the
@@ -14,6 +15,9 @@ interface JobData {
   scheduledDate?: string
   arrivalWindow?: string
   assigneeName?: string
+  assigneeNames?: string[]
+  assigneeId?: string
+  assigneeIds?: string[]
 }
 
 function longDate(key: string) {
@@ -45,7 +49,7 @@ export default defineEventHandler(async (event) => {
   const name = (job.customer?.name ?? '').trim()
   const when = job.arrivalWindow?.trim()
   const where = job.serviceAddress?.trim()
-  const tech = typeof job.assigneeName === 'string' ? job.assigneeName.trim() : ''
+  const tech = formatJobAssignees(job, '')
   const rows: Array<[string, string]> = [
     ['Date', date],
     ...(when ? [['Arrival window', when] as [string, string]] : []),

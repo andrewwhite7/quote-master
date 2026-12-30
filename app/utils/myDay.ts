@@ -1,15 +1,10 @@
 // My Day: the tech mode of Today (#148). Pure helpers so the rules are tested.
 import type { Job } from './types'
 import { windowStart } from './jobs'
+import { jobHasAssignee } from './jobAssignees'
 
 /** Statuses that are done with for the day, so never "next up". */
 const FINISHED = ['completed', 'invoiced', 'paid', 'cancelled']
-
-/** Assignee id as stored. Missing or blank means unassigned. Never a display name. */
-function assigneeKey(j: Job): string {
-  const id = (j as { assigneeId?: unknown }).assigneeId
-  return typeof id === 'string' ? id.trim() : ''
-}
 
 function windowText(w: unknown): string {
   return typeof w === 'string' ? w : ''
@@ -29,8 +24,7 @@ export function todaysJobsFor(jobs: Job[] | null | undefined, today: string, opt
       if (!opts.mineOnly) return true
       // No signed-in id: show nothing. An empty id must not match unassigned jobs.
       if (!opts.userId) return false
-      const id = assigneeKey(j)
-      return !!id && id === opts.userId
+      return jobHasAssignee(j, opts.userId)
     })
     .sort((a, b) => windowStart(windowText(a.arrivalWindow)) - windowStart(windowText(b.arrivalWindow)))
 }

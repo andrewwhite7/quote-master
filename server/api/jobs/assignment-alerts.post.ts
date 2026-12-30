@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
   const out = { sent: 0, redirected: 0, skipped: 0, failed: 0 }
 
   for (const r of rows) {
-    const key = { org_id: orgId, job_id: r.job_id, job_rev: r.job_rev }
+    const key = { org_id: orgId, job_id: r.job_id, job_rev: r.job_rev, assignee_id: r.assignee_id }
     try {
       const res = await notifyAssignee({ orgId, jobId: r.job_id, assigneeId: r.assignee_id, assignedBy: r.assigned_by, origin })
       // 'sent' means an email went to the assignee. A QA redirect or skip is recorded as such.
