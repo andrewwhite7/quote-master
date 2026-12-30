@@ -77,6 +77,48 @@ describe('deposit write failures', () => {
     expect(inv.deposit).toBeUndefined()
   })
 
+  it('refreshes once, retries, then restores and toasts when the auth failure remains', async () => {
+    const inv = invoice()
+    inv.updatedAt = '2026-12-02T00:00:00.000Z'
+    let attempts = 0
+    let refreshes = 0
+    const result = await persistDepositWrite({
+      invoice: inv,
+      previous: held,
+      previousUpdatedAt: '2026-12-01T00:00:00.000Z',
+      action: 'remove',
+      run: async () => { attempts += 1 },
+      status: () => ({ state: 'error', error: 'JWT expired' }),
+      stillDirty: () => true,
+      refreshSession: async () => { refreshes += 1; return true },
+      onLine: () => true,
+    })
+    expect(refreshes).toBe(1)
+    expect(attempts).toBe(2)
+    expect(result).toEqual({ ok: false, message: "Couldn't remove the deposit. Your session expired. Sign in again." })
+    expect(inv.deposit).toEqual(held)
+  })
+
+  it('does not claim the deposit was unchanged when the upload result is unknown', async () => {
+    const inv = invoice({ ...held, amount: 80, value: 80 })
+    const result = await persistDepositWrite({
+      invoice: inv,
+      previous: held,
+      previousUpdatedAt: '2026-12-01T00:00:00.000Z',
+      action: 'set',
+      run: async () => {},
+      status: () => ({ state: 'error', error: 'upstream timeout' }),
+      stillDirty: () => true,
+      onLine: () => true,
+    })
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.message).toBe("Couldn't confirm the deposit saved. Check it after reloading.")
+      expect(result.message).not.toMatch(/not changed/i)
+    }
+    expect(inv.deposit).toEqual(held)
+  })
+
   it('keeps an offline remove so the deposit can upload later', async () => {
     const inv = invoice()
     const result = await persistDepositWrite({

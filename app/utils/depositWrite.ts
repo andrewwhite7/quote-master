@@ -30,8 +30,8 @@ export function depositWriteMessage(action: DepositAction, auth: boolean): strin
   const verb = action === 'remove' ? 'remove' : 'save'
   if (auth) return `Couldn't ${verb} the deposit. Your session expired. Sign in again.`
   return action === 'remove'
-    ? "Couldn't confirm the deposit was removed. Check this invoice and try again."
-    : "Couldn't confirm the deposit was saved. Check this invoice and try again."
+    ? "Couldn't confirm the deposit was removed. Check it after reloading."
+    : "Couldn't confirm the deposit saved. Check it after reloading."
 }
 
 export async function persistDepositWrite(opts: {
