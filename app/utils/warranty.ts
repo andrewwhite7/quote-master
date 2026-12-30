@@ -120,6 +120,34 @@ export function recordStatus(r: WarrantyRecord, today = dayKey()): 'voided' | 'e
   return 'none'
 }
 
+export type WarrantyJobSource = 'none' | 'live' | 'deleted' | 'hidden'
+
+/**
+ * Whether the job behind a warranty is live, known deleted, or simply not
+ * visible. Owners and admins see every job, so a missing job is deleted.
+ * A tech only sees assigned jobs: a missing job is hidden unless a loaded
+ * row or a server check says it was deleted.
+ */
+export function warrantyJobSource(input: {
+  jobId?: string
+  jobPresent: boolean
+  jobDeleted?: boolean
+  seesAllJobs: boolean
+}): WarrantyJobSource {
+  if (!input.jobId) return 'none'
+  if (input.jobPresent && !input.jobDeleted) return 'live'
+  if (input.jobDeleted || input.seesAllJobs) return 'deleted'
+  return 'hidden'
+}
+
+/** Deleted-job copy. Hidden jobs get no notice, and techs are never told to void. */
+export function warrantyJobNotice(source: WarrantyJobSource, voided: boolean, canVoid: boolean): string {
+  if (source !== 'deleted') return ''
+  if (voided) return 'The job this record came from was deleted. This warranty is voided, so the parts are not covered.'
+  if (canVoid) return 'The job this record came from was deleted. The coverage still stands unless you void it.'
+  return 'The job this record came from was deleted. The coverage still stands.'
+}
+
 export const hasOpenClaim = (r: WarrantyRecord) => r.claims.some((c) => !c.resolvedAt)
 
 /** A covered component re-timed by hand (the office override path). */
