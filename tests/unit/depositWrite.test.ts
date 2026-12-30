@@ -61,6 +61,22 @@ describe('deposit write failures', () => {
     expect(inv.deposit).toBeUndefined()
   })
 
+  it('keeps the deposit change when this invoice is clean even if sync reports a global error', async () => {
+    const inv = invoice()
+    const result = await persistDepositWrite({
+      invoice: inv,
+      previous: held,
+      previousUpdatedAt: '2026-12-01T00:00:00.000Z',
+      action: 'remove',
+      run: async () => {},
+      status: () => ({ state: 'error', error: 'Could not upload a job note' }),
+      stillDirty: () => false,
+      onLine: () => true,
+    })
+    expect(result).toEqual({ ok: true })
+    expect(inv.deposit).toBeUndefined()
+  })
+
   it('keeps an offline remove so the deposit can upload later', async () => {
     const inv = invoice()
     const result = await persistDepositWrite({

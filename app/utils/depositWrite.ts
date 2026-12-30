@@ -30,8 +30,8 @@ export function depositWriteMessage(action: DepositAction, auth: boolean): strin
   const verb = action === 'remove' ? 'remove' : 'save'
   if (auth) return `Couldn't ${verb} the deposit. Your session expired. Sign in again.`
   return action === 'remove'
-    ? "Couldn't remove the deposit. It is still on this invoice."
-    : "Couldn't save the deposit. It was not changed."
+    ? "Couldn't confirm the deposit was removed. Check this invoice and try again."
+    : "Couldn't confirm the deposit was saved. Check this invoice and try again."
 }
 
 export async function persistDepositWrite(opts: {
@@ -48,11 +48,13 @@ export async function persistDepositWrite(opts: {
   const online = () => (opts.onLine ? opts.onLine() : (typeof navigator === 'undefined' || navigator.onLine !== false))
 
   const settled = () => {
+    // status() is the company-wide sync engine, not this invoice. A clean
+    // invoice uploaded even if some other record left the engine in error.
+    if (!opts.stillDirty()) return 'ok' as const
     const st = opts.status()
     if (!online() || st.state === 'offline') return 'offline' as const
     if (st.state === 'error') return 'error' as const
-    if (opts.stillDirty()) return 'dirty' as const
-    return 'ok' as const
+    return 'dirty' as const
   }
 
   await opts.run()
