@@ -32,6 +32,20 @@ export function beginDeadSessionHandle(): boolean {
   return true
 }
 
+/** Drop the in-flight guard without clearing the dead flag. */
+export function releaseDeadSessionHandle(): void {
+  handling = false
+}
+
+export function deadSessionHandleActive(): boolean {
+  return handling
+}
+
+/** A sibling tab reported a dead refresh token. Mark this tab dead before handling. */
+export function noteRemoteDeadSession(): void {
+  markDeadRefresh()
+}
+
 export function isRefreshTokenRequest(url: string): boolean {
   try {
     const parsed = new URL(url, 'http://localhost')
@@ -81,12 +95,18 @@ export function announceDeadSession(): void {
 
 export function listenDeadSession(onDead: () => void): () => void {
   if (typeof window === 'undefined') return () => {}
-  const onEvent = () => onDead()
+  const onEvent = () => {
+    noteRemoteDeadSession()
+    onDead()
+  }
   window.addEventListener(DEAD_SESSION_EVENT, onEvent)
   let channel: BroadcastChannel | null = null
   try {
     channel = new BroadcastChannel(DEAD_SESSION_CHANNEL)
-    channel.onmessage = () => onDead()
+    channel.onmessage = () => {
+      noteRemoteDeadSession()
+      onDead()
+    }
   } catch {
     channel = null
   }

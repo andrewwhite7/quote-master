@@ -2,12 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { boundedFetch, noteReachable } from '../../app/utils/boundedFetch'
 import {
   DEAD_SESSION_MESSAGE,
+  beginDeadSessionHandle,
   clearDeadRefresh,
   deadRefreshSeen,
+  deadSessionHandleActive,
   isDeadRefreshFailure,
   isRefreshTokenRequest,
+  noteRemoteDeadSession,
+  releaseDeadSessionHandle,
 } from '../../app/utils/deadSession'
 import { shouldWipeOnSignedOut } from '../../app/utils/signedOut'
+import { readFileSync } from 'node:fs'
 
 afterEach(() => {
   clearDeadRefresh()
@@ -47,5 +52,28 @@ describe('dead refresh token (#613)', () => {
     expect(shouldWipeOnSignedOut(false, false, false)).toBe(true)
     expect(DEAD_SESSION_MESSAGE).toMatch(/session expired/i)
     expect(DEAD_SESSION_MESSAGE).toMatch(/unsynced work stays/i)
+  })
+
+  it('a receiving tab marks the session dead, so a following SIGNED_OUT does not wipe', () => {
+    expect(deadRefreshSeen()).toBe(false)
+    noteRemoteDeadSession()
+    expect(deadRefreshSeen()).toBe(true)
+    expect(shouldWipeOnSignedOut(false, false, deadRefreshSeen())).toBe(false)
+  })
+
+  it('releases the in-flight guard so a later dead refresh can still be handled', () => {
+    expect(beginDeadSessionHandle()).toBe(true)
+    expect(beginDeadSessionHandle()).toBe(false)
+    releaseDeadSessionHandle()
+    expect(deadSessionHandleActive()).toBe(false)
+    expect(beginDeadSessionHandle()).toBe(true)
+  })
+
+  it('the session plugin marks a remote notice dead and releases handling on an early return', () => {
+    const plugin = readFileSync(new URL('../../app/plugins/session.client.ts', import.meta.url), 'utf8')
+    const dead = readFileSync(new URL('../../app/utils/deadSession.ts', import.meta.url), 'utf8')
+    expect(dead).toContain('noteRemoteDeadSession()')
+    expect(plugin).toContain('releaseDeadSessionHandle()')
+    expect(plugin).toContain('shouldWipeOnSignedOut(isUserSigningOut(), authHostUnreachable(), deadRefreshSeen())')
   })
 })

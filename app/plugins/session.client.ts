@@ -19,6 +19,7 @@ import {
   clearDeadRefresh,
   deadRefreshSeen,
   listenDeadSession,
+  releaseDeadSessionHandle,
 } from '~/utils/deadSession'
 
 export default defineNuxtPlugin({
@@ -63,7 +64,10 @@ export default defineNuxtPlugin({
       // Another tab may have rotated the refresh token. Give that write a
       // moment to land: TOKEN_REFRESHED clears the dead flag.
       await new Promise((resolve) => setTimeout(resolve, 400))
-      if (!deadRefreshSeen()) return
+      if (!deadRefreshSeen()) {
+        releaseDeadSessionHandle()
+        return
+      }
       try {
         await supabase.auth.stopAutoRefresh()
       } catch { /* older clients */ }
