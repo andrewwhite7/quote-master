@@ -24,6 +24,11 @@ describe('job photo upload failure kinds', () => {
     expect(shouldGiveUpPhoto('auth', 20)).toBe(false)
   })
 
+  it('treats a Storage 400 with a JWT body as auth, not a permanent refusal', () => {
+    expect(photoFailureKind({ status: 400, statusCode: '403', message: 'jwt expired' })).toBe('auth')
+    expect(photoFailureKind({ status: 400, message: 'mime type not supported' })).toBe('permanent')
+  })
+
   it('keeps offline and network failures queued', () => {
     expect(photoFailureKind(new Error('Failed to fetch'))).toBe('transient')
     expect(photoFailureKind({ status: 503, message: 'unavailable' })).toBe('transient')

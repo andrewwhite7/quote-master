@@ -64,12 +64,15 @@ export function photoFailureKind(error: unknown): PhotoFailureKind {
   if (looksOffline()) return 'transient'
   const status = photoErrorStatus(error)
   const message = photoErrorMessage(error)
+  // Storage often answers an expired JWT with HTTP 400 and a body statusCode
+  // of 403. photoErrorStatus prefers `status`, so auth has to win first.
+  const bodyStatus = numericStatus(asRecord(error)?.statusCode)
+  if (messageLooksAuth(message) || (bodyStatus !== undefined && AUTH_STATUS.has(bodyStatus))) return 'auth'
   if (status !== undefined) {
     if (AUTH_STATUS.has(status)) return 'auth'
     if (PERMANENT_STATUS.has(status)) return 'permanent'
     if (TRANSIENT_STATUS.has(status) || status >= 500 || status === 0) return 'transient'
   }
-  if (messageLooksAuth(message)) return 'auth'
   if (messageLooksPermanent(message)) return 'permanent'
   if (messageLooksTransient(message)) return 'transient'
   const name = asRecord(error)?.name
