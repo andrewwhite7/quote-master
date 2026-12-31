@@ -22,6 +22,7 @@ interface Summary {
   token: string
   batch: string | null
   duplicates?: DuplicateRow[]
+  possibleDuplicates?: DuplicateRow[]
 }
 
 interface LatestBatch {
@@ -162,6 +163,14 @@ onMounted(() => { void loadLatest() })
           </li>
         </ul>
       </div>
+      <div v-if="summary?.possibleDuplicates?.length" class="max-h-40 overflow-auto">
+        <p class="font-semibold">Possible duplicates (will still import)</p>
+        <ul>
+          <li v-for="(d, i) in summary.possibleDuplicates" :key="'p' + i">
+            Row {{ d.row }} · {{ d.name || 'Customer' }} · shared home, work, or extra phone
+          </li>
+        </ul>
+      </div>
       <div v-if="skippedUndo.length" class="max-h-40 overflow-auto">
         <p class="font-semibold">Kept because they were edited or linked</p>
         <ul>
@@ -181,7 +190,7 @@ onMounted(() => { void loadLatest() })
             </div>
           </template>
           <template v-else>
-            <p>We match by HCP customer ID, then by email or phone, including repeats in this file. Duplicates are skipped and existing customers stay unchanged. Mobile is the primary phone; home, then work, fill in when mobile is empty. Extra numbers are kept in notes.</p>
+            <p>We skip a row only when the HCP customer ID, email, or primary phone already exists, including repeats in this file. A shared home, work, or extra phone is listed as a possible duplicate and still imported. Mobile is the primary phone; home, then work, fill in when mobile is empty. Extra numbers are kept in notes.</p>
           </template>
         </template>
       </div>

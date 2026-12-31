@@ -95,6 +95,19 @@ describe('parseHcpCustomers', () => {
     expect(warnings.some(w => w.code === 'duplicate-phone')).toBe(true)
   })
 
+  it('keeps both customers when they share a work phone', () => {
+    const { customers, warnings } = parseHcpCustomers(`First Name,Last Name,Mobile Number,Work Number,Email
+Pat,One,2025550201,2025550299,pat.one@example.invalid
+Pat,Two,2025550202,2025550299,pat.two@example.invalid
+`)
+    expect(customers.map(c => c.name)).toEqual(['Pat One', 'Pat Two'])
+    expect(customers[0]!.phone).toBe('+12025550201')
+    expect(customers[1]!.phone).toBe('+12025550202')
+    expect(customers[0]!.workPhone).toBe('+12025550299')
+    expect(customers[1]!.workPhone).toBe('+12025550299')
+    expect(warnings.some(w => w.code === 'duplicate-phone')).toBe(true)
+  })
+
   it('keeps a raw phone when E.164 parsing fails and still reads renamed headers', () => {
     const { customers, unknownColumns } = parseHcpCustomers(fixture('customers-messy.csv'))
     expect(unknownColumns).toEqual(['Favorite Color'])

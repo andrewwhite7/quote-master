@@ -44,6 +44,7 @@ async function setup() {
     create table photos(org_id uuid, id text, data jsonb, deleted boolean default false);
     create table warranties(org_id uuid, id text, data jsonb, deleted boolean default false);
     ${migration('20261231170000_hcp_import_hardening')}
+    ${migration('20261231180000_hcp_import_review')}
     grant select on members to authenticated;
     grant select, insert, update on customers to authenticated;
     grant select on quotes, jobs, invoices, equipment, photos, warranties to authenticated;
@@ -106,6 +107,36 @@ it('undoes the latest customer batch, skips edited or linked rows, and logs the 
     await db.exec('reset role')
     const log = (await db.query<{ action: string }>(`select action from hcp_import_log order by created_at`)).rows
     expect(log.map(r => r.action)).toEqual(['import', 'undo'])
+    const gone = (await db.query<{ updated_at: string, created_at: string }>(
+      'select created_at, updated_at from customers where deleted')).rows
+    expect(gone).toHaveLength(1)
+    expect(new Date(gone[0]!.updated_at).getTime()).toBeGreaterThan(new Date(gone[0]!.created_at).getTime())
+    await db.exec(`set role authenticated; set test.uid = '00000000-0000-0000-0000-000000000001'`)
+    await expect(db.query('select undo_hcp_customers($1)', [confirmed.batch])).rejects.toThrow('already undone')
+    const latest = (await db.query<{ latest: unknown }>('select latest_hcp_customer_batch() latest')).rows[0]!.latest
+    expect(latest).toBeNull()
+  } finally {
+    await db.close()
+  }
+}, 30000)
+
+it('imports two customers who share a work phone and lists them as possible duplicates', async () => {
+  const { db } = await setup()
+  const shared = parseHcpCustomers(`ID,First Name,Last Name,Mobile Number,Work Number,Email
+W1,Pat,One,2025550201,2025550299,pat.one@example.invalid
+W2,Pat,Two,2025550202,2025550299,pat.two@example.invalid
+`)
+  try {
+    expect(shared.customers).toHaveLength(2)
+    expect(shared.customers[0]!.workPhone).toBe(shared.customers[1]!.workPhone)
+    const preview = (await db.query<{ plan: { added: number, matched: number, token: string, possibleDuplicates: { name: string }[] } }>(
+      'select import_hcp_customers($1,$2) plan', [JSON.stringify(shared.customers), null])).rows[0]!.plan
+    expect(preview).toMatchObject({ added: 2, matched: 0 })
+    expect(preview.possibleDuplicates.map(r => r.name)).toEqual(['Pat Two'])
+    const confirmed = (await db.query<{ plan: { added: number, batch: string } }>(
+      'select import_hcp_customers($1,$2) plan', [JSON.stringify(shared.customers), preview.token])).rows[0]!.plan
+    expect(confirmed.added).toBe(2)
+    expect((await db.query('select id from customers where not deleted')).rows).toHaveLength(2)
   } finally {
     await db.close()
   }
