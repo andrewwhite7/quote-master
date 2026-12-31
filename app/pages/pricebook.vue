@@ -5,6 +5,9 @@ import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptySt
 
 const { state } = useStore()
 const { can, session } = useSession()
+const { catalogForTrade, templatesForTrade } = useTrade()
+const shownCatalog = computed(() => catalogForTrade(state.catalog))
+const shownTemplates = computed(() => templatesForTrade(state.templates))
 if (!can.manage) await navigateTo('/')
 const route = useRoute()
 const router = useRouter()
@@ -33,7 +36,7 @@ const creating = ref(false)
 const groups = computed(() => {
   const s = search.value.trim().toLowerCase()
   const m = new Map<string, CatalogItem[]>()
-  for (const c of state.catalog) {
+  for (const c of shownCatalog.value) {
     if (s && !c.name.toLowerCase().includes(s)) continue
     if (!m.has(c.category)) m.set(c.category, [])
     m.get(c.category)!.push(c)
@@ -60,7 +63,7 @@ function newTemplate() {
 }
 const catalogVisible = computed(() => groups.value.reduce((n, [, items]) => n + items.length, 0))
 const catalogKind = computed(() => listEmptyKind({
-  total: state.catalog.length,
+  total: shownCatalog.value.length,
   visible: catalogVisible.value,
   query: search.value,
 }))
@@ -81,8 +84,8 @@ const templatesEmpty = computed(() => emptyListCopy('templates', can))
       </div>
 
       <div class="seg" style="margin-bottom:14px">
-        <button :class="{ on: tab === 'items' }" @click="tab = 'items'">Items · {{ state.catalog.length }}</button>
-        <button :class="{ on: tab === 'templates' }" @click="tab = 'templates'">Templates · {{ state.templates.length }}</button>
+        <button :class="{ on: tab === 'items' }" @click="tab = 'items'">Items · {{ shownCatalog.length }}</button>
+        <button :class="{ on: tab === 'templates' }" @click="tab = 'templates'">Templates · {{ shownTemplates.length }}</button>
       </div>
 
       <template v-if="tab === 'items'">
@@ -135,14 +138,14 @@ const templatesEmpty = computed(() => emptyListCopy('templates', can))
         <p class="muted" style="margin:0 4px 14px;font-size:15px">
           A template is a set of options that loads into a new quote in one tap. Build one here from your pricebook, or open any quote and use <strong>More → Save as template</strong>.
         </p>
-        <EmptyState v-if="!state.templates.length" :icon="templatesEmpty.icon" :title="templatesEmpty.title">
+        <EmptyState v-if="!shownTemplates.length" :icon="templatesEmpty.icon" :title="templatesEmpty.title">
           {{ templatesEmpty.body }}
           <template v-if="templatesEmpty.action" #action>
             <UButton size="xl" class="min-h-11" @click="newTemplate">{{ templatesEmpty.action.label }}</UButton>
           </template>
         </EmptyState>
         <div v-else class="list">
-          <NuxtLink v-for="t in state.templates" :key="t.id" :to="`/templates/${t.id}`" class="list-row template-row">
+          <NuxtLink v-for="t in shownTemplates" :key="t.id" :to="`/templates/${t.id}`" class="list-row template-row">
             <span class="tpl-ico">{{ templateBits(t.options).count }}</span>
             <span class="grow">
               <strong>{{ t.name }}</strong>

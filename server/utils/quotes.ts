@@ -39,7 +39,7 @@ export function orgLook(orgId: string, s: OrgSettings) {
 }
 
 export async function getOrg(orgId: string) {
-  const { data, error } = await adminClient().from('organizations').select('name, settings, qa_sandbox').eq('id', orgId).single()
+  const { data, error } = await adminClient().from('organizations').select('name, settings, qa_sandbox, trade').eq('id', orgId).single()
   if (error || !data) throw createError({ statusCode: 404, statusMessage: 'Company not found' })
   const s = (data.settings ?? {}) as OrgSettings
   return {
@@ -47,6 +47,7 @@ export async function getOrg(orgId: string) {
     settings: s,
     business: s.businessName || (data.name as string),
     qaSandbox: data.qa_sandbox === true,
+    trade: data.trade === 'other' ? 'other' as const : 'garage_doors' as const,
   }
 }
 

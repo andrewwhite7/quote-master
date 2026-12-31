@@ -7,6 +7,7 @@ import { resumeAfterFailedSignIn, suspendForSignIn } from '~/composables/useStor
 import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
 import { isNativeApp, purchaseUiAllowed } from '~/utils/nativeApp'
 import { useFinishSignIn } from '~/composables/useFinishSignIn'
+import { cameFromGarageDoors, rememberSignupTradeHint } from '~/utils/trade'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -26,6 +27,16 @@ const online = ref(navigator.onLine)
 onMounted(() => {
   addEventListener('online', () => (online.value = true))
   addEventListener('offline', () => (online.value = false))
+  const q = useRoute().query
+  rememberSignupTradeHint(cameFromGarageDoors({
+    referrer: document.referrer,
+    search: location.search,
+    utmSource: typeof q.utm_source === 'string' ? q.utm_source : '',
+    utmMedium: typeof q.utm_medium === 'string' ? q.utm_medium : '',
+    utmCampaign: typeof q.utm_campaign === 'string' ? q.utm_campaign : '',
+    utmContent: typeof q.utm_content === 'string' ? q.utm_content : '',
+    from: typeof q.from === 'string' ? q.from : '',
+  }))
 })
 
 /** Custom scheme return for Google OAuth from the system browser (see docs/MOBILE.md). */
@@ -156,7 +167,7 @@ watch(code, (v, old) => {
     <div class="box">
       <img src="/icon.svg" alt="" width="64" height="64" class="logo">
       <h1>Start your company</h1>
-      <p class="muted sub">Quotes, pricebook and jobs for your garage door business, ready in about 3 minutes.</p>
+      <p class="muted sub">Quotes, pricebook and jobs for your service business, ready in about 3 minutes.</p>
       <p v-if="!online" class="err" role="alert" data-testid="offline">You’re offline. Connect to the internet to sign up.</p>
 
       <form v-if="step === 'email'" @submit.prevent="sendCode">
@@ -235,6 +246,6 @@ form { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 
 }
 .apple-btn:disabled { opacity: .6 }
 .fine { margin: 14px 0 0; text-align: center; color: var(--ink-3); font-size: var(--qm-text-sm); line-height: 1.45; }
-.fine .link { text-decoration: underline; }
+.fine .link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 8px; text-decoration: underline; }
 .pw-link { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 8px; padding: 8px; color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500; }
 </style>

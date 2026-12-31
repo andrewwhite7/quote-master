@@ -23,17 +23,19 @@ const starts = (...prefixes: string[]) => (p: string) => prefixes.some((x) => p 
  * Places the person can open, given their role.
  * Techs land on the same screen, titled "My Day"; everyone else keeps "Today".
  */
-export function navItems(can: { manage: boolean, revenue: boolean }, homeLabel: 'Today' | 'My Day' = 'Today'): NavItem[] {
+export function navItems(can: { manage: boolean, revenue: boolean }, homeLabel: 'Today' | 'My Day' = 'Today', trade: unknown = 'garage_doors'): NavItem[] {
+  const garage = trade !== 'other'
+  const visitLabel = garage ? 'Due for a tune-up' : 'Due for a visit'
   const more: NavItem[] = [
     ...(can.revenue ? [
       { to: '/invoices', label: 'Invoices', icon: 'i-lucide-receipt', side: true, more: true, hint: 'Invoices and balances', match: starts('/invoices') },
       { to: '/reports', label: 'Reports', icon: 'i-lucide-chart-column', side: true, more: true, hint: 'Close rate, ticket, option mix', match: starts('/reports') },
     ] : []),
     ...(can.manage ? [
-      { to: '/tune-up', label: 'Due for a tune-up', icon: 'i-lucide-calendar-clock', side: true, more: true, hint: 'Past customers due for a visit', match: starts('/tune-up') },
+      { to: '/tune-up', label: visitLabel, icon: 'i-lucide-calendar-clock', side: true, more: true, hint: 'Past customers due for a visit', match: starts('/tune-up') },
       { to: '/pricebook', label: 'Pricebook', icon: 'i-lucide-book-open', side: true, more: true, hint: 'Items, prices and templates', match: starts('/pricebook', '/templates') },
     ] : []),
-    { to: '/spring-calculator', label: 'Spring calculator', icon: 'i-lucide-calculator', side: true, more: true, hint: 'Torsion springs: fit and cycle life', match: starts('/spring-calculator') },
+    ...(garage ? [{ to: '/spring-calculator', label: 'Spring calculator', icon: 'i-lucide-calculator', side: true, more: true, hint: 'Torsion springs: fit and cycle life', match: starts('/spring-calculator') }] : []),
     { to: '/team', label: 'Team', icon: 'i-lucide-users-round', side: true, more: true, hint: can.manage ? 'Add techs, change roles' : 'Who is on the team', match: starts('/team') },
     { to: '/warranties', label: 'Warranties', icon: 'i-lucide-shield-check', side: true, more: true, hint: 'Coverage lookup and claims', match: starts('/warranties') },
     { to: '/settings', label: 'Settings', icon: 'i-lucide-settings', side: true, more: true, hint: 'Business, brand, appearance, sync', match: starts('/settings', '/template-drafts') },

@@ -17,6 +17,8 @@ const route = useRoute()
 const router = useRouter()
 const { state, sync, newQuote, deleteCustomer, equipmentFor, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft } = useStore()
 const { can, session } = useSession()
+const { templatesForTrade } = useTrade()
+const shownTemplates = computed(() => templatesForTrade(state.templates))
 const api = useApi()
 const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
@@ -195,8 +197,8 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
 
 <template>
   <div v-if="c">
-    <header class="topbar">
-      <div class="side"><UButton to="/customers" variant="ghost" size="lg" class="back-btn" aria-label="‹ Customers">‹ Customers</UButton></div>
+    <header class="topbar" :class="{ unnamed: !c.name }">
+      <div class="side"><UButton to="/customers" variant="ghost" size="lg" class="back-btn" aria-label="‹ Customers"><span>‹<span class="back-label"> Customers</span></span></UButton></div>
       <h1>{{ c.name || 'New customer' }}</h1>
       <div class="side end">
         <UButton v-if="isDraft" size="lg" variant="ghost" class="min-h-[44px] min-w-[44px] justify-center" @click="cancelDraft">Cancel</UButton>
@@ -346,7 +348,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         <div class="grab" />
         <div class="sheet-head"><h2>New quote for {{ c.name }}</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
         <div class="list">
-          <button v-for="t in state.templates" :key="t.id" class="list-row" :class="{ picked: picked === t.id }" @click="picked = t.id">
+          <button v-for="t in shownTemplates" :key="t.id" class="list-row" :class="{ picked: picked === t.id }" @click="picked = t.id">
             <span class="grow"><strong>{{ t.name }}</strong><div class="sub">{{ t.options.length }} options</div></span><span class="chev">›</span>
           </button>
           <button class="list-row" :class="{ picked: picked === null }" @click="picked = null"><span class="grow"><strong>Blank quote</strong></span><span class="chev">›</span></button>
@@ -366,6 +368,11 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 4px; }
 .section-title { text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .back-btn { padding-left: 4px; }
+@media (max-width: 440px) {
+  .topbar.unnamed .side:first-child { min-width: 44px; }
+  .unnamed .back-btn { justify-content: center; padding: 0; font-size: 24px; }
+  .unnamed .back-label { display: none; }
+}
 .topbar .side.end { display: flex; align-items: center; gap: 4px; }
 /* Body size, not the 22px section-title size it sits inside (issue #83). */
 .won-total { font-size: var(--text-body); font-weight: 600; line-height: 1.4; color: var(--green); }

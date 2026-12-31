@@ -37,6 +37,10 @@ export default defineEventHandler(async (event) => {
         },
         transcriber: openAiTranscriber,
         configured: transcriptionEnabled,
+        tradeForOrg: async (id) => {
+          const { data } = await adminClient().from('organizations').select('trade').eq('id', id).maybeSingle()
+          return data?.trade
+        },
         log: (line) => console.info(line),
       },
     )

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Address field with Google suggestions. If the server has no Google Maps
 // key (or a request fails), it's still an ordinary address field.
-import { ADDRESS_BLUR_CLOSE_MS, addressFromDetails, addressListBox, addressPickMoved } from '~/utils/addressPick'
+import { ADDRESS_BLUR_CLOSE_MS, addressFromDetails, addressListBox, addressListContentHeight, addressPickMoved } from '~/utils/addressPick'
 import {
   ADDRESS_DEBOUNCE_MS,
   AddressLookupGate,
@@ -25,14 +25,17 @@ const lookupGate = new AddressLookupGate()
 const active = ref(-1)
 const unavailable = ref(false)
 const root = ref<HTMLElement>()
+const list = ref<HTMLElement>()
 const listPlace = ref<'below' | 'above'>('below')
-const listMax = ref(280)
+const listMax = ref(480)
 let timer: ReturnType<typeof setTimeout> | undefined
 let sessionToken = ''
 let blurT: ReturnType<typeof setTimeout> | undefined
 /** Finger is on a suggestion. iOS blurs the field before the click arrives. */
 let picking: { placeId: string, x: number, y: number } | null = null
 let chosenId = ''
+let rowResize: ResizeObserver | undefined
+let placing = false
 
 function newSession() {
   sessionToken = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)
@@ -53,19 +56,57 @@ function reservedTop() {
   const bar = document.querySelector('.topbar')
   return bar instanceof HTMLElement ? bar.getBoundingClientRect().bottom : 0
 }
+function visibleViewport() {
+  const vv = window.visualViewport
+  if (!vv) return { top: 0, height: window.innerHeight }
+  return { top: vv.offsetTop, height: vv.height }
+}
 function placeList() {
   const el = root.value
   if (!el || typeof window === 'undefined') return
   const box = el.getBoundingClientRect()
+  const view = visibleViewport()
   const next = addressListBox({
-    fieldTop: box.top,
-    fieldBottom: box.bottom,
-    viewportHeight: window.innerHeight,
+    fieldTop: box.top - view.top,
+    fieldBottom: box.bottom - view.top,
+    viewportHeight: view.height,
     reservedBottom: reservedBottom(),
     reservedTop: reservedTop(),
   })
   listPlace.value = next.place
-  listMax.value = next.maxHeight
+  // Wrapped addresses vary in height. Fit every row when the viewport has
+  // room; otherwise keep complete rows and a peek of the next one. The two
+  // 1px list borders stay inside the measured height.
+  const suggestionBottoms: number[] = []
+  let creditBottom: number | undefined
+  for (const row of Array.from(list.value?.children ?? [])) {
+    if (!(row instanceof HTMLElement)) continue
+    const bottom = row.offsetTop + row.offsetHeight + 2
+    if (row.classList.contains('addr-credit')) creditBottom = bottom
+    else suggestionBottoms.push(bottom)
+  }
+  placing = true
+  listMax.value = addressListContentHeight({
+    suggestionBottoms,
+    creditBottom,
+    maxHeight: next.maxHeight,
+  }) || next.maxHeight
+  placing = false
+  observeRows()
+}
+function observeRows() {
+  if (typeof ResizeObserver === 'undefined' || !list.value) return
+  rowResize?.disconnect()
+  rowResize = new ResizeObserver(() => {
+    if (open.value && !placing) placeList()
+  })
+  for (const row of Array.from(list.value.children)) {
+    if (row instanceof HTMLElement) rowResize.observe(row)
+  }
+}
+function stopObservingRows() {
+  rowResize?.disconnect()
+  rowResize = undefined
 }
 
 function onInput(value: string) {
@@ -171,28 +212,44 @@ function onWindowKey(e: KeyboardEvent) {
     dismissList()
   }
 }
-function onWinMove() { if (open.value) placeList() }
+function onWinMove() {
+  if (!open.value) return
+  placeList()
+  requestAnimationFrame(() => { if (open.value) placeList() })
+}
+watch(suggestions, () => { if (open.value) placeList() }, { flush: 'post' })
 watch(open, (isOpen) => {
   if (typeof window === 'undefined') return
   if (isOpen) {
     window.addEventListener('keydown', onWindowKey)
     window.addEventListener('resize', onWinMove)
     window.addEventListener('scroll', onWinMove, true)
-    void nextTick(placeList)
+    window.visualViewport?.addEventListener('resize', onWinMove)
+    window.visualViewport?.addEventListener('scroll', onWinMove)
+    void nextTick(() => {
+      placeList()
+      requestAnimationFrame(() => { if (open.value) placeList() })
+    })
   } else {
+    stopObservingRows()
     window.removeEventListener('keydown', onWindowKey)
     window.removeEventListener('resize', onWinMove)
     window.removeEventListener('scroll', onWinMove, true)
+    window.visualViewport?.removeEventListener('resize', onWinMove)
+    window.visualViewport?.removeEventListener('scroll', onWinMove)
   }
 })
 onBeforeUnmount(() => {
   lookupGate.cancel()
   clearTimeout(timer)
   clearTimeout(blurT)
+  stopObservingRows()
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onWindowKey)
     window.removeEventListener('resize', onWinMove)
     window.removeEventListener('scroll', onWinMove, true)
+    window.visualViewport?.removeEventListener('resize', onWinMove)
+    window.visualViewport?.removeEventListener('scroll', onWinMove)
   }
 })
 </script>
@@ -223,6 +280,7 @@ onBeforeUnmount(() => {
     <div
       v-if="open"
       :id="listId"
+      ref="list"
       class="addr-list"
       :class="{ above: listPlace === 'above' }"
       :style="{ maxHeight: `${listMax}px` }"
@@ -251,15 +309,15 @@ onBeforeUnmount(() => {
   /* Above the tab bar and docked action bars so a suggestion is never covered. */
   position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 26;
   background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-md); box-shadow: var(--qm-shadow-lg);
-  overflow: auto; overscroll-behavior: contain;
+  overflow: auto; overscroll-behavior: contain; scroll-snap-type: y proximity;
 }
 .addr-list.above { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 4px; }
 .addr-option {
   display: block; width: 100%; min-height: 46px; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line-2);
   background: var(--color-surface); text-align: left; font-size: var(--text-body); color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: anywhere; scroll-snap-align: end;
 }
 .addr-option.active,
 .addr-option:active { background: var(--blue-soft); }
-.addr-credit { padding: 7px 12px; font-size: var(--qm-text-xs); color: var(--ink-3); text-align: right; }
+.addr-credit { scroll-snap-align: end; padding: 7px 12px; font-size: var(--qm-text-xs); color: var(--ink-3); text-align: right; }
 </style>
