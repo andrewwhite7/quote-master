@@ -242,10 +242,9 @@ test('offline restore on job and invoice rows is disabled, then the list reloads
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   await expect(page.getByText("You're offline. Reconnect, then restore again.")).toBeVisible()
   await expect(page.getByText('Loading…')).toHaveCount(0, { timeout: 15_000 })
-  const offlineJobRestore = page.locator('.list-row').filter({ hasText: name }).filter({ hasText: 'Job ·' }).getByRole('button', { name: 'Restore' })
-  const offlineInvoiceRestore = page.locator('.list-row').filter({ hasText: name }).filter({ hasText: 'Invoice ·' }).getByRole('button', { name: 'Restore' })
-  await expect(offlineJobRestore).toBeDisabled()
-  await expect(offlineInvoiceRestore).toBeDisabled()
+  await expect(page.getByText('Reconnect to load Recently deleted.')).toBeVisible()
+  await expect(jobRow).toHaveCount(0)
+  await expect(invoiceRow).toHaveCount(0)
 
   await page.context().setOffline(false)
   await page.evaluate(() => dispatchEvent(new Event('online')))
