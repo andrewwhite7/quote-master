@@ -82,8 +82,50 @@ test('customer delete promises Recently deleted restore, and /deleted can restor
   await page.goto('/deleted')
   await expect(page.getByText('QA Delete Me')).toBeVisible()
   await expect(page.getByText('Customer ·')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Restore' })).toBeDisabled()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true })
+    dispatchEvent(new Event('online'))
+  })
+  await expect(page.getByRole('button', { name: 'Restore' })).toBeEnabled()
   await page.getByRole('button', { name: 'Restore' }).click()
   await expect(page.locator('[data-slot="title"]').filter({ hasText: 'QA Delete Me restored' })).toBeVisible()
+})
+
+test('Recently deleted disables Restore while the harness reports offline', async ({ page }) => {
+  await seedOffice(page, {
+    customers: [{ id: 'c-del', name: 'QA Offline Restore', phone: '', email: '', address: '', notes: '', createdAt: now }],
+  })
+  await page.unroute(/supabase\.co|stripe\.com/)
+  await page.route(/supabase\.co/, async (route) => {
+    const url = route.request().url()
+    if (url.includes('/customers') && route.request().method() === 'GET') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ id: 'c-del', data: { id: 'c-del', name: 'QA Offline Restore' }, updated_at: now }]),
+      })
+    }
+    if (route.request().method() === 'PATCH' || route.request().method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+    }
+    return route.abort()
+  })
+  await page.goto('/deleted')
+  await expect(page.getByText("You're offline. Reconnect, then restore again.")).toBeVisible()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true })
+    dispatchEvent(new Event('online'))
+  })
+  const row = page.locator('.list-row').filter({ hasText: 'QA Offline Restore' })
+  await expect(row).toBeVisible()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    dispatchEvent(new Event('offline'))
+  })
+  await expect(page.getByText("You're offline. Reconnect, then restore again.")).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Restore' })).toBeDisabled()
+  await expect(row.getByRole('button', { name: 'Restoring…' })).toHaveCount(0)
 })
 
 test('reports distinguish sent-this-month counts from approved-this-month sold counts, and use singular point', async ({ page }) => {
