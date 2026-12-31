@@ -69,6 +69,7 @@ FAKE-U2,Undo,Repeat,2025550189,,,undo.birch@example.invalid,dup,Web
 
   await page.goto('/settings')
   const undo = page.getByRole('button', { name: 'Undo this import' }).first()
+  await undo.evaluate(el => el.scrollIntoView({ block: 'center' }))
   await expect(undo).toBeVisible()
   page.once('dialog', dialog => dialog.accept())
   await undo.click()

@@ -189,7 +189,7 @@ onMounted(() => { void loadLatest() })
         <h4 class="font-semibold">Most recent import</h4>
         <div class="flex flex-wrap items-center gap-2">
           <span class="min-w-0 flex-1">{{ when(latest.at) }} · {{ latest.customers }} {{ latest.customers === 1 ? 'customer' : 'customers' }} still linked to this import</span>
-          <UButton class="min-h-11" :disabled="busy" aria-label="Undo most recent customer import" @click="undoLatest">Undo this import</UButton>
+          <UButton class="min-h-11" :disabled="busy" @click="undoLatest">Undo this import</UButton>
         </div>
       </div>
       <div v-if="summary && !summary.batch && !busy" class="confirm-footer bg-default py-2">
