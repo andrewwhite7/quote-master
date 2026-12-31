@@ -45,7 +45,9 @@ const jobData = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
-test('plain page loads do not POST /api/jobs/job-finished', async ({ page, team }) => {
+test('plain page loads POST job-finished at most once per session, including remounts', async ({ page, team }) => {
+  await page.goto('/')
+  await page.evaluate((orgId) => localStorage.removeItem(`qm.jobFinishedKick.${orgId}`), team.orgId)
   const calls: string[] = []
   page.on('request', (req) => {
     if (req.method() === 'POST' && req.url().includes('/api/jobs/job-finished')) calls.push(req.url())
@@ -56,8 +58,12 @@ test('plain page loads do not POST /api/jobs/job-finished', async ({ page, team 
   }
   await page.goto('/settings')
   await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
-  await holds(async () => calls.length, 0, 2_000)
-  expect(calls, `job-finished POSTs on plain loads in ${team.orgId}`).toEqual([])
+  expect(calls.length, `job-finished POSTs on plain loads in ${team.orgId}`).toBeLessThanOrEqual(1)
+  const afterBurst = calls.length
+  await page.reload()
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
+  await holds(async () => calls.length, afterBurst, 2_000)
+  expect(calls.length).toBe(afterBurst)
 })
 
 test('completing a job sends one job-finished email, and saving again sends nothing more', async ({ request, team }) => {

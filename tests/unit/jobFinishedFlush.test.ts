@@ -60,6 +60,64 @@ describe('flushJobFinishedNotifications', () => {
     expect(update).toHaveBeenCalled()
   })
 
+  it('after quiet hours end, a later flush claims and delivers the held row', async () => {
+    const update = vi.fn(() => ({ eq: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }) }))
+    from.mockImplementation((table: string) => {
+      if (table !== 'customer_notifications') throw new Error(table)
+      return {
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              eq: async () => ({ count: 1, error: null }),
+            }),
+          }),
+        }),
+        update,
+      }
+    })
+    const { flushJobFinishedNotifications } = await import('../../server/utils/jobFinishedNotify')
+    const held = await flushJobFinishedNotifications({
+      orgId: ORG,
+      origin: 'https://app.example.test',
+      userId: 'tech-1',
+      at: new Date('2026-12-23T04:30:00.000Z'),
+    })
+    expect(held.held).toBe(1)
+    expect(rpc).not.toHaveBeenCalled()
+
+    rpc.mockResolvedValue({ data: [{ job_id: 'job-held', schedule_key: '', attempts: 1 }], error: null })
+    const updates: Array<Record<string, unknown>> = []
+    from.mockImplementation((table: string) => {
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        eq: () => builder,
+        in: async () => ({ count: 1, error: null }),
+        update: (patch: Record<string, unknown>) => {
+          updates.push(patch)
+          return builder
+        },
+        match: async () => ({ error: null }),
+        maybeSingle: async () => {
+          if (table === 'jobs') {
+            return { data: { data: { status: 'completed', customer: { email: '' } }, deleted: false }, error: null }
+          }
+          return { data: null, error: null }
+        },
+      }
+      return builder
+    })
+    const delivered = await flushJobFinishedNotifications({
+      orgId: ORG,
+      origin: 'https://app.example.test',
+      userId: 'tech-1',
+      at: new Date('2026-12-23T16:00:00.000Z'),
+    })
+    expect(rpc).toHaveBeenCalledWith('claim_job_finished_notifications', { p_org_id: ORG, p_limit: 40 })
+    expect(delivered.held).toBe(0)
+    expect(delivered.skipped + delivered.sent + delivered.redirected).toBe(1)
+    expect(updates.some((u) => u.status === 'skipped' || u.status === 'sent' || u.status === 'redirected')).toBe(true)
+  })
+
   it('claims and skips when the toggle is off, without sending', async () => {
     getOrg.mockResolvedValue({
       name: 'QA', business: 'QA Doors', qaSandbox: false,
