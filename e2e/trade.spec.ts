@@ -73,8 +73,8 @@ test('signing up as Other hides the spring calculator and seeds generic template
   await page.goto('/spring-calculator')
   await expect(page).toHaveURL('/')
   await page.goto('/pricebook?tab=templates')
-  await expect(page.getByText('Service Call')).toBeVisible()
-  await expect(page.getByText('Spring Replacement')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Service Call/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Spring Replacement/ })).toHaveCount(0)
 })
 
 test('signing up as Garage doors keeps the spring calculator and garage templates', async ({ page }) => {
@@ -86,7 +86,7 @@ test('signing up as Garage doors keeps the spring calculator and garage template
   await expect(page.getByRole('link', { name: /Spring calculator/ }).first()).toBeVisible()
   await expect(page.getByRole('link', { name: /Due for a tune-up/ }).first()).toBeVisible()
   await page.goto('/pricebook?tab=templates')
-  await expect(page.getByText('Spring Replacement')).toBeVisible()
+  await expect(page.getByRole('link', { name: /Spring Replacement/ })).toBeVisible()
   await page.goto('/spring-calculator')
   await expect(page.getByRole('heading', { name: 'Spring calculator' })).toBeVisible()
 })
