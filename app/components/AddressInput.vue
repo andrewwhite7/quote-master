@@ -25,6 +25,7 @@ const lookupGate = new AddressLookupGate()
 const active = ref(-1)
 const unavailable = ref(false)
 const root = ref<HTMLElement>()
+const list = ref<HTMLElement>()
 const listPlace = ref<'below' | 'above'>('below')
 const listMax = ref(280)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -65,7 +66,16 @@ function placeList() {
     reservedTop: reservedTop(),
   })
   listPlace.value = next.place
-  listMax.value = next.maxHeight
+  // Wrapped addresses vary in height. Stop at a complete row (or the
+  // attribution if it fits), keeping the two 1px list borders inside the cap.
+  let height = 0
+  for (const row of Array.from(list.value?.children ?? [])) {
+    if (!(row instanceof HTMLElement)) continue
+    const bottom = row.offsetTop + row.offsetHeight + 2
+    if (bottom > next.maxHeight) break
+    height = bottom
+  }
+  listMax.value = height || next.maxHeight
 }
 
 function onInput(value: string) {
@@ -172,6 +182,7 @@ function onWindowKey(e: KeyboardEvent) {
   }
 }
 function onWinMove() { if (open.value) placeList() }
+watch(suggestions, () => { if (open.value) placeList() }, { flush: 'post' })
 watch(open, (isOpen) => {
   if (typeof window === 'undefined') return
   if (isOpen) {
@@ -223,6 +234,7 @@ onBeforeUnmount(() => {
     <div
       v-if="open"
       :id="listId"
+      ref="list"
       class="addr-list"
       :class="{ above: listPlace === 'above' }"
       :style="{ maxHeight: `${listMax}px` }"
@@ -251,15 +263,15 @@ onBeforeUnmount(() => {
   /* Above the tab bar and docked action bars so a suggestion is never covered. */
   position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 26;
   background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-md); box-shadow: var(--qm-shadow-lg);
-  overflow: auto; overscroll-behavior: contain;
+  overflow: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory;
 }
 .addr-list.above { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 4px; }
 .addr-option {
   display: block; width: 100%; min-height: 46px; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line-2);
   background: var(--color-surface); text-align: left; font-size: var(--text-body); color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: anywhere; scroll-snap-align: end;
 }
 .addr-option.active,
 .addr-option:active { background: var(--blue-soft); }
-.addr-credit { padding: 7px 12px; font-size: var(--qm-text-xs); color: var(--ink-3); text-align: right; }
+.addr-credit { scroll-snap-align: end; padding: 7px 12px; font-size: var(--qm-text-xs); color: var(--ink-3); text-align: right; }
 </style>
