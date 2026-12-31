@@ -95,15 +95,15 @@ async function quotesContain(page: Page, text: string) {
   return page.evaluate((needle) => Object.keys(localStorage).some((k) => k.endsWith('.quotes') && (localStorage.getItem(k) || '').includes(needle)), text)
 }
 
-async function openSignedInPair(context: BrowserContext) {
-  const first = await context.newPage()
-  await first.goto('/quotes')
-  await expect(first.getByRole('button', { name: 'New quote', exact: true }).first()).toBeVisible({ timeout: 20_000 })
+async function openPausedTab(context: BrowserContext, holder: Page) {
   const second = await context.newPage()
   await second.goto('/quotes')
   // The second tab pauses so it does not overwrite the first. The session is still live.
   await expect(second.getByRole('heading', { name: 'SquatchFlow is open in another tab' })).toBeVisible({ timeout: 20_000 })
-  return { first, second }
+  // A reload of the holder drops the company lock, and the waiting tab takes it.
+  // The edit has to stay on the tab that still holds the lock.
+  await expect(holder.getByRole('heading', { name: 'SquatchFlow is open in another tab' })).toHaveCount(0)
+  return second
 }
 
 test('a dead refresh token signs both tabs out once and keeps the queued edit', async ({ browser, team }, info: TestInfo) => {
@@ -116,10 +116,13 @@ test('a dead refresh token signs both tabs out once and keeps the queued edit', 
   let otherUser = ''
 
   try {
-    const { first, second } = await openSignedInPair(context)
+    // Create the quote before the second tab opens. newQuote reloads /quotes,
+    // and that reload would hand the company lock to the waiting tab.
+    const first = await context.newPage()
     const quoteId = await newQuote(first)
     await first.getByPlaceholder('Jane Smith').fill(before)
     await expect.poll(async () => (await dbQuote(team.orgId, quoteId))?.customer_name).toBe(before)
+    const second = await openPausedTab(context, first)
 
     await context.setOffline(true)
     await first.getByPlaceholder('Jane Smith').fill(queued)
