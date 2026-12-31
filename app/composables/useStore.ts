@@ -891,23 +891,13 @@ export function useStore() {
     const i = s.customers.findIndex((c) => c.id === id)
     if (i < 0) return () => {}
     const [removed] = s.customers.splice(i, 1)
-    // Quotes retain the historical id so opening one cannot silently recreate
-    // the deleted customer. Jobs/invoices lose their dead navigation link but
-    // keep the copied customer details.
-    const jobs = s.jobs.filter((j) => j.customerId === id)
-    const invoices = s.invoices.filter((invoice) => invoice.customerId === id)
-    const warranties = s.warranties.filter((r) => r.customerId === id)
-    for (const job of jobs) job.customerId = undefined
-    for (const invoice of invoices) invoice.customerId = undefined
-    // Warranty records keep their customer snapshot, so the register still
-    // answers when that customer calls; only the live link is dropped.
-    for (const r of warranties) r.customerId = undefined
+    // Keep the customer id on jobs, invoices, and warranties. Clearing it made
+    // repairJobCustomers create a second customer from the copied name and email
+    // while the original stayed in Recently deleted. Quotes already keep the id
+    // for the same reason. The customer page shows not-found until restore.
     const equipmentUndos = s.equipment.filter((item) => item.customerId === id).map((item) => deleteEquipment(item.id))
     return () => {
       if (!s.customers.some((c) => c.id === id)) s.customers.splice(Math.min(i, s.customers.length), 0, removed!)
-      for (const job of jobs) job.customerId = id
-      for (const invoice of invoices) invoice.customerId = id
-      for (const r of warranties) r.customerId = id
       for (const undo of equipmentUndos.reverse()) undo()
     }
   }

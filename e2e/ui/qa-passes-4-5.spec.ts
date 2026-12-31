@@ -52,7 +52,7 @@ test('Use here takes over a paused tab and resumes the app', async ({ page, cont
 test('customer delete promises Recently deleted restore, and /deleted can restore a customer', async ({ page }) => {
   await seedOffice(page, {
     customers: [{ id: 'c-del', name: 'QA Delete Me', phone: '', email: '', address: '', notes: '', createdAt: now }],
-  })
+  }, false)
   await page.goto('/customers/c-del')
   await expect(page.getByRole('heading', { name: 'QA Delete Me' })).toBeVisible()
   await page.getByRole('button', { name: 'Delete customer' }).click()

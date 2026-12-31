@@ -23,6 +23,16 @@ const invoiceRows = ref<InvoiceRow[]>([])
 const loading = ref(true)
 const error = ref('')
 const busy = ref('')
+const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
+function syncOnline() { online.value = navigator.onLine }
+onMounted(() => {
+  addEventListener('online', syncOnline)
+  addEventListener('offline', syncOnline)
+})
+onBeforeUnmount(() => {
+  removeEventListener('online', syncOnline)
+  removeEventListener('offline', syncOnline)
+})
 
 function restoreProblem(err: unknown) {
   const text = err instanceof Error
@@ -34,6 +44,19 @@ function restoreProblem(err: unknown) {
     return "You're offline. Reconnect, then restore again."
   }
   return text || 'Could not restore that item. Try again.'
+}
+
+function requireOnline() {
+  if (navigator.onLine) return true
+  show("You're offline. Reconnect, then restore again.")
+  return false
+}
+
+function withTimeout<T>(work: PromiseLike<T>, ms = 8000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(navigator.onLine ? 'Restore timed out. Try again.' : 'Failed to fetch')), ms)
+    Promise.resolve(work).then((value) => { clearTimeout(timer); resolve(value) }, (err) => { clearTimeout(timer); reject(err) })
+  })
 }
 
 async function load() {
@@ -68,9 +91,10 @@ async function load() {
 onMounted(load)
 
 async function restoreQuote(r: QuoteRow) {
+  if (!requireOnline()) return
   busy.value = r.id
   try {
-    const { error: e } = await supabase.from('quotes').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id)
+    const { error: e } = await withTimeout(supabase.from('quotes').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id))
     busy.value = ''
     if (e) { show(restoreProblem(e)); return }
     quoteRows.value = quoteRows.value.filter((x) => x.id !== r.id)
@@ -96,9 +120,10 @@ async function restoreCustomerRecord(id: string) {
 }
 
 async function restoreCustomer(r: CustomerRow) {
+  if (!requireOnline()) return
   busy.value = r.id
   try {
-    await restoreCustomerRecord(r.id)
+    await withTimeout(restoreCustomerRecord(r.id))
   } catch (err) {
     busy.value = ''
     show(restoreProblem(err))
@@ -129,9 +154,24 @@ async function restoreJobCustomer(job: Job) {
   return match.id
 }
 
+async function relinkJobInvoice(jobId: string, invoiceId: string, invoiceStatus?: string) {
+  const { data: job, error: readErr } = await supabase.from('jobs').select('id, data, deleted').eq('org_id', me.orgId).eq('id', jobId).maybeSingle()
+  if (readErr) throw readErr
+  const row = job as { data?: Job, deleted?: boolean } | null
+  if (!row?.data || row.deleted) return
+  if (row.data.invoiceId === invoiceId) return
+  const status = invoiceStatus === 'paid' ? 'paid' : 'invoiced'
+  const { error: linkErr } = await supabase.from('jobs').update({
+    data: { ...row.data, invoiceId, status, updatedAt: new Date().toISOString() },
+  } as never).eq('org_id', me.orgId).eq('id', jobId)
+  if (linkErr) throw linkErr
+}
+
 async function restoreJob(r: JobRow) {
+  if (!requireOnline()) return false
   busy.value = r.id
   try {
+    await withTimeout((async () => {
     const customerId = await restoreJobCustomer(r.data)
     if (customerId && r.data.customerId !== customerId) {
       const { error: linkErr } = await supabase.from('jobs').update({ data: { ...r.data, customerId } } as never).eq('org_id', me.orgId).eq('id', r.id)
@@ -153,7 +193,9 @@ async function restoreJob(r: JobRow) {
         if (invErr) throw invErr
         invoiceRows.value = invoiceRows.value.filter((x) => x.id !== invoiceId)
       }
-    }
+      if (invoice && !invoice.deleted) await relinkJobInvoice(r.id, invoiceId)
+      }
+    })())
   } catch (err) {
     busy.value = ''
     show(restoreProblem(err))
@@ -168,29 +210,24 @@ async function restoreJob(r: JobRow) {
 }
 
 async function restoreInvoice(r: InvoiceRow) {
+  if (!requireOnline()) return
   busy.value = r.id
   try {
-    const jobId = r.data.jobId
-    if (jobId) {
-      const { data: job, error: jobRead } = await supabase.from('jobs').select('id, deleted, data, updated_at').eq('org_id', me.orgId).eq('id', jobId).maybeSingle()
-      if (jobRead) throw jobRead
-      const row = job as { deleted?: boolean, data?: Job, updated_at?: string } | null
-      if (row?.deleted) {
-        const ok = await restoreJob({ id: jobId, data: row.data ?? (r.data as unknown as Job), updated_at: row.updated_at || r.updated_at })
-        if (!ok) return
-        const { data: still, error: stillErr } = await supabase.from('invoices').select('deleted').eq('org_id', me.orgId).eq('id', r.id).maybeSingle()
-        if (stillErr) throw stillErr
-        if ((still as { deleted?: boolean } | null)?.deleted) {
-          const { error: invErr } = await supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id)
-          if (invErr) throw invErr
-          await sync.run()
+    await withTimeout((async () => {
+      const jobId = r.data.jobId
+      if (jobId) {
+        const { data: job, error: jobRead } = await supabase.from('jobs').select('id, deleted, data, updated_at').eq('org_id', me.orgId).eq('id', jobId).maybeSingle()
+        if (jobRead) throw jobRead
+        const row = job as { deleted?: boolean, data?: Job, updated_at?: string } | null
+        if (row?.deleted) {
+          const ok = await restoreJob({ id: jobId, data: row.data ?? (r.data as unknown as Job), updated_at: row.updated_at || r.updated_at })
+          if (!ok) throw new Error('Could not restore that item. Try again.')
         }
-        invoiceRows.value = invoiceRows.value.filter((x) => x.id !== r.id)
-        return
       }
-    }
-    const { error: e } = await supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id)
-    if (e) throw e
+      const { error: e } = await supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id)
+      if (e) throw e
+      if (jobId) await relinkJobInvoice(jobId, r.id, r.data.status)
+    })())
     busy.value = ''
     invoiceRows.value = invoiceRows.value.filter((x) => x.id !== r.id)
     await sync.run()
@@ -221,6 +258,7 @@ const jobLabel = (j: Job) => j.customer?.name?.trim() || j.serviceAddress?.trim(
     </header>
     <div class="page">
       <p class="muted" style="margin:4px 4px 14px;font-size:14px">Deleted quotes, customers, jobs, and invoices stay here for 30 days. Older ones are kept in your records but no longer listed.</p>
+      <p v-if="!online" class="muted">You're offline. Reconnect, then restore again.</p>
       <p v-if="error" class="muted">{{ error }}</p>
       <div v-else-if="loading" class="muted" style="padding:20px 4px">Loading…</div>
       <div v-else-if="empty" class="card empty"><h2>Nothing here</h2><p class="muted" style="margin:0">No quotes, customers, jobs, or invoices deleted in the last 30 days.</p></div>
@@ -230,28 +268,28 @@ const jobLabel = (j: Job) => j.customer?.name?.trim() || j.serviceAddress?.trim(
             <strong class="ellipsis" style="display:block">{{ r.data.name || 'No name' }}</strong>
             <div class="sub">Customer · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id" @click="restoreCustomer(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="busy === r.id || !online" @click="restoreCustomer(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in jobRows" :key="`j-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ jobLabel(r.data) }}</strong>
             <div class="sub">Job · {{ r.data.scheduledDate ? dayLabel(r.data.scheduledDate) : 'Not scheduled' }} · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id" @click="restoreJob(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="busy === r.id || !online" @click="restoreJob(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in invoiceRows" :key="`i-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ r.data.customer?.name || 'No name' }}</strong>
             <div class="sub">{{ invoiceLabel(r.number) }} · Invoice · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id" @click="restoreInvoice(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="busy === r.id || !online" @click="restoreInvoice(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in quoteRows" :key="`q-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ r.data.customer?.name || 'No name' }}</strong>
             <div class="sub">#{{ r.number }} · {{ r.data.title }} · {{ range(r.data) }} · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id" @click="restoreQuote(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="busy === r.id || !online" @click="restoreQuote(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
       </div>
     </div>
