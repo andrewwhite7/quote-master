@@ -32,6 +32,40 @@ async function seedOffice(page: Page, extra: Record<string, unknown> = {}, offli
   await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
 }
 
+/** Going online refreshes the membership. Without a saved session the harness is sent to sign-in. */
+async function keepSignedInWhenOnline(page: Page) {
+  await page.goto('/login')
+  const supabaseUrl = await page.evaluate(() => {
+    const nuxt = (window as unknown as { __NUXT__?: { config?: { public?: { supabase?: { url?: string } } } } }).__NUXT__
+    return nuxt?.config?.public?.supabase?.url || ''
+  })
+  const ref = new URL(supabaseUrl).hostname.split('.')[0]
+  const session = {
+    access_token: 'ui-access',
+    refresh_token: 'ui-refresh',
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    expires_in: 3600,
+    token_type: 'bearer',
+    user: { id: membership.userId, email: membership.email, aud: 'authenticated', role: 'authenticated' },
+  }
+  await page.context().addCookies([{
+    name: `sb-${ref}-auth-token`,
+    value: encodeURIComponent(JSON.stringify(session)),
+    url: page.url(),
+  }])
+}
+
+function memberRow() {
+  return [{
+    org_id: membership.orgId,
+    role: membership.role,
+    email: membership.email,
+    display_name: membership.displayName,
+    active: true,
+    organizations: { name: membership.orgName, settings: {} },
+  }]
+}
+
 test('Use here takes over a paused tab and resumes the app', async ({ page, context }) => {
   await seedOffice(page)
   await page.goto('/')
@@ -53,6 +87,7 @@ test('customer delete promises Recently deleted restore, and /deleted can restor
   await seedOffice(page, {
     customers: [{ id: 'c-del', name: 'QA Delete Me', phone: '', email: '', address: '', notes: '', createdAt: now }],
   })
+  await keepSignedInWhenOnline(page)
   await page.goto('/customers/c-del')
   await expect(page.getByRole('heading', { name: 'QA Delete Me' })).toBeVisible()
   await page.getByRole('button', { name: 'Delete customer' }).click()
@@ -73,6 +108,9 @@ test('customer delete promises Recently deleted restore, and /deleted can restor
     }
     if (url.includes('/quotes') && route.request().method() === 'GET') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+    }
+    if (url.includes('/members') && route.request().method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(memberRow()) })
     }
     if (route.request().method() === 'PATCH' || route.request().method() === 'GET') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
@@ -96,6 +134,7 @@ test('Recently deleted disables Restore while the harness reports offline', asyn
   await seedOffice(page, {
     customers: [{ id: 'c-del', name: 'QA Offline Restore', phone: '', email: '', address: '', notes: '', createdAt: now }],
   })
+  await keepSignedInWhenOnline(page)
   await page.unroute(/supabase\.co|stripe\.com/)
   await page.route(/supabase\.co/, async (route) => {
     const url = route.request().url()
@@ -105,6 +144,9 @@ test('Recently deleted disables Restore while the harness reports offline', asyn
         contentType: 'application/json',
         body: JSON.stringify([{ id: 'c-del', data: { id: 'c-del', name: 'QA Offline Restore' }, updated_at: now }]),
       })
+    }
+    if (url.includes('/members') && route.request().method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(memberRow()) })
     }
     if (route.request().method() === 'PATCH' || route.request().method() === 'GET') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
