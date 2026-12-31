@@ -53,6 +53,7 @@ async function run(token?: string) {
   const counts = result.data as Summary
   counts.skipped += file.warnings.filter(w => w.code === 'empty-row').length
   summary.value = counts
+  if (token && !counts.batch && counts.added === 0) notice.value = 'No new customers were added.'
 }
 
 async function upload(event: Event) {
@@ -181,7 +182,7 @@ onMounted(() => { void loadLatest() })
         <p v-if="busy">Checking customers…</p>
         <template v-else-if="summary">
           <p class="font-semibold">{{ summary.added }} new · {{ summary.matched }} matched · {{ summary.skipped }} skipped</p>
-          <template v-if="summary.batch">
+          <template v-if="summary.batch || notice === 'No new customers were added.'">
             <p v-if="summary.added" class="break-all">Import complete. Keep this batch ID if you need it — {{ summary.batch }}</p>
             <p v-else>No new customers were added.</p>
             <div class="mt-3 flex flex-wrap gap-2">
@@ -190,7 +191,7 @@ onMounted(() => { void loadLatest() })
             </div>
           </template>
           <template v-else>
-            <p>We skip a row only when the HCP customer ID, email, or primary phone already exists, including repeats in this file. A shared home, work, or extra phone is listed as a possible duplicate and still imported. Mobile is the primary phone; home, then work, fill in when mobile is empty. Extra numbers are kept in notes.</p>
+            <p>We skip a row only when the HCP customer ID, email, or the same name and contact phone already exists, including repeats in this file. A shared phone with a different name is listed as a possible duplicate and still imported. Mobile is the contact phone when present; otherwise home, then work. Extra numbers are kept in notes.</p>
           </template>
         </template>
       </div>
@@ -201,7 +202,7 @@ onMounted(() => { void loadLatest() })
           <UButton class="min-h-11" :disabled="busy" @click="undoLatest">Undo this import</UButton>
         </div>
       </div>
-      <div v-if="summary && !summary.batch && !busy" class="confirm-footer bg-default py-2">
+      <div v-if="summary && !summary.batch && notice !== 'No new customers were added.' && !busy" class="confirm-footer bg-default py-2">
         <UButton class="min-h-11" @click="confirmImport">Confirm import</UButton>
       </div>
     </div>

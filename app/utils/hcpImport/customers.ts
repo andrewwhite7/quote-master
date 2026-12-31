@@ -317,7 +317,7 @@ export function parseHcpCustomers(text: string): HcpCustomersResult {
       if (d.length < 10) continue
       const prev = seenPhone.get(d)
       if (prev !== undefined && prev !== rowNo) {
-        warnings.push({ row: rowNo, code: 'duplicate-phone', message: `Row ${rowNo} repeats phone ${p.value} (first seen on row ${prev}). This duplicate is skipped.` })
+        warnings.push({ row: rowNo, code: 'duplicate-phone', message: `Row ${rowNo} repeats phone ${p.value} (first seen on row ${prev}). Listed as a possible duplicate and still imported unless the name also matches.` })
         break
       }
       if (prev === undefined) seenPhone.set(d, rowNo)

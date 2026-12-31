@@ -106,6 +106,7 @@ Pat,Two,2025550202,2025550299,pat.two@example.invalid
     expect(customers[0]!.workPhone).toBe('+12025550299')
     expect(customers[1]!.workPhone).toBe('+12025550299')
     expect(warnings.some(w => w.code === 'duplicate-phone')).toBe(true)
+    expect(warnings.find(w => w.code === 'duplicate-phone')!.message).not.toMatch(/skipped/)
   })
 
   it('keeps a raw phone when E.164 parsing fails and still reads renamed headers', () => {
