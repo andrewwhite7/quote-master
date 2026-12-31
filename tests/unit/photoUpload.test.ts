@@ -29,6 +29,22 @@ describe('job photo upload failure kinds', () => {
     expect(photoFailureKind({ status: 400, message: 'mime type not supported' })).toBe('permanent')
   })
 
+  it('keeps a 400 queued as auth when only the body statusCode is 403', () => {
+    expect(photoFailureKind({ status: 400, statusCode: '403', message: 'Bad Request' })).toBe('auth')
+    expect(shouldGiveUpPhoto('auth', 1)).toBe(false)
+  })
+
+  it('keeps a 400 queued as auth when only the body statusCode is 401', () => {
+    expect(photoFailureKind({ status: 400, statusCode: '401', message: 'Bad Request' })).toBe('auth')
+    expect(shouldGiveUpPhoto('auth', 1)).toBe(false)
+  })
+
+  it('keeps a 400 queued as auth when only the message is a JWT failure', () => {
+    expect(photoFailureKind({ status: 400, message: 'jwt expired' })).toBe('auth')
+    expect(photoFailureKind({ status: 400, message: 'Invalid JWT' })).toBe('auth')
+    expect(shouldGiveUpPhoto('auth', 1)).toBe(false)
+  })
+
   it('keeps offline and network failures queued', () => {
     expect(photoFailureKind(new Error('Failed to fetch'))).toBe('transient')
     expect(photoFailureKind({ status: 503, message: 'unavailable' })).toBe('transient')
