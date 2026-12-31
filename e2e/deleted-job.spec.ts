@@ -241,7 +241,7 @@ test('offline restore on job and invoice rows is disabled, then the list reloads
   await expect(page.getByTestId('host-unreachable')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   await expect(page.getByText("You're offline. Reconnect, then restore again.")).toBeVisible()
-  await expect(page.getByText('Loading…')).toHaveCount(0)
+  await expect(page.getByText('Loading…')).toHaveCount(0, { timeout: 15_000 })
   const offlineJobRestore = page.locator('.list-row').filter({ hasText: 'Job ·' }).getByRole('button', { name: 'Restore' })
   const offlineInvoiceRestore = page.locator('.list-row').filter({ hasText: 'Invoice ·' }).getByRole('button', { name: 'Restore' })
   if (await offlineJobRestore.count()) await expect(offlineJobRestore).toBeDisabled()

@@ -51,7 +51,6 @@ function browserOffline() {
 function deviceOffline() {
   return restoreIsOffline({
     onLine: typeof navigator === 'undefined' ? true : navigator.onLine,
-    syncOffline: sync.status.state === 'offline',
     fetchFailed: !online.value,
   })
 }
@@ -73,7 +72,9 @@ async function refreshReachability() {
   const reachable = await serverReachable()
   if (seq !== reachSeq) return reachable
   const cameBack = !online.value && reachable
-  online.value = reachable && sync.status.state !== 'offline'
+  // A reachable /api/version is enough to restore. Sync can still say offline
+  // for a moment after the browser comes back, and that must not keep Restore disabled.
+  online.value = reachable
   if (cameBack && online.value) void load()
   return online.value
 }
@@ -99,8 +100,10 @@ async function load() {
   loadAbort = ac
   // Keep loading even when the browser reports offline. A stubbed test can
   // still read the rows, a hung request still times out, and reconnect reloads.
-  if (browserOffline() || sync.status.state === 'offline') online.value = false
-  loading.value = true
+  // Do not replace an already drawn list with Loading, and do not sit on
+  // Loading when the browser already reports offline.
+  if (browserOffline()) online.value = false
+  loading.value = !browserOffline() && !loadedOnce.value
   error.value = ''
   try {
     await withRestoreTimeout(async (signal) => {
@@ -131,7 +134,7 @@ async function load() {
     if (gen !== loadGen) return
     loading.value = false
     const reachable = await serverReachable()
-    online.value = reachable && sync.status.state !== 'offline'
+    online.value = reachable
     if (!online.value || restoreProblemNow(err) === OFFLINE_RESTORE) {
       markFetchFailed()
       error.value = ''
