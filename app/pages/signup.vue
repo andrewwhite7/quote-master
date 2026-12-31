@@ -246,6 +246,6 @@ form { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 
 }
 .apple-btn:disabled { opacity: .6 }
 .fine { margin: 14px 0 0; text-align: center; color: var(--ink-3); font-size: var(--qm-text-sm); line-height: 1.45; }
-.fine .link { text-decoration: underline; }
+.fine .link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 8px; text-decoration: underline; }
 .pw-link { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 8px; padding: 8px; color: var(--ink-3); font-size: var(--qm-text-sm); font-weight: 500; }
 </style>

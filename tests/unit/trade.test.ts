@@ -6,16 +6,23 @@ import { attentionCards } from '../../app/utils/todayHome'
 import { tuneUpEmailDraft } from '../../app/utils/tuneUp'
 import {
   cameFromGarageDoors,
+  canEditCompanyTrade,
+  defaultSignupTrade,
   isGarageCatalogItem,
   isGarageTemplate,
   missingGarageCatalog,
   missingGarageTemplates,
   normalizeTrade,
   springCalculatorRedirect,
+  tradeAfterFailedSave,
   tradeCopy,
+  tradeErrorMessage,
+  tradeOption,
+  tradeSaveFailed,
   visibleCatalog,
   visibleTemplates,
 } from '../../app/utils/trade'
+import { readFileSync } from 'node:fs'
 
 describe('trade gating', () => {
   it('treats missing or unknown trade as garage doors', () => {
@@ -84,5 +91,35 @@ describe('trade seeding', () => {
     expect(cameFromGarageDoors({ utmCampaign: 'garage-doors' })).toBe(true)
     expect(cameFromGarageDoors({ search: '?utm_source=site&utm_campaign=garage_doors' })).toBe(true)
     expect(cameFromGarageDoors({ referrer: 'https://example.com/' })).toBe(false)
+  })
+
+  it('preselects Garage doors only for a garage-doors signup hint', () => {
+    expect(defaultSignupTrade('garage_doors')).toBe('garage_doors')
+    expect(defaultSignupTrade(null)).toBeNull()
+    expect(defaultSignupTrade('other')).toBeNull()
+  })
+})
+
+describe('settings trade save and read-only view', () => {
+  it('reverts to the saved trade when the save fails, including offline and a zero-row update', () => {
+    expect(tradeAfterFailedSave('garage_doors')).toBe('garage_doors')
+    expect(tradeSaveFailed({ error: { message: 'nope' }, rows: [{ trade: 'other' }] })).toBe(true)
+    expect(tradeSaveFailed({ error: null, rows: [] })).toBe(true)
+    expect(tradeSaveFailed({ error: null, rows: [{ trade: 'other' }] })).toBe(false)
+    expect(tradeErrorMessage(false)).toMatch(/offline/i)
+    expect(tradeErrorMessage(true, '')).toBe('Could not save the trade. Try again.')
+  })
+
+  it('lets only the owner edit trade and shows the current trade as a read-only value', () => {
+    expect(canEditCompanyTrade('owner')).toBe(true)
+    expect(canEditCompanyTrade('admin')).toBe(false)
+    expect(canEditCompanyTrade('tech')).toBe(false)
+    expect(tradeOption('other')).toMatchObject({ value: 'other', label: 'Other (home services)' })
+    const settings = readFileSync(new URL('../../app/pages/settings.vue', import.meta.url), 'utf8')
+    expect(settings).toContain('settings-trade-readonly')
+    expect(settings).toContain('Only the owner can change the company trade.')
+    expect(settings).not.toContain("opacity-60")
+    expect(settings).toContain("tradeFailed ? 'alert' : 'status'")
+    expect(settings).toContain('text-error')
   })
 })

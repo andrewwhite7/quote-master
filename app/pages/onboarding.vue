@@ -11,7 +11,7 @@ import { BRAND_SWATCHES, SQUATCHFLOW_BRAND } from '~/utils/brand'
 import { LOGO_TYPES, uploadLogo } from '~/utils/logo'
 import { purchaseUiAllowed } from '~/utils/nativeApp'
 import { composeTerms, starterPack } from '~/utils/starter'
-import { TRADE_OPTIONS, defaultSignupTrade, normalizeTrade, tradeCopy, type Trade } from '~/utils/trade'
+import { defaultSignupTrade, isTrade, normalizeTrade, tradeCopy, type Trade } from '~/utils/trade'
 import { CONNECT_BUTTON, fetchConnectState, type ConnectState } from '~/utils/stripeConnect'
 import type { CatalogItem } from '~/utils/types'
 
@@ -36,7 +36,7 @@ const step = ref(0) // 0 = "Set up your company" choice, 1 to 4 = wizard
 const ready = ref(false) // company exists and the store is open
 const TOTAL = 4
 
-const basics = reactive({ name: '', phone: '', email: '', serviceArea: '', brand: SQUATCHFLOW_BRAND as string, trade: defaultSignupTrade() as Trade })
+const basics = reactive({ name: '', phone: '', email: '', serviceArea: '', brand: SQUATCHFLOW_BRAND as string, trade: (defaultSignupTrade() ?? '') as Trade | '' })
 const brandOpen = ref(false)
 const logoFile = ref<File | null>(null)
 const logoPreview = ref('')
@@ -46,8 +46,8 @@ const prices = reactive<Record<string, string>>({})
 
 let store: ReturnType<typeof useStore> | null = null as ReturnType<typeof useStore> | null
 const catalog = computed<CatalogItem[]>(() => (ready.value && store ? store.state.catalog : []))
-const headline = computed(() => starterPack(basics.trade).headlineIds.map((id) => catalog.value.find((c) => c.id === id)).filter((c): c is CatalogItem => !!c))
-const starterCopy = computed(() => tradeCopy(basics.trade))
+const headline = computed(() => starterPack(basics.trade || 'garage_doors').headlineIds.map((id) => catalog.value.find((c) => c.id === id)).filter((c): c is CatalogItem => !!c))
+const starterCopy = computed(() => tradeCopy(basics.trade || 'garage_doors'))
 const categories = computed(() => [...new Set(catalog.value.map((c) => c.category))])
 const termsPreview = computed(() => composeTerms({ payment: defaults.payment, warranty: defaults.warranty, taxPercent: Number(defaults.tax) || null }))
 const connectLabel = computed(() => CONNECT_BUTTON[connectState.value])
@@ -130,7 +130,7 @@ function pickLogo(e: Event) {
   logoPreview.value = URL.createObjectURL(f)
 }
 
-const canStep1 = computed(() => basics.name.trim().length >= 1 && basics.name.trim().length <= 80)
+const canStep1 = computed(() => isTrade(basics.trade) && basics.name.trim().length >= 1 && basics.name.trim().length <= 80)
 
 // Step 1: create the company. A double tap is ignored while busy, and the
 // server returns the same company if it is called twice.
@@ -275,14 +275,10 @@ const pct = computed(() => Math.round((step.value / TOTAL) * 100))
           <!-- 1: company basics -->
           <form v-if="step === 1" id="step1-form" data-testid="step-1" @submit.prevent="createCompany">
             <h1>Your company</h1>
-            <fieldset class="trade" data-testid="trade-pick">
-              <legend>What kind of work do you do?</legend>
-              <label v-for="opt in TRADE_OPTIONS" :key="opt.value" class="trade-opt" :class="{ on: basics.trade === opt.value }">
-                <input v-model="basics.trade" type="radio" name="trade" :value="opt.value" :data-testid="`trade-${opt.value}`">
-                <span><strong>{{ opt.label }}</strong><small>{{ opt.hint }}</small></span>
-              </label>
-            </fieldset>
-            <label class="field"><span>Business name</span><input v-model="basics.name" class="input" maxlength="80" autocomplete="organization" data-testid="biz-name" :placeholder="basics.trade === 'other' ? 'Acme Home Services' : 'Acme Garage Doors'"></label>
+            <div data-testid="trade-pick">
+              <TradePicker v-model="basics.trade" name="trade" />
+            </div>
+            <label class="field"><span>Business name</span><input v-model="basics.name" class="input" maxlength="80" autocomplete="organization" data-testid="biz-name" :placeholder="basics.trade === 'other' ? 'Acme Home Services' : basics.trade === 'garage_doors' ? 'Acme Garage Doors' : 'Your company name'"></label>
             <label class="field"><span>Phone</span><input v-model="basics.phone" class="input" type="tel" inputmode="tel" autocomplete="tel" data-testid="biz-phone"></label>
             <label class="field"><span>Email</span><input v-model="basics.email" class="input" type="email" inputmode="email" autocomplete="email"></label>
             <button type="button" class="link disclose" :aria-expanded="brandOpen" aria-controls="brand-more" data-testid="brand-toggle" @click="brandOpen = !brandOpen">
@@ -416,11 +412,4 @@ form, section { display: grid; gap: 14px; }
 .skip-row { text-align: center; margin: 0; padding-bottom: 8px; }
 .link { min-height: 44px; min-width: 44px; color: var(--ink-3); text-decoration: underline; }
 .err { margin: 0; padding: 12px 14px; border-radius: var(--qm-radius-md); background: var(--red-soft); color: var(--red); font-weight: 600; line-height: 1.4; }
-.trade { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
-.trade legend { font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); margin: 0 0 6px 2px; padding: 0; }
-.trade-opt { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
-.trade-opt.on { border-color: var(--ui-primary); background: var(--navy-soft); }
-.trade-opt input { width: 22px; height: 22px; margin-top: 2px; flex: 0 0 auto; }
-.trade-opt strong { display: block; }
-.trade-opt small { display: block; color: var(--ink-3); font-weight: 500; line-height: 1.35; margin-top: 2px; }
 </style>

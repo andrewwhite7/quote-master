@@ -13,7 +13,7 @@ export type Trade = (typeof TRADES)[number]
 export const DEFAULT_TRADE: Trade = 'garage_doors'
 
 export const TRADE_OPTIONS: { value: Trade, label: string, hint: string }[] = [
-  { value: 'garage_doors', label: 'Garage doors', hint: 'Spring calculator, garage templates, and the garage pricebook' },
+  { value: 'garage_doors', label: 'Garage doors', hint: 'Springs, templates, and pricebook' },
   { value: 'other', label: 'Other (home services)', hint: 'Service call, diagnostic, labor, parts, and trip charge' },
 ]
 
@@ -173,8 +173,34 @@ export function readSignupTradeHint(): Trade | null {
   }
 }
 
-export function defaultSignupTrade(hint: Trade | null = readSignupTradeHint()): Trade {
-  return hint === 'garage_doors' ? 'garage_doors' : DEFAULT_TRADE
+/** Preselect Garage doors only when signup came from the garage-doors page. */
+export function defaultSignupTrade(hint: Trade | null = readSignupTradeHint()): Trade | null {
+  return hint === 'garage_doors' ? 'garage_doors' : null
+}
+
+export function canEditCompanyTrade(role: unknown): boolean {
+  return role === 'owner'
+}
+
+export function tradeOption(trade: unknown): { value: Trade, label: string, hint: string } {
+  const value = normalizeTrade(trade)
+  return TRADE_OPTIONS.find((opt) => opt.value === value) ?? TRADE_OPTIONS[0]!
+}
+
+export function tradeSaveFailed(result: { error?: unknown, rows?: unknown[] | null }): boolean {
+  if (result.error) return true
+  return !Array.isArray(result.rows) || result.rows.length === 0
+}
+
+export function tradeErrorMessage(online: boolean, serverMessage?: string | null): string {
+  if (!online) return "You're offline. Try again with signal."
+  const text = String(serverMessage ?? '').trim()
+  return text || 'Could not save the trade. Try again.'
+}
+
+/** After a failed save, the control must show the trade that is still stored. */
+export function tradeAfterFailedSave(saved: Trade): Trade {
+  return normalizeTrade(saved)
 }
 
 export function dictationPrompt(trade: unknown): string {
