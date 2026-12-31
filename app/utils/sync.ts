@@ -31,7 +31,7 @@ import { warrantyIdForJob } from './warranty'
 import { keepSavedAssignees, TECH_CREW_LOCKED } from './jobAssignees'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
-import { changedFieldPaths, fieldValueKey, preferNewerSameField, readFieldPath, replacedEditNotice, type BaseClock, type FieldStamp } from './fieldConflict'
+import { changedFieldPaths, fieldValueKey, preferNewerSameField, readFieldPath, replacedEditNotice, writeFieldPath, type BaseClock, type FieldStamp } from './fieldConflict'
 import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
 import { normalizeFinancingApplicationUrl } from './financing'
 import { requestOwnerWelcome } from './ownerWelcome'
@@ -499,7 +499,7 @@ export class Sync {
     /** A warranty write the server refused. Other uploads still go through. */
     private notice: (text: string) => void = () => {},
     /** Tell the person something happened that they would otherwise not see. */
-    private notify: (message: string, sticky?: boolean) => void = () => {},
+    private notify: (message: string, sticky?: boolean, action?: { label: string, run: () => void }) => void = () => {},
     /**
      * The person this copy belongs to. When the client's session is someone
      * else's, nothing is pulled or pushed (#210). Empty skips the check.
@@ -1345,7 +1345,10 @@ export class Sync {
               reconcile(local as unknown as Record<string, unknown>, decided.merged as Record<string, unknown>)
               if (decided.dropped.length) {
                 this.parkDroppedFields(table, row.id, mine, decided.dropped)
-                this.notify(replacedEditNotice(decided.dropped))
+                this.notify(replacedEditNotice(decided.dropped), true, {
+                  label: 'Restore my version',
+                  run: () => { this.restoreReplacedEdit(table, row.id) },
+                })
               }
               this.dropFieldEdits(table, row.id, decided.merged, server)
             } else {
@@ -1906,6 +1909,40 @@ export class Sync {
       return
     }
     if (path) out.add(path)
+  }
+
+  /**
+   * Put back the offline field values that lost a same-field conflict.
+   * The restored edit is stamped now, so a later sync treats it as the newer edit.
+   */
+  restoreReplacedEdit(table: Table, id: string): boolean {
+    try {
+      const key = this.metaKey + '.parked'
+      const parked = JSON.parse(dget(key) || '[]') as Array<{ table?: string, id?: string, reason?: string, dropped?: string[], values?: Record<string, unknown> }>
+      const index = [...parked].map((row, i) => ({ row, i })).reverse().find(({ row }) => row.reason === 'same-field-replaced' && row.table === table && row.id === id)?.i
+      if (index == null) return false
+      const entry = parked[index]!
+      const local = (this.list(table) as Item[]).find((x) => x.id === id)
+      if (!local || !entry.dropped?.length) return false
+      const at = new Date().toISOString()
+      this.meta.fieldEdits ??= {}
+      const byId = (this.meta.fieldEdits[table] ??= {})
+      const stamps = (byId[id] ??= {})
+      for (const path of entry.dropped) {
+        const value = entry.values?.[path]
+        writeFieldPath(local as never, path, value as never)
+        stamps[path] = { at, value: fieldValueKey(value) }
+      }
+      if ('updatedAt' in local) (local as { updatedAt?: string }).updatedAt = at
+      parked.splice(index, 1)
+      dset(key, JSON.stringify(parked))
+      this.persist()
+      void this.run()
+      this.notify('Your version was restored.')
+      return true
+    } catch {
+      return false
+    }
   }
 
   /** Keep the replaced offline field values so a same-field loss can be recovered. */

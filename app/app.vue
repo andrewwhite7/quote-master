@@ -23,7 +23,7 @@
 <script setup lang="ts">
 import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
-import { currentSync, syncNotice, syncNoticeSticky, storeFailed, storeGen } from '~/composables/useStore'
+import { currentSync, syncNotice, syncNoticeAction, syncNoticeSticky, storeFailed, storeGen } from '~/composables/useStore'
 const { session } = useSession()
 // The session lands before the store does, so the palette (which calls
 // useStore() when it mounts) waits for the store. Otherwise sign-in logs
@@ -34,8 +34,11 @@ const reload = () => location.reload()
 const appToast = useAppToast()
 watch(syncNotice, (message) => {
   if (!message) return
-  appToast.show(message, { kind: 'notice', ms: syncNoticeSticky.value ? 0 : undefined })
+  const action = syncNoticeAction.value
+  if (action) appToast.show(message, action, 0)
+  else appToast.show(message, { kind: 'notice', ms: syncNoticeSticky.value ? 0 : undefined })
   syncNoticeSticky.value = false
+  syncNoticeAction.value = null
   syncNotice.value = ''
 })
 // Toasts sit at the top, below the sticky top bar, so they stay off bottom

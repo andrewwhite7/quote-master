@@ -51,9 +51,12 @@ async function postJobFinished(db: SupabaseClient, orgId: string) {
     await send(session.access_token)
   } catch (error) {
     if (!isUnauthorized(error)) throw error
-    const refreshed = await db.auth.refreshSession()
-    const token = refreshed.data.session?.access_token
-    if (!token) throw error
+    // Do not call refreshSession here. A failed refresh can clear the session
+    // and the app then sends the person to sign-in. Retry only if a newer
+    // token is already available.
+    const again = (await db.auth.getSession()).data.session
+    const token = again?.access_token
+    if (!token || token === session.access_token) throw error
     await send(token)
   }
 }

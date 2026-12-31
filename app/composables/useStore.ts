@@ -200,6 +200,8 @@ const confirmed = ref(true)
 export const syncNotice = ref('')
 /** True when the message in syncNotice stays up until the person dismisses it. */
 export const syncNoticeSticky = ref(false)
+/** Optional action on the current sync notice, such as restoring a replaced offline edit. */
+export const syncNoticeAction = ref<{ label: string, run: () => void } | null>(null)
 /** Bumped each time a new store state is built; app.vue keys the page on it. */
 export const storeGen = ref(0)
 /**
@@ -435,7 +437,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     const d = defaultPricebook(!!m.onboarded)
     s.catalog = d.catalog
     s.templates = d.templates
-  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId, () => { void sendJobFinishedNotifications(db, m.orgId, true) })
+  }, saveAll, writable, (text) => toast.show(text), (message, sticky, action) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000 || action) { syncNoticeSticky.value = !!sticky; syncNoticeAction.value = action ?? null; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId, () => { void sendJobFinishedNotifications(db, m.orgId, true) })
   // A copy already on this device, or the company row from sign-in, is this
   // tenant's record. Otherwise the form waits for the settings pull.
   const hadSettings = read<Settings>(k('settings')) !== null || m.orgSettings !== undefined

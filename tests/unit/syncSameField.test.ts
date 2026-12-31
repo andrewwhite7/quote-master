@@ -159,6 +159,8 @@ describe('same-field reconnect (#70 A6)', () => {
       await sync.run()
       const parked = JSON.parse(store.get(`${KEY}.parked`) || '[]') as Array<{ reason?: string, values?: { note?: string }, dropped?: string[] }>
       expect(parked.some((row) => row.reason === 'same-field-replaced' && row.values?.note === 'A6 note S1 offline older' && row.dropped?.includes('note'))).toBe(true)
+      expect(sync.restoreReplacedEdit('quotes', 'q1')).toBe(true)
+      expect((state.quotes[0] as unknown as ReturnType<typeof baseQuote>).note).toBe('A6 note S1 offline older')
     } finally {
       sync.stop()
     }
