@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedCustomer } from '../../app/utils/types'
-import { fillBlankDetails, findCustomer, hasCustomerDetails, namesCompatible, pickDetails } from '../../app/utils/customers'
+import { customersForStorage, fillBlankDetails, findCustomer, hasCustomerDetails, isDraftCustomer, namesCompatible, pickDetails } from '../../app/utils/customers'
 
 const saved = (id: string, name: string, extra: Partial<SavedCustomer> = {}): SavedCustomer => ({
   id, name, phone: '2145550100', email: '', address: '', notes: '', createdAt: '', ...extra,
@@ -69,5 +69,15 @@ describe('findCustomer', () => {
     const target = { name: 'Pat Homeowner', phone: '2145550100', email: '', address: '1 Main St' }
     expect(fillBlankDetails(target, { name: 'Someone Else', phone: '999', email: 'pat@example.com', address: '9 Other' })).toBe(true)
     expect(target).toEqual({ name: 'Pat Homeowner', phone: '2145550100', email: 'pat@example.com', address: '1 Main St' })
+  })
+})
+
+describe('unsaved new customer drafts (#594)', () => {
+  it('keeps a draft out of storage until Save', () => {
+    const savedCustomer = saved('c-saved', 'Pat Homeowner')
+    const draft = saved('c-draft', '', { address: '123 Main St, Garland, TX 75040, USA' })
+    expect(customersForStorage([draft, savedCustomer], ['c-draft'])).toEqual([savedCustomer])
+    expect(isDraftCustomer('c-draft', ['c-draft'])).toBe(true)
+    expect(isDraftCustomer('c-saved', ['c-draft'])).toBe(false)
   })
 })

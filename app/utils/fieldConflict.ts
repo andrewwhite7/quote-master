@@ -14,7 +14,9 @@ import { sameJson } from './merge3'
 type Json = unknown
 const isObj = (v: Json): v is Record<string, Json> => !!v && typeof v === 'object' && !Array.isArray(v)
 
-const SKIP = new Set(['id', 'updatedAt', 'createdAt', 'number'])
+// lastSentAt is the send marker, not a customer-visible edit. A re-send must
+// keep the later stamp, or the stale-link banner comes back after Send.
+const SKIP = new Set(['id', 'updatedAt', 'createdAt', 'number', 'lastSentAt'])
 
 export interface FieldStamp { at: string, value: string }
 export interface BaseClock { serverAt: string, seenAt: string }

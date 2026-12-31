@@ -112,3 +112,14 @@ export function fillBlankDetails(target: Customer, source: Partial<Customer> | n
 export function quotesForCustomer(quotes: Quote[], id: string) {
   return quotes.filter((q) => q.customerId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
+
+/** Unsaved "+ Customer" drafts stay in memory until Save. They are not written or uploaded. */
+export function customersForStorage<T extends { id: string }>(customers: T[], draftIds: readonly string[] | undefined): T[] {
+  if (!draftIds?.length) return customers
+  const hold = new Set(draftIds)
+  return customers.filter((c) => !hold.has(c.id))
+}
+
+export function isDraftCustomer(id: string, draftIds: readonly string[] | undefined): boolean {
+  return !!draftIds?.includes(id)
+}

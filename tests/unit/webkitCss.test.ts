@@ -8,6 +8,11 @@ describe('WebKit / iPhone shell CSS (#70)', () => {
     expect(css).toMatch(/scroll-padding-bottom:\s*calc\(max\(var\(--tabbar-h, 0px\), var\(--safe-bottom\) \+ var\(--tabbar\)\)/)
   })
 
+  it('hides the Vercel preview launcher at every width (#593)', () => {
+    expect(css).toContain('vercel-live-feedback { display: none !important; }')
+    expect(css).not.toMatch(/@media \(width < 768px\) \{\s*vercel-live-feedback/)
+  })
+
   it('hides focus outlines on split-view page wrappers', () => {
     expect(css).toContain('.shell .split-view:focus')
     expect(css).toContain('.shell .split-list:focus')

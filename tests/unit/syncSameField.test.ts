@@ -54,6 +54,7 @@ function query(result: () => { data: unknown, error: null }) {
   const self = () => b
   for (const m of ['select', 'eq', 'order', 'limit', 'range', 'gte', 'in', 'abortSignal']) b[m] = self
   b.single = () => Promise.resolve(result())
+  b.maybeSingle = () => Promise.resolve(result())
   b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej)
   return b
 }
@@ -72,7 +73,7 @@ function mockDb(server: unknown, upserts: unknown[]) {
         upsert: (rows: unknown[]) => {
           if (table === 'quotes') upserts.push(...rows)
           const sent = (rows as Array<{ id: string, data: unknown }>)[0]
-          return query(() => ({ data: sent ? [{ id: sent.id, rev: 5, number: 7, data: sent.data }] : [], error: null }))
+          return query(() => ({ data: sent ? [{ id: sent.id, rev: 5, number: 7, data: sent.data, updated_at: '2026-12-30T12:01:00.000Z' }] : [], error: null }))
         },
         update: () => query(() => ({ data: null, error: null })),
       }
@@ -139,6 +140,50 @@ describe('same-field reconnect (#70 A6)', () => {
       expect((upserts[0] as { data: { note: string }, rev: number }).data.note).toBe('offline newer')
       expect((upserts[0] as { rev: number }).rev).toBe(4)
       expect(notices.some((n) => /replaced by a newer edit/.test(n))).toBe(false)
+    } finally {
+      sync.stop()
+    }
+  })
+
+  it('parks the replaced offline note so it can be recovered', async () => {
+    const local = { ...baseQuote(), note: 'A6 note S1 offline older', updatedAt: '2026-12-30T12:00:10.000Z' }
+    store.set(KEY, JSON.stringify(metaFor(local, {
+      note: { at: '2026-12-30T12:00:10.000Z', value: JSON.stringify(local.note) },
+    })))
+    const upserts: unknown[] = []
+    const serverData = { ...baseQuote(), note: 'A6 note S2 online newer', updatedAt: '2026-12-30T12:00:26.000Z' }
+    const server = { id: 'q1', data: serverData, deleted: false, updated_at: '2026-12-30T12:00:26.000Z', rev: 4, number: 7 }
+    const state = emptyState([local])
+    const sync = new Sync(mockDb(server, upserts), 'org', true, state, KEY, () => {}, () => {}, () => true, () => {}, () => {})
+    try {
+      await sync.run()
+      const parked = JSON.parse(store.get(`${KEY}.parked`) || '[]') as Array<{ reason?: string, values?: { note?: string }, dropped?: string[] }>
+      expect(parked.some((row) => row.reason === 'same-field-replaced' && row.values?.note === 'A6 note S1 offline older' && row.dropped?.includes('note'))).toBe(true)
+      expect(sync.restoreReplacedEdit('quotes', 'q1')).toBe(true)
+      expect((state.quotes[0] as unknown as ReturnType<typeof baseQuote>).note).toBe('A6 note S1 offline older')
+    } finally {
+      sync.stop()
+    }
+  })
+
+  it('records the server clock after a successful upload of a new local quote', async () => {
+    const local = { ...baseQuote(), id: 'q-new', note: 'created here', updatedAt: '2026-12-30T12:00:00.000Z' }
+    store.set(KEY, JSON.stringify({
+      first: false,
+      lastPull: { quotes: '2026-12-01T00:00:00.000Z' },
+      rev: { quotes: {} },
+      base: { quotes: {} },
+      settings: '',
+      synced: { ...emptySynced },
+    }))
+    const upserts: unknown[] = []
+    const server = { id: 'q-new', data: local, deleted: false, updated_at: '2026-12-30T12:01:00.000Z', rev: 1, number: 7 }
+    const state = emptyState([local])
+    const sync = new Sync(mockDb(server, upserts), 'org', true, state, KEY, () => {}, () => {})
+    try {
+      await sync.run()
+      const meta = JSON.parse(store.get(KEY) || '{}') as { baseClock?: { quotes?: Record<string, { serverAt: string }> } }
+      expect(meta.baseClock?.quotes?.['q-new']?.serverAt).toBe('2026-12-30T12:01:00.000Z')
     } finally {
       sync.stop()
     }
