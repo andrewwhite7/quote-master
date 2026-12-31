@@ -2,24 +2,32 @@
 // Address field with Google suggestions. If the server has no Google Maps
 // key (or a request fails), it's still an ordinary address field.
 import { ADDRESS_BLUR_CLOSE_MS, addressFromDetails, addressListBox, addressPickMoved } from '~/utils/addressPick'
+import {
+  ADDRESS_DEBOUNCE_MS,
+  AddressLookupGate,
+  addressQueryReady,
+  isAbortError,
+  sessionSuggestionCache,
+  type AddressSuggestion,
+} from '~/utils/addressLookup'
 
 const model = defineModel<string>({ required: true })
 const props = withDefaults(defineProps<{ placeholder?: string, disabled?: boolean }>(), { placeholder: '123 Main St, Garland', disabled: false })
 
-interface Suggestion { placeId: string, text: string }
+type Suggestion = AddressSuggestion
 const { session } = useSession()
 const api = useApi()
 const uid = useId()
 const listId = `addr-${uid}`
 const open = ref(false)
 const suggestions = ref<Suggestion[]>([])
+const lookupGate = new AddressLookupGate()
 const active = ref(-1)
 const unavailable = ref(false)
 const root = ref<HTMLElement>()
 const listPlace = ref<'below' | 'above'>('below')
 const listMax = ref(280)
 let timer: ReturnType<typeof setTimeout> | undefined
-let seq = 0
 let sessionToken = ''
 let blurT: ReturnType<typeof setTimeout> | undefined
 /** Finger is on a suggestion. iOS blurs the field before the click arrives. */
@@ -65,22 +73,38 @@ function onInput(value: string) {
   active.value = -1
   chosenId = ''
   clearTimeout(timer)
-  if (unavailable.value || props.disabled || value.trim().length < 3 || !session.member) { close(); return }
+  lookupGate.cancel()
+  if (unavailable.value || props.disabled || !addressQueryReady(value) || !session.member) { close(); return }
+  const orgId = session.member.orgId
+  const cached = sessionSuggestionCache.get(orgId, value)
+  if (cached) {
+    if (!sessionToken) newSession()
+    suggestions.value = cached
+    open.value = cached.length > 0
+    return
+  }
   if (!sessionToken) newSession()
-  const my = ++seq
   timer = setTimeout(async () => {
+    const { seq: my, signal } = lookupGate.next()
     try {
       const r = await api<{ available: boolean, unavailable?: boolean, suggestions: Suggestion[] }>(
-        `/api/address/suggestions?orgId=${encodeURIComponent(session.member!.orgId)}&q=${encodeURIComponent(value)}&sessionToken=${encodeURIComponent(sessionToken)}`, 'GET')
-      if (my !== seq) return // a newer keystroke already asked
+        `/api/address/suggestions?orgId=${encodeURIComponent(orgId)}&q=${encodeURIComponent(value)}&sessionToken=${encodeURIComponent(sessionToken)}`,
+        'GET',
+        undefined,
+        { signal },
+      )
+      if (!lookupGate.isCurrent(my)) return // a newer keystroke already asked
       if (r.unavailable || !r.available) { unavailable.value = true; close(); return }
+      sessionSuggestionCache.set(orgId, value, r.suggestions)
       suggestions.value = r.suggestions
       open.value = r.suggestions.length > 0
-    } catch {
+    } catch (e) {
+      if (signal.aborted || isAbortError(e) || !lookupGate.isCurrent(my)) return
       // Suggestions are a convenience; a failed lookup must never block typing.
-      if (my === seq) { unavailable.value = true; close() }
+      unavailable.value = true
+      close()
     }
-  }, 250)
+  }, ADDRESS_DEBOUNCE_MS)
 }
 
 async function choose(s: Suggestion) {
@@ -105,7 +129,7 @@ async function choose(s: Suggestion) {
 
 function dismissList() {
   // A suggestion request already in flight must not reopen the list.
-  seq++
+  lookupGate.cancel()
   clearTimeout(timer)
   close()
 }
@@ -162,6 +186,7 @@ watch(open, (isOpen) => {
   }
 })
 onBeforeUnmount(() => {
+  lookupGate.cancel()
   clearTimeout(timer)
   clearTimeout(blurT)
   if (typeof window !== 'undefined') {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Job } from '~/utils/types'
 import type { PhotoView } from '~/composables/usePhotos'
+import { PHOTO_GIVE_UP_HINT } from '~/utils/photoUpload'
 
 const props = defineProps<{
   jobId?: string
@@ -120,6 +121,21 @@ async function retryUpload(id: string) {
   }
 }
 
+async function discardPhoto(photo: PhotoView) {
+  if (!confirm('Discard this photo? It will be removed from this device.')) return
+  photoError.value = ''
+  try {
+    await photoApi.remove(photo)
+  } catch (e) {
+    photoError.value = message(e)
+  }
+}
+
+function failureText(photo: PhotoView) {
+  if (photo.giveUp) return PHOTO_GIVE_UP_HINT
+  return photo.error || 'Upload failed.'
+}
+
 async function openViewer(photo: PhotoView) {
   if (photo.status !== 'uploaded') return
   if (viewerObjectUrl) {
@@ -218,8 +234,12 @@ onBeforeUnmount(() => {
         </button>
 
         <div v-if="photo.status === 'failed'" class="photo-failure">
-          <p class="photo-error">{{ photo.error || 'Upload failed.' }}</p>
-          <button type="button" class="btn sm danger" @click="retryUpload(photo.id)">Retry</button>
+          <p class="photo-error" role="status">{{ failureText(photo) }}</p>
+          <p v-if="photo.giveUp && photo.error" class="photo-error-detail">{{ photo.error }}</p>
+          <div class="photo-failure-actions">
+            <button type="button" class="btn sm danger" @click="retryUpload(photo.id)">Retry</button>
+            <button type="button" class="btn sm" @click="discardPhoto(photo)">Discard</button>
+          </div>
         </div>
         <p v-else-if="photo.caption" class="photo-caption">{{ photo.caption }}</p>
       </li>
@@ -350,7 +370,19 @@ onBeforeUnmount(() => {
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.photo-failure .btn { width: 100%; }
+.photo-error-detail {
+  margin: 0 0 var(--space-2);
+  color: var(--color-on-surface-variant);
+  font-size: var(--qm-text-xs);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.photo-failure-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.photo-failure .btn { width: 100%; min-height: 44px; }
 .photo-caption {
   margin: 0;
   padding: var(--space-2) var(--space-3);

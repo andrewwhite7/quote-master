@@ -38,4 +38,16 @@ describe('address suggestions upstream failure (#595)', () => {
       suggestions: [{ placeId: 'p1', text: '123 Main St, Garland, TX' }],
     })
   })
+
+  it('reuses a cached Places answer for the same company and query', async () => {
+    vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      suggestions: [{ placePrediction: { placeId: 'p1', text: { text: '123 Main St, Garland, TX' } } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { suggestAddresses } = await import('../../server/utils/google')
+    await suggestAddresses('123 Main', 'session-1', 'org')
+    await suggestAddresses('123 Main', 'session-2', 'org')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
