@@ -24,15 +24,53 @@ const loading = ref(true)
 const error = ref('')
 const busy = ref('')
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
-function syncOnline() { online.value = navigator.onLine }
+const OFFLINE = "You're offline. Reconnect, then restore again."
+let reachTimer: ReturnType<typeof setInterval> | undefined
+let reachSeq = 0
+
+function browserOffline() {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
+}
+
+/** DevTools offline and some phones leave navigator.onLine true while requests fail. */
+async function serverReachable() {
+  if (browserOffline()) return false
+  try {
+    const res = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(2000) })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+async function refreshReachability() {
+  const seq = ++reachSeq
+  const reachable = await serverReachable()
+  if (seq !== reachSeq) return reachable
+  const cameBack = !online.value && reachable
+  online.value = reachable
+  if (cameBack) void load()
+  return reachable
+}
+
+function onOffline() {
+  reachSeq++
+  online.value = false
+}
+function onOnline() { void refreshReachability() }
+
 onMounted(() => {
-  addEventListener('online', syncOnline)
-  addEventListener('offline', syncOnline)
+  addEventListener('online', onOnline)
+  addEventListener('offline', onOffline)
+  void refreshReachability()
+  reachTimer = setInterval(() => { void refreshReachability() }, 3000)
 })
 onBeforeUnmount(() => {
-  removeEventListener('online', syncOnline)
-  removeEventListener('offline', syncOnline)
+  removeEventListener('online', onOnline)
+  removeEventListener('offline', onOffline)
+  clearInterval(reachTimer)
 })
+watch(() => sync.status.state, () => { void refreshReachability() })
 
 function restoreProblem(err: unknown) {
   const text = err instanceof Error
@@ -40,51 +78,67 @@ function restoreProblem(err: unknown) {
     : err && typeof err === 'object' && 'message' in err
       ? String((err as { message?: unknown }).message ?? '')
       : String(err ?? '')
-  if (!navigator.onLine || /failed to fetch|networkerror|load failed/i.test(text)) {
-    return "You're offline. Reconnect, then restore again."
+  if (!online.value || browserOffline() || sync.knownOffline() || /failed to fetch|networkerror|load failed/i.test(text)) {
+    return OFFLINE
   }
   return text || 'Could not restore that item. Try again.'
 }
 
 function withTimeout<T>(work: PromiseLike<T>, ms = 8000): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(navigator.onLine ? 'Restore timed out. Try again.' : 'Failed to fetch')), ms)
+    const timer = setTimeout(() => reject(new Error(!online.value || browserOffline() || sync.knownOffline() ? 'Failed to fetch' : 'Restore timed out. Try again.')), ms)
     Promise.resolve(work).then((value) => { clearTimeout(timer); resolve(value) }, (err) => { clearTimeout(timer); reject(err) })
   })
+}
+
+async function guardRestore() {
+  if (!online.value || browserOffline() || !(await serverReachable())) {
+    online.value = false
+    show(OFFLINE)
+    return false
+  }
+  return true
 }
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-  // A record deleted a moment ago may not have uploaded yet: send it first.
-  if (navigator.onLine) await sync.run().catch(() => {})
-  const since = new Date(Date.now() - 30 * 864e5).toISOString()
-  const [quotes, customers, jobs, invoices] = await Promise.all([
-    supabase.from('quotes').select('id, number, data, updated_at')
-      .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
-    supabase.from('customers').select('id, data, updated_at')
-      .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
-    supabase.from('jobs').select('id, data, updated_at')
-      .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
-    supabase.from('invoices').select('id, number, data, updated_at')
-      .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
-  ])
-  loading.value = false
-  const fail = quotes.error || customers.error || jobs.error || invoices.error
-  if (fail) { error.value = restoreProblem(fail); return }
-  quoteRows.value = (quotes.data ?? []) as QuoteRow[]
-  customerRows.value = (customers.data ?? []) as CustomerRow[]
-  jobRows.value = (jobs.data ?? []) as JobRow[]
-  invoiceRows.value = (invoices.data ?? []) as InvoiceRow[]
+    // A record deleted a moment ago may not have uploaded yet: send it first.
+    // The list itself still loads when the browser reports offline, so a
+    // reconnect can refresh it and a stubbed test can still read the rows.
+    await withTimeout((async () => {
+      if (!browserOffline()) await sync.run().catch(() => {})
+      const since = new Date(Date.now() - 30 * 864e5).toISOString()
+      const [quotes, customers, jobs, invoices] = await Promise.all([
+        supabase.from('quotes').select('id, number, data, updated_at')
+          .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
+        supabase.from('customers').select('id, data, updated_at')
+          .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
+        supabase.from('jobs').select('id, data, updated_at')
+          .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
+        supabase.from('invoices').select('id, number, data, updated_at')
+          .eq('org_id', me.orgId).eq('deleted', true).gte('updated_at', since).order('updated_at', { ascending: false }),
+      ])
+      const fail = quotes.error || customers.error || jobs.error || invoices.error
+      if (fail) throw fail
+      quoteRows.value = (quotes.data ?? []) as QuoteRow[]
+      customerRows.value = (customers.data ?? []) as CustomerRow[]
+      jobRows.value = (jobs.data ?? []) as JobRow[]
+      invoiceRows.value = (invoices.data ?? []) as InvoiceRow[]
+    })())
+    loading.value = false
   } catch (err) {
     loading.value = false
-    error.value = restoreProblem(err)
+    const reachable = await serverReachable()
+    online.value = reachable
+    error.value = reachable ? restoreProblem(err) : OFFLINE
   }
 }
 onMounted(load)
 
 async function restoreQuote(r: QuoteRow) {
+  if (!(await guardRestore())) return
   busy.value = r.id
   try {
     const { error: e } = await withTimeout(supabase.from('quotes').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id))
@@ -113,6 +167,7 @@ async function restoreCustomerRecord(id: string) {
 }
 
 async function restoreCustomer(r: CustomerRow) {
+  if (!(await guardRestore())) return
   busy.value = r.id
   try {
     await withTimeout(restoreCustomerRecord(r.id))
@@ -166,6 +221,7 @@ async function relinkJobInvoice(jobId: string, invoiceId: string, invoiceStatus?
 }
 
 async function restoreJob(r: JobRow) {
+  if (!(await guardRestore())) return false
   busy.value = r.id
   try {
     await withTimeout((async () => {
@@ -207,6 +263,7 @@ async function restoreJob(r: JobRow) {
 }
 
 async function restoreInvoice(r: InvoiceRow) {
+  if (!(await guardRestore())) return
   busy.value = r.id
   try {
     await withTimeout((async () => {
@@ -255,7 +312,7 @@ const jobLabel = (j: Job) => j.customer?.name?.trim() || j.serviceAddress?.trim(
     <div class="page">
       <p class="muted" style="margin:4px 4px 14px;font-size:14px">Deleted quotes, customers, jobs, and invoices stay here for 30 days. Older ones are kept in your records but no longer listed.</p>
       <p v-if="!online" class="muted">You're offline. Reconnect, then restore again.</p>
-      <p v-if="error" class="muted">{{ error }}</p>
+      <p v-if="error" class="muted">{{ error }} <button class="btn sm" type="button" @click="load">Try again</button></p>
       <div v-else-if="loading" class="muted" style="padding:20px 4px">Loading…</div>
       <div v-else-if="empty" class="card empty"><h2>Nothing here</h2><p class="muted" style="margin:0">No quotes, customers, jobs, or invoices deleted in the last 30 days.</p></div>
       <div v-else class="list">
@@ -264,28 +321,28 @@ const jobLabel = (j: Job) => j.customer?.name?.trim() || j.serviceAddress?.trim(
             <strong class="ellipsis" style="display:block">{{ r.data.name || 'No name' }}</strong>
             <div class="sub">Customer · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id" @click="restoreCustomer(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="!online || busy === r.id" @click="restoreCustomer(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in jobRows" :key="`j-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ jobLabel(r.data) }}</strong>
             <div class="sub">Job · {{ r.data.scheduledDate ? dayLabel(r.data.scheduledDate) : 'Not scheduled' }} · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id" @click="restoreJob(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="!online || busy === r.id" @click="restoreJob(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in invoiceRows" :key="`i-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ r.data.customer?.name || 'No name' }}</strong>
             <div class="sub">{{ invoiceLabel(r.number) }} · Invoice · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id" @click="restoreInvoice(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="!online || busy === r.id" @click="restoreInvoice(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in quoteRows" :key="`q-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ r.data.customer?.name || 'No name' }}</strong>
             <div class="sub">#{{ r.number }} · {{ r.data.title }} · {{ range(r.data) }} · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id" @click="restoreQuote(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="!online || busy === r.id" @click="restoreQuote(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
       </div>
     </div>

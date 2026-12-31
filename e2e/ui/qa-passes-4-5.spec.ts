@@ -82,6 +82,12 @@ test('customer delete promises Recently deleted restore, and /deleted can restor
   await page.goto('/deleted')
   await expect(page.getByText('QA Delete Me')).toBeVisible()
   await expect(page.getByText('Customer ·')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Restore' })).toBeDisabled()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true })
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect(page.getByRole('button', { name: 'Restore' })).toBeEnabled()
   await page.getByRole('button', { name: 'Restore' }).click()
   await expect(page.locator('[data-slot="title"]').filter({ hasText: 'QA Delete Me restored' })).toBeVisible()
 })
