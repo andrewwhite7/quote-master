@@ -19,10 +19,11 @@ export const MAX_AUDIO_BYTES = 10 * 1024 * 1024
 export const RATE_LIMIT = 20
 export const RATE_WINDOW_MINUTES = 10
 
-/** Hints the model toward the words this trade uses. */
-export const DICTATION_PROMPT = 'Garage door service notes. Terms: torsion spring, extension spring, opener, LiftMaster, Chamberlain, Genie, '
-  + '16x7, 9x7, 16x8, 8x7, R-value, insulated, weather seal, cable drum, bottom bracket, track, rollers, hinges, panel, safety sensors, '
-  + 'photo eyes, trolley, header, jamb, struts, Wayne Dalton, Clopay, Amarr.'
+import { dictationPrompt } from '../../app/utils/trade'
+
+/** Hints the model toward the words this trade uses. Garage doors keep the original prompt. */
+export const DICTATION_PROMPT = dictationPrompt('garage_doors')
+export { dictationPrompt }
 
 const EXT: Record<string, string> = {
   'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/m4a': 'm4a', 'audio/aac': 'm4a', 'video/mp4': 'm4a',

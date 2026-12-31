@@ -10,7 +10,8 @@
 
 import type { CatalogItem, Settings, Template } from './types'
 import { seedCatalog, seedSettings, seedTemplates } from './seed'
-import { starterCatalog, starterSettings, starterTemplates } from './starter'
+import { starterCatalog, starterPack, starterSettings, starterTemplates } from './starter'
+import { normalizeTrade } from './trade'
 
 /** Fields seed.ts fills with one real company's details. Not a form default. */
 const SEEDED_IDENTITY = ['businessName', 'phone', 'email', 'website', 'preparedBy', 'rating', 'reviewCount'] as const
@@ -43,7 +44,15 @@ export function companyDetailsLoading(ready: boolean, syncState: string): boolea
 }
 
 /** The pricebook an empty company starts from (also "Reset to defaults"). */
-export function defaultPricebook(onboarded: boolean): { catalog: CatalogItem[], templates: Template[] } {
-  const catalog = onboarded ? starterCatalog() : seedCatalog()
-  return { catalog, templates: onboarded ? starterTemplates(catalog) : seedTemplates(catalog) }
+export function defaultPricebook(onboarded: boolean, trade?: unknown): { catalog: CatalogItem[], templates: Template[] } {
+  if (!onboarded) {
+    const catalog = seedCatalog()
+    return { catalog, templates: seedTemplates(catalog) }
+  }
+  if (normalizeTrade(trade) === 'other') {
+    const pack = starterPack('other')
+    return { catalog: pack.catalog, templates: pack.templates }
+  }
+  const catalog = starterCatalog()
+  return { catalog, templates: starterTemplates(catalog) }
 }

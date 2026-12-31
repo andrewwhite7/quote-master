@@ -161,6 +161,7 @@ const cards = computed(() => attentionCards({
   waiting: stats.value.waiting,
   needsFollowUp: followUps.value.opened.length + followUps.value.never.length,
   tuneUps: tuneUpCount.value,
+  garage: session.member?.trade !== 'other',
 }))
 
 const now = new Date()

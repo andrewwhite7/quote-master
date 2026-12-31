@@ -9,6 +9,8 @@ import { bindFocusRefresh } from '~/utils/focusRefresh'
 
 const { state, newQuote, deleteQuote, sync } = useStore()
 const { can } = useSession()
+const { templatesForTrade } = useTrade()
+const shownTemplates = computed(() => templatesForTrade(state.templates))
 const route = useRoute()
 const router = useRouter()
 const { show } = useAppToast()
@@ -191,7 +193,7 @@ onBeforeUnmount(() => { stopFocusRefresh?.() })
         <div class="grab" />
         <div class="sheet-head"><h2>New quote</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
         <div class="tpls">
-          <button v-for="t in state.templates" :key="t.id" class="tpl" :class="{ picked: picked === t.id }" :aria-pressed="picked === t.id" @click="picked = t.id">
+          <button v-for="t in shownTemplates" :key="t.id" class="tpl" :class="{ picked: picked === t.id }" :aria-pressed="picked === t.id" @click="picked = t.id">
             <span class="tpl-cat">{{ t.category }}</span>
             <strong>{{ t.name }}</strong>
             <span class="muted">{{ templateChoice(t.options) }}</span>
@@ -203,7 +205,7 @@ onBeforeUnmount(() => { stopFocusRefresh?.() })
           </button>
         </div>
         <div v-if="picked !== undefined" class="pick-foot">
-          <span class="muted grow">{{ picked === null ? 'Blank quote' : state.templates.find((t) => t.id === picked)?.name }}</span>
+          <span class="muted grow">{{ picked === null ? 'Blank quote' : shownTemplates.find((t) => t.id === picked)?.name }}</span>
           <button class="btn" @click="choosing = false">Cancel</button>
           <button class="btn primary" @click="startPicked">Create quote</button>
         </div>

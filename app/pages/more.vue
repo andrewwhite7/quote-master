@@ -5,10 +5,10 @@ import { navItems } from '~/utils/nav'
 import { closeStore } from '~/composables/useStore'
 import { unsavedSignOutCount } from '~/utils/signOutWarning'
 
-const { can, signOut } = useSession()
+const { can, signOut, session } = useSession()
 const { sync } = useStore()
 const router = useRouter()
-const items = computed(() => navItems(can).filter((i) => i.more))
+const items = computed(() => navItems(can, 'Today', session.member?.trade).filter((i) => i.more))
 const signOutOpen = ref(false)
 const unsaved = computed(() => unsavedSignOutCount(sync.status))
 

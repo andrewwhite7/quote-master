@@ -50,6 +50,83 @@ export const starterCatalog = (): CatalogItem[] => [
 
 export const STARTER_CATEGORIES = ['Springs', 'Rollers', 'Hardware', 'Cables', 'Openers', 'Repairs', 'Service']
 
+/** Headline items for a company whose trade is not garage doors. */
+export const OTHER_HEADLINE_IDS = ['st-svc-call', 'st-diagnostic', 'st-labor-hour', 'st-parts', 'st-trip'] as const
+
+export const otherStarterCatalog = (): CatalogItem[] => [
+  item('st-svc-call', 'Service', 'Service Call', 'A visit to look at the problem and get the work started.'),
+  item('st-diagnostic', 'Service', 'Diagnostic', 'Find the cause and explain the repair.'),
+  item('st-labor-hour', 'Labor', 'Labor Hour', 'One hour of labor.'),
+  item('st-parts', 'Parts', 'Parts', 'Parts used on the job. Price is set per job.'),
+  item('st-trip', 'Service', 'Trip Charge', 'Travel to the job.'),
+]
+
+export const OTHER_STARTER_CATEGORIES = ['Service', 'Labor', 'Parts']
+
+export const otherStarterTemplates = (catalog: CatalogItem[] = otherStarterCatalog()): Template[] => [
+  {
+    id: 'st-tpl-service-call',
+    name: 'Service Call',
+    category: 'Service',
+    addOnIds: ['st-trip'],
+    options: [
+      {
+        id: uid(), tier: 'Good', name: 'Service call', badge: '',
+        tagline: 'A visit to look at the problem.',
+        features: ['On-site visit', 'Notes on what we find'],
+        items: [li(catalog, 'st-svc-call')],
+      },
+      {
+        id: uid(), tier: 'Better', name: 'Service call and diagnostic', badge: 'Most popular',
+        tagline: 'Find the cause before any repair.',
+        features: ['On-site visit', 'Diagnostic', 'Repair options explained'],
+        items: [li(catalog, 'st-svc-call'), li(catalog, 'st-diagnostic')],
+      },
+      {
+        id: uid(), tier: 'Best', name: 'Service call, diagnostic, and first hour', badge: '',
+        tagline: 'Diagnose and start the repair on the same visit.',
+        features: ['On-site visit', 'Diagnostic', 'First hour of labor'],
+        items: [li(catalog, 'st-svc-call'), li(catalog, 'st-diagnostic'), li(catalog, 'st-labor-hour')],
+      },
+    ],
+  },
+  {
+    id: 'st-tpl-labor',
+    name: 'Labor and Parts',
+    category: 'Labor',
+    addOnIds: ['st-trip', 'st-parts'],
+    options: [
+      {
+        id: uid(), tier: 'Good', name: 'One hour', badge: '',
+        tagline: 'A short repair.',
+        features: ['One hour of labor'],
+        items: [li(catalog, 'st-labor-hour')],
+      },
+      {
+        id: uid(), tier: 'Better', name: 'Labor and parts', badge: 'Most popular',
+        tagline: 'Labor plus the parts the job needs.',
+        features: ['Labor', 'Parts as needed'],
+        items: [li(catalog, 'st-labor-hour'), li(catalog, 'st-parts')],
+      },
+      {
+        id: uid(), tier: 'Best', name: 'Labor, parts, and trip', badge: '',
+        tagline: 'The visit, the work, and the parts.',
+        features: ['Trip charge', 'Labor', 'Parts as needed'],
+        items: [li(catalog, 'st-trip'), li(catalog, 'st-labor-hour'), li(catalog, 'st-parts')],
+      },
+    ],
+  },
+]
+
+export function starterPack(trade: unknown): { catalog: CatalogItem[], templates: Template[], headlineIds: readonly string[] } {
+  if (trade === 'other') {
+    const catalog = otherStarterCatalog()
+    return { catalog, templates: otherStarterTemplates(catalog), headlineIds: OTHER_HEADLINE_IDS }
+  }
+  const catalog = starterCatalog()
+  return { catalog, templates: starterTemplates(catalog), headlineIds: HEADLINE_IDS }
+}
+
 const li = (catalog: CatalogItem[], id: string) => lineFromCatalog(catalog.find((x) => x.id === id)!)
 
 export const starterTemplates = (catalog: CatalogItem[] = starterCatalog()): Template[] => [

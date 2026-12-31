@@ -30,6 +30,8 @@ export interface Membership {
   displayName: string
   /** Company was created by self-serve onboarding: never gets the True Safe seed. */
   onboarded?: boolean
+  /** Company trade. Missing means garage_doors so existing shops stay unchanged. */
+  trade?: string
   /** Owner of a company whose setup wizard isn't finished. */
   wizardUnfinished?: boolean
   /**
@@ -70,10 +72,10 @@ type MemberRow = {
   role: Role
   email: string
   display_name: string
-  organizations: { name: string, settings?: Partial<Settings> | null } | { name: string, settings?: Partial<Settings> | null }[] | null
+  organizations: { name: string, settings?: Partial<Settings> | null, trade?: string | null } | { name: string, settings?: Partial<Settings> | null, trade?: string | null }[] | null
 }
 
-function orgFromRow(row: MemberRow): { name: string, settings?: Partial<Settings> | null } {
+function orgFromRow(row: MemberRow): { name: string, settings?: Partial<Settings> | null, trade?: string | null } {
   const org = row.organizations
   if (!org) return { name: '' }
   return Array.isArray(org) ? (org[0] ?? { name: '' }) : org
@@ -93,6 +95,7 @@ function membershipFromRow(userId: string, fallbackEmail: string, row: MemberRow
     onboarded,
     wizardUnfinished: onboarded && row.role === 'owner' && !orgSettings?.onboarding?.finished,
     orgSettings: orgSettings ?? null,
+    trade: org.trade === 'other' ? 'other' : 'garage_doors',
   }
 }
 
@@ -140,7 +143,7 @@ export function useSession() {
     try {
       const { data, error } = await supabase
         .from('members')
-        .select('org_id, role, email, display_name, active, organizations(name, settings)')
+        .select('org_id, role, email, display_name, active, organizations(name, settings, trade)')
         .eq('user_id', s.user.id)
         .eq('active', true)
         .order('created_at')
