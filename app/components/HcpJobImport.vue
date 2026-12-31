@@ -26,6 +26,7 @@ const batches = ref<BatchRow[]>([])
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+const skippedUndo = ref<{ id: string, name?: string, reason: string }[]>([])
 
 async function loadBatches() {
   const result = await db.rpc('hcp_job_batches')
@@ -47,6 +48,7 @@ async function upload(event: Event) {
   parsed.value = undefined
   error.value = ''
   notice.value = ''
+  skippedUndo.value = []
   if (!/\.csv$/i.test(file.name)) {
     error.value = 'Choose a .csv file exported from Housecall Pro.'
     return
@@ -99,8 +101,10 @@ async function undoBatch(batch: string) {
   try {
     const result = await db.rpc('undo_hcp_jobs', { batch })
     if (result.error) throw result.error
-    const out = result.data as { removed: number, kept: number, customersRemoved: number }
+    const out = result.data as { removed: number, kept: number, customersRemoved: number, skipped?: { id: string, name?: string, reason: string }[] }
+    const keptRows = out.skipped ?? []
     notice.value = `Import undone. ${out.removed} jobs removed${out.kept ? `, ${out.kept} edited jobs kept` : ''}, ${out.customersRemoved} customers removed.`
+    skippedUndo.value = keptRows
     summary.value = undefined
     parsed.value = undefined
     await sync.run()
@@ -129,6 +133,9 @@ onMounted(() => { void loadBatches() })
       >
       <p v-if="error" role="alert" class="text-error">{{ error }}</p>
       <p v-if="notice">{{ notice }}</p>
+      <ul v-if="skippedUndo.length" class="max-h-40 overflow-auto">
+        <li v-for="row in skippedUndo" :key="row.id">Kept {{ row.name || row.id }} · {{ row.reason }}</li>
+      </ul>
       <p v-if="parsed?.unknownColumns?.length">Unrecognized columns (ignored) — {{ parsed.unknownColumns.join(', ') }}</p>
       <ul v-if="parsed?.warnings.length" class="max-h-40 overflow-auto text-warning">
         <li v-for="w in parsed.warnings" :key="w.row + w.code">{{ w.message }}</li>

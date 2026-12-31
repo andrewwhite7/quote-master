@@ -19,6 +19,7 @@ def,Test,Birch,,birch@example.invalid,
     await expect(page.getByText(counts)).toBeVisible()
     await expect(page.getByText(/repeats HCP ID abc/)).toBeVisible()
     await expect(page.getByText(/Unrecognized columns.*Legacy field/)).toBeVisible()
+    await expect(page.getByText(/Duplicates \(skipped\)/)).toBeVisible()
     const confirm = page.getByRole('button', { name: 'Confirm import' })
     const tabs = page.getByRole('navigation', { name: 'Tabs' })
     await expect(confirm).toBeInViewport({ ratio: 1 })
@@ -38,6 +39,44 @@ def,Test,Birch,,birch@example.invalid,
     }
     await expect(page.getByText('Test Repeat')).toHaveCount(0)
   }
+})
+
+test('owner previews, imports and undoes a Housecall Pro customer CSV', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const fixture = {
+    name: 'sandbox-customers.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`ID,First Name,Last Name,Mobile Number,Home Number,Work Number,Email,Notes,Lead Source
+FAKE-U1,Undo,Aspen,,2025550188,,undo.aspen@example.invalid,"Gate, fake",Referral
+FAKE-U2,Undo,Birch,2025550189,,,undo.birch@example.invalid,Keep extra phone,Web
+FAKE-U2,Undo,Repeat,2025550189,,,undo.birch@example.invalid,dup,Web
+`),
+  }
+  await page.goto('/settings')
+  const upload = page.getByLabel('Housecall Pro customers CSV')
+  await upload.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await upload.setInputFiles(fixture)
+  await expect(page.getByText('2 new · 1 matched · 0 skipped')).toBeVisible()
+  await expect(page.getByText(/Unrecognized columns.*Lead Source/)).toBeVisible()
+  await expect(page.getByText(/Duplicates \(skipped\)/)).toBeVisible()
+  await expect(page.getByText('Row 4 · Undo Repeat · same HCP ID')).toBeVisible()
+  await page.getByRole('button', { name: 'Confirm import' }).click()
+  await expect(page.getByText(/batch ID/)).toBeVisible()
+  await page.getByRole('link', { name: 'View customers' }).click()
+  await expect(page.getByText('Undo Aspen', { exact: true })).toBeVisible()
+  await expect(page.getByText('Undo Birch', { exact: true })).toBeVisible()
+  await expect(page.getByText('+12025550188')).toBeVisible()
+
+  await page.goto('/settings')
+  const undo = page.getByRole('button', { name: 'Undo this import' }).first()
+  await undo.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await expect(undo).toBeVisible()
+  page.once('dialog', dialog => dialog.accept())
+  await undo.click()
+  await expect(page.getByText(/Import undone/)).toBeVisible()
+  await page.goto('/customers')
+  await expect(page.getByText('Undo Aspen', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Undo Birch', { exact: true })).toHaveCount(0)
 })
 
 test('empty uploads clear the preview without another import request', async ({ page }) => {
