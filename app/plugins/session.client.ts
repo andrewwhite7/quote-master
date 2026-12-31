@@ -20,6 +20,7 @@ import {
   deadRefreshSeen,
   listenDeadSession,
   releaseDeadSessionHandle,
+  rememberDeadSessionNotice,
 } from '~/utils/deadSession'
 
 export default defineNuxtPlugin({
@@ -73,8 +74,10 @@ export default defineNuxtPlugin({
       } catch { /* older clients */ }
       closeStore(false)
       await signOut({ keepLocalWork: true })
-      const here = location.pathname
-      if (!here.startsWith('/login') && !here.startsWith('/signup')) {
+      rememberDeadSessionNotice()
+      // A failed refresh can already have sent this tab to /login with no
+      // message. Put the session-expired text on the address either way.
+      if (!location.pathname.startsWith('/signup')) {
         await navigateTo({ path: '/login', query: { error: DEAD_SESSION_MESSAGE } })
       }
     }

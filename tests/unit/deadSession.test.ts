@@ -4,12 +4,15 @@ import {
   DEAD_SESSION_MESSAGE,
   beginDeadSessionHandle,
   clearDeadRefresh,
+  clearDeadSessionNotice,
   deadRefreshSeen,
   deadSessionHandleActive,
   isDeadRefreshFailure,
   isRefreshTokenRequest,
   noteRemoteDeadSession,
+  readDeadSessionNotice,
   releaseDeadSessionHandle,
+  rememberDeadSessionNotice,
 } from '../../app/utils/deadSession'
 import { shouldWipeOnSignedOut } from '../../app/utils/signedOut'
 import { readFileSync } from 'node:fs'
@@ -69,11 +72,27 @@ describe('dead refresh token (#613)', () => {
     expect(beginDeadSessionHandle()).toBe(true)
   })
 
+  it('keeps the session-expired message for a tab that reaches sign-in after the redirect', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+    })
+    rememberDeadSessionNotice()
+    expect(readDeadSessionNotice()).toBe(DEAD_SESSION_MESSAGE)
+    clearDeadSessionNotice()
+    expect(readDeadSessionNotice()).toBe('')
+    vi.unstubAllGlobals()
+  })
+
   it('the session plugin marks a remote notice dead and releases handling on an early return', () => {
     const plugin = readFileSync(new URL('../../app/plugins/session.client.ts', import.meta.url), 'utf8')
     const dead = readFileSync(new URL('../../app/utils/deadSession.ts', import.meta.url), 'utf8')
     expect(dead).toContain('noteRemoteDeadSession()')
     expect(plugin).toContain('releaseDeadSessionHandle()')
     expect(plugin).toContain('shouldWipeOnSignedOut(isUserSigningOut(), authHostUnreachable(), deadRefreshSeen())')
+    expect(plugin).toContain('rememberDeadSessionNotice()')
+    expect(plugin).toContain("query: { error: DEAD_SESSION_MESSAGE }")
   })
 })

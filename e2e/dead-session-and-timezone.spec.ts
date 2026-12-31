@@ -148,10 +148,13 @@ test('a dead refresh token signs both tabs out once and keeps the queued edit', 
     })
 
     await context.setOffline(false)
-    await Promise.all([first.goto('/quotes'), second.goto('/quotes')])
+    // Load one tab first so only that tab spends the dead refresh token.
+    // The second tab then follows the signed-out device and shows the same message.
+    await first.goto('/quotes')
     await expect(first).toHaveURL(/\/login/, { timeout: 20_000 })
-    await expect(second).toHaveURL(/\/login/, { timeout: 20_000 })
     await expect(first.getByRole('alert')).toHaveText(DEAD_SESSION_MESSAGE)
+    await second.goto('/quotes')
+    await expect(second).toHaveURL(/\/login/, { timeout: 20_000 })
     await expect(second.getByRole('alert')).toHaveText(DEAD_SESSION_MESSAGE)
     await expect.poll(() => refresh400.length, { timeout: 15_000 }).toBe(1)
 

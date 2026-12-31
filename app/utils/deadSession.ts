@@ -7,6 +7,20 @@
 export const DEAD_SESSION_MESSAGE = 'Your session expired. Sign in again. Unsynced work stays on this device.'
 export const DEAD_SESSION_EVENT = 'qm:dead-session'
 export const DEAD_SESSION_CHANNEL = 'qm.dead-session'
+/** Survives the sign-out redirect so a tab that lands on /login still shows the message. */
+export const DEAD_SESSION_NOTICE_KEY = 'qm.deadSessionNotice'
+
+export function rememberDeadSessionNotice(): void {
+  try { localStorage.setItem(DEAD_SESSION_NOTICE_KEY, DEAD_SESSION_MESSAGE) } catch { /* storage disabled */ }
+}
+
+export function readDeadSessionNotice(): string {
+  try { return localStorage.getItem(DEAD_SESSION_NOTICE_KEY) || '' } catch { return '' }
+}
+
+export function clearDeadSessionNotice(): void {
+  try { localStorage.removeItem(DEAD_SESSION_NOTICE_KEY) } catch { /* storage disabled */ }
+}
 
 const DEAD_REFRESH = /invalid refresh token|refresh[_ ]token[_ ]not[_ ]found|refresh token not found|refresh[_ ]token[_ ]already[_ ]used|already used/i
 
