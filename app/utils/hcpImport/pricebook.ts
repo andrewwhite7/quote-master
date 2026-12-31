@@ -41,13 +41,19 @@ const ALIASES: Record<string, Field> = {
   'unit': 'unit', 'unit of measure': 'unit', 'uom': 'unit',
 }
 
+/** Real HCP export columns that we recognize and leave unused, so they are not listed as unmapped. */
+const KNOWN_UNUSED = new Set([
+  'industry', 'industry uuid', 'online booking enabled', 'material mark up enabled',
+  'material markup enabled', 'tax code', 'image', 'images',
+])
+
 /** Parse CSV text (quoted fields, escaped quotes, CRLF, embedded newlines). */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let field = ''
   let inQuotes = false
-  const src = text.replace(/^\uFEFF/, '')
+  const src = text.replace(/^\uFEFF/, '').replace(/^\uFEFF/, '')
   for (let i = 0; i < src.length; i++) {
     const c = src[i]
     if (inQuotes) {
@@ -118,9 +124,10 @@ export function parseHcpPricebook(csvText: string): HcpPricebookResult {
   const cols: Partial<Record<Field, number>> = {}
   const unknown: string[] = []
   headers.forEach((h, i) => {
-    const f = ALIASES[norm(h)]
+    const n = norm(h)
+    const f = ALIASES[n]
     if (f && cols[f] === undefined) cols[f] = i
-    else if (h) unknown.push(h)
+    else if (h && !KNOWN_UNUSED.has(n)) unknown.push(h)
   })
   if (unknown.length) warnings.push(`Ignored unknown columns: ${unknown.join(', ')}.`)
   if (cols.name === undefined) {

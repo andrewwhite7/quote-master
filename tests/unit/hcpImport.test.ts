@@ -17,39 +17,53 @@ it('reports unknown headers separately from numbered address fields', () => {
   expect(file.unknownColumns).toEqual(['Unknown'])
 })
 
-it('plans and commits once, with owner, stale preview and tenant checks under RLS', async () => {
+async function setup() {
   const db = new PGlite()
   const a = '00000000-0000-0000-0000-000000000001'
   const b = '00000000-0000-0000-0000-000000000002'
   const migration = (name: string) => readFileSync('supabase/migrations/' + name + '.sql', 'utf8')
+  await db.exec(`
+    create role authenticated;
+    create role anon;
+    create schema auth;
+    create table auth.users(id uuid primary key);
+    insert into auth.users values ('${a}'), ('${b}');
+    create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$;
+    grant usage on schema auth to authenticated;
+    create table organizations(id uuid primary key);
+    insert into organizations values ('${a}'), ('${b}');
+    create table members(org_id uuid, user_id uuid, active boolean, role text, created_at int);
+    insert into members values ('${a}','${a}',true,'owner',1), ('${b}','${b}',true,'admin',1);
+    create function my_role(uuid) returns text language sql as $$select role from public.members where org_id=$1 and user_id=auth.uid() and active$$;
+    ${migration('20261201090000_customers')}
+    ${migration('20261214170000_hcp_customers')}
+    create table quotes(org_id uuid, id text, data jsonb, deleted boolean default false);
+    create table jobs(org_id uuid, id text, data jsonb, deleted boolean default false);
+    create table invoices(org_id uuid, id text, data jsonb, deleted boolean default false);
+    create table equipment(org_id uuid, id text, data jsonb, deleted boolean default false);
+    create table photos(org_id uuid, id text, data jsonb, deleted boolean default false);
+    create table warranties(org_id uuid, id text, data jsonb, deleted boolean default false);
+    ${migration('20261231170000_hcp_import_hardening')}
+    grant select on members to authenticated;
+    grant select, insert, update on customers to authenticated;
+    grant select on quotes, jobs, invoices, equipment, photos, warranties to authenticated;
+    set role authenticated;
+    set test.uid = '${a}';
+  `)
+  return { db, a, b }
+}
+
+it('plans and commits once, with owner, stale preview and tenant checks under RLS', async () => {
+  const { db, a, b } = await setup()
   try {
-    await db.exec(`
-      create role authenticated;
-      create role anon;
-      create schema auth;
-      create table auth.users(id uuid primary key);
-      insert into auth.users values ('${a}'), ('${b}');
-      create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$;
-      grant usage on schema auth to authenticated;
-      create table organizations(id uuid primary key);
-      insert into organizations values ('${a}'), ('${b}');
-      create table members(org_id uuid, user_id uuid, active boolean, role text, created_at int);
-      insert into members values ('${a}','${a}',true,'owner',1), ('${b}','${b}',true,'admin',1);
-      create function my_role(uuid) returns text language sql as $$select role from public.members where org_id=$1 and user_id=auth.uid() and active$$;
-      ${migration('20261201090000_customers')}
-      ${migration('20261214170000_hcp_customers')}
-      grant select on members to authenticated;
-      grant select, insert on customers to authenticated;
-      set role authenticated;
-      set test.uid = '${a}';
-    `)
     async function run(token: string | null = null) {
-      const result = await db.query<{ plan: { token: string, batch: string } }>(
+      const result = await db.query<{ plan: { token: string, batch: string, duplicates: unknown[] } }>(
         'select import_hcp_customers($1,$2) plan', [JSON.stringify(file.customers), token])
       return result.rows[0]!.plan
     }
     const preview = await run()
     expect(preview).toMatchObject({ added: 2, matched: 4, skipped: 1, batch: null })
+    expect(preview.duplicates.length).toBe(4)
     expect((await db.query('select * from customers')).rows).toHaveLength(0)
     const confirmed = await run(preview.token)
     expect(confirmed.batch).toBeTruthy()
@@ -65,6 +79,33 @@ it('plans and commits once, with owner, stale preview and tenant checks under RL
     await db.exec('reset role')
     expect((await db.query('select org_id, hcp_batch_id from customers')).rows)
       .toEqual(Array(2).fill({ org_id: a, hcp_batch_id: confirmed.batch }))
+  } finally {
+    await db.close()
+  }
+}, 30000)
+
+it('undoes the latest customer batch, skips edited or linked rows, and logs the undo', async () => {
+  const { db } = await setup()
+  try {
+    const preview = (await db.query<{ plan: { token: string } }>(
+      'select import_hcp_customers($1,$2) plan', [JSON.stringify(file.customers), null])).rows[0]!.plan
+    const confirmed = (await db.query<{ plan: { batch: string } }>(
+      'select import_hcp_customers($1,$2) plan', [JSON.stringify(file.customers), preview.token])).rows[0]!.plan
+    const rows = (await db.query<{ id: string, data: { name: string } }>('select id, data from customers where not deleted')).rows
+    expect(rows).toHaveLength(2)
+    const edited = rows[0]!
+    await db.exec('reset role')
+    await db.query(`update customers set data = data || '{"notes":"changed"}'::jsonb, updated_at = created_at + interval '1 second' where id = $1`, [edited.id])
+    await db.exec(`set role authenticated; set test.uid = '00000000-0000-0000-0000-000000000001'`)
+    const undo = (await db.query<{ undo: { removed: number, skipped: { id: string, reason: string }[] } }>(
+      'select undo_hcp_customers($1) undo', [confirmed.batch])).rows[0]!.undo
+    expect(undo.removed).toBe(1)
+    expect(undo.skipped).toEqual([expect.objectContaining({ id: edited.id, reason: 'edited' })])
+    const live = (await db.query<{ id: string }>('select id from customers where not deleted')).rows
+    expect(live.map(r => r.id)).toEqual([edited.id])
+    await db.exec('reset role')
+    const log = (await db.query<{ action: string }>(`select action from hcp_import_log order by created_at`)).rows
+    expect(log.map(r => r.action)).toEqual(['import', 'undo'])
   } finally {
     await db.close()
   }

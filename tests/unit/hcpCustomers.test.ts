@@ -1,19 +1,21 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { normalizePhone, parseCsv, parseHcpCustomers } from '../../app/utils/hcpImport/customers'
 
 const HEADER = 'First Name,Last Name,Mobile Number,Email,Company,Job Title,Work Number,Tags,Notes,ID,Street Line 1,Street Line 2,City,State,Postal Code,Billing?,Notes,Street Line 1_2,Street Line 2_2,City_2,State_2,Postal Code_2,Billing?_2,Notes_2'
+const fixture = (name: string) => readFileSync(`tests/fixtures/hcp/${name}`, 'utf8')
 
 describe('parseCsv', () => {
   it('handles quotes, embedded commas/newlines, escaped quotes, BOM and CRLF', () => {
-    const rows = parseCsv('﻿a,b\r\n"x, y","line1\nline2"\r\n"say ""hi""",z')
+    const rows = parseCsv('\uFEFFa,b\r\n"x, y","line1\nline2"\r\n"say ""hi""",z')
     expect(rows).toEqual([['a', 'b'], ['x, y', 'line1\nline2'], ['say "hi"', 'z']])
   })
 })
 
 describe('normalizePhone', () => {
-  it('formats 10 and 11 digit US numbers, leaves others trimmed', () => {
-    expect(normalizePhone('555.010.0101')).toBe('(555) 010-0101')
-    expect(normalizePhone('+1 555-010-0102')).toBe('(555) 010-0102')
+  it('formats US numbers as E.164 and keeps unreadable values trimmed', () => {
+    expect(normalizePhone('555.010.0101')).toBe('+15550100101')
+    expect(normalizePhone('+1 555-010-0102')).toBe('+15550100102')
     expect(normalizePhone(' 12345 ')).toBe('12345')
     expect(normalizePhone('')).toBe('')
   })
@@ -31,13 +33,15 @@ describe('parseHcpCustomers', () => {
   ].join('\r\n')
 
   it('parses fields, normalizes phone, trims email, keeps HCP id', () => {
-    const { customers } = parseHcpCustomers('﻿' + csv)
+    const { customers } = parseHcpCustomers('\uFEFF' + csv)
     const c = customers[0]!
     expect(c).toMatchObject({
-      name: 'Test Person', phone: '(555) 010-0101', email: 'test@example.com',
-      externalId: 'C1', company: 'Fake Co', jobTitle: 'Owner', workPhone: '(555) 010-0199',
-      tags: ['vip', 'repeat'], notes: 'Gate code,\nis fake',
+      name: 'Test Person', phone: '+15550100101', email: 'test@example.com',
+      externalId: 'C1', company: 'Fake Co', jobTitle: 'Owner', workPhone: '+15550100199',
+      tags: ['vip', 'repeat'],
     })
+    expect(c.notes).toContain('Gate code,\nis fake')
+    expect(c.notes).toContain('Work: +15550100199')
   })
 
   it('maps multiple addresses and keeps the billing flag', () => {
@@ -51,7 +55,7 @@ describe('parseHcpCustomers', () => {
   it('warns instead of crashing on rows with no name, phone or email', () => {
     const { customers, warnings } = parseHcpCustomers(csv)
     expect(customers.map((c) => c.name)).toEqual(['Test Person', 'NoContact', 'Dup Id', 'Same Name', 'same name'])
-    expect(warnings.filter((w) => w.code === 'empty-row')).toEqual([]) // blank lines are skipped silently
+    expect(warnings.filter((w) => w.code === 'empty-row')).toEqual([])
     const w = parseHcpCustomers(HEADER + '\n,,,,Fake Co,Boss,,,,X1').warnings
     expect(w).toHaveLength(1)
     expect(w[0]).toMatchObject({ code: 'empty-row', row: 2 })
@@ -71,5 +75,34 @@ describe('parseHcpCustomers', () => {
 
   it('handles empty input', () => {
     expect(parseHcpCustomers('')).toEqual({ customers: [], warnings: [] })
+  })
+
+  it('reads a realistic Housecall Pro export, including home-only phones and Address_1 columns', () => {
+    const { customers, warnings, unknownColumns } = parseHcpCustomers('\uFEFF' + fixture('customers-export.csv'))
+    expect(unknownColumns).toEqual(expect.arrayContaining(['Customer Type', 'Lead Source']))
+    const aspen = customers.find(c => c.externalId === 'FAKE-C1')!
+    expect(aspen).toMatchObject({
+      name: 'Aspen Fake', phone: '+12025550101', homePhone: '+12025550102', workPhone: '+12025550103',
+      email: 'aspen.fake@example.invalid', address: '10 Fake St, Apt 2, Faketown, OR 97000',
+    })
+    expect(aspen.notes).toContain('Gate code is 0000')
+    expect(aspen.notes).toContain('Home: +12025550102')
+    expect(aspen.emails).toContain('aspen.office@example.invalid')
+    const birch = customers.find(c => c.externalId === 'FAKE-C2')!
+    expect(birch.phone).toBe('+12025550110')
+    const cedar = customers.find(c => c.externalId === 'FAKE-C3')!
+    expect(cedar.phone).toBe('+12025550120')
+    expect(warnings.some(w => w.code === 'duplicate-phone')).toBe(true)
+  })
+
+  it('keeps a raw phone when E.164 parsing fails and still reads renamed headers', () => {
+    const { customers, unknownColumns } = parseHcpCustomers(fixture('customers-messy.csv'))
+    expect(unknownColumns).toEqual(['Favorite Color'])
+    expect(customers[0]).toMatchObject({
+      name: 'Pat Messy', phone: '+15035550199', email: 'pat.messy@example.invalid',
+      workPhone: '+15035550199',
+    })
+    expect(customers[0]!.phones.some(p => p.raw === 'not-a-phone' && p.value === 'not-a-phone')).toBe(true)
+    expect(customers[0]!.notes).toContain('Quoted, comma and "quotes"')
   })
 })

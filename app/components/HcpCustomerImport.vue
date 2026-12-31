@@ -2,20 +2,48 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseHcpCustomers, type HcpCustomersResult } from '~/utils/hcpImport/customers'
 
+interface DuplicateRow {
+  row?: number
+  name?: string
+  reason?: string
+  key?: string
+}
+
+interface SkippedRow {
+  id: string
+  name?: string
+  reason: string
+}
+
 interface Summary {
   added: number
   matched: number
   skipped: number
   token: string
   batch: string | null
+  duplicates?: DuplicateRow[]
+}
+
+interface LatestBatch {
+  batch: string
+  at: string
+  customers: number
 }
 
 const db: SupabaseClient = useSupabaseClient()
 const { sync } = useStore()
 const parsed = shallowRef<HcpCustomersResult>()
 const summary = ref<Summary>()
+const latest = ref<LatestBatch | null>(null)
 const busy = ref(false)
 const error = ref('')
+const notice = ref('')
+const skippedUndo = ref<SkippedRow[]>([])
+
+async function loadLatest() {
+  const result = await db.rpc('latest_hcp_customer_batch')
+  if (!result.error) latest.value = (result.data as LatestBatch | null) ?? null
+}
 
 async function run(token?: string) {
   const file = parsed.value!
@@ -34,6 +62,8 @@ async function upload(event: Event) {
   summary.value = undefined
   parsed.value = undefined
   error.value = ''
+  notice.value = ''
+  skippedUndo.value = []
   if (!/\.csv$/i.test(file.name)) {
     error.value = 'Choose a .csv file exported from Housecall Pro.'
     return
@@ -70,8 +100,42 @@ async function confirmImport() {
   } finally {
     busy.value = false
   }
-  if (summary.value?.batch) await sync.run()
+  if (summary.value?.batch) {
+    await sync.run()
+    await loadLatest()
+  }
 }
+
+async function undoLatest() {
+  const batch = summary.value?.batch || latest.value?.batch
+  if (!batch || busy.value) return
+  if (!window.confirm('Undo this import? Customers from this batch are removed only if nobody has edited or linked them since. Edited or linked customers stay and are listed.')) return
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const result = await db.rpc('undo_hcp_customers', { batch })
+    if (result.error) throw result.error
+    const out = result.data as { removed: number, skipped: SkippedRow[] }
+    skippedUndo.value = out.skipped ?? []
+    notice.value = `Import undone. ${out.removed} removed${skippedUndo.value.length ? `, ${skippedUndo.value.length} kept` : ''}.`
+    if (summary.value?.batch === batch) summary.value = { ...summary.value, batch: null, added: 0 }
+    await sync.run()
+    await loadLatest()
+  } catch {
+    error.value = 'Could not undo this import. Try again.'
+  } finally {
+    busy.value = false
+  }
+}
+
+const when = (iso: string) => {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return 'Recent import'
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+onMounted(() => { void loadLatest() })
 </script>
 
 <template>
@@ -79,28 +143,57 @@ async function confirmImport() {
     <div class="space-y-3 text-sm">
       <h3 class="font-semibold">Customers</h3>
       <p>In Housecall Pro, choose Customers → Actions → Export. Upload the CSV from your email to preview it.</p>
-      <input type="file" accept=".csv,text/csv" aria-label="Housecall Pro customers CSV" class="w-full file:mr-3 file:rounded-md file:bg-elevated file:p-3" :disabled="busy" @change="upload">
+      <input
+        type="file" accept=".csv,text/csv" aria-label="Housecall Pro customers CSV"
+        class="w-full min-h-11 file:mr-3 file:min-h-11 file:rounded-md file:bg-elevated file:px-3"
+        :disabled="busy" @change="upload"
+      >
       <p v-if="error" role="alert" class="text-error">{{ error }}</p>
-      <p v-if="parsed?.unknownColumns?.length">Unrecognized columns (ignored) — {{ parsed.unknownColumns.join(', ') }}</p>
+      <p v-if="notice">{{ notice }}</p>
+      <p v-if="parsed?.unknownColumns?.length">Unrecognized columns (ignored) — {{ parsed.unknownColumns.join(', ') }}. Import can still continue.</p>
       <ul v-if="parsed?.warnings.length" class="max-h-40 overflow-auto text-warning">
-        <li v-for="w in parsed.warnings" :key="w.row + w.code">{{ w.message }}</li>
+        <li v-for="(w, i) in parsed.warnings" :key="i">{{ w.message }}</li>
       </ul>
+      <div v-if="summary?.duplicates?.length" class="max-h-40 overflow-auto">
+        <p class="font-semibold">Duplicates (skipped)</p>
+        <ul>
+          <li v-for="(d, i) in summary.duplicates" :key="i">
+            Row {{ d.row }} · {{ d.name || 'Customer' }} · same {{ d.reason }}
+          </li>
+        </ul>
+      </div>
+      <div v-if="skippedUndo.length" class="max-h-40 overflow-auto">
+        <p class="font-semibold">Kept because they were edited or linked</p>
+        <ul>
+          <li v-for="row in skippedUndo" :key="row.id">{{ row.name || row.id }} · {{ row.reason }}</li>
+        </ul>
+      </div>
       <div aria-live="polite">
         <p v-if="busy">Checking customers…</p>
         <template v-else-if="summary">
           <p class="font-semibold">{{ summary.added }} new · {{ summary.matched }} matched · {{ summary.skipped }} skipped</p>
           <template v-if="summary.batch">
-            <p v-if="summary.added" class="break-all">Import complete. Keep this batch ID for undo through support — {{ summary.batch }}</p>
+            <p v-if="summary.added" class="break-all">Import complete. Keep this batch ID if you need it — {{ summary.batch }}</p>
             <p v-else>No new customers were added.</p>
-            <UButton to="/customers" class="mt-3">View customers</UButton>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <UButton v-if="summary.added" class="min-h-11" @click="undoLatest">Undo this import</UButton>
+              <UButton to="/customers" class="min-h-11">View customers</UButton>
+            </div>
           </template>
           <template v-else>
-            <p>We match by HCP customer ID, then by normalized phone or email, including repeats in this file. Matches stay unchanged. Rows without an ID, phone or email are skipped.</p>
+            <p>We match by HCP customer ID, then by email or phone, including repeats in this file. Duplicates are skipped and existing customers stay unchanged. Mobile is the primary phone; home, then work, fill in when mobile is empty. Extra numbers are kept in notes.</p>
           </template>
         </template>
       </div>
+      <div v-if="latest?.batch && !summary?.batch" class="space-y-2 border-t border-default pt-3">
+        <h4 class="font-semibold">Most recent import</h4>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="min-w-0 flex-1">{{ when(latest.at) }} · {{ latest.customers }} {{ latest.customers === 1 ? 'customer' : 'customers' }} still linked to this import</span>
+          <UButton class="min-h-11" :disabled="busy" aria-label="Undo most recent customer import" @click="undoLatest">Undo this import</UButton>
+        </div>
+      </div>
       <div v-if="summary && !summary.batch && !busy" class="confirm-footer bg-default py-2">
-        <UButton @click="confirmImport">Confirm import</UButton>
+        <UButton class="min-h-11" @click="confirmImport">Confirm import</UButton>
       </div>
     </div>
   </UCard>

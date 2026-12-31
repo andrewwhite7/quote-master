@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { parseHcpPricebook, parseMoney } from '../../app/utils/hcpImport/pricebook'
 
 const services = `Service Name,Description,Category,Price,Taxable,Service ID,Favorite Color
@@ -80,7 +81,7 @@ Fake Trade,ind-fake,Hardware,,uuid-fake-3,Fake Cable,Short cable,0.30,,No,ft,FAK
 `
   const parsed = parseHcpPricebook(csv)
   it('maps uuid, task code, subcategory, and exact cents', () => {
-    expect(parsed.unknownColumns).toEqual(['industry', 'industry_uuid', 'online_booking_enabled'])
+    expect(parsed.unknownColumns).toEqual([])
     expect(parsed.items.map(i => ({
       name: i.name, hcpId: i.hcpId, sku: i.sku, category: i.category,
       priceCents: i.priceCents, costCents: i.costCents ?? null, unit: i.unit, taxable: i.taxable,
@@ -125,5 +126,14 @@ describe('item ids', () => {
 describe('edge cases', () => {
   it('handles empty input', () => {
     expect(parseHcpPricebook('').items).toEqual([])
+  })
+})
+
+describe('realistic services export fixture', () => {
+  it('imports real HCP service headers and lists only truly unknown columns', () => {
+    const parsed = parseHcpPricebook('\uFEFF' + readFileSync('tests/fixtures/hcp/pricebook-services.csv', 'utf8'))
+    expect(parsed.unknownColumns).toEqual(['Favorite Color'])
+    expect(parsed.items.map(i => i.name)).toEqual(['Fake Spring Swap', 'Fake Roller'])
+    expect(parsed.items[0]!.priceCents).toBe(123450)
   })
 })
