@@ -29,8 +29,10 @@ export async function suggestAddresses(input: string, sessionToken: string, orgI
     signal: AbortSignal.timeout(8000),
   }).catch(() => null)
   if (!res?.ok) {
+    // Suggestions are optional. A provider error, quota limit, or timeout
+    // must not fail the address field; the person can keep typing.
     console.error('[places] autocomplete failed', res?.status, (await res?.text().catch(() => ''))?.slice(0, 300))
-    throw createError({ statusCode: 502, statusMessage: 'Address suggestions didn’t load' })
+    return []
   }
   const data = await res.json() as { suggestions?: Array<{ placePrediction?: { placeId?: string, text?: { text?: string } } }> }
   return (data.suggestions ?? [])
@@ -49,7 +51,10 @@ export async function placeAddress(placeId: string, sessionToken: string): Promi
     headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'formattedAddress' },
     signal: AbortSignal.timeout(8000),
   }).catch(() => null)
-  if (!res?.ok) throw createError({ statusCode: 502, statusMessage: 'Couldn’t read that address' })
+  if (!res?.ok) {
+    console.error('[places] details failed', res?.status)
+    return ''
+  }
   const data = await res.json() as { formattedAddress?: string }
   return data.formattedAddress ?? ''
 }

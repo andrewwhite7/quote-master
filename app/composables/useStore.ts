@@ -1,7 +1,7 @@
 import { hasDiscount } from '../../shared/utils/linePricing'
 import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
-import { findCustomer, hasCustomerDetails, pickDetails } from '~/utils/customers'
+import { customersForStorage, findCustomer, hasCustomerDetails, isDraftCustomer, pickDetails } from '~/utils/customers'
 import { JOB_CUSTOMER_REQUIRED, jobHasCustomer, prepareJobCustomer, propagateJobCustomer, repairJobCustomers, requireJobCustomer } from '~/utils/jobCustomer'
 import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
@@ -34,6 +34,8 @@ interface State {
   quotes: Quote[]
   activity: Record<string, QuoteActivity>
   customers: SavedCustomer[]
+  /** Ids of "+ Customer" drafts that must not persist until Save. */
+  draftCustomerIds: string[]
   templates: Template[]
   catalog: CatalogItem[]
   jobs: Job[]
@@ -198,6 +200,8 @@ const confirmed = ref(true)
 export const syncNotice = ref('')
 /** True when the message in syncNotice stays up until the person dismisses it. */
 export const syncNoticeSticky = ref(false)
+/** Optional action on the current sync notice, such as restoring a replaced offline edit. */
+export const syncNoticeAction = ref<{ label: string, run: () => void } | null>(null)
 /** Bumped each time a new store state is built; app.vue keys the page on it. */
 export const storeGen = ref(0)
 /**
@@ -392,6 +396,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   const s = reactive<State>({
     quotes: read<Quote[]>(k('quotes')) ?? [],
     customers: read<SavedCustomer[]>(k('customers')) ?? [],
+    draftCustomerIds: [],
     activity: read<Record<string, QuoteActivity>>(k('activity')) ?? {},
     templates: read<Template[]>(k('templates')) ?? [],
     catalog: read<CatalogItem[]>(k('catalog')) ?? [],
@@ -423,7 +428,8 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     if (!writable()) return
     for (const c of COLLECTIONS) {
       if (!writable()) return
-      dset(k(c), JSON.stringify(toRaw(s[c])))
+      const value = c === 'customers' ? customersForStorage(toRaw(s.customers), s.draftCustomerIds) : toRaw(s[c])
+      dset(k(c), JSON.stringify(value))
     }
   }
   const toast = useAppToast()
@@ -431,7 +437,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     const d = defaultPricebook(!!m.onboarded)
     s.catalog = d.catalog
     s.templates = d.templates
-  }, saveAll, writable, (text) => toast.show(text), (message, sticky) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000) { syncNoticeSticky.value = !!sticky; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId, () => { void sendJobFinishedNotifications(db, m.orgId, true) })
+  }, saveAll, writable, (text) => toast.show(text), (message, sticky, action) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000 || action) { syncNoticeSticky.value = !!sticky; syncNoticeAction.value = action ?? null; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId, () => { void sendJobFinishedNotifications(db, m.orgId, true) })
   // A copy already on this device, or the company row from sign-in, is this
   // tenant's record. Otherwise the form waits for the settings pull.
   const hadSettings = read<Settings>(k('settings')) !== null || m.orgSettings !== undefined
@@ -844,10 +850,29 @@ export function useStore() {
   }
 
   // ---------------------------------------------------------- customers
-  function newCustomer(details: Partial<Customer> = {}): SavedCustomer {
+  function newCustomer(details: Partial<Customer> = {}, draft = false): SavedCustomer {
     const c: SavedCustomer = { id: uid(), name: '', phone: '', email: '', address: '', notes: '', createdAt: new Date().toISOString(), ...details }
     s.customers.unshift(c)
+    if (draft && !s.draftCustomerIds.includes(c.id)) s.draftCustomerIds.push(c.id)
     return c
+  }
+  function isUnsavedCustomer(id: string) {
+    return isDraftCustomer(id, s.draftCustomerIds)
+  }
+  /** Keep a "+ Customer" draft: it can persist and upload from here. */
+  function commitCustomerDraft(id: string) {
+    const i = s.draftCustomerIds.indexOf(id)
+    if (i >= 0) s.draftCustomerIds.splice(i, 1)
+  }
+  /** Drop a "+ Customer" draft. It was never saved, so this is not a delete. */
+  function discardCustomerDraft(id: string) {
+    if (!isDraftCustomer(id, s.draftCustomerIds)) return
+    const i = s.draftCustomerIds.indexOf(id)
+    if (i >= 0) s.draftCustomerIds.splice(i, 1)
+    const ci = s.customers.findIndex((c) => c.id === id)
+    if (ci >= 0) s.customers.splice(ci, 1)
+    for (const photo of [...s.photos.filter((p) => p.customerId === id)]) deletePhoto(photo.id)
+    for (const item of [...s.equipment.filter((e) => e.customerId === id)]) deleteEquipment(item.id)
   }
   /** Put a saved customer on a quote (copies their details onto it). */
   function useCustomerOnQuote(q: Quote, c: SavedCustomer) {
@@ -866,23 +891,13 @@ export function useStore() {
     const i = s.customers.findIndex((c) => c.id === id)
     if (i < 0) return () => {}
     const [removed] = s.customers.splice(i, 1)
-    // Quotes retain the historical id so opening one cannot silently recreate
-    // the deleted customer. Jobs/invoices lose their dead navigation link but
-    // keep the copied customer details.
-    const jobs = s.jobs.filter((j) => j.customerId === id)
-    const invoices = s.invoices.filter((invoice) => invoice.customerId === id)
-    const warranties = s.warranties.filter((r) => r.customerId === id)
-    for (const job of jobs) job.customerId = undefined
-    for (const invoice of invoices) invoice.customerId = undefined
-    // Warranty records keep their customer snapshot, so the register still
-    // answers when that customer calls; only the live link is dropped.
-    for (const r of warranties) r.customerId = undefined
+    // Keep the customer id on jobs, invoices, and warranties. Clearing it made
+    // repairJobCustomers create a second customer from the copied name and email
+    // while the original stayed in Recently deleted. Quotes already keep the id
+    // for the same reason. The customer page shows not-found until restore.
     const equipmentUndos = s.equipment.filter((item) => item.customerId === id).map((item) => deleteEquipment(item.id))
     return () => {
       if (!s.customers.some((c) => c.id === id)) s.customers.splice(Math.min(i, s.customers.length), 0, removed!)
-      for (const job of jobs) job.customerId = id
-      for (const invoice of invoices) invoice.customerId = id
-      for (const r of warranties) r.customerId = id
       for (const undo of equipmentUndos.reverse()) undo()
     }
   }
@@ -1318,7 +1333,7 @@ export function useStore() {
     /** This device's copy is confirmed for the signed-in person and role (see `confirmed`). */
     confirmed: readonly(confirmed),
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
-    newCustomer, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
+    newCustomer, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
     blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, commitSetDeposit, commitRemoveDeposit, deleteJob, deleteInvoice,
     ensureWarrantiesForJob, syncJobCustomer, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,

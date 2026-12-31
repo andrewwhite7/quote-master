@@ -69,7 +69,17 @@ export function useAppToast() {
       }
     }
     const hold = isHoldKind(kind) || ms === 0
+    // Nuxt loads UToast asynchronously. Restart the touch fallback when
+    // it mounts so loading time does not consume the visible duration.
+    const mountHooks = {
+      onVnodeMounted() {
+        if (current !== id || ms <= 0) return
+        clearTimer()
+        timer = setTimeout(close, ms)
+      },
+    }
     id = toast.add({
+      ...mountHooks,
       title: text,
       duration: ms,
       // Action toasts, errors, notices, and toasts that never time out get a close button. 44px tap target.

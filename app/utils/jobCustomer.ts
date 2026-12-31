@@ -79,6 +79,9 @@ export function prepareJobCustomer(
   if (job.customerId) {
     const saved = customers.find((c) => c.id === job.customerId)
     if (saved) applySaved(saved)
+    // A deleted customer is not in this list. Keep the id. Creating a new
+    // customer here would duplicate the person still in Recently deleted.
+    return changed
   }
   if (!job.customerId && (hasCustomerDetails(job.customer) || text(job.customer?.name))) {
     const details = pickDetails(job.customer)

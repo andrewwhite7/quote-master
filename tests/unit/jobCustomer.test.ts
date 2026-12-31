@@ -145,6 +145,14 @@ describe('propagating a job customer', () => {
     expect(warrantyListedForCustomer({ customerId: 'c-buyer', jobId: 'job-1' }, 'c-buyer', [])).toBe(true)
   })
 
+  it('does not create a second customer when the job still points at a deleted customer', () => {
+    const customers: SavedCustomer[] = []
+    const j = job({ customerId: 'c-deleted', customer: person('Pat Homeowner') })
+    expect(prepareJobCustomer(j, customers, (d) => ({ id: 'c-new', notes: '', createdAt: '', ...d }))).toBe(false)
+    expect(j.customerId).toBe('c-deleted')
+    expect(customers).toHaveLength(0)
+  })
+
   it('fills a job snapshot from the saved customer when only the id is present', () => {
     const customers: SavedCustomer[] = [{ id: 'c-1', notes: '', createdAt: '', ...person('Pat Homeowner') }]
     const j = job({ customerId: 'c-1' })

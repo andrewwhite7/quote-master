@@ -26,6 +26,36 @@ function streetKey(address: string): string {
  * person tapped. Keep the tapped text in that case. A details result that
  * only adds the ZIP or expands "St" to "Street" is still used.
  */
+export interface AddressListBox {
+  place: 'below' | 'above'
+  maxHeight: number
+}
+
+/**
+ * Keep the suggestion list inside the visible area above the tab bar and any
+ * docked action bar. Flip above the field when there is more room there.
+ */
+export function addressListBox(opts: {
+  fieldTop: number
+  fieldBottom: number
+  viewportHeight: number
+  reservedBottom: number
+  reservedTop?: number
+  gap?: number
+  preferredMax?: number
+}): AddressListBox {
+  const gap = opts.gap ?? 4
+  const preferred = opts.preferredMax ?? 280
+  const reservedTop = opts.reservedTop ?? 0
+  const floor = opts.viewportHeight - Math.max(0, opts.reservedBottom)
+  const below = Math.max(0, floor - opts.fieldBottom - gap)
+  const above = Math.max(0, opts.fieldTop - reservedTop - gap)
+  if (below >= 120 || below >= above) {
+    return { place: 'below', maxHeight: Math.max(96, Math.min(preferred, below || preferred)) }
+  }
+  return { place: 'above', maxHeight: Math.max(96, Math.min(preferred, above || preferred)) }
+}
+
 export function addressFromDetails(suggestion: string, formatted: string): string {
   const picked = suggestion.trim()
   const detail = formatted.trim()

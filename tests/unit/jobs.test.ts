@@ -3,7 +3,7 @@
 // touches the setting keeps the original behavior. An empty list means no
 // closed days and no warnings anywhere.
 import { describe, expect, it } from 'vitest'
-import { closedDaysOf, confirmationDue, isClosedDay, jobStatusLabel, scheduledLabel, weekdayName } from '../../app/utils/jobs'
+import { closedDaysOf, confirmationDue, invoiceDeletedWithJob, isClosedDay, jobStatusLabel, scheduledLabel, weekdayName } from '../../app/utils/jobs'
 import { seedSettings } from '../../app/utils/seed'
 
 const SUNDAY = '2026-12-06'
@@ -86,5 +86,12 @@ describe('confirmationDue', () => {
   })
   it('an older send does not answer a newer request (a reschedule)', () => {
     expect(confirmationDue({ confirmRequested: asked, confirmation: { to: 'a@b.co', at: '2026-12-14T09:00:00.000Z' } })).toBe(true)
+  })
+})
+
+describe('invoiceDeletedWithJob (#595)', () => {
+  it('treats an invoice deleted with the job as restorable, and an earlier invoice delete as separate', () => {
+    expect(invoiceDeletedWithJob('2026-12-30T12:00:10.000Z', '2026-12-30T12:00:12.000Z')).toBe(true)
+    expect(invoiceDeletedWithJob('2026-12-30T12:00:10.000Z', '2026-12-29T12:00:10.000Z')).toBe(false)
   })
 })

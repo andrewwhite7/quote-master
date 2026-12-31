@@ -19,7 +19,7 @@ const phone = ref(false)
 const list = ref<HTMLElement>()
 
 const source = computed(() => ({
-  customers: Array.isArray(state.customers) ? state.customers : [],
+  customers: Array.isArray(state.customers) ? state.customers.filter((c) => !state.draftCustomerIds?.includes(c.id)) : [],
   quotes: Array.isArray(state.quotes) ? state.quotes : [],
   jobs: Array.isArray(state.jobs) ? state.jobs : [],
   invoices: Array.isArray(state.invoices) ? state.invoices : [],

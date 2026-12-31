@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { waitForAuthSession } from './authReady'
 
 // Asks the server to email customers whose jobs just finished. A database
 // trigger records the first completion when the job uploads (even one made
@@ -22,16 +23,40 @@ export async function sendJobFinishedNotifications(db: SupabaseClient, orgId: st
   }
   last.set(orgId, Date.now())
   try {
-    const { data: { session } } = await db.auth.getSession()
-    if (!session) return
-    await $fetch('/api/jobs/job-finished', {
-      method: 'POST',
-      body: { orgId },
-      headers: { Authorization: `Bearer ${session.access_token}` },
-    })
+    await postJobFinished(db, orgId)
   } catch {
     // Left pending for the next sync.
   } finally {
     finishedMailRevision.value++
+  }
+}
+
+function isUnauthorized(error: unknown) {
+  const e = error as { statusCode?: number, status?: number, data?: { statusCode?: number } }
+  return e?.statusCode === 401 || e?.status === 401 || e?.data?.statusCode === 401
+}
+
+async function postJobFinished(db: SupabaseClient, orgId: string) {
+  // First sign-in can kick delivery before the restored session is usable.
+  // Wait, then retry once after a refresh so a background 401 is not left behind.
+  let session = (await db.auth.getSession()).data.session
+  if (!session) session = await waitForAuthSession(db)
+  if (!session) return
+  const send = (token: string) => $fetch('/api/jobs/job-finished', {
+    method: 'POST',
+    body: { orgId },
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  try {
+    await send(session.access_token)
+  } catch (error) {
+    if (!isUnauthorized(error)) throw error
+    // Do not call refreshSession here. A failed refresh can clear the session
+    // and the app then sends the person to sign-in. Retry only if a newer
+    // token is already available.
+    const again = (await db.auth.getSession()).data.session
+    const token = again?.access_token
+    if (!token || token === session.access_token) throw error
+    await send(token)
   }
 }
