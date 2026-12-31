@@ -94,5 +94,6 @@ describe('dead refresh token (#613)', () => {
     expect(plugin).toContain('shouldWipeOnSignedOut(isUserSigningOut(), authHostUnreachable(), deadRefreshSeen())')
     expect(plugin).toContain('rememberDeadSessionNotice()')
     expect(plugin).toContain("query: { error: DEAD_SESSION_MESSAGE }")
+    expect(plugin).toContain('if (deadRefreshSeen()) void handleDeadSession()')
   })
 })

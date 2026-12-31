@@ -83,6 +83,9 @@ export default defineNuxtPlugin({
     }
 
     listenDeadSession(() => { void handleDeadSession() })
+    // The Supabase plugin can refresh before this listener exists. A dead
+    // token rejected during that first refresh must still sign the tab out.
+    if (deadRefreshSeen()) void handleDeadSession()
 
     // /confirm with a sign-in token starts the store itself once the session is
     // the new person's. Starting the cached one here would sync under their token.
