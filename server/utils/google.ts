@@ -7,10 +7,11 @@ const KEY = () => process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_PLACES_A
 export const placesEnabled = () => !!KEY()
 
 export interface PlaceSuggestion { placeId: string, text: string }
+export interface PlaceSuggestResult { suggestions: PlaceSuggestion[], unavailable?: boolean }
 
-export async function suggestAddresses(input: string, sessionToken: string, orgId: string): Promise<PlaceSuggestion[]> {
+export async function suggestAddresses(input: string, sessionToken: string, orgId: string): Promise<PlaceSuggestResult> {
   const key = KEY()
-  if (!key) return []
+  if (!key) return { suggestions: [] }
   const res = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
     method: 'POST',
     headers: {
@@ -31,14 +32,17 @@ export async function suggestAddresses(input: string, sessionToken: string, orgI
   if (!res?.ok) {
     // Suggestions are optional. A provider error, quota limit, or timeout
     // must not fail the address field; the person can keep typing.
-    console.error('[places] autocomplete failed', res?.status, (await res?.text().catch(() => ''))?.slice(0, 300))
-    return []
+    // Log the upstream status only. Never log the key or the request URL.
+    console.error('[places] autocomplete failed', res?.status ?? 'network')
+    return { suggestions: [], unavailable: true }
   }
   const data = await res.json() as { suggestions?: Array<{ placePrediction?: { placeId?: string, text?: { text?: string } } }> }
-  return (data.suggestions ?? [])
-    .map((s) => ({ placeId: s.placePrediction?.placeId ?? '', text: s.placePrediction?.text?.text ?? '' }))
-    .filter((s) => s.placeId && s.text)
-    .slice(0, 5)
+  return {
+    suggestions: (data.suggestions ?? [])
+      .map((s) => ({ placeId: s.placePrediction?.placeId ?? '', text: s.placePrediction?.text?.text ?? '' }))
+      .filter((s) => s.placeId && s.text)
+      .slice(0, 5),
+  }
 }
 
 export async function placeAddress(placeId: string, sessionToken: string): Promise<string> {
