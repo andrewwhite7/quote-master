@@ -46,7 +46,8 @@ const jobData = (id: string, extra: Record<string, unknown> = {}) => ({
 })
 
 test('plain page loads POST job-finished at most once per session, including remounts', async ({ page, team }) => {
-  await page.goto('/')
+  await page.goto('/settings')
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
   await page.evaluate((orgId) => localStorage.removeItem(`qm.jobFinishedKick.${orgId}`), team.orgId)
   const calls: number[] = []
   page.on('response', (res) => {

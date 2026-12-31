@@ -13,7 +13,6 @@ const MIN_GAP_MS = 5_000
 const last = new Map<string, number>()
 const queued = new Set<string>()
 const inflight = new Map<string, Promise<void>>()
-const followUp = new Set<string>()
 
 const kickStorageKey = (orgId: string) => `qm.jobFinishedKick.${orgId}`
 
@@ -59,7 +58,8 @@ export async function retryJobFinishedNotifications(db: SupabaseClient, orgId: s
 export async function sendJobFinishedNotifications(db: SupabaseClient, orgId: string, uploaded = false): Promise<void> {
   const running = inflight.get(orgId)
   if (running) {
-    followUp.add(orgId)
+    // One flush delivers every pending row for the company, so a second
+    // overlapping POST cannot send anything the first call will miss.
     await running
     return
   }
@@ -86,9 +86,6 @@ export async function sendJobFinishedNotifications(db: SupabaseClient, orgId: st
     await run
   } finally {
     inflight.delete(orgId)
-    // A finish that landed while this POST was in flight still needs a kick.
-    // uploaded=true skips the 5s gap so that follow-up is not delayed.
-    if (followUp.delete(orgId)) await sendJobFinishedNotifications(db, orgId, true)
   }
 }
 

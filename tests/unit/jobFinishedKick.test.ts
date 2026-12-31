@@ -72,7 +72,7 @@ describe('job-finished kick on first sign-in (#593)', () => {
     fetchMock.mockResolvedValue({ sent: 0 })
     release({ sent: 0 })
     await Promise.all([first, second])
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
 
