@@ -458,6 +458,17 @@ export async function flushJobFinishedNotifications(o: {
     return out
   }
 
+  // Repeat kicks with nothing left to deliver must not claim, send, mint
+  // invoice or portal links, or touch payments. Claim is still the lock
+  // when a row is pending; this is the cheap no-op for an already-finished
+  // job whose notification is sent, skipped, redirected, or failed.
+  const { count: openCount, error: openError } = await db.from('customer_notifications')
+    .select('job_id', { count: 'exact', head: true })
+    .eq('org_id', o.orgId)
+    .eq('kind', JOB_FINISHED_KIND)
+    .in('status', ['pending', 'sending'])
+  if (!openError && (openCount ?? 0) === 0) return out
+
   const { data: claimed, error } = await db.rpc('claim_job_finished_notifications', {
     p_org_id: o.orgId,
     p_limit: JOB_FINISHED_RUN_CAP,

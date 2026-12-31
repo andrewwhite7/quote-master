@@ -2,6 +2,8 @@
 // records the first completion (customer_notifications); this takes one
 // company's open job_finished rows and delivers them. Safe to call often:
 // each row is claimed atomically, so retries and a second save send once.
+// A repeat call with nothing pending is a no-op: no second email, review,
+// text, payment, or scoreboard change.
 //
 // Any active member may kick delivery, including a tech who marked the job
 // complete. The response is counts only: no invoice totals, pay links, or

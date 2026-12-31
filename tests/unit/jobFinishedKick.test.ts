@@ -1,10 +1,17 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 const fetchMock = vi.fn()
 vi.stubGlobal('$fetch', fetchMock)
 
-const { sendJobFinishedNotifications } = await import('../../app/utils/jobFinishedNotify')
+const memory = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (key: string) => memory.get(key) ?? null,
+  setItem: (key: string, value: string) => { memory.set(key, value) },
+  removeItem: (key: string) => { memory.delete(key) },
+})
+
+const { sendJobFinishedNotifications, retryJobFinishedNotifications, JOB_FINISHED_RETRY_MS } = await import('../../app/utils/jobFinishedNotify')
 
 function dbWithSession(token: string | null, refreshed?: string) {
   let reads = 0
@@ -26,8 +33,13 @@ function dbWithSession(token: string | null, refreshed?: string) {
   } as unknown as SupabaseClient & { refreshSession: typeof refreshSession, signOut: typeof signOut }
 }
 
+beforeEach(() => {
+  memory.clear()
+})
+
 afterEach(() => {
   fetchMock.mockReset()
+  vi.useRealTimers()
 })
 
 describe('job-finished kick on first sign-in (#593)', () => {
@@ -47,5 +59,55 @@ describe('job-finished kick on first sign-in (#593)', () => {
   it('does not call the route when there is no session yet', async () => {
     await sendJobFinishedNotifications(dbWithSession(null), 'org-2', true)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('coalesces overlapping kicks for the same company into one in-flight call', async () => {
+    let release: (value: unknown) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise((resolve) => { release = resolve }))
+    const db = dbWithSession('token')
+    const first = sendJobFinishedNotifications(db, 'org-3', true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const second = sendJobFinishedNotifications(db, 'org-3', true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    fetchMock.mockResolvedValue({ sent: 0 })
+    release({ sent: 0 })
+    await Promise.all([first, second])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('throttled job-finished retry (#609)', () => {
+  it('a burst of plain retries posts once, and a remount still sees the persisted stamp', async () => {
+    fetchMock.mockResolvedValue({ sent: 0 })
+    const db = dbWithSession('token')
+    await retryJobFinishedNotifications(db, 'org-retry')
+    await retryJobFinishedNotifications(db, 'org-retry')
+    await retryJobFinishedNotifications(db, 'org-retry')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(memory.get('qm.jobFinishedKick.org-retry')).toBeTruthy()
+
+    // Remount: in-memory maps are gone, localStorage is not.
+    vi.resetModules()
+    const again = await import('../../app/utils/jobFinishedNotify')
+    await again.retryJobFinishedNotifications(db, 'org-retry')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a later plain sync after the throttle window posts again so a held row can flush', async () => {
+    fetchMock.mockResolvedValue({ held: 1 })
+    const db = dbWithSession('token')
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-23T04:30:00.000Z'))
+    await retryJobFinishedNotifications(db, 'org-hold')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(new Date(Date.now() + JOB_FINISHED_RETRY_MS - 1))
+    await retryJobFinishedNotifications(db, 'org-hold')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(new Date(Date.now() + 2))
+    fetchMock.mockResolvedValue({ sent: 1 })
+    await retryJobFinishedNotifications(db, 'org-hold')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
