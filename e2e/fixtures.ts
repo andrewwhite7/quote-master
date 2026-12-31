@@ -13,6 +13,7 @@
 // Never production.
 import { test as base, expect, type Browser, type BrowserContext, type Page, type WorkerInfo } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { idbRows } from './localData'
 import { mkdirSync, rmSync } from 'node:fs'
 import { billingTableRequired, isMissingBillingTable, missingBillingTableMessage } from './billingTable'
 
@@ -349,6 +350,19 @@ export async function pull(page: Page) {
 
 /** Open Send and capture the link the Share button would send. */
 export async function sendLink(page: Page) {
+  // Quote saves debounce 250ms. Reloading immediately after a name fill can
+  // drop the name, and Confirm Approval then stays disabled.
+  const nameField = page.getByPlaceholder('Jane Smith')
+  if (await nameField.count()) {
+    const typed = (await nameField.inputValue()).trim()
+    if (typed) {
+      await expect.poll(async () => {
+        const rows = await idbRows(page)
+        if (Object.entries(rows).some(([k, v]) => k.endsWith('.quotes') && v.includes(typed))) return true
+        return page.evaluate((n) => Object.keys(localStorage).some((k) => k.endsWith('.quotes') && (localStorage.getItem(k) || '').includes(n)), typed)
+      }, { timeout: 10_000 }).toBe(true)
+    }
+  }
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { (window as unknown as { __shared: ShareData }).__shared = d }, configurable: true })
   })
