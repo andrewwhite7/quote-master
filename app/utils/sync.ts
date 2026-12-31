@@ -1851,7 +1851,7 @@ export class Sync {
   private snapshotLeaves(prefix: string, value: unknown, path: string) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        if (!path && (k === 'id' || k === 'updatedAt' || k === 'createdAt' || k === 'number')) continue
+        if (!path && (k === 'id' || k === 'updatedAt' || k === 'createdAt' || k === 'number' || k === 'lastSentAt')) continue
         this.snapshotLeaves(prefix, v, path ? `${path}.${k}` : k)
       }
       return
@@ -1899,7 +1899,7 @@ export class Sync {
   private collectPaths(value: unknown, path: string, out: Set<string>) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        if (!path && (k === 'id' || k === 'updatedAt' || k === 'createdAt' || k === 'number')) continue
+        if (!path && (k === 'id' || k === 'updatedAt' || k === 'createdAt' || k === 'number' || k === 'lastSentAt')) continue
         this.collectPaths(v, path ? `${path}.${k}` : k, out)
       }
       return

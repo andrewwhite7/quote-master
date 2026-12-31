@@ -46,8 +46,9 @@ test('Cancel discards a new customer draft, and Save keeps a named customer', as
   }).toBe(true)
 
   await page.goto('/customers')
-  await expect(page.getByText(name)).toBeVisible()
-  await page.getByText(name).click()
+  const saved = page.locator('.cline').filter({ hasText: name })
+  await expect(saved).toBeVisible()
+  await saved.click()
   await page.getByPlaceholder('Jane Smith').fill(`${name} Edited`)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(async () => {

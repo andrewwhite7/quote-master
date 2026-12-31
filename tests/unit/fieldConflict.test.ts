@@ -28,6 +28,22 @@ describe('same-field edit time (#70 A6)', () => {
     expect(replacedEditNotice(out.dropped)).toBe('Your offline change to Note was replaced by a newer edit from another device.')
   })
 
+  it('does not treat a re-send stamp as a same-field conflict', () => {
+    const mine = { ...base(), lastSentAt: '2026-12-30T12:00:40.000Z', updatedAt: '2026-12-30T12:00:40.000Z' }
+    const theirs = { ...base(), lastSentAt: '2026-12-30T12:00:05.000Z', updatedAt: '2026-12-30T12:00:05.000Z' }
+    const out = preferNewerSameField({
+      base: { ...base(), lastSentAt: '2026-12-30T12:00:05.000Z' },
+      mine,
+      theirs,
+      merged: { ...mine },
+      stamps: { lastSentAt: { at: '2026-12-30T12:00:10.000Z', value: JSON.stringify(mine.lastSentAt) } },
+      serverAt: '2026-12-30T12:00:50.000Z',
+      baseClock: { serverAt: '2026-12-30T12:00:00.000Z', seenAt: '2026-12-30T12:00:00.000Z' },
+    })
+    expect((out.merged as { lastSentAt: string }).lastSentAt).toBe('2026-12-30T12:00:40.000Z')
+    expect(out.dropped).toEqual([])
+  })
+
   it('keeps a local note edited after the server save', () => {
     const mine = { ...base(), note: 'offline newer', updatedAt: '2026-12-30T12:00:40.000Z' }
     const theirs = { ...base(), note: 'server older', updatedAt: '2026-12-30T12:00:20.000Z' }
