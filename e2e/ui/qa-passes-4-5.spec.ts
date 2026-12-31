@@ -32,6 +32,40 @@ async function seedOffice(page: Page, extra: Record<string, unknown> = {}, offli
   await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
 }
 
+/** Going online refreshes the membership. Without a saved session the harness is sent to sign-in. */
+async function keepSignedInWhenOnline(page: Page) {
+  await page.goto('/login')
+  const supabaseUrl = await page.evaluate(() => {
+    const nuxt = (window as unknown as { __NUXT__?: { config?: { public?: { supabase?: { url?: string } } } } }).__NUXT__
+    return nuxt?.config?.public?.supabase?.url || ''
+  })
+  const ref = new URL(supabaseUrl).hostname.split('.')[0]
+  const session = {
+    access_token: 'ui-access',
+    refresh_token: 'ui-refresh',
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    expires_in: 3600,
+    token_type: 'bearer',
+    user: { id: membership.userId, email: membership.email, aud: 'authenticated', role: 'authenticated' },
+  }
+  await page.context().addCookies([{
+    name: `sb-${ref}-auth-token`,
+    value: encodeURIComponent(JSON.stringify(session)),
+    url: page.url(),
+  }])
+}
+
+function memberRow() {
+  return [{
+    org_id: membership.orgId,
+    role: membership.role,
+    email: membership.email,
+    display_name: membership.displayName,
+    active: true,
+    organizations: { name: membership.orgName, settings: {} },
+  }]
+}
+
 test('Use here takes over a paused tab and resumes the app', async ({ page, context }) => {
   await seedOffice(page)
   await page.goto('/')
@@ -53,6 +87,7 @@ test('customer delete promises Recently deleted restore, and /deleted can restor
   await seedOffice(page, {
     customers: [{ id: 'c-del', name: 'QA Delete Me', phone: '', email: '', address: '', notes: '', createdAt: now }],
   })
+  await keepSignedInWhenOnline(page)
   await page.goto('/customers/c-del')
   await expect(page.getByRole('heading', { name: 'QA Delete Me' })).toBeVisible()
   await page.getByRole('button', { name: 'Delete customer' }).click()
@@ -74,6 +109,9 @@ test('customer delete promises Recently deleted restore, and /deleted can restor
     if (url.includes('/quotes') && route.request().method() === 'GET') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
     }
+    if (url.includes('/members') && route.request().method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(memberRow()) })
+    }
     if (route.request().method() === 'PATCH' || route.request().method() === 'GET') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
     }
@@ -82,8 +120,54 @@ test('customer delete promises Recently deleted restore, and /deleted can restor
   await page.goto('/deleted')
   await expect(page.getByText('QA Delete Me')).toBeVisible()
   await expect(page.getByText('Customer ·')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Restore' })).toBeDisabled()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true })
+    dispatchEvent(new Event('online'))
+  })
+  await expect(page.getByRole('button', { name: 'Restore' })).toBeEnabled()
   await page.getByRole('button', { name: 'Restore' }).click()
   await expect(page.locator('[data-slot="title"]').filter({ hasText: 'QA Delete Me restored' })).toBeVisible()
+})
+
+test('Recently deleted disables Restore while the harness reports offline', async ({ page }) => {
+  await seedOffice(page, {
+    customers: [{ id: 'c-del', name: 'QA Offline Restore', phone: '', email: '', address: '', notes: '', createdAt: now }],
+  })
+  await keepSignedInWhenOnline(page)
+  await page.unroute(/supabase\.co|stripe\.com/)
+  await page.route(/supabase\.co/, async (route) => {
+    const url = route.request().url()
+    if (url.includes('/customers') && route.request().method() === 'GET') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ id: 'c-del', data: { id: 'c-del', name: 'QA Offline Restore' }, updated_at: now }]),
+      })
+    }
+    if (url.includes('/members') && route.request().method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(memberRow()) })
+    }
+    if (route.request().method() === 'PATCH' || route.request().method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+    }
+    return route.abort()
+  })
+  await page.goto('/deleted')
+  await expect(page.getByText("You're offline. Reconnect, then restore again.")).toBeVisible()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true })
+    dispatchEvent(new Event('online'))
+  })
+  const row = page.locator('.list-row').filter({ hasText: 'QA Offline Restore' })
+  await expect(row).toBeVisible()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    dispatchEvent(new Event('offline'))
+  })
+  await expect(page.getByText("You're offline. Reconnect, then restore again.")).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Restore' })).toBeDisabled()
+  await expect(row.getByRole('button', { name: 'Restoring…' })).toHaveCount(0)
 })
 
 test('reports distinguish sent-this-month counts from approved-this-month sold counts, and use singular point', async ({ page }) => {
@@ -245,6 +329,25 @@ test('Complete and invoice kicks the job-finished email instead of leaving no se
   await page.goto('/jobs/j-fin')
   await expect(page.getByText('Job finished email')).toBeVisible()
   await expect(page.getByText('No send recorded yet')).toHaveCount(0)
+})
+
+test('address field explains when suggestions are unavailable and still accepts typing', async ({ page }) => {
+  await seedOffice(page, {
+    customers: [{ id: 'c-addr', name: 'Address Hint', phone: '', email: '', address: '', notes: '', createdAt: now }],
+  })
+  await page.route('**/api/address/suggestions*', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ available: true, suggestions: [], unavailable: true }),
+  }))
+  await page.goto('/customers/c-addr')
+  await expect(page.getByRole('heading', { name: 'Address Hint' })).toBeVisible()
+  const field = page.getByPlaceholder('123 Main St, Garland')
+  await field.fill('123 Main')
+  await expect(page.getByTestId('address-suggestions-unavailable')).toHaveText('Address suggestions are unavailable right now. Type the full address.')
+  await field.fill('123 Main St, Garland, TX 75040')
+  await expect(field).toHaveValue('123 Main St, Garland, TX 75040')
+  await expect(page.getByRole('option')).toHaveCount(0)
 })
 
 test('More lists Notification settings and Sign out as real controls', async ({ page }) => {

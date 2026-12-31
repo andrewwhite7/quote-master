@@ -11,5 +11,7 @@ export default defineEventHandler(async (event) => {
   if (typeof sessionToken !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(sessionToken)) {
     throw createError({ statusCode: 400, statusMessage: 'Bad session' })
   }
-  return { available: true, suggestions: await suggestAddresses(input, sessionToken, orgId) }
+  const result = await suggestAddresses(input, sessionToken, orgId)
+  if (result.unavailable) return { available: true, suggestions: [], unavailable: true }
+  return { available: true, suggestions: result.suggestions }
 })
