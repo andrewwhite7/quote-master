@@ -160,6 +160,7 @@ test('restoring a deleted invoice puts the link back on its job', async ({ page,
   await page.getByRole('button', { name: /Complete & invoice/ }).click()
   await expect(page).toHaveURL(/\/invoices\//)
   const invoiceId = page.url().split('/invoices/')[1]!.split('?')[0]!
+  await expect.poll(async () => (await admin.from('invoices').select('id').eq('org_id', team.orgId).eq('id', invoiceId).maybeSingle()).data?.id).toBe(invoiceId)
 
   await page.getByRole('button', { name: 'Delete invoice' }).click()
   await page.getByRole('button', { name: 'Delete invoice' }).last().click()

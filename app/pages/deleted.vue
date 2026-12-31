@@ -8,7 +8,7 @@ import { findCustomer, pickDetails } from '~/utils/customers'
 
 const supabase = useSupabaseClient()
 const { session } = useSession()
-const { sync } = useStore()
+const { sync, state } = useStore()
 const { show } = useAppToast()
 const me = session.member!
 
@@ -151,12 +151,18 @@ async function relinkJobInvoice(jobId: string, invoiceId: string, invoiceStatus?
   if (readErr) throw readErr
   const row = job as { data?: Job, deleted?: boolean } | null
   if (!row?.data || row.deleted) return
-  if (row.data.invoiceId === invoiceId) return
   const status = invoiceStatus === 'paid' ? 'paid' : 'invoiced'
-  const { error: linkErr } = await supabase.from('jobs').update({
-    data: { ...row.data, invoiceId, status, updatedAt: new Date().toISOString() },
-  } as never).eq('org_id', me.orgId).eq('id', jobId)
-  if (linkErr) throw linkErr
+  if (row.data.invoiceId !== invoiceId) {
+    const { error: linkErr } = await supabase.from('jobs').update({
+      data: { ...row.data, invoiceId, status, updatedAt: new Date().toISOString() },
+    } as never).eq('org_id', me.orgId).eq('id', jobId)
+    if (linkErr) throw linkErr
+  }
+  const local = state.jobs.find((job) => job.id === jobId)
+  if (local) {
+    local.invoiceId = invoiceId
+    local.status = status
+  }
 }
 
 async function restoreJob(r: JobRow) {
