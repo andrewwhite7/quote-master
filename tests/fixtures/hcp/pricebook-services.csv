@@ -1,0 +1,3 @@
+industry,industry_uuid,category,subcategory_1,uuid,name,description,price,cost,taxable,unit_of_measure,task_code,online_booking_enabled,Favorite Color
+Fake Trade,ind-fake,Springs,Torsion,uuid-fake-aaa,Fake Spring Swap,"Replace springs, fake only","$1,234.50",100.00,No,each,FAKE-1,false,blue
+Fake Trade,ind-fake,Hardware,,uuid-fake-bbb,Fake Roller,Nylon roller,12.10,4.05,Yes,each,FAKE-2,true,red
