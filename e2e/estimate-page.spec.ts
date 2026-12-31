@@ -15,12 +15,16 @@ const membership = {
   displayName: 'Owner',
 }
 
+// Issued now so a 30-day validity window cannot expire mid-run. The old
+// 2026-12-01 stamp expired at 2026-12-31T12:00:00Z and hid Compare all.
+const issuedAt = new Date().toISOString()
+
 const quote = {
   id: quoteId,
   number: 1370,
   status: 'draft',
-  createdAt: '2026-12-01T12:00:00.000Z',
-  updatedAt: '2026-12-01T12:00:00.000Z',
+  createdAt: issuedAt,
+  updatedAt: issuedAt,
   customer: { name: 'Casey Buyer', phone: '', email: '', address: '1 Oak Street' },
   title: 'Spring replacement',
   note: 'LiftMaster is not for the customer to read.',
