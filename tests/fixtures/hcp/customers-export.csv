@@ -1,0 +1,6 @@
+First Name,Last Name,Display Name,Mobile Number,Home Number,Work Number,Email,Additional Emails,Company,Role,Tags,Notes,ID,Customer Type,Lead Source,Address_1 Street Line 1,Address_1 Street Line 2,Address_1 City,Address_1 State,Address_1 Postal Code,Address_1 Billing?,Address_1 Notes,Address_2 Street Line 1,Address_2 Street Line 2,Address_2 City,Address_2 State,Address_2 Postal Code,Address_2 Billing?,Address_2 Notes
+Aspen,Fake,Aspen Fake,2025550101,2025550102,2025550103,aspen.fake@example.invalid,aspen.office@example.invalid,Fake Door Co,Owner,"vip, repeat","Gate code is 0000
+Dog is friendly",FAKE-C1,homeowner,Referral,10 Fake St,Apt 2,Faketown,OR,97000,No,Side gate,90 Billing Rd,,Elsewhere,OR,97001,Yes,
+Birch,Sample,Birch Sample,,2025550110,,birch.sample@example.invalid,,Sample Homes,Manager,,Leave at porch,FAKE-C2,homeowner,,22 Sample Ave,,Sampleville,WA,98000,Yes,,,,,,
+Cedar,Example,Cedar Example,,,2025550120,,,Example LLC,Owner,,,FAKE-C3,business,, ,,,,,,No,,,,,,
+Drew,Repeat,Drew Repeat,2025550101,,,"drew.repeat@example.invalid",,,,,,,,FAKE-C4,,,,,,,,,,,

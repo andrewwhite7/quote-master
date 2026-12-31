@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { parseCents, parseDay, parseHcpJobs } from '../../app/utils/hcpImport/jobs'
 
 // Synthetic data only.
@@ -56,7 +57,7 @@ describe('parseHcpJobs', () => {
       totalCents: 123450, completedDate: '2026-03-04',
       lineItems: ['Torsion spring', 'Roller set'],
       notes: 'Warranty: 2 years, parts only',
-      customer: { externalId: 'C1', name: 'Test Person', email: 'test@example.com', phone: '(555) 010-0101', address: '1 Fake St, Faketown, OR 97000' },
+      customer: { externalId: 'C1', name: 'Test Person', email: 'test@example.com', phone: '+15550100101', address: '1 Fake St, Faketown, OR 97000' },
     })
     expect(jobs[0]!.description).toBe('Spring replacement\n\nTorsion spring\nRoller set\n\nNotes: Warranty: 2 years, parts only')
   })
@@ -105,5 +106,15 @@ describe('parseHcpJobs', () => {
     expect(parseHcpJobs(',,\n1,2,3').warnings[0]!.code).toBe('no-header')
     expect(parseHcpJobs('Foo,Bar\n1,2')).toMatchObject({ jobs: [], warnings: [{ code: 'no-columns' }] })
     expect(parseHcpJobs(HEADER).jobs).toEqual([])
+  })
+
+  it('reads a Jobs list export with Job #, Job amount, and home-only customer phones', () => {
+    const r = parseHcpJobs('\uFEFF' + readFileSync('tests/fixtures/hcp/jobs-list.csv', 'utf8'))
+    expect(r.jobs).toHaveLength(1)
+    expect(r.jobs[0]).toMatchObject({
+      externalId: 'J-FAKE-1', totalCents: 123450, completedDate: '2026-03-04',
+      customer: { name: 'Aspen Fake', email: 'aspen.fake@example.invalid', phone: '+12025550102' },
+    })
+    expect(r.skippedOpen).toBe(1)
   })
 })

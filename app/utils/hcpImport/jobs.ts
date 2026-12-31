@@ -84,25 +84,27 @@ export function parseDay(raw: string): string {
 }
 
 const ALIASES: Record<string, string[]> = {
-  jobNumber: ['jobnumber', 'jobno', 'jobnum', 'job', 'jobid'],
+  jobNumber: ['jobnumber', 'jobno', 'jobnum', 'job', 'jobid', 'hcpid', 'hcjob'],
   invoice: ['invoicenumber', 'invoiceno', 'invoice', 'invoiceid'],
   customerId: ['customerid', 'customernumber'],
-  customerName: ['customername', 'customer', 'name'],
+  customerName: ['customername', 'customer', 'name', 'displayname'],
   firstName: ['firstname', 'customerfirstname'],
   lastName: ['lastname', 'customerlastname'],
-  email: ['email', 'customeremail', 'emailaddress'],
-  phone: ['mobilenumber', 'mobile', 'phone', 'customerphone', 'phonenumber', 'homenumber'],
+  email: ['email', 'customeremail', 'emailaddress', 'emails'],
+  phone: ['mobilenumber', 'mobile', 'mobilephone', 'phone', 'customerphone', 'phonenumber', 'customermobilenumber', 'cellphone'],
+  homePhone: ['homenumber', 'homephone', 'customerhomenumber'],
+  workPhone: ['worknumber', 'workphone', 'customerworknumber'],
   address: ['address', 'jobaddress', 'serviceaddress', 'streetline1', 'street'],
   city: ['city'],
   state: ['state'],
-  zip: ['postalcode', 'zipcode', 'zip'],
+  zip: ['postalcode', 'zipcode', 'zip', 'zipcode'],
   description: ['jobdescription', 'description', 'jobname', 'servicename', 'service'],
   lineItems: ['lineitems', 'lineitem', 'jobitems', 'items', 'services', 'servicesperformed'],
   notes: ['jobnotes', 'notes', 'privatenotes', 'jobprivatenotes', 'internalnotes', 'warranty', 'warrantynotes'],
-  status: ['jobstatus', 'status', 'workstatus', 'invoicestatus'],
-  total: ['total', 'jobtotal', 'totalamount', 'invoicetotal', 'amount', 'grandtotal'],
-  completed: ['completeddate', 'completedat', 'jobcompleteddate', 'datecompleted', 'completed', 'completiondate'],
-  scheduled: ['scheduleddate', 'scheduledstart', 'jobscheduleddate', 'scheduled', 'servicedate'],
+  status: ['jobstatus', 'status', 'workstatus', 'invoicestatus', 'paymentstatus'],
+  total: ['total', 'jobtotal', 'totalamount', 'invoicetotal', 'amount', 'grandtotal', 'jobamount', 'jobrevenue', 'invoiceamount'],
+  completed: ['completeddate', 'completedat', 'jobcompleteddate', 'datecompleted', 'completed', 'completiondate', 'finished', 'finisheddate'],
+  scheduled: ['scheduleddate', 'scheduledstart', 'jobscheduleddate', 'scheduled', 'servicedate', 'date'],
 }
 
 type Kind = 'completed' | 'cancelled' | 'open'
@@ -150,6 +152,10 @@ export function parseHcpJobs(text: string): HcpJobsResult {
     return { jobs, skippedOpen, warnings }
   }
   const get = (r: string[], f: string) => { const i = col.get(f); return i === undefined ? '' : clean(r[i]) }
+  const firstFilled = (r: string[], fields: string[]) => {
+    for (const f of fields) { const v = get(r, f); if (v) return v }
+    return ''
+  }
 
   const seen = new Map<string, number>()
   for (let ri = 1; ri < rows.length; ri++) {
@@ -170,7 +176,7 @@ export function parseHcpJobs(text: string): HcpJobsResult {
       warnings.push({ row: rowNo, code: 'no-date', message: `Row ${rowNo} skipped: no completed or scheduled date.` })
       continue
     }
-    const phone = normalizePhone(get(r, 'phone'))
+    const phone = normalizePhone(firstFilled(r, ['phone', 'homePhone', 'workPhone']))
     const email = get(r, 'email')
     const customerId = get(r, 'customerId')
     if (!name && !email && !phone && !customerId) {

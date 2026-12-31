@@ -15,6 +15,7 @@ interface Summary {
   undone?: boolean
   removed?: number
   restored?: number
+  skippedRows?: { id: string, name?: string, reason: string }[]
 }
 
 interface AppliedRow {
@@ -140,11 +141,12 @@ async function undoBatch(batch: string) {
   try {
     const result = await db.rpc('undo_hcp_pricebook', { batch })
     if (result.error) throw result.error
-    const outcome = result.data as { removed: number, restored: number, applied?: AppliedRow[] }
+    const outcome = result.data as { removed: number, restored: number, applied?: AppliedRow[], skipped?: { id: string, name?: string, reason: string }[] }
     adopt(outcome.applied)
-    notice.value = `Import undone. ${outcome.removed} removed, ${outcome.restored} restored.`
+    const skippedRows = outcome.skipped ?? []
+    notice.value = `Import undone. ${outcome.removed} removed, ${outcome.restored} restored${skippedRows.length ? `, ${skippedRows.length} edited items kept` : ''}.`
     if (summary.value?.batch === batch) {
-      summary.value = { ...summary.value, undone: true, removed: outcome.removed, restored: outcome.restored }
+      summary.value = { ...summary.value, undone: true, removed: outcome.removed, restored: outcome.restored, skippedRows }
     }
     await sync.run()
     await loadBatches()
@@ -170,6 +172,9 @@ onMounted(() => { void loadBatches() })
       >
       <p v-if="error" role="alert" class="text-error">{{ error }}</p>
       <p v-if="notice">{{ notice }}</p>
+      <ul v-if="summary?.skippedRows?.length" class="max-h-40 overflow-auto">
+        <li v-for="row in summary.skippedRows" :key="row.id">Kept {{ row.name || row.id }} · {{ row.reason }}</li>
+      </ul>
       <p v-if="parsed?.unknownColumns?.length">Unrecognized columns (ignored) — {{ parsed.unknownColumns.join(', ') }}</p>
       <ul v-if="parsed?.warnings.length" class="max-h-40 overflow-auto text-warning">
         <li v-for="(w, i) in parsed.warnings" :key="i">{{ w }}</li>
