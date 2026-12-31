@@ -59,7 +59,7 @@ FAKE-U2,Undo,Repeat,2025550189,,,undo.birch@example.invalid,dup,Web
   await expect(page.getByText('2 new · 1 matched · 0 skipped')).toBeVisible()
   await expect(page.getByText(/Unrecognized columns.*Lead Source/)).toBeVisible()
   await expect(page.getByText(/Duplicates \(skipped\)/)).toBeVisible()
-  await expect(page.getByText(/same HCP ID|same phone|same email/)).toBeVisible()
+  await expect(page.getByText('Row 4 · Undo Repeat · same HCP ID')).toBeVisible()
   await page.getByRole('button', { name: 'Confirm import' }).click()
   await expect(page.getByText(/batch ID/)).toBeVisible()
   await page.getByRole('link', { name: 'View customers' }).click()
