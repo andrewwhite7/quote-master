@@ -40,6 +40,7 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const skippedUndo = ref<SkippedRow[]>([])
+const finished = ref(false)
 
 async function loadLatest() {
   const result = await db.rpc('latest_hcp_customer_batch')
@@ -53,7 +54,7 @@ async function run(token?: string) {
   const counts = result.data as Summary
   counts.skipped += file.warnings.filter(w => w.code === 'empty-row').length
   summary.value = counts
-  if (token && !counts.batch && counts.added === 0) notice.value = 'No new customers were added.'
+  if (token) finished.value = true
 }
 
 async function upload(event: Event) {
@@ -66,6 +67,7 @@ async function upload(event: Event) {
   error.value = ''
   notice.value = ''
   skippedUndo.value = []
+  finished.value = false
   if (!/\.csv$/i.test(file.name)) {
     error.value = 'Choose a .csv file exported from Housecall Pro.'
     return
@@ -182,7 +184,7 @@ onMounted(() => { void loadLatest() })
         <p v-if="busy">Checking customers…</p>
         <template v-else-if="summary">
           <p class="font-semibold">{{ summary.added }} new · {{ summary.matched }} matched · {{ summary.skipped }} skipped</p>
-          <template v-if="summary.batch || notice === 'No new customers were added.'">
+          <template v-if="summary.batch || finished">
             <p v-if="summary.added" class="break-all">Import complete. Keep this batch ID if you need it — {{ summary.batch }}</p>
             <p v-else>No new customers were added.</p>
             <div class="mt-3 flex flex-wrap gap-2">
@@ -202,7 +204,7 @@ onMounted(() => { void loadLatest() })
           <UButton class="min-h-11" :disabled="busy" @click="undoLatest">Undo this import</UButton>
         </div>
       </div>
-      <div v-if="summary && !summary.batch && notice !== 'No new customers were added.' && !busy" class="confirm-footer bg-default py-2">
+      <div v-if="summary && !summary.batch && !finished && !busy" class="confirm-footer bg-default py-2">
         <UButton class="min-h-11" @click="confirmImport">Confirm import</UButton>
       </div>
     </div>
