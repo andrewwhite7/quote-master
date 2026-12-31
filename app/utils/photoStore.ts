@@ -23,6 +23,13 @@ export interface PhotoRecord {
   createdAt: string
   status: PhotoUploadStatus
   error?: string
+  /** How many times this original has been sent. Survives a reload. */
+  attempts?: number
+  /**
+   * Auto-retry has stopped. The original stays on the device until the
+   * person taps Retry or Discard. Never deleted by the queue.
+   */
+  giveUp?: boolean
   /**
    * The file is in storage but the photos row was not saved yet (the tab lost
    * the lock between the two). Cleared once the row is in the store. Uploaded

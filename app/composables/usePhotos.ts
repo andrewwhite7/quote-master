@@ -10,7 +10,8 @@ import type { Job, Photo } from '~/utils/types'
 import { uid } from '~/utils/helpers'
 import { deletePhoto, listPhotos, markRowReady, putPhoto, shouldForgetPhoto, uploadedMissingFromState, uploadsToRequeue, withPhotoOwner } from '~/utils/photoStore'
 import { PHOTO_NOT_SAVED, enqueuePhotoWork } from '~/utils/photoDefer'
-import { typedPhotoFile } from '~/utils/photoType'
+import { photoContentType, typedPhotoFile, UNSUPPORTED_PHOTO } from '~/utils/photoType'
+import { photoErrorMessage, photoFailureKind, shouldGiveUpPhoto } from '~/utils/photoUpload'
 import { bindWrites, deferInput, photoTick, writable } from '~/utils/writeGate'
 import type { PhotoRecord, PhotoUploadStatus } from '~/utils/photoStore'
 import { useStore } from './useStore'
@@ -27,6 +28,7 @@ export interface PhotoView {
   takenAt: string
   status: PhotoUploadStatus
   error?: string
+  giveUp?: boolean
   caption?: string
   url?: string
 }
@@ -64,7 +66,7 @@ function noteFailure(id: string) {
   retryAt.set(id, { at: Date.now() + wait, wait })
 }
 
-const errorMessage = (e: unknown) => e instanceof Error ? e.message : typeof e === 'string' ? e : 'Upload failed'
+const errorMessage = (e: unknown) => photoErrorMessage(e)
 
 function touch() {
   records.value = [...records.value]
@@ -75,8 +77,12 @@ export function failedPhotoCount(): number {
   return records.value.filter((r) => r.status === 'failed' && (!loadedOrg.value || r.orgId === loadedOrg.value)).length
 }
 
+function stillRetrying(record: PhotoRecord) {
+  return record.status === 'queued' || (record.status === 'failed' && !record.giveUp)
+}
+
 function hasPending() {
-  return records.value.some((r) => r.status === 'queued' || r.status === 'failed')
+  return records.value.some(stillRetrying)
 }
 
 function updateTimer() {
@@ -219,15 +225,16 @@ export async function photoPumpSettled(maxMs = 3000) {
  * through, and on the 15 s timer. Phones often never fire "online".
  */
 export async function retryFailedPhotos() {
-  if (!records.value.some((r) => r.status === 'failed')) return
+  if (!records.value.some((r) => r.status === 'failed' && !r.giveUp)) return
   await retryFailedOnline()
 }
 
 /**
  * Failed photos wait 15 s, then 30 s, 1 min, and so on up to 10 min between
- * tries, so one that always fails (too big, refused) is not re-sent in full
- * every tick. Coming back online (`force`) skips the wait. Offline does
- * nothing: a photo that cannot upload stays "failed" and counted.
+ * tries. A permanent refusal (HTTP 400, bad type, too large) stops retrying
+ * and stays on the device with Retry and Discard. Transient, offline, and
+ * auth failures keep retrying. Coming back online (`force`) skips the wait.
+ * Offline does nothing: a photo that cannot upload stays "failed" and counted.
  */
 async function retryFailedOnline(force = false) {
   if (!active || !writable()) return
@@ -237,7 +244,7 @@ async function retryFailedOnline(force = false) {
   await ensureLoaded(orgId)
   for (const r of records.value) {
     if (!writable()) return
-    if (r.orgId !== orgId || r.status !== 'failed') continue
+    if (r.orgId !== orgId || r.status !== 'failed' || r.giveUp) continue
     if (!force && Date.now() < (retryAt.get(r.id)?.at ?? 0)) continue
     r.status = 'queued'
     r.error = undefined
@@ -323,6 +330,7 @@ function mergePhotos(storePhotos: Photo[], orgId: string): PhotoView[] {
       takenAt: r.takenAt,
       status: r.status,
       error: r.error,
+      giveUp: r.giveUp,
       caption: existing?.caption,
     })
   }
@@ -355,7 +363,7 @@ async function pump(): Promise<void> {
       for (const record of batch) {
         if (!active || !writable()) break
         if (record.status !== 'queued' || !records.value.includes(record)) continue
-        const path = `${orgId}/${record.jobId}/${record.id}.${extensionFor(record.contentType, record.blob)}`
+        let path = `${orgId}/${record.jobId}/${record.id}.${extensionFor(record.contentType, record.blob)}`
         const forgotten = () => shouldForgetPhoto(record.id, [...deletedIds], storeRef?.sync.tombstoneIds('photos') ?? [])
         // Only an explicit delete removes the file. Losing the object from the
         // cache (the lock moved and IndexedDB was re-read) is not a delete.
@@ -383,6 +391,16 @@ async function pump(): Promise<void> {
             await forget(record.path)
           } else {
             touch()
+            // Old queue rows can still carry a blank or octet-stream type from
+            // before Safari MIME sniffing. The bucket answers those with 400.
+            try {
+              const sniffed = await photoContentType(record.blob)
+              if (record.contentType !== sniffed) record.contentType = sniffed
+            } catch {
+              throw Object.assign(new Error(UNSUPPORTED_PHOTO), { status: 415 })
+            }
+            path = `${orgId}/${record.jobId}/${record.id}.${extensionFor(record.contentType, record.blob)}`
+            try { await putPhoto({ ...record }) } catch { /* upload can still use the sniffed type from memory */ }
             const { error } = await client.storage.from(BUCKET).upload(path, record.blob, {
               contentType: record.contentType,
               upsert: true,
@@ -394,6 +412,8 @@ async function pump(): Promise<void> {
             // this gap used to leave an uploaded file with no photos row and
             // nothing for the next holder to adopt.
             markRowReady(record, path)
+            record.attempts = 0
+            record.giveUp = false
             try { await putPhoto({ ...record }) } catch { /* memory still has rowPending */ }
             if (!active || !writable()) break
             if (forgotten()) {
@@ -414,7 +434,11 @@ async function pump(): Promise<void> {
           } else {
             record.status = 'failed'
             record.error = errorMessage(e)
-            noteFailure(record.id)
+            record.attempts = (record.attempts ?? 0) + 1
+            const kind = photoFailureKind(e)
+            record.giveUp = shouldGiveUpPhoto(kind, record.attempts)
+            if (!record.giveUp) noteFailure(record.id)
+            else retryAt.delete(record.id)
             try {
               if (writable()) await putPhoto({ ...record })
             } catch {
@@ -535,6 +559,9 @@ export function usePhotos() {
     if (!writable()) return
     record.status = 'queued'
     record.error = undefined
+    record.giveUp = false
+    record.attempts = 0
+    retryAt.delete(id)
     await putPhoto({ ...record })
     // A delete may have happened while the status was being saved.
     if (shouldForgetPhoto(id, [...deletedIds], storeRef?.sync.tombstoneIds('photos') ?? [])) {
