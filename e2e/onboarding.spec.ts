@@ -54,6 +54,7 @@ async function startWizard(page: Page, entry: 'signup' | 'login' | 'confirm') {
 }
 
 async function step1(page: Page, name = 'E2E Garage Doors') {
+  await page.getByTestId('trade-garage_doors').check()
   await page.getByTestId('biz-name').fill(name)
   await page.getByTestId('biz-phone').fill('555-0100')
   await page.getByTestId('step1-next').click()
@@ -161,6 +162,7 @@ test('/confirm opens setup without a company and refreshing resumes the same ste
 
 test('login opens setup without a company and double-submitting creates one company', async ({ page }) => {
   await startWizard(page, 'login')
+  await page.getByTestId('trade-garage_doors').check()
   await page.getByTestId('biz-name').fill('Double Tap Doors')
   await page.getByTestId('step1-next').dblclick()
   await expect(page.getByTestId('step-2')).toBeVisible({ timeout: 20_000 })

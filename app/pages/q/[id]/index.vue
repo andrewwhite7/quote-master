@@ -30,6 +30,8 @@ const job = computed(() => q.value ? jobForQuote(q.value.id) : undefined)
 const validUntil = computed(() => q.value ? expiryLabel(q.value.createdAt, state.settings.validDays) : '')
 const expired = computed(() => !!q.value && !q.value.approval && isExpired(q.value.createdAt, state.settings.validDays))
 const { session, can } = useSession()
+const { templatesForTrade } = useTrade()
+const shownTemplates = computed(() => templatesForTrade(state.templates))
 function extraCost(raw: string): number | undefined {
   if (raw.trim() === '') return undefined
   const n = Number(raw)
@@ -637,7 +639,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <div class="grab" />
         <div class="sheet-head"><h2>Add option</h2><button class="btn ghost sm" @click="addingOption = false">Cancel</button></div>
         <button class="btn soft block" style="margin-bottom:6px" @click="addOption()">+ Blank option</button>
-        <template v-for="t in state.templates" :key="t.id">
+        <template v-for="t in shownTemplates" :key="t.id">
           <div class="section-title" style="margin-top:18px">{{ t.name }}</div>
           <div class="list">
             <button v-for="o in t.options" :key="o.id" class="list-row" @click="addOption(o)">

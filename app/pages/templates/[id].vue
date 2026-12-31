@@ -8,7 +8,10 @@ const router = useRouter()
 const { state } = useStore()
 const { can } = useSession()
 if (!can.manage) await navigateTo('/')
-const t = computed(() => state.templates.find((x) => x.id === route.params.id))
+const { templatesForTrade, catalogForTrade } = useTrade()
+const shownCatalog = computed(() => catalogForTrade(state.catalog))
+const t = computed(() => templatesForTrade(state.templates).find((x) => x.id === route.params.id))
+if (!t.value) await navigateTo('/pricebook?tab=templates')
 const fresh = reactive(new Set<string>())
 
 function addOption() {
@@ -70,7 +73,7 @@ function remove() {
 
       <div class="section-title">Extras offered with this template</div>
       <div class="list">
-        <label v-for="c in state.catalog" :key="c.id" class="list-row extra-row">
+        <label v-for="c in shownCatalog" :key="c.id" class="list-row extra-row">
           <input type="checkbox" :checked="t.addOnIds.includes(c.id)" style="width:22px;height:22px;accent-color:var(--blue)" @change="toggleAddOn(c.id)">
           <span class="grow"><span>{{ c.name }}</span><div class="sub">{{ c.category }}</div></span>
           <span class="tabular muted">{{ catalogPrice(c) }}</span>

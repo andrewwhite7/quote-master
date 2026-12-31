@@ -3,6 +3,9 @@
 // customers. Math lives in ~/utils/spring.
 import { DOOR_HEIGHTS, DRUM_PRESETS, INSIDE_DIAMETERS, SPRING_CALIBRATION, WIRE_SIZES, balancedWeight, designTurns, evaluateSpring, formatFeet, isPositiveMeasure, pctOfNeed, sizeSprings, springsByWire, wireLabel } from '~/utils/spring'
 
+const { showSpringCalculator } = useTrade()
+if (!showSpringCalculator.value) await navigateTo('/')
+
 const mode = ref<'size' | 'measure'>('size')
 const weight = ref<number | null>(150)
 const height = ref<number | null>(84)

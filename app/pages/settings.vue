@@ -21,6 +21,8 @@ import {
   reviewUrlProblem,
 } from '../../shared/utils/customerNotifications'
 import { sameActiveOrg } from '~/utils/orgSession'
+import { canEditCompanyTrade, missingGarageCatalog, missingGarageTemplates, normalizeTrade, tradeAfterFailedSave, tradeCopy as copyForTrade, tradeErrorMessage, tradeOption, tradeSaveFailed, type Trade } from '~/utils/trade'
+import { starterCatalog } from '~/utils/starter'
 
 const storeApi = shallowRef(useStore())
 function rebindStore() {
@@ -64,6 +66,80 @@ function saveFinancingApplicationUrl() {
 }
 watch(financingUrlDraft, () => { saveFinancingApplicationUrl() })
 const companyLoading = computed(() => companyDetailsLoading(sync.value.status.settingsReady === true, sync.value.status.state))
+const canChangeTrade = computed(() => canEditCompanyTrade(me.value?.role))
+const savedTrade = ref<Trade>(normalizeTrade(me.value?.trade))
+const companyTrade = ref<Trade>(savedTrade.value)
+const tradeBusy = ref(false)
+const tradeMsg = ref('')
+const tradeFailed = ref(false)
+const offerGarageStarter = ref(false)
+const tradeGarage = computed(() => savedTrade.value !== 'other')
+const tradeCopy = computed(() => copyForTrade(savedTrade.value))
+const currentTradeOption = computed(() => tradeOption(savedTrade.value))
+watch(() => me.value?.trade, (t) => {
+  savedTrade.value = normalizeTrade(t)
+  companyTrade.value = savedTrade.value
+})
+async function loadTrade() {
+  const orgId = me.value?.orgId
+  if (!orgId) return
+  const { data } = await supabase.from('organizations').select('trade').eq('id', orgId).maybeSingle()
+  if (me.value?.orgId !== orgId) return
+  savedTrade.value = normalizeTrade((data as { trade?: string } | null)?.trade ?? me.value?.trade)
+  companyTrade.value = savedTrade.value
+  if (session.member) session.member.trade = savedTrade.value
+}
+onMounted(() => { void loadTrade() })
+function revertTradeSave(message: string) {
+  companyTrade.value = tradeAfterFailedSave(savedTrade.value)
+  tradeFailed.value = true
+  tradeMsg.value = message
+}
+async function onTradePick(next: Trade) {
+  if (!canChangeTrade.value || tradeBusy.value) {
+    companyTrade.value = tradeAfterFailedSave(savedTrade.value)
+    return
+  }
+  if (next === savedTrade.value) {
+    companyTrade.value = savedTrade.value
+    return
+  }
+  const member = me.value
+  if (!member) {
+    revertTradeSave('Could not save the trade. Try again.')
+    return
+  }
+  companyTrade.value = next
+  tradeBusy.value = true
+  tradeFailed.value = false
+  tradeMsg.value = ''
+  if (!navigator.onLine) {
+    tradeBusy.value = false
+    revertTradeSave(tradeErrorMessage(false))
+    return
+  }
+  const { data, error } = await supabase.from('organizations').update({ trade: next }).eq('id', member.orgId).select('trade')
+  tradeBusy.value = false
+  if (tradeSaveFailed({ error, rows: data })) {
+    revertTradeSave(tradeErrorMessage(navigator.onLine, error?.message))
+    return
+  }
+  savedTrade.value = next
+  companyTrade.value = next
+  if (session.member) session.member.trade = next
+  tradeFailed.value = false
+  tradeMsg.value = 'Saved.'
+  offerGarageStarter.value = next === 'garage_doors'
+}
+function addGarageStarter() {
+  const store = storeApi.value
+  const catalog = missingGarageCatalog(store.state.catalog)
+  for (const item of catalog) store.state.catalog.push(item)
+  const templates = missingGarageTemplates(store.state.templates, starterCatalog())
+  for (const t of templates) store.state.templates.push(t)
+  offerGarageStarter.value = false
+  tradeMsg.value = catalog.length || templates.length ? 'Garage templates and pricebook items added.' : 'Those garage items are already in this company.'
+}
 
 // ---------- your profile (name/phone/bio shown to customers later) ----------
 const profile = reactive({ display_name: me.value?.displayName ?? '', phone: '', bio: '' })
@@ -572,12 +648,12 @@ async function setTechClaim(next: boolean) {
         />
       </UCard>
 
-      <h2 class="sec">Tune-ups</h2>
+      <h2 class="sec">{{ tradeGarage ? 'Tune-ups' : 'Visits' }}</h2>
       <UCard>
         <USwitch
           :model-value="s.tuneUpList !== false"
           :ui="{ root: 'min-h-11 items-center' }"
-          label="Due for a tune-up"
+          :label="tradeCopy.visitSettings"
           description="Show past customers whose last visit is near the interval, or whose warranty ends within 30 days. You send each reminder yourself. Nothing goes out on its own."
           data-testid="tune-up-switch"
           @update:model-value="s.tuneUpList = $event === true"
@@ -688,7 +764,7 @@ async function setTechClaim(next: boolean) {
           <UFormField label="Mobile"><UInput v-model="profile.phone" size="xl" class="w-full" type="tel" inputmode="tel" /></UFormField>
         </div>
         <UFormField label="Short bio">
-          <UTextarea v-model="profile.bio" :rows="2" class="w-full" placeholder="Owner, 10 years fixing garage doors in Garland…" />
+          <UTextarea v-model="profile.bio" :rows="2" class="w-full" :placeholder="tradeGarage ? 'Owner, 10 years fixing garage doors in Garland…' : 'Owner, 10 years in home services…'" />
           <div class="mt-2"><DictateButton v-model="profile.bio" /></div>
         </UFormField>
         <div class="flex flex-wrap items-center gap-3">
@@ -709,6 +785,29 @@ async function setTechClaim(next: boolean) {
           >{{ a.label }}</UButton>
         </div>
         <p class="text-sm text-muted">Light is easiest to read outside in the sun. Customer pages and Present always stay light.</p>
+      </div>
+    </UCard>
+
+    <h2 class="sec">Company · Trade</h2>
+    <UCard>
+      <div class="grid gap-3">
+        <p class="text-sm text-muted">Sets the tools and wording for your company. Existing work stays saved.</p>
+        <div v-if="!canChangeTrade" data-testid="settings-trade-readonly">
+          <p class="font-semibold">{{ currentTradeOption.label }}</p>
+          <p class="text-sm">{{ currentTradeOption.hint }}</p>
+          <p class="text-sm">Only the owner can change the company trade.</p>
+        </div>
+        <div v-else data-testid="settings-trade">
+          <TradePicker :model-value="companyTrade" name="settings-trade" :disabled="tradeBusy" @update:model-value="onTradePick" />
+        </div>
+        <p v-if="tradeMsg" class="text-sm" :class="tradeFailed ? 'font-semibold text-error' : 'text-muted'" :role="tradeFailed ? 'alert' : 'status'" data-testid="settings-trade-msg">{{ tradeMsg }}</p>
+        <div v-if="offerGarageStarter" class="grid gap-2 rounded-xl border border-default p-3" data-testid="garage-starter-offer">
+          <p>Add the garage-door templates and pricebook items that are not already in this company?</p>
+          <div class="flex flex-wrap gap-2">
+            <UButton size="xl" class="min-h-11" data-testid="add-garage-starter" :disabled="tradeBusy" @click="addGarageStarter">Add garage templates and pricebook</UButton>
+            <UButton size="xl" color="neutral" variant="ghost" class="min-h-11" data-testid="skip-garage-starter" @click="offerGarageStarter = false">Not now</UButton>
+          </div>
+        </div>
       </div>
     </UCard>
 

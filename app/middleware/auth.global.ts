@@ -5,6 +5,7 @@
 // membership (the page itself sends members to Today; see utils/onboardingRoute).
 
 import { queryOrgId } from '~/utils/orgSession'
+import { springCalculatorRedirect } from '~/utils/trade'
 
 const PUBLIC = ['/view', '/s', '/pay', '/c', '/sms-privacy', '/privacy', '/login', '/confirm', '/signup']
 
@@ -32,4 +33,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (reportsHome) return navigateTo(reportsHome)
   const tuneUpHome = techTuneUpRedirect(to.path, session.member?.role)
   if (tuneUpHome) return navigateTo(tuneUpHome)
+  const springHome = springCalculatorRedirect(to.path, session.member?.trade)
+  if (springHome) return navigateTo(springHome)
 })

@@ -32,6 +32,10 @@ it('shows the saved template price when picking an add-on outside draft evidence
     useRouter: vi.fn(), useApi: vi.fn(),
     useSession: () => ({ can: { manage: true }, session: { member: { orgId: 'qa-sandbox' } } }),
     useStore: () => ({ state: { catalog: [addon], templates: [template] } }),
+    useTrade: () => ({
+      catalogForTrade: (catalog: unknown[]) => catalog,
+      templatesForTrade: (templates: unknown[]) => templates,
+    }),
     useSupabaseClient: () => ({ from: () => query }),
   })) vi.stubGlobal(key, value)
 

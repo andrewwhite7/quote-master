@@ -32,7 +32,7 @@ watch(() => sync.status.lastSynced, async (at) => {
 
 // Same screen for every role. Techs see it as My Day in the tab bar and the sidebar.
 const title = computed(() => homeLabel(session.member?.role))
-const items = computed(() => navItems(can, title.value))
+const items = computed(() => navItems(can, title.value, session.member?.trade))
 
 // Collapsed state is per device. The head script in nuxt.config sets
 // data-sidebar and --sidebar-w before first paint; this reads the same key
