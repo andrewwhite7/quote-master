@@ -48,9 +48,12 @@ const jobData = (id: string, extra: Record<string, unknown> = {}) => ({
 test('plain page loads POST job-finished at most once per session, including remounts', async ({ page, team }) => {
   await page.goto('/')
   await page.evaluate((orgId) => localStorage.removeItem(`qm.jobFinishedKick.${orgId}`), team.orgId)
-  const calls: string[] = []
-  page.on('request', (req) => {
-    if (req.method() === 'POST' && req.url().includes('/api/jobs/job-finished')) calls.push(req.url())
+  const calls: number[] = []
+  page.on('response', (res) => {
+    if (res.request().method() !== 'POST' || !res.url().includes('/api/jobs/job-finished')) return
+    // A 401 retry is the same kick (#593), not a second page-load flush.
+    if (res.status() === 401) return
+    calls.push(res.status())
   })
   for (const path of ['/', '/quotes', '/jobs', '/customers', '/settings']) {
     await page.goto(path)
