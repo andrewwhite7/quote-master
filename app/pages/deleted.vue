@@ -8,8 +8,10 @@ import { findCustomer, pickDetails } from '~/utils/customers'
 import {
   LOAD_TIMEOUT,
   OFFLINE_RESTORE,
+  RESTORE_TIMEOUT,
   invoiceRelinkConflictMessage,
   jobInvoiceRelink,
+  jobInvoiceRestoreComplete,
   restoreIsOffline,
   restoreLanded,
   restoreProblem,
@@ -122,7 +124,7 @@ async function load() {
       jobRows.value = (jobs.data ?? []) as JobRow[]
       invoiceRows.value = (invoices.data ?? []) as InvoiceRow[]
       loadedOnce.value = true
-    }, 8000, deviceOffline, LOAD_TIMEOUT)
+    }, 8000, deviceOffline, LOAD_TIMEOUT, ac.signal)
     if (gen !== loadGen) return
     loading.value = false
   } catch (err) {
@@ -139,15 +141,21 @@ async function load() {
   }
 }
 
-async function rowDeleted(table: 'quotes' | 'customers' | 'jobs' | 'invoices', id: string) {
-  const { data, error: readErr } = await supabase.from(table).select('deleted').eq('org_id', me.orgId).eq('id', id).maybeSingle()
+async function rowDeleted(table: 'quotes' | 'customers' | 'jobs' | 'invoices', id: string, signal?: AbortSignal) {
+  const { data, error: readErr } = await signed(supabase.from(table).select('deleted').eq('org_id', me.orgId).eq('id', id), signal).maybeSingle()
   if (readErr) throw readErr
   return (data as { deleted?: boolean } | null)?.deleted
 }
 
+function beginRestore() {
+  restoreAbort?.abort()
+  restoreAbort = new AbortController()
+  return restoreAbort
+}
+
 async function reconcileRestored(table: 'quotes' | 'customers' | 'jobs' | 'invoices', id: string) {
   try {
-    return restoreLanded(await rowDeleted(table, id))
+    return await withRestoreTimeout((signal) => rowDeleted(table, id, signal).then(restoreLanded), 8000, deviceOffline)
   } catch {
     return false
   }
@@ -165,17 +173,18 @@ async function guardRestore() {
 async function restoreQuote(r: QuoteRow) {
   if (!(await guardRestore())) return
   busy.value = r.id
+  const ac = beginRestore()
   try {
-    if (restoreLanded(await rowDeleted('quotes', r.id))) {
+    const already = await withRestoreTimeout((signal) => rowDeleted('quotes', r.id, signal).then(restoreLanded), 8000, deviceOffline, RESTORE_TIMEOUT, ac.signal)
+    if (already) {
       quoteRows.value = quoteRows.value.filter((x) => x.id !== r.id)
       show(`Quote #${r.number} restored`)
       return
     }
     await withRestoreTimeout(async (signal) => {
-      restoreAbort = signalController(signal)
       const { error: e } = await signed(supabase.from('quotes').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id), signal)
       if (e) throw e
-    }, 8000, deviceOffline)
+    }, 8000, deviceOffline, RESTORE_TIMEOUT, ac.signal)
     quoteRows.value = quoteRows.value.filter((x) => x.id !== r.id)
     await sync.run()
     show(`Quote #${r.number} restored`)
@@ -192,13 +201,6 @@ async function restoreQuote(r: QuoteRow) {
     busy.value = ''
     restoreAbort = null
   }
-}
-
-function signalController(signal: AbortSignal) {
-  const ac = new AbortController()
-  if (signal.aborted) ac.abort()
-  else signal.addEventListener('abort', () => ac.abort(), { once: true })
-  return ac
 }
 
 async function restoreCustomerRecord(id: string, signal?: AbortSignal) {
@@ -218,16 +220,15 @@ async function restoreCustomerRecord(id: string, signal?: AbortSignal) {
 async function restoreCustomer(r: CustomerRow) {
   if (!(await guardRestore())) return
   busy.value = r.id
+  const ac = beginRestore()
   try {
-    if (restoreLanded(await rowDeleted('customers', r.id))) {
+    const already = await withRestoreTimeout((signal) => rowDeleted('customers', r.id, signal).then(restoreLanded), 8000, deviceOffline, RESTORE_TIMEOUT, ac.signal)
+    if (already) {
       customerRows.value = customerRows.value.filter((x) => x.id !== r.id)
       show(`${r.data.name || 'Customer'} restored`)
       return
     }
-    await withRestoreTimeout((signal) => {
-      restoreAbort = signalController(signal)
-      return restoreCustomerRecord(r.id, signal)
-    }, 8000, deviceOffline)
+    await withRestoreTimeout((signal) => restoreCustomerRecord(r.id, signal), 8000, deviceOffline, RESTORE_TIMEOUT, ac.signal)
     customerRows.value = customerRows.value.filter((x) => x.id !== r.id)
     await sync.run()
     show(`${r.data.name || 'Customer'} restored`)
@@ -313,33 +314,57 @@ async function restoreJobRecord(r: JobRow, signal?: AbortSignal) {
   }
 }
 
+async function invoiceState(invoiceId: string, signal?: AbortSignal) {
+  const { data, error: readErr } = await signed(supabase.from('invoices').select('id, deleted, updated_at')
+    .eq('org_id', me.orgId).eq('id', invoiceId), signal).maybeSingle()
+  if (readErr) throw readErr
+  return data as { deleted?: boolean, updated_at?: string } | null
+}
+
+async function settleJobRestore(r: JobRow) {
+  return withRestoreTimeout(async (signal) => {
+    const jobDeleted = await rowDeleted('jobs', r.id, signal)
+    const invoiceId = r.data.invoiceId
+    let invoice = invoiceId ? await invoiceState(invoiceId, signal) : null
+    const invoiceMustReturn = !!(invoice?.deleted && invoiceDeletedWithJob(r.updated_at, invoice.updated_at || ''))
+    if (restoreLanded(jobDeleted) && invoiceMustReturn && invoiceId) {
+      const { error: invErr } = await signed(supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', invoiceId), signal)
+      if (invErr) throw invErr
+      invoice = await invoiceState(invoiceId, signal)
+    }
+    return jobInvoiceRestoreComplete({
+      jobDeleted,
+      invoiceDeleted: invoice?.deleted,
+      invoiceMustReturn,
+    })
+  }, 8000, deviceOffline)
+}
+
 async function restoreJob(r: JobRow) {
   if (!(await guardRestore())) return false
   busy.value = r.id
+  const ac = beginRestore()
   try {
-    if (restoreLanded(await rowDeleted('jobs', r.id))) {
-      jobRows.value = jobRows.value.filter((x) => x.id !== r.id)
-      if (r.data.customerId) customerRows.value = customerRows.value.filter((x) => x.id !== r.data.customerId)
+    const already = await withRestoreTimeout((signal) => rowDeleted('jobs', r.id, signal).then(restoreLanded), 8000, deviceOffline, RESTORE_TIMEOUT, ac.signal)
+    if (already && await settleJobRestore(r)) {
+      await load()
       show('Job restored')
       return true
     }
-    await withRestoreTimeout((signal) => {
-      restoreAbort = signalController(signal)
-      return restoreJobRecord(r, signal)
-    }, 8000, deviceOffline)
-    jobRows.value = jobRows.value.filter((x) => x.id !== r.id)
-    if (r.data.customerId) customerRows.value = customerRows.value.filter((x) => x.id !== r.data.customerId)
+    await withRestoreTimeout((signal) => restoreJobRecord(r, signal), 8000, deviceOffline, RESTORE_TIMEOUT, ac.signal)
+    if (!(await settleJobRestore(r))) throw new Error('Could not restore that item. Try again.')
     await sync.run()
+    await load()
     show('Job restored')
     return true
   } catch (err) {
-    if (await reconcileRestored('jobs', r.id)) {
-      jobRows.value = jobRows.value.filter((x) => x.id !== r.id)
-      if (r.data.customerId) customerRows.value = customerRows.value.filter((x) => x.id !== r.data.customerId)
+    if (await settleJobRestore(r).catch(() => false)) {
       await sync.run().catch(() => {})
+      await load()
       show('Job restored')
       return true
     }
+    await load()
     if (restoreProblemNow(err) === OFFLINE_RESTORE) markFetchFailed()
     show(restoreProblemNow(err))
     return false
@@ -349,18 +374,45 @@ async function restoreJob(r: JobRow) {
   }
 }
 
+async function settleInvoiceRestore(r: InvoiceRow) {
+  return withRestoreTimeout(async (signal) => {
+    const jobId = r.data.jobId
+    if (jobId) {
+      const jobDeleted = await rowDeleted('jobs', jobId, signal)
+      if (jobDeleted) {
+        const { data: job, error: jobRead } = await signed(supabase.from('jobs').select('id, deleted, data, updated_at').eq('org_id', me.orgId).eq('id', jobId), signal).maybeSingle()
+        if (jobRead) throw jobRead
+        const row = job as { deleted?: boolean, data?: Job, updated_at?: string } | null
+        if (row?.deleted) await restoreJobRecord({ id: jobId, data: row.data ?? (r.data as unknown as Job), updated_at: row.updated_at || r.updated_at }, signal)
+      }
+    }
+    if (!restoreLanded(await rowDeleted('invoices', r.id, signal))) {
+      const { error: e } = await signed(supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id), signal)
+      if (e) throw e
+    }
+    if (jobId && restoreLanded(await rowDeleted('jobs', jobId, signal))) {
+      await relinkJobInvoice(jobId, r.id, r.data.status, signal)
+    }
+    const invoiceBack = restoreLanded(await rowDeleted('invoices', r.id, signal))
+    const jobDeleted = jobId ? await rowDeleted('jobs', jobId, signal) : false
+    const jobBack = !jobId || jobDeleted == null || restoreLanded(jobDeleted)
+    return invoiceBack && jobBack
+  }, 8000, deviceOffline)
+}
+
 async function restoreInvoice(r: InvoiceRow) {
   if (!(await guardRestore())) return
   busy.value = r.id
+  const ac = beginRestore()
   let linkNote = ''
   try {
-    if (restoreLanded(await rowDeleted('invoices', r.id))) {
-      invoiceRows.value = invoiceRows.value.filter((x) => x.id !== r.id)
+    const already = await withRestoreTimeout((signal) => rowDeleted('invoices', r.id, signal).then(restoreLanded), 8000, deviceOffline, RESTORE_TIMEOUT, ac.signal)
+    if (already && await settleInvoiceRestore(r)) {
+      await load()
       show(`${invoiceLabel(r.number)} restored`)
       return
     }
     await withRestoreTimeout(async (signal) => {
-      restoreAbort = signalController(signal)
       const jobId = r.data.jobId
       if (jobId) {
         const { data: job, error: jobRead } = await signed(supabase.from('jobs').select('id, deleted, data, updated_at').eq('org_id', me.orgId).eq('id', jobId), signal).maybeSingle()
@@ -377,17 +429,19 @@ async function restoreInvoice(r: InvoiceRow) {
         const linked = await relinkJobInvoice(jobId, r.id, r.data.status, signal)
         if (linked === 'conflict') linkNote = invoiceRelinkConflictMessage(invoiceLabel(r.number))
       }
-    }, 8000, deviceOffline)
-    invoiceRows.value = invoiceRows.value.filter((x) => x.id !== r.id)
+    }, 8000, deviceOffline, RESTORE_TIMEOUT, ac.signal)
+    if (!(await settleInvoiceRestore(r))) throw new Error('Could not restore that item. Try again.')
     await sync.run()
+    await load()
     show(linkNote || `${invoiceLabel(r.number)} restored`)
   } catch (err) {
-    if (await reconcileRestored('invoices', r.id)) {
-      invoiceRows.value = invoiceRows.value.filter((x) => x.id !== r.id)
+    if (await settleInvoiceRestore(r).catch(() => false)) {
       await sync.run().catch(() => {})
+      await load()
       show(linkNote || `${invoiceLabel(r.number)} restored`)
       return
     }
+    await load()
     if (restoreProblemNow(err) === OFFLINE_RESTORE) markFetchFailed()
     show(restoreProblemNow(err))
   } finally {

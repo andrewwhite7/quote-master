@@ -70,15 +70,15 @@ function onInput(value: string) {
   const my = ++seq
   timer = setTimeout(async () => {
     try {
-      const r = await api<{ available: boolean, suggestions: Suggestion[] }>(
+      const r = await api<{ available: boolean, unavailable?: boolean, suggestions: Suggestion[] }>(
         `/api/address/suggestions?orgId=${encodeURIComponent(session.member!.orgId)}&q=${encodeURIComponent(value)}&sessionToken=${encodeURIComponent(sessionToken)}`, 'GET')
       if (my !== seq) return // a newer keystroke already asked
-      if (!r.available) { unavailable.value = true; close(); return }
+      if (r.unavailable || !r.available) { unavailable.value = true; close(); return }
       suggestions.value = r.suggestions
       open.value = r.suggestions.length > 0
     } catch {
       // Suggestions are a convenience; a failed lookup must never block typing.
-      if (my === seq) close()
+      if (my === seq) { unavailable.value = true; close() }
     }
   }, 250)
 }
@@ -187,12 +187,14 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       :aria-controls="listId"
       :aria-activedescendant="active >= 0 ? `${listId}-${active}` : undefined"
+      :aria-describedby="unavailable ? `${listId}-hint` : undefined"
       :title="model || undefined"
       @input="onInput(($event.target as HTMLInputElement).value)"
       @keydown="onKeydown"
       @focus="open = suggestions.length > 0"
       @blur="onBlur"
     >
+    <p v-if="unavailable" :id="`${listId}-hint`" class="addr-hint" data-testid="address-suggestions-unavailable">Address suggestions are unavailable right now. Type the full address.</p>
     <div
       v-if="open"
       :id="listId"
@@ -219,6 +221,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .addr-input { position: relative; min-width: 0; }
 .addr-input .input { overflow: hidden; text-overflow: ellipsis; }
+.addr-hint { margin: 6px 2px 0; font-size: var(--qm-text-sm); line-height: 1.35; color: var(--ink-3); }
 .addr-list {
   /* Above the tab bar and docked action bars so a suggestion is never covered. */
   position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 26;

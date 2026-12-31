@@ -53,20 +53,29 @@ export function withRestoreTimeout<T>(
   ms: number,
   offline: () => boolean,
   timeoutMessage = RESTORE_TIMEOUT,
+  extra?: AbortSignal,
 ): Promise<T> {
   const ac = new AbortController()
+  const abortFromExtra = () => ac.abort()
+  if (extra?.aborted) ac.abort()
+  else extra?.addEventListener('abort', abortFromExtra, { once: true })
   return new Promise((resolve, reject) => {
     let settled = false
     const finish = (fn: () => void) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      extra?.removeEventListener('abort', abortFromExtra)
       fn()
     }
     const timer = setTimeout(() => {
       ac.abort()
       finish(() => reject(new Error(offline() ? OFFLINE_RESTORE : timeoutMessage)))
     }, ms)
+    if (ac.signal.aborted) {
+      finish(() => reject(new Error(offline() ? OFFLINE_RESTORE : timeoutMessage)))
+      return
+    }
     Promise.resolve(work(ac.signal)).then(
       (value) => finish(() => resolve(value)),
       (err) => finish(() => reject(ac.signal.aborted ? new Error(offline() ? OFFLINE_RESTORE : timeoutMessage) : err)),
@@ -76,4 +85,15 @@ export function withRestoreTimeout<T>(
 
 export function restoreLanded(deleted: boolean | null | undefined) {
   return deleted === false
+}
+
+/** A job restore is finished only when the job is back and any invoice deleted with it is back too. */
+export function jobInvoiceRestoreComplete(opts: {
+  jobDeleted: boolean | null | undefined
+  invoiceDeleted?: boolean | null
+  invoiceMustReturn: boolean
+}) {
+  if (!restoreLanded(opts.jobDeleted)) return false
+  if (opts.invoiceMustReturn && !restoreLanded(opts.invoiceDeleted)) return false
+  return true
 }

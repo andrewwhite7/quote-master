@@ -289,6 +289,25 @@ test('Complete and invoice kicks the job-finished email instead of leaving no se
   await expect(page.getByText('No send recorded yet')).toHaveCount(0)
 })
 
+test('address field explains when suggestions are unavailable and still accepts typing', async ({ page }) => {
+  await seedOffice(page, {
+    customers: [{ id: 'c-addr', name: 'Address Hint', phone: '', email: '', address: '', notes: '', createdAt: now }],
+  })
+  await page.route('**/api/address/suggestions*', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ available: true, suggestions: [], unavailable: true }),
+  }))
+  await page.goto('/customers/c-addr')
+  await expect(page.getByRole('heading', { name: 'Address Hint' })).toBeVisible()
+  const field = page.getByPlaceholder('123 Main St, Garland')
+  await field.fill('123 Main')
+  await expect(page.getByTestId('address-suggestions-unavailable')).toHaveText('Address suggestions are unavailable right now. Type the full address.')
+  await field.fill('123 Main St, Garland, TX 75040')
+  await expect(field).toHaveValue('123 Main St, Garland, TX 75040')
+  await expect(page.getByRole('option')).toHaveCount(0)
+})
+
 test('More lists Notification settings and Sign out as real controls', async ({ page }) => {
   await seedOffice(page)
   await page.setViewportSize({ width: 375, height: 812 })

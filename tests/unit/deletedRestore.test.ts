@@ -5,6 +5,7 @@ import {
   RESTORE_TIMEOUT,
   invoiceRelinkConflictMessage,
   jobInvoiceRelink,
+  jobInvoiceRestoreComplete,
   restoreIsOffline,
   restoreLanded,
   restoreProblem,
@@ -53,5 +54,25 @@ describe('Recently deleted restore guards (#597)', () => {
     expect(restoreLanded(false)).toBe(true)
     expect(restoreLanded(true)).toBe(false)
     expect(restoreLanded(undefined)).toBe(false)
+  })
+
+  it('does not treat a job restore as finished while its invoice is still deleted', () => {
+    expect(jobInvoiceRestoreComplete({ jobDeleted: false, invoiceDeleted: true, invoiceMustReturn: true })).toBe(false)
+    expect(jobInvoiceRestoreComplete({ jobDeleted: false, invoiceDeleted: false, invoiceMustReturn: true })).toBe(true)
+    expect(jobInvoiceRestoreComplete({ jobDeleted: false, invoiceDeleted: true, invoiceMustReturn: false })).toBe(true)
+  })
+
+  it('aborts the underlying restore when the page abort signal fires', async () => {
+    const extra = new AbortController()
+    let aborted = false
+    const pending = withRestoreTimeout((signal) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => {
+        aborted = true
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+      })
+    }), 8000, () => false, RESTORE_TIMEOUT, extra.signal)
+    extra.abort()
+    await expect(pending).rejects.toThrow(RESTORE_TIMEOUT)
+    expect(aborted).toBe(true)
   })
 })
