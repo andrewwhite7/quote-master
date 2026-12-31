@@ -177,14 +177,15 @@ test('restoring a deleted invoice puts the link back on its job', async ({ page,
   await expect(page.getByRole('button', { name: 'Create invoice', exact: true })).toHaveCount(0)
 })
 
-test('offline restore stays disabled and says to reconnect', async ({ page, team }) => {
+test('offline restore says to reconnect and does not stay on Restoring', async ({ page, team }) => {
   const name = `Offline Restore ${rand()}`
   await page.goto('/customers')
   await page.getByRole('button', { name: 'Customer', exact: true }).click()
   await page.getByPlaceholder('Jane Smith').fill(name)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { name })).toBeVisible()
   const customerId = page.url().split('/customers/')[1]!
-  await page.goto(`/customers/${customerId}`)
+  await expect.poll(async () => (await admin.from('customers').select('id').eq('org_id', team.orgId).eq('id', customerId).maybeSingle()).data?.id).toBe(customerId)
   await page.getByRole('button', { name: 'Delete customer' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete customer' }).click()
   await expect.poll(async () => (await admin.from('customers').select('deleted').eq('org_id', team.orgId).eq('id', customerId).maybeSingle()).data?.deleted).toBe(true)
@@ -193,7 +194,10 @@ test('offline restore stays disabled and says to reconnect', async ({ page, team
   const row = page.locator('.list-row').filter({ hasText: name })
   await expect(row).toBeVisible()
   await page.context().setOffline(true)
-  await expect(page.getByText("You're offline. Reconnect, then restore again.")).toBeVisible()
-  await expect(row.getByRole('button', { name: 'Restore' })).toBeDisabled()
+  await expect(page.locator('.page').getByText("You're offline. Reconnect, then restore again.")).toBeVisible()
+  await row.getByRole('button', { name: 'Restore' }).click()
+  await expect(page.locator('[data-slot="title"]').filter({ hasText: "You're offline. Reconnect, then restore again." })).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Restore' })).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Restoring…' })).toHaveCount(0)
   await page.context().setOffline(false)
 })

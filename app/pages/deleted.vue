@@ -46,12 +46,6 @@ function restoreProblem(err: unknown) {
   return text || 'Could not restore that item. Try again.'
 }
 
-function requireOnline() {
-  if (navigator.onLine) return true
-  show("You're offline. Reconnect, then restore again.")
-  return false
-}
-
 function withTimeout<T>(work: PromiseLike<T>, ms = 8000): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(navigator.onLine ? 'Restore timed out. Try again.' : 'Failed to fetch')), ms)
@@ -91,7 +85,6 @@ async function load() {
 onMounted(load)
 
 async function restoreQuote(r: QuoteRow) {
-  if (!requireOnline()) return
   busy.value = r.id
   try {
     const { error: e } = await withTimeout(supabase.from('quotes').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', r.id))
@@ -120,7 +113,6 @@ async function restoreCustomerRecord(id: string) {
 }
 
 async function restoreCustomer(r: CustomerRow) {
-  if (!requireOnline()) return
   busy.value = r.id
   try {
     await withTimeout(restoreCustomerRecord(r.id))
@@ -168,7 +160,6 @@ async function relinkJobInvoice(jobId: string, invoiceId: string, invoiceStatus?
 }
 
 async function restoreJob(r: JobRow) {
-  if (!requireOnline()) return false
   busy.value = r.id
   try {
     await withTimeout((async () => {
@@ -210,7 +201,6 @@ async function restoreJob(r: JobRow) {
 }
 
 async function restoreInvoice(r: InvoiceRow) {
-  if (!requireOnline()) return
   busy.value = r.id
   try {
     await withTimeout((async () => {
@@ -268,28 +258,28 @@ const jobLabel = (j: Job) => j.customer?.name?.trim() || j.serviceAddress?.trim(
             <strong class="ellipsis" style="display:block">{{ r.data.name || 'No name' }}</strong>
             <div class="sub">Customer · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id || !online" @click="restoreCustomer(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="busy === r.id" @click="restoreCustomer(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in jobRows" :key="`j-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ jobLabel(r.data) }}</strong>
             <div class="sub">Job · {{ r.data.scheduledDate ? dayLabel(r.data.scheduledDate) : 'Not scheduled' }} · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id || !online" @click="restoreJob(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="busy === r.id" @click="restoreJob(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in invoiceRows" :key="`i-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ r.data.customer?.name || 'No name' }}</strong>
             <div class="sub">{{ invoiceLabel(r.number) }} · Invoice · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id || !online" @click="restoreInvoice(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="busy === r.id" @click="restoreInvoice(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
         <div v-for="r in quoteRows" :key="`q-${r.id}`" class="list-row">
           <span class="grow">
             <strong class="ellipsis" style="display:block">{{ r.data.customer?.name || 'No name' }}</strong>
             <div class="sub">#{{ r.number }} · {{ r.data.title }} · {{ range(r.data) }} · {{ daysLeft(r.updated_at) }} days left</div>
           </span>
-          <button class="btn sm" :disabled="busy === r.id || !online" @click="restoreQuote(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
+          <button class="btn sm" :disabled="busy === r.id" @click="restoreQuote(r)">{{ busy === r.id ? 'Restoring…' : 'Restore' }}</button>
         </div>
       </div>
     </div>
