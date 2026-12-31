@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseHcpPricebook, type HcpPricebookResult } from '~/utils/hcpImport/pricebook'
+import { formatCompanyMonthDayTime } from '../../shared/utils/companyTime'
 
 interface Summary {
   added: number
@@ -64,10 +65,10 @@ async function loadBatches() {
   if (!result.error) batches.value = (result.data ?? []) as BatchRow[]
 }
 
+const companyZone = useCompanyTimeZone()
 function when(at: string) {
-  const d = new Date(at)
-  if (Number.isNaN(d.getTime())) return 'Recent import'
-  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const stamp = formatCompanyMonthDayTime(at, companyZone.value)
+  return stamp || 'Recent import'
 }
 
 async function run(token?: string) {

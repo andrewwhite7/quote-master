@@ -8,6 +8,7 @@ const props = defineProps<{ item?: CatalogItem, defaultCategory?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { state, syncCatalogItem } = useStore()
 const { can } = useSession()
+const { copy } = useTrade()
 
 const isNew = !props.item
 const d = reactive<CatalogItem>(props.item
@@ -199,7 +200,7 @@ function remove() {
       </div>
 
       <div style="display:grid;gap:14px">
-        <label class="field"><span>Name</span><input v-model="d.name" class="input" placeholder="e.g. Torsion Spring" autofocus></label>
+        <label class="field"><span>Name</span><input v-model="d.name" class="input" :placeholder="copy.itemNamePlaceholder" autofocus></label>
         <div class="grid2">
           <label class="field">
             <span>Category</span>
@@ -211,7 +212,7 @@ function remove() {
         <label class="field"><span>Description the customer sees (optional)</span><textarea v-model="d.description" class="input" rows="2" placeholder="What it is and why it matters" /></label>
         <label class="field">
           <span>Warranty (optional)</span>
-          <input v-model="d.warranty" class="input" placeholder="e.g. 5-year spring warranty, 1-year labor">
+          <input v-model="d.warranty" class="input" :placeholder="copy.warrantyPlaceholder">
         </label>
         <label class="field">
           <span>Warranty term (what the register records)</span>

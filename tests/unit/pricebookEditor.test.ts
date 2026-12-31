@@ -29,6 +29,7 @@ async function renderEditor(manage: boolean, showMargins: boolean, variants: boo
   const app = createSSRApp(defineComponent({
     setup: () => ({
       can: { manage }, state: { settings: { showMargins } }, d: item,
+      copy: { itemNamePlaceholder: 'e.g. Torsion Spring', warrantyPlaceholder: 'e.g. 5-year spring warranty, 1-year labor' },
       isNew: false, categories: [], hasVariants: variants, valid: true,
       gm: () => 60, emit: () => {}, save: () => {}, remove: () => {}, addVariant: () => {},
     }),

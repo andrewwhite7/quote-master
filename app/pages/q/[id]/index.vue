@@ -17,6 +17,7 @@ import { textUrl } from '~/utils/phone'
 import { quoteNeedsResend, releaseChase, stampQuoteContentEdit } from '~/utils/quoteFollowUp'
 import { MAX_RECIPIENTS, looksLikeEmail, normalizeRecipients } from '~/utils/recipients'
 import { nextCelebrateApproved } from '~/utils/motion'
+import { formatCompanyAgo, formatCompanyStamp } from '../../../../shared/utils/companyTime'
 
 // Detail screen: own bottom action bar instead of the tab bar.
 // Default layout keeps the desktop sidebar; compactTabs stays off so phones
@@ -26,6 +27,7 @@ definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, sync, duplicateQuote, deleteQuote, saveAsTemplate, addOnFromCatalog, useCustomerOnQuote, saveQuoteCustomer, jobForQuote, markApproved } = useStore()
+const companyZone = useCompanyTimeZone()
 const job = computed(() => q.value ? jobForQuote(q.value.id) : undefined)
 const validUntil = computed(() => q.value ? expiryLabel(q.value.createdAt, state.settings.validDays) : '')
 const expired = computed(() => !!q.value && !q.value.approval && isExpired(q.value.createdAt, state.settings.validDays))
@@ -275,14 +277,7 @@ async function shareLink() {
 }
 
 const activity = computed(() => q.value ? state.activity[q.value.id] : undefined)
-const ago = (iso: string) => {
-  const d = new Date(iso), now = new Date()
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-  if (d.toDateString() === now.toDateString()) return `today ${time}`
-  const y = new Date(now); y.setDate(now.getDate() - 1)
-  if (d.toDateString() === y.toDateString()) return `yesterday ${time}`
-  return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${time}`
-}
+const ago = (iso: string) => formatCompanyAgo(iso, companyZone.value)
 
 function saveTemplate() {
   more.value = false
@@ -532,7 +527,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
         <div style="flex:1">
           <strong>{{ approvedOption?.name ?? 'Option removed' }} · {{ money(q.approval.total) }}</strong>
           <div class="muted" style="font-size:14px">
-            {{ q.approval.signedName }} · {{ new Date(q.approval.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}
+            {{ q.approval.signedName }} · {{ formatCompanyStamp(q.approval.at, companyZone) }}
             · <span data-testid="approved-how">{{ approvedHow }}</span>
           </div>
         </div>
@@ -544,7 +539,7 @@ const customerEquipment = computed(() => q.value?.customerId ? state.equipment.f
       </div>
       <p v-if="q.followedUpAt" class="viewed" data-testid="followed-up-on">Followed up {{ ago(q.followedUpAt) }}</p>
       <p v-if="q.lostAt" class="viewed" data-testid="quote-marked-lost">Marked lost {{ ago(q.lostAt) }}. It stays off the follow-up list.</p>
-      <p v-else-if="q.snoozeUntil && Date.parse(q.snoozeUntil) > Date.now()" class="viewed" data-testid="quote-snoozed">Snoozed until {{ new Date(q.snoozeUntil).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</p>
+      <p v-else-if="q.snoozeUntil && Date.parse(q.snoozeUntil) > Date.now()" class="viewed" data-testid="quote-snoozed">Snoozed until {{ formatCompanyStamp(q.snoozeUntil, companyZone) }}</p>
 
       <UButton v-if="signed" block size="lg" color="neutral" variant="soft" icon="i-lucide-file-text" class="mt-2" :loading="pdfBusy" @click="openPdf">{{ pdfBusy ? 'Opening…' : 'Signed copy (PDF)' }}</UButton>
 

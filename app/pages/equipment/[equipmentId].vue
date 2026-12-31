@@ -12,6 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, saveEquipment, deleteEquipment } = useStore()
 const { can } = useSession()
+const { copy, garage } = useTrade()
 const toast = useAppToast()
 const isNew = route.params.equipmentId === 'new'
 const existing = computed(() => isNew ? undefined : state.equipment.find((e) => e.id === route.params.equipmentId))
@@ -90,7 +91,7 @@ function confirmRemove() {
         <div class="field"><label :for="`install-${e.id}`">Installed</label><DateField :id="`install-${e.id}`" v-model="e.installDate" /></div>
       </div>
 
-      <template v-if="e.kind === 'door'">
+      <template v-if="e.kind === 'door' && garage">
         <div class="section-title">Springs</div>
         <div class="card pad grid2">
           <label class="field"><span>Wire size</span><UInput v-model="e.springSpecs!.wireSize" size="xl" class="w-full" placeholder="e.g. .225" /></label>
@@ -108,7 +109,7 @@ function confirmRemove() {
       <div class="section-title">Notes on this equipment</div>
       <p class="muted equip-note">Notes for the next visit. The coverage the office stands behind is the register, below.</p>
       <div class="card pad grid2">
-        <label class="field"><span>Tier / coverage</span><UInput v-model="e.warranty!.tier" size="xl" class="w-full" placeholder="e.g. Lifetime spring, 5-year parts" /></label>
+        <label class="field"><span>Tier / coverage</span><UInput v-model="e.warranty!.tier" size="xl" class="w-full" :placeholder="garage ? 'e.g. Lifetime spring, 5-year parts' : 'e.g. 1-year parts and labor'" /></label>
         <label class="field"><span>Parts (months)</span><UInput v-model.number="e.warranty!.partsMonths" size="xl" class="w-full" type="number" inputmode="numeric" min="0" placeholder="e.g. 60" /></label>
         <label class="field"><span>Labor (months)</span><UInput v-model.number="e.warranty!.laborMonths" size="xl" class="w-full" type="number" inputmode="numeric" min="0" placeholder="e.g. 12" /></label>
         <div class="field"><label :for="`warranty-${e.id}`">Expires</label><DateField :id="`warranty-${e.id}`" v-model="e.warranty!.expiresAt" /></div>
@@ -132,7 +133,7 @@ function confirmRemove() {
       </template>
 
       <div class="section-title">Notes</div>
-      <div class="card pad"><label class="field"><span>Anything the next tech should know</span><UTextarea v-model="e.notes" class="w-full" :rows="3" placeholder="Gate code, door condition, spring history, customer preferences…" /></label></div>
+      <div class="card pad"><label class="field"><span>Anything the next tech should know</span><UTextarea v-model="e.notes" class="w-full" :rows="3" :placeholder="copy.equipmentNotesPlaceholder" /></label></div>
 
       <UButton block size="xl" class="min-h-[54px] mt-[22px]" @click="save">{{ isNew ? 'Add equipment' : 'Save' }}</UButton>
       <UButton v-if="!isNew" block size="xl" color="error" variant="outline" icon="i-lucide-trash-2" class="min-h-12 mt-2.5" @click="remove">Remove equipment</UButton>

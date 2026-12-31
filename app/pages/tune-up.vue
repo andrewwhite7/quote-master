@@ -47,7 +47,7 @@ async function load() {
   try {
     list.value = await api<TuneUpList>(`/api/tune-up/list?orgId=${encodeURIComponent(member.orgId)}`, 'GET')
   } catch (e) {
-    loadError.value = (e as Error).message || 'Could not load the tune-up list'
+    loadError.value = (e as Error).message || copy.value.visitLoadError
     list.value = null
   } finally {
     loading.value = false
@@ -80,7 +80,7 @@ async function sendReminder() {
   try {
     await api('/api/tune-up/email', 'POST', { orgId, rowId: row.id })
     sheet.value = null
-    toast.show(`Tune-up reminder emailed to ${row.email}`)
+    toast.show(copy.value.visitEmailed(row.email))
   } catch (e) {
     emailErr.value = (e as Error).message || 'Could not send'
   } finally {

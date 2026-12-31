@@ -6,6 +6,8 @@
 // HTTP response: supabase-js treats a 400 on token refresh as a real auth
 // failure, removes the session, and fires SIGNED_OUT.
 
+import { announceDeadSession, deadRefreshResponse, deadRefreshSeen, isDeadRefreshFailure, isRefreshTokenRequest } from './deadSession'
+
 const DEADLINE_MS = 8_000
 
 let unreachableSince = 0
@@ -104,11 +106,18 @@ export function anyAbortSignal(signals: AbortSignal[]): { signal: AbortSignal, c
 export async function boundedFetch(base: typeof fetch, input: RequestInfo | URL, init?: RequestInit, ms = DEADLINE_MS): Promise<Response> {
   const url = requestUrl(input)
   if (!shouldBoundSupabaseFetch(url)) return base(input, init)
+  // A rejected refresh token is dead. Do not send it again: supabase-js would
+  // otherwise retry after its cooldown while the access token is still valid.
+  if (isRefreshTokenRequest(url) && deadRefreshSeen()) return deadRefreshResponse()
   const deadline = abortAfter(ms)
   const linked = init?.signal ? anyAbortSignal([init.signal, deadline.signal]) : { signal: deadline.signal, cancel: () => {} }
   try {
     const response = await base(input, { ...init, signal: linked.signal })
     noteReachable()
+    if (isRefreshTokenRequest(url) && (response.status === 400 || response.status === 401)) {
+      const body = await response.clone().json().catch(() => null)
+      if (isDeadRefreshFailure(response.status, body)) announceDeadSession()
+    }
     return response
   } catch (error) {
     // The caller's own abort (navigation, billing's 5s signal) stays as-is.
