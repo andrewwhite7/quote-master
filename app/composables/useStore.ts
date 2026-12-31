@@ -20,7 +20,7 @@ import { clearPhotoHoldError, failPhotoWork, replayPhotoWork } from '~/utils/pho
 import { photoPumpSettled, retryFailedPhotos, startPhotoSync, stopPhotoSync } from '~/composables/usePhotos'
 import { adoptCompanyPhotos, setPhotoOwner } from '~/utils/photoStore'
 import { sendAssignmentAlerts } from '~/utils/assignmentAlerts'
-import { sendJobFinishedNotifications } from '~/utils/jobFinishedNotify'
+import { retryJobFinishedNotifications, sendJobFinishedNotifications } from '~/utils/jobFinishedNotify'
 import { clearLocalOrgCaches } from '~/utils/accountCache'
 import type { Membership } from './useSession'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -459,10 +459,9 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     const uploadedJobs = syncer.jobsPushed
     syncer.jobsPushed = false
     if (canManage && uploadedJobs) void sendAssignmentAlerts(db, m.orgId)
-    // Any signed-in member, including a tech who marked a job complete, kicks
-    // job-finished delivery. Later syncs also flush quiet-hours holds. The
-    // response is counts only, so a tech never receives invoice totals.
-    if (!uploadedJobs) void sendJobFinishedNotifications(db, m.orgId)
+    // Quiet-hours holds and failed kicks retry here, at most once per 10
+    // minutes on this device. Job upload still kicks immediately (#609).
+    if (!uploadedJobs) void retryJobFinishedNotifications(db, m.orgId)
   }))
 
   for (const c of COLLECTIONS) {

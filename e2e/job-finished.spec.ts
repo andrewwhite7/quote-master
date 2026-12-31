@@ -2,7 +2,7 @@
 // first completion; POST /api/jobs/job-finished delivers it. Nothing is really
 // sent: the test server writes each email to e2e/.outbox.
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
-import { test, expect, admin, createUser, userClient } from './fixtures'
+import { test, expect, admin, createUser, userClient, holds } from './fixtures'
 
 interface Mail { to: string[], subject: string, text: string, html: string }
 const OUTBOX = 'e2e/.outbox'
@@ -43,6 +43,31 @@ const jobData = (id: string, extra: Record<string, unknown> = {}) => ({
   items: [{ id: 'li-1', name: 'Torsion spring', qty: 2, price: 189 }],
   customer: { name: 'Finish Test', phone: '5551234567', email: `finish-${id}@example.com` },
   ...extra,
+})
+
+test('plain page loads POST job-finished at most once per session, including remounts', async ({ page, team }) => {
+  await page.goto('/settings')
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
+  await page.evaluate((orgId) => localStorage.removeItem(`qm.jobFinishedKick.${orgId}`), team.orgId)
+  const calls: number[] = []
+  page.on('response', (res) => {
+    if (res.request().method() !== 'POST' || !res.url().includes('/api/jobs/job-finished')) return
+    // A 401 retry is the same kick (#593), not a second page-load flush.
+    if (res.status() === 401) return
+    calls.push(res.status())
+  })
+  for (const path of ['/', '/quotes', '/jobs', '/customers', '/settings']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading').first()).toBeVisible()
+  }
+  await page.goto('/settings')
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
+  expect(calls.length, `job-finished POSTs on plain loads in ${team.orgId}`).toBeLessThanOrEqual(1)
+  const afterBurst = calls.length
+  await page.reload()
+  await expect(page.getByText(/All synced/)).toBeVisible({ timeout: 20_000 })
+  await holds(async () => calls.length, afterBurst, 2_000)
+  expect(calls.length).toBe(afterBurst)
 })
 
 test('completing a job sends one job-finished email, and saving again sends nothing more', async ({ request, team }) => {
