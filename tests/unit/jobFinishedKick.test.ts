@@ -48,4 +48,18 @@ describe('job-finished kick on first sign-in (#593)', () => {
     await sendJobFinishedNotifications(dbWithSession(null), 'org-2', true)
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('coalesces overlapping kicks for the same company into one in-flight call', async () => {
+    let release: (value: unknown) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise((resolve) => { release = resolve }))
+    const db = dbWithSession('token')
+    const first = sendJobFinishedNotifications(db, 'org-3', true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const second = sendJobFinishedNotifications(db, 'org-3', true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    fetchMock.mockResolvedValue({ sent: 0 })
+    release({ sent: 0 })
+    await Promise.all([first, second])
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2)
+  })
 })

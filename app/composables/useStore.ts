@@ -459,10 +459,8 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
     const uploadedJobs = syncer.jobsPushed
     syncer.jobsPushed = false
     if (canManage && uploadedJobs) void sendAssignmentAlerts(db, m.orgId)
-    // Any signed-in member, including a tech who marked a job complete, kicks
-    // job-finished delivery. Later syncs also flush quiet-hours holds. The
-    // response is counts only, so a tech never receives invoice totals.
-    if (!uploadedJobs) void sendJobFinishedNotifications(db, m.orgId)
+    // Job-finished mail is kicked after a job upload (afterJobUpload) or a
+    // real finish action, not on ordinary page-load syncs (#609).
   }))
 
   for (const c of COLLECTIONS) {

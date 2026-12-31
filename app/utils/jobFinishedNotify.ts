@@ -5,14 +5,22 @@ import { waitForAuthSession } from './authReady'
 // Asks the server to email customers whose jobs just finished. A database
 // trigger records the first completion when the job uploads (even one made
 // offline hours ago); this only nudges delivery. Best effort: if it fails
-// or never runs, the rows stay pending and the next sync in that company
-// delivers them. Quiet-hours holds stay pending until a later kick.
+// or never runs, the rows stay pending until the next job upload or finish
+// action in that company. Quiet-hours holds stay pending until a later kick.
 export const finishedMailRevision = ref(0)
 const MIN_GAP_MS = 5_000
 const last = new Map<string, number>()
 const queued = new Set<string>()
+const inflight = new Map<string, Promise<void>>()
+const followUp = new Set<string>()
 
 export async function sendJobFinishedNotifications(db: SupabaseClient, orgId: string, uploaded = false): Promise<void> {
+  const running = inflight.get(orgId)
+  if (running) {
+    followUp.add(orgId)
+    await running
+    return
+  }
   const wait = MIN_GAP_MS - (Date.now() - (last.get(orgId) ?? 0))
   if (!uploaded && wait > 0) {
     if (!queued.has(orgId)) {
@@ -22,12 +30,21 @@ export async function sendJobFinishedNotifications(db: SupabaseClient, orgId: st
     return
   }
   last.set(orgId, Date.now())
+  const run = (async () => {
+    try {
+      await postJobFinished(db, orgId)
+    } catch {
+      // Left pending for the next job upload or finish action.
+    } finally {
+      finishedMailRevision.value++
+    }
+  })()
+  inflight.set(orgId, run)
   try {
-    await postJobFinished(db, orgId)
-  } catch {
-    // Left pending for the next sync.
+    await run
   } finally {
-    finishedMailRevision.value++
+    inflight.delete(orgId)
+    if (followUp.delete(orgId)) await sendJobFinishedNotifications(db, orgId, true)
   }
 }
 
