@@ -434,7 +434,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   }
   const toast = useAppToast()
   sync = new Sync(db, m.orgId, canManage, s, k('sync'), () => {
-    const d = defaultPricebook(!!m.onboarded)
+    const d = defaultPricebook(!!m.onboarded, m.trade)
     s.catalog = d.catalog
     s.templates = d.templates
   }, saveAll, writable, (text) => toast.show(text), (message, sticky, action) => { if (message !== lastNotice || Date.now() - lastNoticeAt > 10_000 || action) { syncNoticeSticky.value = !!sticky; syncNoticeAction.value = action ?? null; syncNotice.value = message }; lastNotice = message; lastNoticeAt = Date.now() }, m.userId, () => { void sendJobFinishedNotifications(db, m.orgId, true) })
@@ -824,7 +824,7 @@ export function useStore() {
     const tpl = s.templates.find((t) => t.id === templateId)
     const cust = customerId ? s.customers.find((c) => c.id === customerId) : undefined
     const now = new Date().toISOString()
-    const autoTitle = tpl?.name ?? 'Garage Door Service'
+    const autoTitle = tpl?.name ?? (lastMembership?.trade === 'other' ? 'Service' : 'Garage Door Service')
     const q: Quote = {
       id: uid(),
       // A proposal; the server keeps it if free, otherwise assigns the next one.
@@ -1322,7 +1322,7 @@ export function useStore() {
   }
 
   function resetTemplates() {
-    const d = defaultPricebook(!!lastMembership?.onboarded)
+    const d = defaultPricebook(!!lastMembership?.onboarded, lastMembership?.trade)
     s.catalog = d.catalog
     s.templates = d.templates
   }

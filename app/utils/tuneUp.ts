@@ -309,21 +309,26 @@ export function tuneUpReasonLabel(row: Pick<TuneUpRow, 'reasons' | 'warrantyEnds
 export function tuneUpEmailDraft(row: Pick<TuneUpRow, 'name' | 'workDone' | 'lastJobDate' | 'reasons' | 'warrantyEndsOn'>, company: {
   business: string
   phone?: string
+  trade?: unknown
 }): { subject: string, text: string } {
   const first = (row.name || '').trim().split(/\s+/)[0] || 'there'
   const business = company.business.trim() || 'us'
   const phone = (company.phone || '').trim()
+  const garage = company.trade !== 'other'
+  const visit = garage ? 'tune-up' : 'visit'
   const book = phone
-    ? `Call ${phone} to book a tune-up.`
-    : 'Reply to this email or call the office to book a tune-up.'
+    ? `Call ${phone} to book a ${visit}.`
+    : `Reply to this email or call the office to book a ${visit}.`
   const work = (row.workDone || '').trim()
   const last = row.lastJobDate ? ` Our last visit was ${row.lastJobDate}${work ? ` (${work})` : ''}.` : ''
   const warranty = row.reasons.includes('warranty') && row.warrantyEndsOn
     ? ` Your warranty coverage ends ${row.warrantyEndsOn}.`
     : ''
   return {
-    subject: `Time for a garage door tune-up from ${business}`,
-    text: `Hi ${first},\n\nIt's time for a tune-up and safety check.${last}${warranty}\n\n${book}\n\nThanks,\n${business}${phone ? `\n${phone}` : ''}`,
+    subject: garage ? `Time for a garage door tune-up from ${business}` : `Time for a visit from ${business}`,
+    text: garage
+      ? `Hi ${first},\n\nIt's time for a tune-up and safety check.${last}${warranty}\n\n${book}\n\nThanks,\n${business}${phone ? `\n${phone}` : ''}`
+      : `Hi ${first},\n\nIt's time for a visit.${last}${warranty}\n\n${book}\n\nThanks,\n${business}${phone ? `\n${phone}` : ''}`,
   }
 }
 

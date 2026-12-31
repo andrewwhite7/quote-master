@@ -21,6 +21,8 @@ import {
   reviewUrlProblem,
 } from '../../shared/utils/customerNotifications'
 import { sameActiveOrg } from '~/utils/orgSession'
+import { TRADE_OPTIONS, missingGarageCatalog, missingGarageTemplates, normalizeTrade, tradeCopy as copyForTrade, type Trade } from '~/utils/trade'
+import { starterCatalog } from '~/utils/starter'
 
 const storeApi = shallowRef(useStore())
 function rebindStore() {
@@ -64,6 +66,49 @@ function saveFinancingApplicationUrl() {
 }
 watch(financingUrlDraft, () => { saveFinancingApplicationUrl() })
 const companyLoading = computed(() => companyDetailsLoading(sync.value.status.settingsReady === true, sync.value.status.state))
+const { canChangeTrade } = useTrade()
+const companyTrade = ref<Trade>(normalizeTrade(me.value?.trade))
+const tradeBusy = ref(false)
+const tradeMsg = ref('')
+const offerGarageStarter = ref(false)
+const tradeGarage = computed(() => companyTrade.value !== 'other')
+const tradeCopy = computed(() => copyForTrade(companyTrade.value))
+watch(() => me.value?.trade, (t) => { companyTrade.value = normalizeTrade(t) })
+async function loadTrade() {
+  const orgId = me.value?.orgId
+  if (!orgId) return
+  const { data } = await supabase.from('organizations').select('trade').eq('id', orgId).maybeSingle()
+  if (me.value?.orgId !== orgId) return
+  companyTrade.value = normalizeTrade((data as { trade?: string } | null)?.trade ?? me.value?.trade)
+  if (session.member) session.member.trade = companyTrade.value
+}
+onMounted(() => { void loadTrade() })
+async function onTradePick(next: Trade) {
+  if (!canChangeTrade.value || next === companyTrade.value || tradeBusy.value) return
+  const member = me.value
+  if (!member) return
+  tradeBusy.value = true
+  tradeMsg.value = ''
+  const { error } = await supabase.from('organizations').update({ trade: next }).eq('id', member.orgId)
+  tradeBusy.value = false
+  if (error) {
+    tradeMsg.value = navigator.onLine ? error.message : "You're offline. Try again with signal."
+    return
+  }
+  companyTrade.value = next
+  if (session.member) session.member.trade = next
+  tradeMsg.value = 'Saved.'
+  offerGarageStarter.value = next === 'garage_doors'
+}
+function addGarageStarter() {
+  const store = storeApi.value
+  const catalog = missingGarageCatalog(store.state.catalog)
+  for (const item of catalog) store.state.catalog.push(item)
+  const templates = missingGarageTemplates(store.state.templates, starterCatalog())
+  for (const t of templates) store.state.templates.push(t)
+  offerGarageStarter.value = false
+  tradeMsg.value = catalog.length || templates.length ? 'Garage templates and pricebook items added.' : 'Those garage items are already in this company.'
+}
 
 // ---------- your profile (name/phone/bio shown to customers later) ----------
 const profile = reactive({ display_name: me.value?.displayName ?? '', phone: '', bio: '' })
@@ -572,12 +617,12 @@ async function setTechClaim(next: boolean) {
         />
       </UCard>
 
-      <h2 class="sec">Tune-ups</h2>
+      <h2 class="sec">{{ tradeGarage ? 'Tune-ups' : 'Visits' }}</h2>
       <UCard>
         <USwitch
           :model-value="s.tuneUpList !== false"
           :ui="{ root: 'min-h-11 items-center' }"
-          label="Due for a tune-up"
+          :label="tradeCopy.visitSettings"
           description="Show past customers whose last visit is near the interval, or whose warranty ends within 30 days. You send each reminder yourself. Nothing goes out on its own."
           data-testid="tune-up-switch"
           @update:model-value="s.tuneUpList = $event === true"
@@ -688,7 +733,7 @@ async function setTechClaim(next: boolean) {
           <UFormField label="Mobile"><UInput v-model="profile.phone" size="xl" class="w-full" type="tel" inputmode="tel" /></UFormField>
         </div>
         <UFormField label="Short bio">
-          <UTextarea v-model="profile.bio" :rows="2" class="w-full" placeholder="Owner, 10 years fixing garage doors in Garland…" />
+          <UTextarea v-model="profile.bio" :rows="2" class="w-full" :placeholder="tradeGarage ? 'Owner, 10 years fixing garage doors in Garland…' : 'Owner, 10 years in home services…'" />
           <div class="mt-2"><DictateButton v-model="profile.bio" /></div>
         </UFormField>
         <div class="flex flex-wrap items-center gap-3">
@@ -729,6 +774,40 @@ async function setTechClaim(next: boolean) {
           <UFormField label="Email"><UInput v-model="s.email" size="xl" class="w-full" type="email" /></UFormField>
           <UFormField label="Website"><UInput v-model="s.website" size="xl" class="w-full" /></UFormField>
           <UFormField label="License # (optional)"><UInput v-model="s.license" size="xl" class="w-full" /></UFormField>
+        </div>
+      </UCard>
+
+      <h2 class="sec">Company · Trade</h2>
+      <UCard>
+        <div class="grid gap-3">
+          <p class="text-sm text-muted">This picks the starter tools and wording for the whole company. Changing it never deletes pricebook items, templates, or quotes.</p>
+          <div class="grid gap-2" role="radiogroup" aria-label="What kind of work do you do?" data-testid="settings-trade">
+            <label v-for="opt in TRADE_OPTIONS" :key="opt.value" class="flex min-h-11 items-start gap-3 rounded-xl border border-default px-3 py-2" :class="{ 'opacity-60': !canChangeTrade }">
+              <input
+                class="mt-1 size-5"
+                type="radio"
+                name="settings-trade"
+                :value="opt.value"
+                :checked="companyTrade === opt.value"
+                :disabled="!canChangeTrade || tradeBusy"
+                :data-testid="`settings-trade-${opt.value}`"
+                @change="onTradePick(opt.value)"
+              >
+              <span>
+                <strong>{{ opt.label }}</strong>
+                <span class="block text-sm text-muted">{{ opt.hint }}</span>
+              </span>
+            </label>
+          </div>
+          <p v-if="!canChangeTrade" class="text-sm text-muted">Only the owner can change the company trade.</p>
+          <p v-if="tradeMsg" class="text-sm" role="status">{{ tradeMsg }}</p>
+          <div v-if="offerGarageStarter" class="grid gap-2 rounded-xl border border-default p-3" data-testid="garage-starter-offer">
+            <p>Add the garage-door templates and pricebook items that are not already in this company?</p>
+            <div class="flex flex-wrap gap-2">
+              <UButton size="xl" class="min-h-11" data-testid="add-garage-starter" :disabled="tradeBusy" @click="addGarageStarter">Add garage templates and pricebook</UButton>
+              <UButton size="xl" color="neutral" variant="ghost" class="min-h-11" data-testid="skip-garage-starter" @click="offerGarageStarter = false">Not now</UButton>
+            </div>
+          </div>
         </div>
       </UCard>
 

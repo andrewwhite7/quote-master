@@ -11,6 +11,7 @@ import {
 
 const { can, session } = useSession()
 const { state } = useStore()
+const { copy, trade } = useTrade()
 const api = useApi()
 const toast = useAppToast()
 const router = useRouter()
@@ -35,7 +36,7 @@ const emailErr = ref('')
 const marking = ref('')
 
 const draft = computed(() => sheet.value
-  ? tuneUpEmailDraft(sheet.value, { business: state.settings.businessName, phone: state.settings.phone })
+  ? tuneUpEmailDraft(sheet.value, { business: state.settings.businessName, phone: state.settings.phone, trade: trade.value })
   : null)
 
 async function load() {
@@ -107,18 +108,18 @@ async function mark(row: TuneUpRow, status: TuneUpStatus) {
 <template>
   <div>
     <div class="page" style="padding-top:calc(var(--safe-top) + 16px)">
-      <h1 class="large-title">Due for a tune-up</h1>
+      <h1 class="large-title">{{ copy.visitList }}</h1>
       <p class="muted">Past customers due for a visit, or whose warranty ends soon. You send each reminder yourself. Nothing goes out on its own.</p>
 
       <p v-if="loading" class="muted" data-testid="tune-up-loading">Loading…</p>
       <p v-else-if="loadError" class="err" role="alert" data-testid="tune-up-error">{{ loadError }}</p>
 
       <div v-else-if="list && !list.enabled" class="empty" data-testid="tune-up-off">
-        <p>The tune-up list is turned off.</p>
+        <p>{{ copy.visitOff }}</p>
         <NuxtLink to="/settings" class="btn">Turn on in Settings</NuxtLink>
       </div>
       <div v-else-if="list && !list.rows.length" class="empty" data-testid="tune-up-empty">
-        <p>No customers are due for a tune-up.</p>
+        <p>{{ copy.visitEmpty }}</p>
         <p class="muted">A row shows up about a month before the {{ list.intervalMonths }}-month interval, or when a warranty ends within 30 days.</p>
       </div>
 
@@ -137,7 +138,7 @@ async function mark(row: TuneUpRow, status: TuneUpStatus) {
         <div class="acts">
           <a v-if="tel(row)" class="btn" :href="tel(row)" :aria-label="`Call ${row.name}`">Call</a>
           <button v-else type="button" class="btn" disabled>Call</button>
-          <button type="button" class="btn primary" :disabled="!row.email" @click="openEmail(row)">Send tune-up reminder</button>
+          <button type="button" class="btn primary" :disabled="!row.email" @click="openEmail(row)">{{ copy.visitReminder }}</button>
         </div>
         <div class="acts">
           <button type="button" class="btn" :disabled="!!marking || list?.marksReady === false" @click="mark(row, 'contacted')">Contacted</button>
@@ -150,7 +151,7 @@ async function mark(row: TuneUpRow, status: TuneUpStatus) {
     <div v-if="sheet && draft" class="sheet-backdrop" @click.self="closeSheet">
       <div class="sheet" role="dialog" aria-labelledby="tune-email-h" data-testid="tune-up-email-preview">
         <div class="grab" />
-        <h2 id="tune-email-h">Send a tune-up reminder?</h2>
+        <h2 id="tune-email-h">{{ copy.visitEmailTitle }}</h2>
         <p><strong>{{ sheet.name }}</strong></p>
         <p>To {{ sheet.email }}</p>
         <p class="muted">{{ draft.subject }}</p>

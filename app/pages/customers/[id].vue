@@ -17,6 +17,8 @@ const route = useRoute()
 const router = useRouter()
 const { state, sync, newQuote, deleteCustomer, equipmentFor, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft } = useStore()
 const { can, session } = useSession()
+const { templatesForTrade } = useTrade()
+const shownTemplates = computed(() => templatesForTrade(state.templates))
 const api = useApi()
 const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
@@ -346,7 +348,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         <div class="grab" />
         <div class="sheet-head"><h2>New quote for {{ c.name }}</h2><button class="btn ghost sm" @click="choosing = false">Cancel</button></div>
         <div class="list">
-          <button v-for="t in state.templates" :key="t.id" class="list-row" :class="{ picked: picked === t.id }" @click="picked = t.id">
+          <button v-for="t in shownTemplates" :key="t.id" class="list-row" :class="{ picked: picked === t.id }" @click="picked = t.id">
             <span class="grow"><strong>{{ t.name }}</strong><div class="sub">{{ t.options.length }} options</div></span><span class="chev">›</span>
           </button>
           <button class="list-row" :class="{ picked: picked === null }" @click="picked = null"><span class="grow"><strong>Blank quote</strong></span><span class="chev">›</span></button>

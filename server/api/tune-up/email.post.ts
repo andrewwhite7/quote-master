@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
   if (!isEmail(to)) throw createError({ statusCode: 400, statusMessage: 'Add the customer’s email first' })
 
   const org = await getOrg(office.orgId)
-  const draft = tuneUpEmailDraft(row, { business: org.business, phone: org.settings.phone })
+  const draft = tuneUpEmailDraft(row, { business: org.business, phone: org.settings.phone, trade: org.trade })
   const mailed = await sendEmail({
     orgId: office.orgId,
     qaSandbox: org.qaSandbox,
@@ -37,8 +37,8 @@ export default defineEventHandler(async (event) => {
       website: org.settings.website,
       body: `
         <p style="margin:0 0 12px">Hi ${esc((row.name || '').trim().split(/\s+/)[0] || 'there')},</p>
-        <p style="margin:0 0 12px">It's time for a tune-up and safety check.${row.lastJobDate ? ` Our last visit was <strong>${esc(row.lastJobDate)}</strong>${row.workDone ? ` (${esc(row.workDone)})` : ''}.` : ''}${row.reasons.includes('warranty') && row.warrantyEndsOn ? ` Your warranty coverage ends ${esc(row.warrantyEndsOn)}.` : ''}</p>
-        <p style="margin:0 0 12px">${org.settings.phone ? `Call ${esc(org.settings.phone)} to book a tune-up.` : 'Reply to this email or call the office to book a tune-up.'}</p>
+        <p style="margin:0 0 12px">${org.trade === 'other' ? "It's time for a visit." : "It's time for a tune-up and safety check."}${row.lastJobDate ? ` Our last visit was <strong>${esc(row.lastJobDate)}</strong>${row.workDone ? ` (${esc(row.workDone)})` : ''}.` : ''}${row.reasons.includes('warranty') && row.warrantyEndsOn ? ` Your warranty coverage ends ${esc(row.warrantyEndsOn)}.` : ''}</p>
+        <p style="margin:0 0 12px">${org.settings.phone ? `Call ${esc(org.settings.phone)} to book a ${org.trade === 'other' ? 'visit' : 'tune-up'}.` : `Reply to this email or call the office to book a ${org.trade === 'other' ? 'visit' : 'tune-up'}.`}</p>
         <p style="margin:0;color:#475467">Thanks,<br>${esc(org.business)}${org.settings.phone ? `<br>${esc(org.settings.phone)}` : ''}</p>`,
     }),
   })

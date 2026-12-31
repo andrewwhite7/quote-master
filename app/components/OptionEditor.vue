@@ -15,6 +15,7 @@ const props = defineProps<{ option: QuoteOption, index: number, count: number, s
 const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1], highlight: [] }>()
 const { state } = useStore()
 const { can, session } = useSession()
+const { catalogForTrade } = useTrade()
 // Always the live option object. If the quote is refreshed from the server,
 // the parent passes the new object and edits keep going to the right place.
 const o = toRef(props, 'option')
@@ -29,7 +30,7 @@ const gm = computed(() => margin(o.value))
 function syncName(before: LineItem[]) {
   o.value.name = nextOptionName(o.value.name, before, o.value.items, state.catalog)
 }
-const chips = computed(() => addonChips(state.catalog))
+const chips = computed(() => addonChips(catalogForTrade(state.catalog)))
 // A chip tap adds one line. A second tap on the same chip within a second is a
 // double tap and adds nothing. The chip shows a check for a moment either way.
 let lastChip: LastChipAdd | null = null

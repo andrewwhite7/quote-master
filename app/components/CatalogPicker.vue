@@ -8,22 +8,24 @@ const props = withDefaults(defineProps<{ title?: string, showPrices?: boolean, a
 const emit = defineEmits<{ pick: [item: CatalogItem | null, variantId?: string], close: [] }>()
 const { state } = useStore()
 const { can } = useSession()
+const { catalogForTrade } = useTrade()
+const shownCatalog = computed(() => catalogForTrade(state.catalog))
 const { recentIds, recordPick } = useRecentPicks()
 
 const search = ref('')
 const cat = ref('All')
 const open = ref<string | null>(null)
 const openRecent = ref<string | null>(null)
-const cats = computed(() => ['All', ...new Set(state.catalog.map((c) => c.category))])
+const cats = computed(() => ['All', ...new Set(shownCatalog.value.map((c) => c.category))])
 const list = computed(() => {
   const s = search.value.trim().toLowerCase()
-  return state.catalog.filter((c) =>
+  return shownCatalog.value.filter((c) =>
     (cat.value === 'All' || c.category === cat.value)
     && (!s || c.name.toLowerCase().includes(s) || c.variants?.some((v) => v.name.toLowerCase().includes(s))))
 })
 const catalogPickerEmpty = computed(() => pickerEmptyCopy({
   kind: 'catalog',
-  total: state.catalog.length,
+  total: shownCatalog.value.length,
   query: search.value,
   hasFilters: cat.value !== 'All',
   manage: can.manage,
@@ -39,7 +41,7 @@ function resetCatalogPicker() {
 // search starts; empty when there's no history.
 const recentItems = computed(() => {
   if (search.value.trim()) return []
-  const byId = new Map(state.catalog.map((c) => [c.id, c]))
+  const byId = new Map(shownCatalog.value.map((c) => [c.id, c]))
   return recentIds()
     .map((id) => byId.get(id))
     .filter((c): c is CatalogItem => !!c)
