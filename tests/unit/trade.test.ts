@@ -103,7 +103,9 @@ describe('trade seeding', () => {
     expect(other.visitEmailed('pat@example.com')).not.toMatch(/tune-up/i)
     expect(other.jobDescriptionPlaceholder).not.toMatch(/spring/i)
     expect(other.customerNotesPlaceholder).not.toMatch(/spring/i)
+    expect(other.claimPlaceholder).not.toMatch(/spring/i)
     expect(tradeCopy('garage_doors').jobDescriptionPlaceholder).toMatch(/spring/i)
+    expect(tradeCopy('garage_doors').claimPlaceholder).toBe("e.g. Spring snapped, door won't open")
   })
 
   it('defaults signup to garage doors when the visit came from the garage-doors page', () => {

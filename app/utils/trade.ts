@@ -109,6 +109,7 @@ export interface TradeCopy {
   itemNamePlaceholder: string
   warrantyPlaceholder: string
   equipmentNotesPlaceholder: string
+  claimPlaceholder: string
 }
 
 export function tradeCopy(trade: unknown): TradeCopy {
@@ -134,6 +135,7 @@ export function tradeCopy(trade: unknown): TradeCopy {
       itemNamePlaceholder: 'e.g. Torsion Spring',
       warrantyPlaceholder: 'e.g. 5-year spring warranty, 1-year labor',
       equipmentNotesPlaceholder: 'Gate code, door condition, spring history, customer preferences…',
+      claimPlaceholder: "e.g. Spring snapped, door won't open",
     }
   }
   return {
@@ -157,6 +159,7 @@ export function tradeCopy(trade: unknown): TradeCopy {
     itemNamePlaceholder: 'e.g. Service Call',
     warrantyPlaceholder: 'e.g. 1-year labor warranty',
     equipmentNotesPlaceholder: 'Gate code, equipment condition, customer preferences…',
+    claimPlaceholder: 'e.g. What the customer reported',
   }
 }
 

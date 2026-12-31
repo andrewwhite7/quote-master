@@ -370,7 +370,7 @@ if (isNew) {
       <div class="sheet">
         <div class="grab" />
         <div class="sheet-head"><h2>Log a claim</h2><button class="btn ghost sm" @click="claiming = false">Cancel</button></div>
-        <label class="field"><span>What did the customer report?</span><textarea v-model="claimNote" class="input" rows="3" :placeholder="garage ? 'e.g. Spring snapped, door will not open' : 'e.g. What the customer reported'" /></label>
+        <label class="field"><span>What did the customer report?</span><textarea v-model="claimNote" class="input" rows="3" :placeholder="copy.claimPlaceholder" /></label>
         <div style="margin-top:8px"><DictateButton v-model="claimNote" /></div>
         <div class="section-title" style="margin-top:14px">Parts involved</div>
         <div class="list">
