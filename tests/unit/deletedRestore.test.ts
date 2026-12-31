@@ -11,6 +11,13 @@ import {
   restoreProblem,
   withRestoreTimeout,
 } from '../../app/utils/deletedRestore'
+import {
+  reconcileRestoredJob,
+  relinkRestoredInvoice,
+  settleRestoredJob,
+  type InvoiceSettleState,
+  type JobLinkRow,
+} from '../../app/utils/deletedSettle'
 
 describe('Recently deleted restore guards (#597)', () => {
   it('treats the device as offline from the browser, sync, or a failed fetch flag', () => {
@@ -60,6 +67,76 @@ describe('Recently deleted restore guards (#597)', () => {
     expect(jobInvoiceRestoreComplete({ jobDeleted: false, invoiceDeleted: true, invoiceMustReturn: true })).toBe(false)
     expect(jobInvoiceRestoreComplete({ jobDeleted: false, invoiceDeleted: false, invoiceMustReturn: true })).toBe(true)
     expect(jobInvoiceRestoreComplete({ jobDeleted: false, invoiceDeleted: true, invoiceMustReturn: false })).toBe(true)
+  })
+
+  it('restores a linked invoice that is still deleted and reports success only after both are back', async () => {
+    const jobAt = '2026-12-30T12:00:00.000Z'
+    const invoiceAt = '2026-12-30T12:00:02.000Z'
+    let invoiceDeleted = true
+    let successAfterInvoice = false
+    const store = {
+      jobDeleted: async () => false,
+      invoiceState: async (): Promise<InvoiceSettleState> => ({ deleted: invoiceDeleted, updated_at: invoiceAt }),
+      restoreInvoice: async () => {
+        expect(invoiceDeleted).toBe(true)
+        invoiceDeleted = false
+      },
+    }
+    const row = { id: 'job-1', updated_at: jobAt, data: { invoiceId: 'inv-1' } }
+    const done = await settleRestoredJob(store, row)
+    successAfterInvoice = done && invoiceDeleted === false
+    expect(done).toBe(true)
+    expect(successAfterInvoice).toBe(true)
+
+    invoiceDeleted = true
+    const stuck = {
+      ...store,
+      restoreInvoice: async () => {},
+    }
+    expect(await settleRestoredJob(stuck, row)).toBe(false)
+  })
+
+  it('surfaces a failed invoice restore, reports no success, and restores it once on retry', async () => {
+    const jobAt = '2026-12-30T12:00:00.000Z'
+    const invoiceAt = '2026-12-30T12:00:02.000Z'
+    let invoiceDeleted = true
+    let restores = 0
+    let failNext = true
+    const store = {
+      jobDeleted: async () => false,
+      invoiceState: async (): Promise<InvoiceSettleState> => ({ deleted: invoiceDeleted, updated_at: invoiceAt }),
+      restoreInvoice: async () => {
+        restores += 1
+        if (failNext) throw new Error('Could not restore that item. Try again.')
+        invoiceDeleted = false
+      },
+    }
+    const row = { id: 'job-1', updated_at: jobAt, data: { invoiceId: 'inv-1' } }
+
+    await expect(settleRestoredJob(store, row)).rejects.toThrow('Could not restore that item. Try again.')
+    expect(await reconcileRestoredJob(store, row)).toBe(false)
+    expect(invoiceDeleted).toBe(true)
+    expect(restores).toBe(2)
+
+    failNext = false
+    expect(await settleRestoredJob(store, row)).toBe(true)
+    expect(invoiceDeleted).toBe(false)
+    expect(restores).toBe(3)
+
+    expect(await settleRestoredJob(store, row)).toBe(true)
+    expect(restores).toBe(3)
+  })
+
+  it('leaves a job alone when it is already linked to a different invoice', async () => {
+    const job: JobLinkRow = { deleted: false, data: { invoiceId: 'inv-b', status: 'invoiced' } }
+    let writes = 0
+    const decision = await relinkRestoredInvoice({
+      readJob: async () => job,
+      writeJobLink: async () => { writes += 1 },
+    }, 'job-1', 'inv-a')
+    expect(decision).toBe('conflict')
+    expect(writes).toBe(0)
+    expect(job?.data?.invoiceId).toBe('inv-b')
   })
 
   it('aborts the underlying restore when the page abort signal fires', async () => {

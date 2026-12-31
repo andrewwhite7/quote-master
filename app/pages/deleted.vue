@@ -4,14 +4,13 @@
 import type { Invoice, Job, Quote, SavedCustomer } from '~/utils/types'
 import { money, optionTotal } from '~/utils/helpers'
 import { dayLabel, invoiceDeletedWithJob, invoiceLabel } from '~/utils/jobs'
+import { reconcileRestoredJob, relinkRestoredInvoice, settleRestoredJob } from '~/utils/deletedSettle'
 import { findCustomer, pickDetails } from '~/utils/customers'
 import {
   LOAD_TIMEOUT,
   OFFLINE_RESTORE,
   RESTORE_TIMEOUT,
   invoiceRelinkConflictMessage,
-  jobInvoiceRelink,
-  jobInvoiceRestoreComplete,
   restoreIsOffline,
   restoreLanded,
   restoreProblem,
@@ -274,15 +273,15 @@ async function relinkJobInvoice(jobId: string, invoiceId: string, invoiceStatus?
   if (readErr) throw readErr
   const row = job as { data?: Job, deleted?: boolean } | null
   if (!row?.data || row.deleted) return 'missing' as const
-  const decision = jobInvoiceRelink(row.data.invoiceId, invoiceId)
-  if (decision === 'conflict') return decision
+  const decision = await relinkRestoredInvoice({
+    readJob: async () => row,
+    writeJobLink: async (_jobId, data, writeSignal) => {
+      const { error: linkErr } = await signed(supabase.from('jobs').update({ data } as never).eq('org_id', me.orgId).eq('id', jobId), writeSignal)
+      if (linkErr) throw linkErr
+    },
+  }, jobId, invoiceId, invoiceStatus, signal)
+  if (decision === 'missing' || decision === 'conflict') return decision
   const status = invoiceStatus === 'paid' ? 'paid' : 'invoiced'
-  if (decision === 'link') {
-    const { error: linkErr } = await signed(supabase.from('jobs').update({
-      data: { ...row.data, invoiceId, status, updatedAt: new Date().toISOString() },
-    } as never).eq('org_id', me.orgId).eq('id', jobId), signal)
-    if (linkErr) throw linkErr
-  }
   const local = state.jobs.find((job) => job.id === jobId)
   if (local) {
     local.invoiceId = invoiceId
@@ -324,23 +323,27 @@ async function invoiceState(invoiceId: string, signal?: AbortSignal) {
   return data as { deleted?: boolean, updated_at?: string } | null
 }
 
-async function settleJobRestore(r: JobRow) {
-  return withRestoreTimeout(async (signal) => {
-    const jobDeleted = await rowDeleted('jobs', r.id, signal)
-    const invoiceId = r.data.invoiceId
-    let invoice = invoiceId ? await invoiceState(invoiceId, signal) : null
-    const invoiceMustReturn = !!(invoice?.deleted && invoiceDeletedWithJob(r.updated_at, invoice.updated_at || ''))
-    if (restoreLanded(jobDeleted) && invoiceMustReturn && invoiceId) {
+function jobSettleStore() {
+  return {
+    jobDeleted: (id: string, signal?: AbortSignal) => rowDeleted('jobs', id, signal),
+    invoiceState: (invoiceId: string, signal?: AbortSignal) => invoiceState(invoiceId, signal),
+    restoreInvoice: async (invoiceId: string, signal?: AbortSignal) => {
       const { error: invErr } = await signed(supabase.from('invoices').update({ deleted: false } as never).eq('org_id', me.orgId).eq('id', invoiceId), signal)
       if (invErr) throw invErr
-      invoice = await invoiceState(invoiceId, signal)
-    }
-    return jobInvoiceRestoreComplete({
-      jobDeleted,
-      invoiceDeleted: invoice?.deleted,
-      invoiceMustReturn,
-    })
-  }, 8000, deviceOffline)
+    },
+  }
+}
+
+async function settleJobRestore(r: JobRow) {
+  return withRestoreTimeout((signal) => settleRestoredJob(jobSettleStore(), r, signal), 8000, deviceOffline)
+}
+
+async function reconcileJobRestore(r: JobRow) {
+  try {
+    return await withRestoreTimeout((signal) => reconcileRestoredJob(jobSettleStore(), r, signal), 8000, deviceOffline)
+  } catch {
+    return false
+  }
 }
 
 async function restoreJob(r: JobRow) {
@@ -361,7 +364,7 @@ async function restoreJob(r: JobRow) {
     show('Job restored')
     return true
   } catch (err) {
-    if (await settleJobRestore(r).catch(() => false)) {
+    if (await reconcileJobRestore(r)) {
       await sync.run().catch(() => {})
       await load()
       show('Job restored')
