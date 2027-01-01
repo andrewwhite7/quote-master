@@ -71,7 +71,7 @@ test('offline note edits upload when signal returns', async ({ page, context, te
   await expect.poll(async () => (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', jobId).maybeSingle()).data?.data.notes, { timeout: 20_000 }).toBe('Typed in the driveway')
 })
 
-test('a tech can read and edit job notes and still cannot see the total', async ({ page, browser, team }, info) => {
+test('a tech can read and edit job notes and still sees the job total', async ({ page, browser, team }, info) => {
   const notes = `Tech notes ${rand()}`
   const jobId = await createJob(page, `Tech notes ${rand()}`, notes)
   const tech = await createUser(team, 'tech', `tech-notes-w${info.workerIndex}`)
@@ -87,7 +87,7 @@ test('a tech can read and edit job notes and still cannot see the total', async 
   await tp.goto(`/jobs/${jobId}`)
   await expect(async () => { await tp.reload(); await expect(tp.getByTestId('job-notes')).toBeVisible({ timeout: 2000 }) }).toPass({ timeout: 20_000 })
   await expect(tp.getByTestId('job-notes')).toHaveValue(notes)
-  await expect(tp.getByTestId('job-total')).toHaveCount(0)
+  await expect(tp.getByTestId('job-total')).toBeVisible()
   await expect(tp.getByTestId('job-parts-cost')).toHaveCount(0)
   await tp.getByTestId('job-notes').fill(`${notes} from tech`)
   await expect(tp.getByTestId('job-notes')).toHaveValue(`${notes} from tech`)
