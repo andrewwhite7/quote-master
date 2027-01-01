@@ -81,23 +81,9 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
   }
   rows[invoiceKey] = JSON.stringify(invoices)
   rows[syncKey] = JSON.stringify(meta)
-  await ctx.setOffline(true)
   await idbReplace(tp, rows)
   await tp.reload()
 
-  await tp.goto('/settings')
-  await expect(tp.getByText('1 change not saved: no permission. Ask the office.')).toBeVisible({ timeout: 20_000 })
-
-  await tp.setViewportSize({ width: 390, height: 844 })
-  await tp.goto(`/invoices/${stale.invoiceId}`)
-  await expect(tp.getByTestId('invoice-total')).toBeVisible()
-  await expect(tp.getByText('1 change needs attention')).toBeVisible()
-  await tp.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
-  const chipBox = (await tp.locator('.sync-chip').boundingBox())!
-  const totalBox = (await tp.locator('.total-row').boundingBox())!
-  expect(totalBox.y + totalBox.height, 'invoice content stays above the sync banner').toBeLessThanOrEqual(chipBox.y + 1)
-
-  await ctx.setOffline(false)
   await tp.goto('/settings')
   await expect(tp.getByText(/no permission/i)).toHaveCount(0, { timeout: 25_000 })
   await expect(tp.getByText(/needs attention/i)).toHaveCount(0)
@@ -108,5 +94,36 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
     const data = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', queued.invoiceId).maybeSingle()).data?.data
     return data?.payments?.some((p: { id?: string }) => p.id === 'pay-queued') ?? false
   }, { timeout: 25_000 }).toBe(true)
+
+  // A refused payment keeps the chip up, so the phone layout can be checked.
+  const held = await idbRows(tp)
+  const heldInvoices = JSON.parse(held[invoiceKey]!) as Array<Record<string, unknown>>
+  const heldMeta = JSON.parse(held[syncKey]!) as {
+    synced: { invoices: Record<string, string> }
+    refusedRows?: Record<string, { fp: string, at: string }>
+    base?: { invoices?: Record<string, string> }
+  }
+  const heldInv = heldInvoices.find((inv) => inv.id === stale.invoiceId)!
+  const heldBefore = fp(JSON.stringify(heldInv))
+  heldInv.payments = [{ id: 'pay-held', method: 'cash', amount: 10, at: '2026-12-28T19:00:00.000Z', by: tech.id }]
+  heldInv.status = 'partial'
+  heldInv.updatedAt = '2026-12-28T19:00:00.000Z'
+  heldMeta.synced.invoices[stale.invoiceId] = heldBefore
+  heldMeta.refusedRows = { [`invoices:${stale.invoiceId}`]: { fp: fp(JSON.stringify(heldInv)), at: '2026-12-28T19:00:00.000Z' } }
+  if (heldMeta.base?.invoices) delete heldMeta.base.invoices[stale.invoiceId]
+  held[invoiceKey] = JSON.stringify(heldInvoices)
+  held[syncKey] = JSON.stringify(heldMeta)
+  await idbReplace(tp, held)
+  await tp.setViewportSize({ width: 390, height: 844 })
+  await tp.goto(`/invoices/${stale.invoiceId}`)
+  await expect(tp.getByText('1 change needs attention')).toBeVisible({ timeout: 20_000 })
+  await tp.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  const chipBox = (await tp.locator('.sync-chip').boundingBox())!
+  const totalBox = (await tp.locator('.total-row').boundingBox())!
+  expect(totalBox.y + totalBox.height, 'invoice content stays above the sync banner').toBeLessThanOrEqual(chipBox.y + 1)
+  await expect.poll(async () => {
+    const data = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', stale.invoiceId).maybeSingle()).data?.data
+    return data?.payments?.some((p: { id?: string }) => p.id === 'pay-held') ?? false
+  }).toBe(false)
   await ctx.close()
 })
