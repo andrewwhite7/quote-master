@@ -41,6 +41,7 @@ const error = ref('')
 const notice = ref('')
 const skippedUndo = ref<SkippedRow[]>([])
 const finished = ref(false)
+const chosenFile = ref('')
 
 async function loadLatest() {
   const result = await db.rpc('latest_hcp_customer_batch')
@@ -57,11 +58,17 @@ async function run(token?: string) {
   if (token) finished.value = true
 }
 
+function resetFileInput(event: Event) {
+  // Clear on the next pick so choosing the same CSV again still fires change.
+  // Leave the name in place after a preview so the control does not say "No file chosen".
+  ;(event.target as HTMLInputElement).value = ''
+}
+
 async function upload(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  input.value = ''
   if (!file) return
+  chosenFile.value = file.name
   summary.value = undefined
   parsed.value = undefined
   error.value = ''
@@ -150,23 +157,24 @@ onMounted(() => { void loadLatest() })
       <input
         type="file" accept=".csv,text/csv" aria-label="Housecall Pro customers CSV"
         class="w-full min-h-11 file:mr-3 file:min-h-11 file:rounded-md file:bg-elevated file:px-3"
-        :disabled="busy" @change="upload"
+        :disabled="busy" @click="resetFileInput" @change="upload"
       >
+      <p v-if="chosenFile" class="chosen-file">Chosen file: {{ chosenFile }}</p>
       <p v-if="error" role="alert" class="text-error">{{ error }}</p>
       <p v-if="notice">{{ notice }}</p>
       <p v-if="parsed?.unknownColumns?.length">Unrecognized columns (ignored) — {{ parsed.unknownColumns.join(', ') }}. Import can still continue.</p>
-      <ul v-if="parsed?.warnings.length" class="max-h-40 overflow-auto text-warning">
+      <ul v-if="parsed?.warnings.length" class="import-scroll text-warning">
         <li v-for="(w, i) in parsed.warnings" :key="i">{{ w.message }}</li>
       </ul>
-      <div v-if="summary?.duplicates?.length" class="max-h-40 overflow-auto">
-        <p class="font-semibold">Duplicates (skipped)</p>
+      <div v-if="summary?.duplicates?.length" class="import-scroll">
+        <p class="font-semibold">Matched (not imported again) · {{ summary.matched }}</p>
         <ul>
           <li v-for="(d, i) in summary.duplicates" :key="i">
             Row {{ d.row }} · {{ d.name || 'Customer' }} · same {{ d.reason }}
           </li>
         </ul>
       </div>
-      <div v-if="summary?.possibleDuplicates?.length" class="max-h-40 overflow-auto">
+      <div v-if="summary?.possibleDuplicates?.length" class="import-scroll">
         <p class="font-semibold">Possible duplicates (will still import)</p>
         <ul>
           <li v-for="(d, i) in summary.possibleDuplicates" :key="'p' + i">
@@ -174,7 +182,7 @@ onMounted(() => { void loadLatest() })
           </li>
         </ul>
       </div>
-      <div v-if="skippedUndo.length" class="max-h-40 overflow-auto">
+      <div v-if="skippedUndo.length" class="import-scroll">
         <p class="font-semibold">Kept because they were edited or linked</p>
         <ul>
           <li v-for="row in skippedUndo" :key="row.id">{{ row.name || row.id }} · {{ row.reason }}</li>
@@ -212,6 +220,14 @@ onMounted(() => { void loadLatest() })
 </template>
 
 <style scoped>
+.chosen-file { overflow-wrap: anywhere; }
+.import-scroll {
+  max-height: 18rem;
+  overflow: auto;
+  padding-bottom: 0.75rem;
+  scroll-padding-bottom: 0.75rem;
+}
+.import-scroll li { padding-block: 0.15rem; }
 @media (max-width: 1023px) {
   .confirm-footer {
     position: sticky;
