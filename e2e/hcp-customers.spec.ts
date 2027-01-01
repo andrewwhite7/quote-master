@@ -12,6 +12,7 @@ def,Test,Birch,,birch@example.invalid,
 ,,,,,empty`),
   }
   for (const counts of ['2 new · 1 matched · 1 skipped', '0 new · 3 matched · 1 skipped']) {
+    const matched = counts.startsWith('0 new') ? 3 : 1
     await page.goto('/settings')
     const upload = page.getByLabel('Housecall Pro customers CSV')
     await upload.evaluate(el => el.scrollIntoView({ block: 'center' }))
@@ -19,7 +20,9 @@ def,Test,Birch,,birch@example.invalid,
     await expect(page.getByText(counts)).toBeVisible()
     await expect(page.getByText(/repeats HCP ID abc/)).toBeVisible()
     await expect(page.getByText(/Unrecognized columns.*Legacy field/)).toBeVisible()
-    await expect(page.getByText(/Duplicates \(skipped\)/)).toBeVisible()
+    await expect(page.getByText(`Matched (not imported again) · ${matched}`)).toBeVisible()
+    await expect(page.getByText('Chosen file: fake-customers.csv')).toBeVisible()
+    await expect.poll(async () => upload.evaluate((el) => (el as HTMLInputElement).files?.[0]?.name ?? '')).toBe('fake-customers.csv')
     const confirm = page.getByRole('button', { name: 'Confirm import' })
     const tabs = page.getByRole('navigation', { name: 'Tabs' })
     await expect(confirm).toBeInViewport({ ratio: 1 })
@@ -58,7 +61,9 @@ FAKE-U2,Undo,Repeat,2025550189,,,undo.birch@example.invalid,dup,Web
   await upload.setInputFiles(fixture)
   await expect(page.getByText('2 new · 1 matched · 0 skipped')).toBeVisible()
   await expect(page.getByText(/Unrecognized columns.*Lead Source/)).toBeVisible()
-  await expect(page.getByText(/Duplicates \(skipped\)/)).toBeVisible()
+  await expect(page.getByText(/Matched \(not imported again\) · 1/)).toBeVisible()
+  await expect(page.getByText('Chosen file: sandbox-customers.csv')).toBeVisible()
+  await expect.poll(async () => upload.evaluate((el) => (el as HTMLInputElement).files?.[0]?.name ?? '')).toBe('sandbox-customers.csv')
   await expect(page.getByText('Row 4 · Undo Repeat · same HCP ID')).toBeVisible()
   await page.getByRole('button', { name: 'Confirm import' }).click()
   await expect(page.getByText(/batch ID/)).toBeVisible()
