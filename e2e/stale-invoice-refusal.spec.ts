@@ -81,8 +81,8 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
   }
   rows[invoiceKey] = JSON.stringify(invoices)
   rows[syncKey] = JSON.stringify(meta)
-  await idbReplace(tp, rows)
   await ctx.setOffline(true)
+  await idbReplace(tp, rows)
   await tp.reload()
 
   await tp.goto('/settings')
