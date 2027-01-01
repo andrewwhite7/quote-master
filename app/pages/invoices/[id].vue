@@ -25,6 +25,8 @@ const { members } = useTeam()
 const toast = useAppToast()
 const summary = useTemplateRef('summary')
 useBarHeight(summary, '--invoice-summary-h')
+const topbar = useTemplateRef('topbar')
+useBarHeight(topbar, '--invoice-topbar-h')
 
 // Return the store object itself: payments, deposits and send history mutate it
 // in place. The stored status can lag for legacy rows (a $0 invoice saved as
@@ -239,7 +241,7 @@ function pay() {
 
 <template>
   <div v-if="inv">
-    <header class="topbar">
+    <header ref="topbar" class="topbar">
       <div class="side"><UButton variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn" @click="job ? router.push(`/jobs/${job.id}`) : router.back()">{{ job ? 'Job' : 'Back' }}</UButton></div>
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
@@ -289,7 +291,7 @@ function pay() {
 
       <UButton v-if="hasBar" block size="xl" icon="i-lucide-credit-card" :disabled="!online" :to="{ path: '/charge', query: { invoice: inv.id } }">Charge card</UButton>
       <p v-if="hasBar" class="muted mt-2">{{ online ? 'Enter a card securely with Stripe. Record payment only logs money already collected.' : 'Reconnect to charge a card.' }}</p>
-      <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
+      <div class="section-title" data-testid="payments-heading">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list payments-list">
         <div v-if="inv.deposit" class="list-row">
           <span class="grow"><strong>Deposit requested</strong><div class="sub dep-sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
@@ -426,8 +428,15 @@ function pay() {
 .part-line strong { color: var(--gold-ink); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .balance-row { background: var(--bg); font-size: var(--qm-text-lg); }
-.invoice-page { scroll-padding-bottom: calc(var(--tabbar-h, 0px) + var(--actionbar-h, 0px) + var(--syncchip-h, 0px) + 24px); }
-.payments-list { scroll-margin-bottom: calc(var(--actionbar-h, 96px) + var(--tabbar-h, 0px) + var(--syncchip-h, 0px) + 16px); padding-bottom: var(--syncchip-h, 0px); }
+/* The sync banner floats above the payment bar. Keep the invoice scrollport
+   above both, so Payments and line items never sit under the banner. */
+.invoice-page {
+  max-height: calc(100dvh - var(--update-h, 0px) - var(--invoice-topbar-h, 72px) - var(--actionbar-h, 0px) - var(--syncchip-h, 0px) - 12px);
+  overflow-y: auto;
+  scroll-padding-bottom: calc(var(--syncchip-h, 0px) + 24px);
+  padding-bottom: calc(var(--space-8) + 24px);
+}
+.payments-list { scroll-margin-bottom: 16px; }
 .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }

@@ -118,13 +118,81 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
   await tp.setViewportSize({ width: 390, height: 844 })
   await tp.goto(`/invoices/${stale.invoiceId}`)
   await expect(tp.getByText('1 change needs attention')).toBeVisible({ timeout: 20_000 })
-  await tp.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
-  const chipBox = (await tp.locator('.sync-chip').boundingBox())!
-  const totalBox = (await tp.locator('.total-row').boundingBox())!
-  expect(totalBox.y + totalBox.height, 'invoice content stays above the sync banner').toBeLessThanOrEqual(chipBox.y + 1)
+  await expectInvoiceClearOfBanner(tp)
+  await tp.emulateMedia({ colorScheme: 'dark' })
+  await expectInvoiceClearOfBanner(tp)
   await expect.poll(async () => {
     const data = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', stale.invoiceId).maybeSingle()).data?.data
     return data?.payments?.some((p: { id?: string }) => p.id === 'pay-held') ?? false
   }).toBe(false)
+  await ctx.close()
+})
+
+async function expectInvoiceClearOfBanner(page: import('@playwright/test').Page) {
+  const chip = page.locator('.sync-chip')
+  await expect(chip).toBeVisible()
+  const invoice = page.locator('.invoice-page')
+  await invoice.evaluate((el) => { el.scrollTop = 0 })
+  const chipBox = (await chip.boundingBox())!
+  const pageBox = (await invoice.boundingBox())!
+  expect(pageBox.y + pageBox.height, 'invoice scrollport ends above the sync banner').toBeLessThanOrEqual(chipBox.y + 1)
+  for (const target of [page.getByTestId('payments-heading'), page.locator('.payments-list .list-row').first(), page.locator('.total-row')]) {
+    await target.scrollIntoViewIfNeeded()
+    const box = (await target.boundingBox())!
+    const pageBox = (await invoice.boundingBox())!
+    const visibleBottom = Math.min(box.y + box.height, pageBox.y + pageBox.height)
+    expect(visibleBottom, 'invoice content stays above the sync banner').toBeLessThanOrEqual(chipBox.y + 1)
+  }
+}
+
+test('a tech payment refusal clears after the owner deletes that invoice', async ({ page, browser, team }, info) => {
+  test.setTimeout(180_000)
+  const gone = await makeInvoice(page, `Gone ${rand()}`, '70')
+  await expect.poll(async () => (await admin.from('invoices').select('id').eq('org_id', team.orgId).eq('id', gone.invoiceId).maybeSingle()).data?.id).toBe(gone.invoiceId)
+
+  const tech = await createUser(team, 'tech', `tech-gone-w${info.workerIndex}`)
+  await admin.from('members').update({ display_name: 'Tess Tech' }).eq('org_id', team.orgId).eq('user_id', tech.id)
+  const row = (await admin.from('jobs').select('data').eq('org_id', team.orgId).eq('id', gone.jobId).maybeSingle()).data
+  await admin.from('jobs').update({ data: { ...row!.data, assigneeId: tech.id, assigneeName: 'Tess Tech', assigneeIds: [tech.id], assigneeNames: ['Tess Tech'] } }).eq('org_id', team.orgId).eq('id', gone.jobId)
+
+  const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
+  const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
+  const tp = await ctx.newPage()
+  await signIn(tp, tech.email)
+  await tp.goto(`/invoices/${gone.invoiceId}`)
+  await expect(tp.getByTestId('invoice-total')).toBeVisible({ timeout: 20_000 })
+  await expect.poll(async () => Object.keys(await idbRows(tp)).some((k) => k.endsWith('.sync'))).toBe(true)
+
+  const rows = await idbRows(tp)
+  const invoiceKey = Object.keys(rows).find((k) => k.endsWith('.invoices'))!
+  const syncKey = Object.keys(rows).find((k) => k.endsWith('.sync'))!
+  const invoices = JSON.parse(rows[invoiceKey]!) as Array<Record<string, unknown>>
+  const meta = JSON.parse(rows[syncKey]!) as {
+    synced: { invoices: Record<string, string> }
+    refusedRows?: Record<string, { fp: string, at: string }>
+    lastPull?: { invoices?: string }
+  }
+  const inv = invoices.find((item) => item.id === gone.invoiceId)!
+  const before = fp(JSON.stringify(inv))
+  inv.payments = [{ id: 'pay-gone', method: 'cash', amount: 10, at: '2026-12-28T19:00:00.000Z', by: tech.id }]
+  inv.status = 'partial'
+  inv.updatedAt = '2026-12-28T19:00:00.000Z'
+  meta.synced.invoices[gone.invoiceId] = before
+  meta.refusedRows = { [`invoices:${gone.invoiceId}`]: { fp: fp(JSON.stringify(inv)), at: '2026-12-28T19:00:00.000Z' } }
+  // Cursor past the deletion, so the next pull is incremental and does not
+  // itself return the deleted row.
+  meta.lastPull = { ...(meta.lastPull ?? {}), invoices: new Date().toISOString() }
+  rows[invoiceKey] = JSON.stringify(invoices)
+  rows[syncKey] = JSON.stringify(meta)
+  await idbReplace(tp, rows)
+
+  const deleted = await admin.from('invoices').update({ deleted: true }).eq('org_id', team.orgId).eq('id', gone.invoiceId)
+  expect(deleted.error).toBeNull()
+
+  await tp.reload()
+  await tp.goto('/settings')
+  await expect(tp.getByText(/no permission/i)).toHaveCount(0, { timeout: 25_000 })
+  await expect(tp.getByText(/needs attention/i)).toHaveCount(0)
+  await expect(tp.getByTestId('refused-items')).toHaveCount(0)
   await ctx.close()
 })

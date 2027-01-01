@@ -447,6 +447,10 @@ export class Sync {
   private stuckRows = new Map<string, string>()
   /** Last invoice copies returned by a tech pull, including rows kept dirty. */
   private pulledInvoices = new Map<string, Invoice>()
+  /** Invoice ids this pull returned as deleted. */
+  private pulledDeletedInvoices = new Set<string>()
+  /** Invoice ids this pull returned as still live. */
+  private pullLiveInvoices = new Set<string>()
   /** Sign-out, tab handoff, or the document going away: don't start or finish another push. */
   private stopped = false
   /** Handoff in progress: let the current run finish, but don't start the next one. */
@@ -1017,6 +1021,10 @@ export class Sync {
           await this.pull()
           saveMark('pull:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
+          // A refused payment on an invoice the office deleted can never save.
+          // Confirm that with the server before dropping the local copy.
+          await this.dropGoneTechInvoiceRefusals()
+          if (!this.gate()) return this.stopIfUnconfirmed()
           saveMark('push:start')
           // Let related warranties and invoices upload before delivery. A
           // later sync error must not strand a committed completion.
@@ -1172,6 +1180,8 @@ export class Sync {
 
   private async pull() {
     const first = this.meta.first
+    this.pullLiveInvoices.clear()
+    this.pulledDeletedInvoices.clear()
 
     // Company settings + quote counter. Snapshot first: a brand color or logo
     // set while the request is in flight must survive the merge below.
@@ -1251,8 +1261,14 @@ export class Sync {
       if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
       if (table === 'invoices') {
         for (const row of rows) {
-          if (row.deleted) this.pulledInvoices.delete(row.id)
-          else this.pulledInvoices.set(row.id, { ...(row.data as Invoice), id: row.id })
+          if (row.deleted) {
+            this.pulledInvoices.delete(row.id)
+            this.pulledDeletedInvoices.add(row.id)
+          } else {
+            this.pulledDeletedInvoices.delete(row.id)
+            this.pullLiveInvoices.add(row.id)
+            this.pulledInvoices.set(row.id, { ...(row.data as Invoice), id: row.id })
+          }
         }
       }
       this.merge(table, rows, first)
@@ -2109,6 +2125,68 @@ export class Sync {
       reconcile(local as unknown as Record<string, unknown>, server as unknown as Record<string, unknown>)
     }
     if (local) this.meta.synced.invoices[id] = this.fpOf(local)
+    const key = `invoices:${id}`
+    if (this.meta.refusedRows?.[key]) delete this.meta.refusedRows[key]
+    this.missingUploads.delete(key)
+  }
+
+  /**
+   * Drop a tech invoice refusal only after the server says that invoice is
+   * gone: soft-deleted, or not returned because it was deleted or reassigned.
+   * A failed or offline check keeps the refusal and any queued payment.
+   */
+  private async dropGoneTechInvoiceRefusals() {
+    if (this.canManage) return
+    const ids = Object.keys(this.meta.refusedRows ?? {})
+      .filter((key) => key.startsWith('invoices:'))
+      .map((key) => key.slice('invoices:'.length))
+    if (!ids.length) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+
+    const gone = new Set<string>()
+    const unknown: string[] = []
+    for (const id of ids) {
+      // Only this pull counts. An older cached copy can outlive a deletion
+      // that an incremental pull did not return.
+      if (this.pullLiveInvoices.has(id)) continue
+      if (this.pulledDeletedInvoices.has(id)) gone.add(id)
+      else unknown.push(id)
+    }
+
+    if (unknown.length) {
+      let result: { data: unknown, error: { message?: string } | null }
+      try {
+        result = await this.db.rpc('tech_invoice_rows', { p_org_id: this.orgId, p_since: null }).abortSignal(this.limit())
+      } catch {
+        return
+      }
+      if (!this.gate() || result.error) return
+      const rows = (result.data ?? []) as Array<{ id: string, deleted?: boolean }>
+      // The tech invoice list stops at 1000. A full page cannot prove a
+      // missing id is gone, so those refusals stay.
+      const complete = rows.length < 1000
+      const byId = new Map(rows.map((row) => [row.id, row]))
+      for (const id of unknown) {
+        const row = byId.get(id)
+        if (row?.deleted) gone.add(id)
+        else if (!row && complete) gone.add(id)
+      }
+    }
+
+    if (!gone.size) return
+    for (const id of gone) this.dropGoneTechInvoice(id)
+    this.remember('invoices')
+    this.saveMeta()
+  }
+
+  /** The office removed this invoice, or this tech can no longer see it. */
+  private dropGoneTechInvoice(id: string) {
+    const i = this.s.invoices.findIndex((inv) => inv.id === id)
+    if (i >= 0) this.s.invoices.splice(i, 1)
+    delete this.meta.synced.invoices[id]
+    this.pulledInvoices.delete(id)
+    this.pulledDeletedInvoices.delete(id)
+    this.forgetRev('invoices', id)
     const key = `invoices:${id}`
     if (this.meta.refusedRows?.[key]) delete this.meta.refusedRows[key]
     this.missingUploads.delete(key)
