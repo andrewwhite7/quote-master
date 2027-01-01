@@ -1,7 +1,7 @@
 // A 60d9806 tech device can keep a refused invoice with no stored server copy.
 // After reload, that leftover warning must clear, and a real queued payment must stay.
 import { test, expect, admin, createUser, signIn, confirmClosedDay } from './fixtures'
-import { idbReplace, idbRows } from './localData'
+import { idbRows } from './localData'
 
 const rand = () => Math.random().toString(36).slice(2, 8)
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -127,16 +127,37 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
   await ctx.close()
 })
 
-/** Reload without the pagehide save writing the pre-plant copy back over IndexedDB. */
+/**
+ * Write the planted rows and reload in one turn. The open page saves its
+ * in-memory copy on hide, and a save between the write and the reload puts
+ * the older invoice back, which drops the planted payment and refusal.
+ */
 async function plantAndReload(page: import('@playwright/test').Page, rows: Record<string, string>) {
-  await idbReplace(page, rows)
-  await page.evaluate(() => {
+  const navigated = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame())
+  await page.evaluate(async (saved) => {
     const block = (event: Event) => { event.stopImmediatePropagation() }
     window.addEventListener('pagehide', block, true)
     window.addEventListener('freeze', block, true)
     document.addEventListener('visibilitychange', block, true)
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('qm-data', 1)
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv') }
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        const db = req.result
+        const tx = db.transaction('kv', 'readwrite')
+        const store = tx.objectStore('kv')
+        store.clear()
+        for (const [key, value] of Object.entries(saved)) store.put(value, key)
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onerror = () => { db.close(); reject(tx.error) }
+      }
+    })
+    location.reload()
+  }, rows).catch((err) => {
+    if (!/context was destroyed|navigation/i.test(String(err))) throw err
   })
-  await page.reload()
+  await navigated
 }
 
 async function expectInvoiceClearOfBanner(page: import('@playwright/test').Page) {
