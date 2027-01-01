@@ -8,6 +8,7 @@ const org = '11111111-1111-4111-8111-111111111111'
 const owner = '33333333-3333-4333-8333-333333333333'
 const tech = '22222222-2222-4222-8222-222222222222'
 const migration = readFileSync('supabase/migrations/20270101010000_bug_bash_customer_warranty_roles.sql', 'utf8')
+  + readFileSync('supabase/migrations/20270101020000_bug_bash_warranty_guard_roles.sql', 'utf8')
 
 let db: PGlite
 

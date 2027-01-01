@@ -95,7 +95,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
       await page.goto('/invoices/inv-1')
       await expect(page.getByRole('heading', { name: /Invoice/ })).toBeVisible()
-      const payments = page.getByText('Payments', { exact: true })
+      await expect(page.locator('.payments-list')).toBeVisible()
+      const payments = page.locator('.payments-list')
       await payments.scrollIntoViewIfNeeded()
       const bar = page.locator('.money-bar')
       await expect(bar).toBeVisible()
@@ -145,7 +146,7 @@ test('deleted customer link shows a deleted state', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete customer' }).click()
   await page.getByRole('button', { name: 'Delete customer' }).last().click()
   await page.goto('/jobs/j-open')
-  await page.getByRole('link', { name: 'Customer' }).click()
+  await page.getByTestId('job-field-actions').getByRole('link', { name: 'Customer' }).click()
   await expect(page.getByRole('heading', { name: 'This customer was deleted' })).toBeVisible()
 })
 
