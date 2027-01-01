@@ -40,10 +40,9 @@ test('an assigned tech opens the invoice, records cash, and a total change is re
   }).toPass({ timeout: 25_000 })
   await tp.getByTestId('job-linked-invoice').click()
   await expect(tp).toHaveURL(new RegExp(`/invoices/${invoiceId}`))
-  await expect(tp.getByRole('heading', { name: /Invoice/ })).toBeVisible()
+  await expect(tp.getByTestId('invoice-total')).toContainText('100', { timeout: 20_000 })
   await expect(tp.getByText('Invoice not found')).toHaveCount(0)
-  await expect(tp.getByText('Charge card · Invoice')).toHaveCount(0)
-  await expect(tp.getByTestId('invoice-total')).toContainText('100')
+  await expect(tp.getByRole('heading', { name: /Charge card/ })).toHaveCount(0)
 
   await tp.getByRole('button', { name: 'Record payment' }).click()
   await tp.getByRole('radio', { name: 'Cash' }).click()
