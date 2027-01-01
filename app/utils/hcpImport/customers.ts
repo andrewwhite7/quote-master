@@ -42,7 +42,7 @@ export interface HcpCustomer extends Omit<SavedCustomer, 'id' | 'createdAt'> {
 
 export interface HcpImportWarning {
   row: number
-  code: 'empty-row' | 'duplicate-id' | 'duplicate-name-phone' | 'duplicate-email' | 'duplicate-phone' | 'no-header'
+  code: 'empty-row' | 'duplicate-id' | 'duplicate-name-phone' | 'duplicate-email' | 'duplicate-phone' | 'invalid-phone' | 'no-header'
   message: string
 }
 
@@ -101,14 +101,23 @@ export function phoneDigits(raw: string): string {
   return d
 }
 
+/** A phone needs at least 7 digits. Text such as "not-a-phone" is junk. */
+export function isReadablePhone(raw: string): boolean {
+  return phoneDigits(raw).length >= 7
+}
+
+type PhoneKind = HcpPhone['kind']
+
+const PHONE_KIND_LABEL: Record<PhoneKind, string> = {
+  mobile: 'Mobile', home: 'Home', work: 'Work', additional: 'Additional', other: 'Other',
+}
+
 const truthy = (s: string) => /^(y|yes|true|1|x|billing)$/i.test(clean(s))
 
 const oneLine = (a: Omit<HcpAddress, 'text'>) => {
   const stateZip = [a.state, a.postalCode].filter(Boolean).join(' ')
   return [a.line1, a.line2, a.city, stateZip].filter(Boolean).join(', ')
 }
-
-type PhoneKind = HcpPhone['kind']
 
 const PHONE_ALIASES: Record<string, PhoneKind> = {
   mobilenumber: 'mobile', mobile: 'mobile', mobilephone: 'mobile', cellphone: 'mobile',
@@ -235,6 +244,14 @@ export function parseHcpCustomers(text: string): HcpCustomersResult {
     const ordered = [...phoneCols].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.index - b.index)
     for (const col of ordered) {
       for (const piece of splitMulti(clean(r[col.index]))) {
+        if (!isReadablePhone(piece)) {
+          warnings.push({
+            row: rowNo,
+            code: 'invalid-phone',
+            message: `Row ${rowNo} has an unreadable ${PHONE_KIND_LABEL[col.kind]} phone "${piece}". It was not saved as a phone.`,
+          })
+          continue
+        }
         const value = normalizePhone(piece)
         const digits = phoneDigits(piece)
         const stamp = digits || piece.toLowerCase()

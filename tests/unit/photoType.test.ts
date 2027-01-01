@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { UNSUPPORTED_PHOTO, photoContentType, photoTypeFromBytes, photoTypeFromName, typedPhotoFile } from '../../app/utils/photoType'
 
@@ -41,5 +42,16 @@ describe('photo MIME for iPhone Safari (#70)', () => {
   it('still accepts a real HEIC container the browser may not preview', async () => {
     const file = new File([heic], 'IMG_0003.HEIC', { type: '' })
     expect(await photoContentType(file)).toBe('image/heic')
+  })
+
+  it('accepts a HEIC file with a full image payload, not only a container header', async () => {
+    const bytes = new Uint8Array(readFileSync('tests/fixtures/photos/sample.heic'))
+    expect(bytes.byteLength).toBeGreaterThan(1000)
+    expect(photoTypeFromBytes(bytes.subarray(0, 16))).toBe('image/heic')
+    const file = new File([bytes], 'IMG_1042.HEIC', { type: '' })
+    expect(await photoContentType(file)).toBe('image/heic')
+    const typed = await typedPhotoFile(file)
+    expect(typed.type).toBe('image/heic')
+    expect(new Uint8Array(await typed.arrayBuffer())).toEqual(bytes)
   })
 })

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { normalizePhone, parseCsv, parseHcpCustomers } from '../../app/utils/hcpImport/customers'
+import { isReadablePhone, normalizePhone, parseCsv, parseHcpCustomers } from '../../app/utils/hcpImport/customers'
 
 const HEADER = 'First Name,Last Name,Mobile Number,Email,Company,Job Title,Work Number,Tags,Notes,ID,Street Line 1,Street Line 2,City,State,Postal Code,Billing?,Notes,Street Line 1_2,Street Line 2_2,City_2,State_2,Postal Code_2,Billing?_2,Notes_2'
 const fixture = (name: string) => readFileSync(`tests/fixtures/hcp/${name}`, 'utf8')
@@ -18,6 +18,13 @@ describe('normalizePhone', () => {
     expect(normalizePhone('+1 555-010-0102')).toBe('+15550100102')
     expect(normalizePhone(' 12345 ')).toBe('12345')
     expect(normalizePhone('')).toBe('')
+  })
+
+  it('treats text with fewer than 7 digits as unreadable', () => {
+    expect(isReadablePhone('not-a-phone')).toBe(false)
+    expect(isReadablePhone('12345')).toBe(false)
+    expect(isReadablePhone('555-0100')).toBe(true)
+    expect(isReadablePhone('2025550101')).toBe(true)
   })
 })
 
@@ -116,7 +123,18 @@ Pat,Two,2025550202,2025550299,pat.two@example.invalid
       name: 'Pat Messy', phone: '+15035550199', email: 'pat.messy@example.invalid',
       workPhone: '+15035550199',
     })
-    expect(customers[0]!.phones.some(p => p.raw === 'not-a-phone' && p.value === 'not-a-phone')).toBe(true)
     expect(customers[0]!.notes).toContain('Quoted, comma and "quotes"')
+  })
+
+  it('warns on an unreadable phone and does not store it as a phone or in notes', () => {
+    const { customers, warnings } = parseHcpCustomers(fixture('customers-messy.csv'))
+    expect(warnings.find(w => w.code === 'invalid-phone')).toMatchObject({
+      row: 2,
+      message: 'Row 2 has an unreadable Home phone "not-a-phone". It was not saved as a phone.',
+    })
+    expect(customers[0]!.homePhone).toBe('')
+    expect(customers[0]!.phones.some(p => p.raw === 'not-a-phone' || p.value === 'not-a-phone')).toBe(false)
+    expect(customers[0]!.notes).not.toContain('not-a-phone')
+    expect(customers[0]!.phone).toBe('+15035550199')
   })
 })
