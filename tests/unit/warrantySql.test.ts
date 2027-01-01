@@ -14,6 +14,7 @@ const deletedMigrationPath = join(dirname(fileURLToPath(import.meta.url)), '../.
 const migrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20261210120000_warranty_register_fixes.sql')
 const bugBashMigrationPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20270101010000_bug_bash_customer_warranty_roles.sql')
 const bugBashGuardPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20270101020000_bug_bash_warranty_guard_roles.sql')
+const bugBashReviewPath = join(dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations/20270101030000_bug_bash_review_fixes.sql')
 
 const org = '11111111-1111-4111-8111-111111111111'
 const tech = '22222222-2222-4222-8222-222222222222'
@@ -178,6 +179,7 @@ describe.skipIf(!url)('tech_upsert_warranty on postgres', () => {
     await client.query(readFileSync(deletedMigrationPath, 'utf8'))
     await client.query(readFileSync(bugBashMigrationPath, 'utf8'))
     await client.query(readFileSync(bugBashGuardPath, 'utf8'))
+    await client.query(readFileSync(bugBashReviewPath, 'utf8'))
     await client.query(
       `insert into public.members (org_id, user_id, role, active) values
         ($1, $2, 'tech', true), ($1, $3, 'owner', true)`,

@@ -196,6 +196,20 @@ describe('add-ons, exceptions and mapping', () => {
     expect(c4.cables).toMatchObject({ coverage: 'none', termMonths: 0 })
   })
 
+  it('an unnamed sold line still registers, using the category as the label', () => {
+    const opt = option('Spring pair', [line('', { catalogId: 'spr-1', variantId: 'pair', warrantyMonths: 24 })], '', { springs: 24 })
+    const c = byCategory(opt.items, opt)
+    expect(c.springs).toMatchObject({ label: 'Springs', termMonths: 24, coverage: 'covered' })
+    const rec = buildWarrantyRecord(job(opt.items, { quoteId: 'q-1' }), quoteFor(opt), catalog, '2026-12-04T17:00:00.000Z')
+    expect(rec?.components[0]?.label).toBe('Springs')
+  })
+
+  it('a negative line term is recorded as no coverage, not as a covered negative term', () => {
+    const c = byCategory([line('Lift Cables (Pair)', { warrantyMonths: -3 })])
+    expect(c.cables).toMatchObject({ coverage: 'none', termMonths: 0, lifetime: false })
+    expect(c.cables!.notes).toContain('verify')
+  })
+
   it('an option term beats a pricebook lifetime copied onto the line (#617)', () => {
     const rollers = line('Precision-bearing rollers', { catalogId: 'hw-roll-best', warrantyMonths: null })
     const opt = option('Lifetime Package', [

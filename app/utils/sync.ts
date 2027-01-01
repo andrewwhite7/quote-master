@@ -1567,6 +1567,9 @@ export class Sync {
               if (result.error.code === '42501') { refused.add(row.id); await this.holdRefusedWarranty(row.id); continue }
               // WD410: the office deleted this warranty. No pull needed.
               if (result.error.code === 'WD410') { refused.add(row.id); this.markWarrantyGone(row.id); continue }
+              // A guard rejection (23514) will not succeed on retry. Hold it
+              // the same way a rejected table upsert is held (#216).
+              if (isPermanentRejection(result.error)) { refused.add(row.id); this.holdRefusedRow('warranties', row.id, row.data); continue }
               error = result.error
               break
             }

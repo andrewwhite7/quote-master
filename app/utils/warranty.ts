@@ -233,7 +233,7 @@ export function buildComponents(input: {
       const base = {
         key: category,
         category,
-        label: line.name,
+        label: (line.name || '').trim() || WARRANTY_CATEGORY_LABEL[category],
         ...(line.catalogId ? { catalogId: line.catalogId } : {}),
         ...(input.equipmentId ? { equipmentId: input.equipmentId } : {}),
       }
@@ -250,9 +250,12 @@ export function buildComponents(input: {
           // item. The register records the part as NOT covered rather than
           // inventing a promise; the office can correct the record.
           component = { ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none', notes: 'No warranty term stated — verify' }
-        } else if (term.months === 0) {
-          // Explicitly sold with no warranty.
-          component = { ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none' }
+        } else if (term.months === 0 || (term.months !== null && term.months < 0)) {
+          // Explicitly sold with no warranty. A negative term is not coverage.
+          component = {
+            ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none',
+            ...(term.months !== null && term.months < 0 ? { notes: 'No warranty term stated — verify' } : {}),
+          }
         } else {
           component = {
             ...base,
