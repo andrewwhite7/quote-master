@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useFinishSignIn } from '../../app/composables/useFinishSignIn'
 import { endSignIn, initStore } from '../../app/composables/useStore'
+import { DEAD_SESSION_NOTICE_KEY, rememberDeadSessionNotice, readDeadSessionNotice } from '../../app/utils/deadSession'
 
 vi.mock('~/composables/useStore', () => ({ endSignIn: vi.fn(), initStore: vi.fn() }))
 
@@ -54,5 +55,20 @@ describe('verified sign-in', () => {
     expect(signOut).toHaveBeenCalledOnce()
     expect(replace).not.toHaveBeenCalled()
     expect(initStore).not.toHaveBeenCalled()
+  })
+
+  it('clears the stale session-expired notice after any successful sign-in', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+    })
+    rememberDeadSessionNotice()
+    expect(readDeadSessionNotice()).toMatch(/session expired/i)
+    const { finish } = setup({ role: 'owner', orgId: 'existing' })
+    await finish('/')
+    expect(readDeadSessionNotice()).toBe('')
+    expect(store.has(DEAD_SESSION_NOTICE_KEY)).toBe(false)
   })
 })
