@@ -43,15 +43,8 @@ const invoice = computed(() => job.value?.invoiceId ? state.invoices.find((i) =>
 // Same rule as "View invoice & charge card": office roles, or a tech on this job.
 const techLinkedInvoice = computed(() => !can.revenue && techMaySeeJobLinkedInvoice(job.value, session.member?.userId ?? ''))
 const showLinkedInvoice = computed(() => can.revenue ? !!invoice.value : techLinkedInvoice.value)
-const techInvoice = ref<{ number: number, status: 'partial' | 'unpaid' | 'paid' }>()
-watch([techLinkedInvoice, () => job.value?.id, () => session.member?.orgId], async ([may, jobId, orgId]) => {
-  techInvoice.value = undefined
-  if (!may || !jobId || !orgId) return
-  try {
-    const info = await api<{ number: number, status: 'partial' | 'unpaid' | 'paid' }>('/api/invoices/charge', 'POST', { orgId, jobId, action: 'status' })
-    if (job.value?.id === jobId) techInvoice.value = { number: info.number, status: info.status }
-  } catch { /* Offline or refused: still show the invoice row, without a number. */ }
-}, { immediate: true })
+// Techs now keep the assigned invoice locally. Viewing the job must not
+// open a card checkout or ask the charge route for a status.
 const equipment = computed(() => job.value?.equipmentId ? state.equipment.find((e) => e.id === job.value!.equipmentId) : undefined)
 const quote = computed(() => job.value?.quoteId ? state.quotes.find((q) => q.id === job.value!.quoteId) : undefined)
 /** Deposit the estimate asked for, read from the record (the invoice made from the quote), never recomputed. */
@@ -452,8 +445,8 @@ async function confirmAgain() {
           <StatusBadge :status="INVOICE_STATUS[statusOf(invoice)]" />
         </NuxtLink>
         <NuxtLink v-else-if="techLinkedInvoice" :to="job.invoiceId ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }" class="list-row" data-testid="job-linked-invoice">
-          <span class="grow"><strong>Invoice{{ techInvoice ? ` ${invoiceLabel(techInvoice.number)}` : '' }}</strong><div class="sub">{{ invoice ? money(invoice.total) : 'Balance due' }}</div></span>
-          <StatusBadge v-if="techInvoice" :status="INVOICE_STATUS[techInvoice.status]" />
+          <span class="grow"><strong>Invoice{{ invoice ? ` ${invoiceLabel(invoice.number)}` : '' }}</strong><div class="sub">{{ invoice ? money(invoice.total) : 'Balance due' }}</div></span>
+          <StatusBadge v-if="invoice" :status="INVOICE_STATUS[statusOf(invoice)]" />
         </NuxtLink>
         <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ formatCompanyMonthDayTime(job.confirmation.at, companyZone) }}</div></span></div>
         <template v-if="finishedJob">

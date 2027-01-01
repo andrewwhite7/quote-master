@@ -417,7 +417,9 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   storeGen.value++
 
   migrateWarranties(s)
-  settleInvoiceStatus(s)
+  // Techs cannot upload a status rewrite. Leave the stored status alone;
+  // the invoice screen derives unpaid/partial/paid from the payments.
+  if (m.role === 'owner' || m.role === 'admin') settleInvoiceStatus(s)
   settleJobs(s)
   // The company's brand color, now and whenever it syncs from another device.
   stops.push(watch(() => s.settings.brand, applyBrand, { immediate: true }))
@@ -560,7 +562,7 @@ function beginStore(m: Membership, db: SupabaseClient, gen: number) {
   const link = () => {
     if (!holding || !state) return
     linkUnsavedCustomers(s)
-    settleInvoiceStatus(s)
+    if (canManage) settleInvoiceStatus(s)
     settleJobs(s)
     repairJobCustomers(s, (details) => {
       const c: SavedCustomer = { id: uid(), notes: '', createdAt: new Date().toISOString(), ...details }

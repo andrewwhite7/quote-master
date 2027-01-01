@@ -1595,10 +1595,15 @@ export class Sync {
           this.refusedThisPush = refused
         } else if (!this.canManage && table === 'invoices') {
           // Techs record a payment only through tech_record_invoice_payment.
-          // The raw invoice row, including item cost, stays office-only.
+          // A view, a status settle, or a leftover non-payment edit is not a
+          // payment: drop it quietly instead of uploading and alarming.
           const refused = new Set<string>()
           for (const row of rows) {
             if (!this.gate()) return
+            if (!this.techInvoiceAddsPayment(row.id, row.data as Invoice)) {
+              this.dropTechInvoiceNoise(row.id)
+              continue
+            }
             const result = await this.db.rpc('tech_record_invoice_payment', {
               p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
             }).abortSignal(this.limit())
@@ -2050,6 +2055,27 @@ export class Sync {
     // Parked owner edit: the sanitized copy here is not an edit (#110).
     if (!this.canManage && this.meta.ownerHeld?.[table as 'jobs' | 'invoices']?.includes(x.id)) return false
     return this.meta.synced[table][x.id] !== this.fpOf(x)
+  }
+
+  /** True when this tech copy has a payment the last server copy does not. */
+  private techInvoiceAddsPayment(id: string, local: Invoice) {
+    const raw = this.bases.get(`invoices:${id}`)
+    const before = raw ? paymentsOf(JSON.parse(raw) as Invoice) : []
+    const known = new Set(before.map((p) => p.id || `${p.at}|${p.method}|${p.amount}`))
+    return paymentsOf(local).some((p) => !known.has(p.id || `${p.at}|${p.method}|${p.amount}`))
+  }
+
+  /** Forget a tech invoice edit that is not a payment, and restore the server copy. */
+  private dropTechInvoiceNoise(id: string) {
+    const local = this.s.invoices.find((inv) => inv.id === id)
+    const raw = this.bases.get(`invoices:${id}`)
+    if (local && raw) {
+      const server = JSON.parse(raw) as Invoice
+      reconcile(local as unknown as Record<string, unknown>, server as unknown as Record<string, unknown>)
+    }
+    if (local) this.meta.synced.invoices[id] = this.fpOf(local)
+    const key = `invoices:${id}`
+    if (this.meta.refusedRows?.[key]) delete this.meta.refusedRows[key]
   }
 
   /**

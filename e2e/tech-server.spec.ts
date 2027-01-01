@@ -116,6 +116,15 @@ test('a tech cannot read invoice item cost, and the owner still can', async ({ t
   const ownerRead = await owner.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()
   expect(ownerRead.error).toBeNull()
   expect(ownerRead.data!.data.items[0].cost).toBe(42.5)
+
+  // No invoice_items table: cost is inside invoices.data. A tech JWT must not
+  // recover it through the table, the sanitized RPC, or a nested cost filter.
+  const nested = await client.from('invoices').select('data->items').eq('org_id', team.orgId).eq('id', invoiceId)
+  expect(nested.data ?? []).toEqual([])
+  const filtered = await client.from('invoices').select('id').eq('org_id', team.orgId).contains('data', { items: [{ cost: 42.5 }] })
+  expect(filtered.data ?? []).toEqual([])
+  const jobs = await client.rpc('tech_job_rows', { p_org_id: team.orgId, p_since: null })
+  expect(JSON.stringify(jobs.data ?? [])).not.toMatch(/42\.5|"cost"/)
 })
 
 test('tech_quote_rows and tech_catalog_rows carry no cost field', async ({ team }, info) => {

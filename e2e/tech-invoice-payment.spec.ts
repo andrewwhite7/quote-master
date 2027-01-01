@@ -32,6 +32,14 @@ test('an assigned tech opens the invoice, records cash, and a total change is re
   const { defaultBrowserType: _b, ...use } = info.project.use as Record<string, unknown>
   const ctx = await browser.newContext({ ...use, storageState: { cookies: [], origins: [] } })
   const tp = await ctx.newPage()
+  const invoiceWrites: string[] = []
+  tp.on('request', (req) => {
+    const url = req.url()
+    if (req.method() === 'GET' || req.method() === 'HEAD' || req.method() === 'OPTIONS') return
+    if (url.includes('tech_record_invoice_payment') || url.includes('/rest/v1/invoices') || url.includes('/api/invoices/charge')) {
+      invoiceWrites.push(`${req.method()} ${url}`)
+    }
+  })
   await signIn(tp, tech.email)
   await tp.goto(`/jobs/${jobId}`)
   await expect(async () => {
@@ -46,6 +54,9 @@ test('an assigned tech opens the invoice, records cash, and a total change is re
   await expect(tp.getByTestId('invoice-status')).toContainText('Unpaid')
   await expect(tp.getByTestId('paid-banner')).toHaveCount(0)
   await expect(tp.getByText('Paid in full')).toHaveCount(0)
+  await expect(tp.getByText('1 change needs attention')).toHaveCount(0)
+  await expect(tp.getByText(/no permission/i)).toHaveCount(0)
+  expect(invoiceWrites, 'opening the invoice must not upload it or start a charge').toEqual([])
 
   await tp.getByRole('button', { name: 'Record payment' }).click()
   await tp.getByRole('radio', { name: 'Cash' }).click()
