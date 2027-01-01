@@ -130,6 +130,7 @@ Pat,Two,2025550202,2025550299,pat.two@example.invalid
     const { customers, warnings } = parseHcpCustomers(fixture('customers-messy.csv'))
     expect(warnings.find(w => w.code === 'invalid-phone')).toMatchObject({
       row: 2,
+      previewMessage: `Row 2 has an unreadable Home phone "not-a-phone". It won't be saved as a phone.`,
       message: 'Row 2 has an unreadable Home phone "not-a-phone". It was not saved as a phone.',
     })
     expect(customers[0]!.homePhone).toBe('')
