@@ -12,6 +12,7 @@ def,Test,Birch,,birch@example.invalid,
 ,,,,,empty`),
   }
   for (const counts of ['2 new · 1 matched · 1 skipped', '0 new · 3 matched · 1 skipped']) {
+    const matched = counts.startsWith('0 new') ? 3 : 1
     await page.goto('/settings')
     const upload = page.getByLabel('Housecall Pro customers CSV')
     await upload.evaluate(el => el.scrollIntoView({ block: 'center' }))
@@ -19,7 +20,7 @@ def,Test,Birch,,birch@example.invalid,
     await expect(page.getByText(counts)).toBeVisible()
     await expect(page.getByText(/repeats HCP ID abc/)).toBeVisible()
     await expect(page.getByText(/Unrecognized columns.*Legacy field/)).toBeVisible()
-    await expect(page.getByText(/Matched \(not imported again\) · 1/)).toBeVisible()
+    await expect(page.getByText(`Matched (not imported again) · ${matched}`)).toBeVisible()
     await expect(page.getByText('Chosen file: fake-customers.csv')).toBeVisible()
     await expect.poll(async () => upload.evaluate((el) => (el as HTMLInputElement).files?.[0]?.name ?? '')).toBe('fake-customers.csv')
     const confirm = page.getByRole('button', { name: 'Confirm import' })

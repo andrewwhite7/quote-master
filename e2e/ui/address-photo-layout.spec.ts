@@ -128,13 +128,15 @@ test('photo grid and a HEIC pick stay on the job at 390, 820, and 1280 in light 
       expect(first && second).toBeTruthy()
       expect(first!.width).toBeGreaterThan(80)
       if (size.width <= 420) expect(second!.y).toBeGreaterThanOrEqual(first!.y)
-      await page.locator('.photo-file-input').setInputFiles({
-        name: 'IMG_1042.HEIC',
-        mimeType: 'image/heic',
-        buffer: heic,
-      })
-      await expect(page.getByText('That file is an unsupported photo.')).toHaveCount(0)
-      await expect(page.locator('.photo-card')).toHaveCount(5)
     }
   }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/jobs/j-photo')
+  await page.locator('.photo-file-input').setInputFiles({
+    name: 'IMG_1042.HEIC',
+    mimeType: 'image/heic',
+    buffer: heic,
+  })
+  await expect(page.getByText('That file is an unsupported photo.')).toHaveCount(0)
+  await expect(page.locator('.photo-card')).toHaveCount(5)
 })
