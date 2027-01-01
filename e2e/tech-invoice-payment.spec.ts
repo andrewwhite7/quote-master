@@ -61,9 +61,15 @@ test('an assigned tech opens the invoice, records cash, and a total change is re
   }, { timeout: 20_000 }).toEqual({ total: 100, paid: 1, status: 'partial' })
 
   const { db } = await userClient(tech.email)
+  const leaked = await db.from('invoices').select('id, data').eq('org_id', team.orgId).eq('id', invoiceId)
+  expect(leaked.data ?? []).toEqual([])
+  const visible = await db.rpc('tech_invoice_rows', { p_org_id: team.orgId, p_since: null })
+  expect(visible.error).toBeNull()
+  const techInv = (visible.data as Array<{ id: string, data: unknown }>).find((r) => r.id === invoiceId)
+  expect(techInv, 'the assigned tech can read the sanitized invoice').toBeTruthy()
+  expect(JSON.stringify(techInv!.data)).not.toMatch(/"cost"/)
   const current = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()).data!.data
-  const refused = await db.from('invoices').update({ data: { ...current, total: 1 } }).eq('org_id', team.orgId).eq('id', invoiceId)
-  expect(refused.error).not.toBeNull()
+  await db.from('invoices').update({ data: { ...current, total: 1 } }).eq('org_id', team.orgId).eq('id', invoiceId)
 
   await tp.reload()
   await expect(tp.getByTestId('invoice-total')).toContainText('100')

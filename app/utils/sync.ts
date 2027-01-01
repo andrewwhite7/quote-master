@@ -331,9 +331,9 @@ export function sanitizeTechState(s: SyncState) {
     delete job.partsCost
     for (const item of job.items) delete item.cost
   }
-  // Invoice item costs stay on the copy. A tech payment upload sends the
-  // invoice back, and the payment guard refuses the row if any field other
-  // than the payment changed, including a cost that was stripped here.
+  // Invoice item costs stay off the tech copy. Payment upload goes through
+  // tech_record_invoice_payment, which keeps the stored cost on the server.
+  for (const inv of s.invoices) stripCosts(inv)
 }
 
 /** What the Save button says once the upload attempt has settled. */
@@ -1218,6 +1218,10 @@ export class Sync {
         const result = await this.db.rpc('tech_template_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
         rows = (result.data ?? []) as typeof rows
         error = result.error
+      } else if (!this.canManage && table === 'invoices') {
+        const result = await this.db.rpc('tech_invoice_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
       } else {
         const page = (from: number) => {
           let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').order('id').abortSignal(this.limit())
@@ -1589,6 +1593,24 @@ export class Sync {
             data.push(...((result.data ?? []) as typeof data))
           }
           this.refusedThisPush = refused
+        } else if (!this.canManage && table === 'invoices') {
+          // Techs record a payment only through tech_record_invoice_payment.
+          // The raw invoice row, including item cost, stays office-only.
+          const refused = new Set<string>()
+          for (const row of rows) {
+            if (!this.gate()) return
+            const result = await this.db.rpc('tech_record_invoice_payment', {
+              p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+            }).abortSignal(this.limit())
+            if (!this.gate()) return
+            if (result.error) {
+              if (isPermanentRejection(result.error)) { refused.add(row.id); this.holdRefusedRow('invoices', row.id, row.data); continue }
+              error = result.error
+              break
+            }
+            data.push(...((result.data ?? []) as typeof data))
+          }
+          this.refusedThisPush = refused
         } else {
           const sel = table === 'quotes' || table === 'invoices' ? 'id, number, data, rev, updated_at' : hasRev(table) ? 'id, rev, updated_at' : 'id, updated_at'
           const send = (batch: typeof rows) => this.db.from(table).upsert(batch, { onConflict: 'org_id,id' }).abortSignal(this.limit()).select(sel)
@@ -1712,12 +1734,11 @@ export class Sync {
           error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: toDelete }).abortSignal(this.limit())).error
         } else if (!this.canManage && table === 'jobs') {
           error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: toDelete }).abortSignal(this.limit())).error
-        } else if (!this.canManage && table === 'warranties') {
-          // Techs have no warranty delete path: voiding is office-only and
-          // the app never deletes these records, so one missing here was
-          // lost on this device, not deleted. Send nothing — the cleanup
-          // below forgets it, and the next pull (rewound to a full one)
-          // downloads the server's copy again, as the pricebook does.
+        } else if (!this.canManage && (table === 'warranties' || table === 'invoices')) {
+          // Techs have no warranty or invoice delete path. A record missing
+          // here was lost on this device, not deleted. Send nothing — the
+          // cleanup below forgets it, and the next pull (rewound to a full
+          // one) downloads the server's copy again.
           this.again = true
           delete this.meta.lastPull[table]
         } else {

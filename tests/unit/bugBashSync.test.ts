@@ -106,17 +106,17 @@ it('holds an invoice the tech payment guard rejects and does not retry it unchan
       if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
       return {
         select: () => query(() => ({ data: [], error: null })),
-        upsert: (rows: Array<{ id: string }>) => {
-          if (table === 'invoices') {
-            pushes++
-            return query(() => ({ data: null, error: { code: '42501', message: 'Techs can only record a payment on this invoice.' } }))
-          }
-          return query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null }))
-        },
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
         update: () => query(() => ({ data: null, error: null })),
       }
     },
-    rpc: () => query(() => ({ data: [], error: null })),
+    rpc(name: string) {
+      if (name === 'tech_record_invoice_payment') {
+        pushes++
+        return query(() => ({ data: null, error: { code: '42501', message: 'Techs can only record a payment on this invoice.' } }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
   } as unknown as SupabaseClient
   const state = {
     quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],

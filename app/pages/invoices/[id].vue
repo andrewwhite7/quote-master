@@ -4,7 +4,7 @@ import { itemsTotal } from '~/utils/helpers'
 // payments are v2) and marks the invoice and its job Paid.
 import { SENT_VIA, invoiceEventTime, invoiceSends, recordInvoiceSend } from '~/utils/invoiceTimeline'
 import type { PaymentMethod } from '~/utils/types'
-import { invoiceLabel, methodLabel, PAYMENT_METHODS } from '~/utils/jobs'
+import { invoiceLabel, methodLabel, paidMethodsLabel, PAYMENT_METHODS } from '~/utils/jobs'
 import { INVOICE_STATUS } from '~/utils/status'
 import { balanceOf, depositDue, payAmountFor, paidTotal, paymentProblem, paymentsOf, statusOf } from '~/utils/payments'
 import { money } from '~/utils/helpers'
@@ -68,7 +68,7 @@ const barAmount = computed(() => {
   const n = inv.value ? payAmountFor(inv.value) : 0
   return n ? money(n) : undefined
 })
-const paidBy = computed(() => [...new Set(payments.value.map((p) => methodLabel(p.method)))].join(' + '))
+const paidBy = computed(() => paidMethodsLabel(payments.value.map((p) => p.method)))
 const afterDeposit = computed(() => inv.value?.deposit && depDue.value > 0 ? Math.max(0, balance.value - depDue.value) : balance.value)
 const recordedBy = computed(() => {
   const by = payments.value.at(-1)?.by
@@ -224,7 +224,7 @@ function pay() {
   if (problem) { error.value = problem; return }
   recordPayment(i, method.value, a, session.member?.userId ?? '')
   paying.value = false
-  toast.show(statusOf(i) === 'paid' ? `Paid in full · ${money(paidTotal(i))} by ${methodLabel(method.value)}` : `${money(a)} recorded by ${methodLabel(method.value)} · ${money(balanceOf(i))} still due`)
+  toast.show(statusOf(i) === 'paid' ? `Paid in full · ${money(paidTotal(i))} by ${paidMethodsLabel(paymentsOf(i).map((p) => p.method))}` : `${money(a)} recorded by ${methodLabel(method.value)} · ${money(balanceOf(i))} still due`)
   if (route.query.pay) router.replace({ query: {} })
 }
 </script>

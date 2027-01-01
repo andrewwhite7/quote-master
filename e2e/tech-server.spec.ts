@@ -44,34 +44,78 @@ test('an assigned tech can read that job invoice, record a payment, and cannot c
   expect(job.error).toBeNull()
   const inv = await admin.from('invoices').insert({
     org_id: team.orgId, id: invoiceId, number: 9003, deleted: false,
-    data: { id: invoiceId, jobId, status: 'unpaid', total: 100, customer: { name: 'Pay Check' }, items: [{ id: 'li-1', name: 'Service call', qty: 1, price: 100 }], payments: [], updatedAt: '2027-01-01T12:00:00.000Z' },
+    data: { id: invoiceId, jobId, status: 'unpaid', total: 100, customer: { name: 'Pay Check' }, items: [{ id: 'li-1', name: 'Service call', qty: 1, price: 100, cost: 37.5 }], payments: [], updatedAt: '2027-01-01T12:00:00.000Z' },
   })
   expect(inv.error).toBeNull()
   const { client } = await clientFor(tech.email)
 
-  const read = await client.from('invoices').select('id, data').eq('org_id', team.orgId).eq('id', invoiceId)
-  expect(read.error).toBeNull()
-  expect(read.data).toHaveLength(1)
-  expect(read.data![0]!.data.total).toBe(100)
+  const raw = await client.from('invoices').select('id, data').eq('org_id', team.orgId).eq('id', invoiceId)
+  expect(raw.error).toBeNull()
+  expect(raw.data).toEqual([])
 
-  const refused = await client.from('invoices').update({ data: { ...read.data![0]!.data, total: 1 } }).eq('org_id', team.orgId).eq('id', invoiceId)
-  expect(refused.error).not.toBeNull()
+  const read = await client.rpc('tech_invoice_rows', { p_org_id: team.orgId, p_since: null })
+  expect(read.error).toBeNull()
+  const row = (read.data as Array<{ id: string, data: { total: number, items: Array<{ cost?: number, price: number }> } }>).find((r) => r.id === invoiceId)
+  expect(row, 'the assigned tech can read the job invoice').toBeTruthy()
+  expect(row!.data.total).toBe(100)
+  expect(JSON.stringify(row!.data)).not.toMatch(/"cost"/)
+  expect(row!.data.items[0]!.price).toBe(100)
+
+  const refused = await client.from('invoices').update({ data: { ...row!.data, total: 1 } }).eq('org_id', team.orgId).eq('id', invoiceId)
   const unchanged = await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()
   expect(unchanged.data!.data.total).toBe(100)
+  expect(refused.data ?? []).toEqual([])
 
-  const paid = await client.from('invoices').update({
-    data: {
-      ...read.data![0]!.data,
+  const paid = await client.rpc('tech_record_invoice_payment', {
+    p_org_id: team.orgId,
+    p_id: invoiceId,
+    p_data: {
+      ...row!.data,
       payments: [{ id: 'p-tech', method: 'cash', amount: 40, at: '2027-01-01T13:00:00.000Z', by: tech.id }],
       status: 'partial',
       updatedAt: '2027-01-01T13:00:00.000Z',
     },
-  }).eq('org_id', team.orgId).eq('id', invoiceId)
+    p_rev: null,
+  })
   expect(paid.error).toBeNull()
+  expect(JSON.stringify(paid.data)).not.toMatch(/"cost"/)
   const after = await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()
   expect(after.data!.data.total).toBe(100)
   expect(after.data!.data.payments).toHaveLength(1)
   expect(after.data!.data.status).toBe('partial')
+  expect(after.data!.data.items[0].cost).toBe(37.5)
+})
+
+test('a tech cannot read invoice item cost, and the owner still can', async ({ team }, info) => {
+  const tech = await createUser(team, 'tech', `tech-cost-inv-${info.workerIndex}-${rand()}`)
+  const jobId = `job-${rand()}`
+  const invoiceId = `inv-${rand()}`
+  expect((await admin.from('jobs').insert({
+    org_id: team.orgId, id: jobId, deleted: false,
+    data: { id: jobId, status: 'invoiced', invoiceId, assigneeId: tech.id, assigneeIds: [tech.id], customer: { name: 'Cost Check' }, items: [{ id: 'li-1', name: 'Spring', qty: 1, price: 180, cost: 42.5 }] },
+  })).error).toBeNull()
+  expect((await admin.from('invoices').insert({
+    org_id: team.orgId, id: invoiceId, number: 9004, deleted: false,
+    data: { id: invoiceId, jobId, status: 'unpaid', total: 180, customer: { name: 'Cost Check' }, items: [{ id: 'li-1', name: 'Spring', qty: 1, price: 180, cost: 42.5 }], payments: [] },
+  })).error).toBeNull()
+
+  const { client } = await clientFor(tech.email)
+  const raw = await client.from('invoices').select('id, data').eq('org_id', team.orgId).eq('id', invoiceId)
+  expect(raw.data ?? []).toEqual([])
+  const costQuery = await client.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId)
+  expect(JSON.stringify(costQuery.data ?? [])).not.toMatch(/42\.5|"cost"/)
+
+  const rows = await client.rpc('tech_invoice_rows', { p_org_id: team.orgId, p_since: null })
+  expect(rows.error).toBeNull()
+  const mine = (rows.data as Array<{ id: string, data: unknown }>).find((r) => r.id === invoiceId)
+  expect(mine, 'the tech can see the sanitized invoice').toBeTruthy()
+  expect(JSON.stringify(mine!.data)).not.toMatch(/"cost"/)
+  expect(JSON.stringify(mine!.data)).toContain('"price":180')
+
+  const { client: owner } = await clientFor(team.owner.email)
+  const ownerRead = await owner.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()
+  expect(ownerRead.error).toBeNull()
+  expect(ownerRead.data!.data.items[0].cost).toBe(42.5)
 })
 
 test('tech_quote_rows and tech_catalog_rows carry no cost field', async ({ team }, info) => {
