@@ -44,6 +44,7 @@ export interface HcpImportWarning {
   row: number
   code: 'empty-row' | 'duplicate-id' | 'duplicate-name-phone' | 'duplicate-email' | 'duplicate-phone' | 'invalid-phone' | 'no-header'
   message: string
+  previewMessage?: string
 }
 
 export interface HcpCustomersResult {
@@ -245,10 +246,12 @@ export function parseHcpCustomers(text: string): HcpCustomersResult {
     for (const col of ordered) {
       for (const piece of splitMulti(clean(r[col.index]))) {
         if (!isReadablePhone(piece)) {
+          const problem = `Row ${rowNo} has an unreadable ${PHONE_KIND_LABEL[col.kind]} phone "${piece}".`
           warnings.push({
             row: rowNo,
             code: 'invalid-phone',
-            message: `Row ${rowNo} has an unreadable ${PHONE_KIND_LABEL[col.kind]} phone "${piece}". It was not saved as a phone.`,
+            previewMessage: `${problem} It won't be saved as a phone.`,
+            message: `${problem} It was not saved as a phone.`,
           })
           continue
         }

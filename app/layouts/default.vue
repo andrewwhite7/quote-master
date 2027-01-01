@@ -173,14 +173,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
 @media (max-width: 340px) {
   .tab { font-size: 10px; letter-spacing: -0.01em; }
 }
-.tab.on { color: var(--ui-primary); }
-.tab.on::before {
-  content: "";
-  position: absolute; top: 0; left: 50%;
-  width: 28px; height: 3px; margin-left: -14px;
-  border-radius: 0 0 3px 3px;
-  background: var(--ui-primary);
-}
+.tab.on { color: var(--ui-primary); font-weight: 800; }
 .tab:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: -3px; }
 
 .tabbar.compact-off { display: none; }

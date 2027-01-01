@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseHcpCustomers, type HcpCustomersResult } from '~/utils/hcpImport/customers'
+import { formatCompanyDateTime } from '../../shared/utils/companyTime'
 
 interface DuplicateRow {
   row?: number
@@ -38,7 +39,6 @@ const summary = ref<Summary>()
 const latest = ref<LatestBatch | null>(null)
 const busy = ref(false)
 const error = ref('')
-const notice = ref('')
 const skippedUndo = ref<SkippedRow[]>([])
 const finished = ref(false)
 const chosenFile = ref('')
@@ -58,23 +58,19 @@ async function run(token?: string) {
   if (token) finished.value = true
 }
 
-function resetFileInput(event: Event) {
-  // Clear on the next pick so choosing the same CSV again still fires change.
-  // Leave the name in place after a preview so the control does not say "No file chosen".
-  ;(event.target as HTMLInputElement).value = ''
-}
-
-async function upload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  chosenFile.value = file.name
+const { fileInput, notice, resetFile, cancelPreview, selectedFile } = useHcpImportFile(() => {
   summary.value = undefined
   parsed.value = undefined
   error.value = ''
-  notice.value = ''
   skippedUndo.value = []
   finished.value = false
+  chosenFile.value = ''
+})
+
+async function upload(event: Event) {
+  const file = selectedFile(event)
+  if (!file) return
+  chosenFile.value = file.name
   if (!/\.csv$/i.test(file.name)) {
     error.value = 'Choose a .csv file exported from Housecall Pro.'
     return
@@ -140,11 +136,8 @@ async function undoLatest() {
   }
 }
 
-const when = (iso: string) => {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return 'Recent import'
-  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-}
+const companyZone = useCompanyTimeZone()
+const when = (iso: string) => formatCompanyDateTime(iso, companyZone.value) || 'Recent import'
 
 onMounted(() => { void loadLatest() })
 </script>
@@ -155,16 +148,16 @@ onMounted(() => { void loadLatest() })
       <h3 class="font-semibold">Customers</h3>
       <p>In Housecall Pro, choose Customers → Actions → Export. Upload the CSV from your email to preview it.</p>
       <input
-        type="file" accept=".csv,text/csv" aria-label="Housecall Pro customers CSV"
+        ref="fileInput" type="file" accept=".csv,text/csv" aria-label="Housecall Pro customers CSV"
         class="w-full min-h-11 file:mr-3 file:min-h-11 file:rounded-md file:bg-elevated file:px-3"
-        :disabled="busy" @click="resetFileInput" @change="upload"
+        :disabled="busy" @click="resetFile" @change="upload"
       >
       <p v-if="chosenFile" class="chosen-file">Chosen file: {{ chosenFile }}</p>
       <p v-if="error" role="alert" class="text-error">{{ error }}</p>
-      <p v-if="notice">{{ notice }}</p>
+      <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="parsed?.unknownColumns?.length">Unrecognized columns (ignored) — {{ parsed.unknownColumns.join(', ') }}. Import can still continue.</p>
       <ul v-if="parsed?.warnings.length" class="import-scroll text-warning">
-        <li v-for="(w, i) in parsed.warnings" :key="i">{{ w.message }}</li>
+        <li v-for="(w, i) in parsed.warnings" :key="i">{{ finished ? w.message : (w.previewMessage ?? w.message) }}</li>
       </ul>
       <div v-if="summary?.duplicates?.length" class="import-scroll">
         <p class="font-semibold">Matched (not imported again) · {{ summary.matched }}</p>
@@ -212,7 +205,8 @@ onMounted(() => { void loadLatest() })
           <UButton class="min-h-11" :disabled="busy" @click="undoLatest">Undo this import</UButton>
         </div>
       </div>
-      <div v-if="summary && !summary.batch && !finished && !busy" class="confirm-footer bg-default py-2">
+      <div v-if="summary && !summary.batch && !finished && !busy" class="confirm-footer flex flex-wrap gap-2 bg-default py-2">
+        <UButton color="neutral" variant="outline" class="min-h-11" @click="cancelPreview">Cancel</UButton>
         <UButton class="min-h-11" @click="confirmImport">Confirm import</UButton>
       </div>
     </div>
