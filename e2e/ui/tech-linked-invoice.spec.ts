@@ -58,6 +58,11 @@ test('an assigned tech sees the linked invoice; an unassigned tech sees nothing'
   expect(chargeCalls).toEqual([])
   await expect(page.getByTestId('job-linked-invoice')).toHaveAttribute('href', '/invoices/inv-1')
   await expect(page.getByText('Nothing linked yet')).toHaveCount(0)
+  await page.getByTestId('job-linked-invoice').click()
+  await expect(page).toHaveURL(/\/invoices\/inv-1/)
+  await expect(page.getByTestId('invoice-total')).toContainText('100')
+  await page.goto('/jobs/j-inv')
+  await expect(page.getByTestId('job-linked-invoice')).toBeVisible()
   for (const dark of [false, true]) {
     await page.evaluate((isDark) => {
       localStorage.setItem('sf-color-mode', isDark ? 'dark' : 'light')

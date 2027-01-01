@@ -36,10 +36,16 @@ const inv = computed(() => {
   if (!found) return undefined
   // Office roles see every invoice. A tech sees the invoice for a job they are on.
   if (can.revenue) return found
-  const linked = state.jobs.find((j) => j.id === found.jobId)
-  if (!linked || !jobHasAssignee(linked, session.member?.userId ?? '')) return undefined
+  const linked = state.jobs.find((j) => j.id === found.jobId || j.invoiceId === found.id)
+  // The invoice can land before the job row. tech_invoice_rows only returns
+  // invoices for jobs this tech is on, so a missing job is not a refusal.
+  if (!linked) return found
+  if (!jobHasAssignee(linked, session.member?.userId ?? '')) return undefined
   return found
 })
+const invoiceMissing = computed(() => !state.invoices.some((i) => i.id === route.params.id))
+onMounted(() => { if (invoiceMissing.value) void sync.run() })
+watch(invoiceMissing, (missing) => { if (missing) void sync.run() })
 const officeInvoice = computed(() => can.revenue)
 const invStatus = computed(() => inv.value ? statusOf(inv.value) : 'unpaid')
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
@@ -378,6 +384,9 @@ function pay() {
         <UButton color="success" block size="xl" class="next" style="margin-top:16px" :disabled="!canRecord" @click="pay">Record {{ money(Number(amount) || 0) }}</UButton>
       </div>
     </div>
+  </div>
+  <div v-else-if="invoiceMissing && sync.status.state === 'syncing'" class="page" style="padding-top:calc(var(--safe-top) + 16px)">
+    <p class="muted" role="status">Loading invoice…</p>
   </div>
   <div v-else class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <EmptyState icon="i-lucide-search-x" title="Invoice not found">

@@ -10,6 +10,7 @@ const other = '44444444-4444-4444-8444-444444444444'
 const lookup = readFileSync('supabase/migrations/20270101060000_tech_invoice_job_lookup.sql', 'utf8')
 const privacy = readFileSync('supabase/migrations/20270101170000_tech_invoice_cost_privacy.sql', 'utf8')
 const merge = readFileSync('supabase/migrations/20270101180000_tech_invoice_payment_merge.sql', 'utf8')
+const followups = readFileSync('supabase/migrations/20270101190000_tech_invoice_payment_followups.sql', 'utf8')
 const guard = readFileSync('supabase/migrations/20270101050000_tech_invoice_payment_guard.sql', 'utf8')
 
 let db: PGlite
@@ -47,6 +48,24 @@ beforeAll(async () => {
     $$;
     create or replace function public.payment_key(p jsonb) returns text language sql immutable as $$
       select coalesce(p->>'id', 'stripe:' || (p->'stripe'->>'sessionId'), 'at:' || (p->>'at') || '|' || (p->>'method') || '|' || (p->>'amount'))
+    $$;
+    create or replace function public.merge_payments(a jsonb, b jsonb) returns jsonb language sql immutable as $$
+      select coalesce(jsonb_agg(p order by p->>'at', payment_key(p)), '[]'::jsonb)
+      from (
+        select distinct on (k) value as p
+        from (
+          select 0 as src, value, payment_key(value) as k from jsonb_array_elements(coalesce(a, '[]'::jsonb))
+          union all
+          select 1 as src, value, payment_key(value) as k from jsonb_array_elements(coalesce(b, '[]'::jsonb))
+        ) unioned
+        order by k, src
+      ) merged
+    $$;
+    create or replace function public.invoice_payments(d jsonb) returns jsonb language sql immutable as $$
+      select public.merge_payments(
+        case when jsonb_typeof(d -> 'payments') = 'array' then d -> 'payments' else '[]'::jsonb end,
+        case when jsonb_typeof(d -> 'payment') = 'object' then jsonb_build_array(d -> 'payment') else '[]'::jsonb end
+      )
     $$;
     create or replace function public.without_costs(value jsonb)
     returns jsonb language plpgsql immutable as $$
@@ -96,6 +115,7 @@ beforeAll(async () => {
   await db.exec(guard)
   await db.exec(privacy)
   await db.exec(merge)
+  await db.exec(followups)
 })
 
 afterAll(async () => { await db.close() })
@@ -195,6 +215,38 @@ it('refuses a tech table update and a payment on someone else’s invoice', asyn
   await db.exec(`reset role`)
   const crew = await db.query<{ data: { total: number } }>(`select data from public.invoices where id = 'inv-crew'`)
   expect(crew.rows[0]!.data.total).toBe(90)
+})
+
+it('does not restore a payment the office deleted when a tech resends it', async () => {
+  await asUser(owner)
+  await db.exec(`
+    update public.invoices
+    set data = jsonb_set(data, '{payments}', '[{"id":"gone","method":"cash","amount":10,"at":"2026-12-28T17:00:00.000Z"}]'::jsonb) || '{"status":"partial"}'::jsonb
+    where id = 'inv-mine'
+  `)
+  await db.exec(`
+    update public.invoices
+    set data = jsonb_set(data, '{payments}', '[]'::jsonb) || '{"status":"unpaid"}'::jsonb
+    where id = 'inv-mine'
+  `)
+  await asUser(tech)
+  const resent = await db.query<{ data: { payments: Array<{ id: string }> } }>(`
+    select data from public.tech_record_invoice_payment(
+      '${org}',
+      'inv-mine',
+      '{"payments":[{"id":"gone","method":"cash","amount":10,"at":"2026-12-28T17:00:00.000Z"},{"id":"fresh","method":"check","amount":12,"at":"2026-12-28T19:00:00.000Z"}],"updatedAt":"1999-01-01T00:00:00.000Z"}'::jsonb,
+      null
+    )
+  `)
+  expect(resent.rows).toHaveLength(1)
+  expect(resent.rows[0]!.data.payments.map((p) => p.id)).toEqual(['fresh'])
+  await db.exec(`reset role`)
+  const stored = await db.query<{ data: { payments: Array<{ id: string }>, updatedAt: string, items: Array<{ cost: number }> } }>(
+    `select data from public.invoices where id = 'inv-mine'`,
+  )
+  expect(stored.rows[0]!.data.payments.map((p) => p.id)).toEqual(['fresh'])
+  expect(stored.rows[0]!.data.updatedAt).not.toBe('1999-01-01T00:00:00.000Z')
+  expect(stored.rows[0]!.data.items[0]!.cost).toBe(42.5)
 })
 
 it('lets the owner still read cost', async () => {

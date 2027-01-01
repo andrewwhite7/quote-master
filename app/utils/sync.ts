@@ -30,7 +30,7 @@ import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity,
 import { warrantyIdForJob } from './warranty'
 import { forgetDeletedCustomer, rememberDeletedCustomer } from './customers'
 import { keepSavedAssignees, TECH_CREW_LOCKED } from './jobAssignees'
-import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
+import { mergePayments, paidTotal, paymentKey, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
 import { changedFieldPaths, fieldValueKey, preferNewerSameField, readFieldPath, replacedEditNotice, writeFieldPath, type BaseClock, type FieldStamp } from './fieldConflict'
 import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
@@ -275,11 +275,20 @@ export function takeApproval(local: Quote, server: Quote) {
  * each recorded a payment and together they'd overpay the invoice, the
  * server's list wins: no double-counting.
  */
-export function takePayment(local: Invoice, server: Invoice) {
+export function takePayment(local: Invoice, server: Invoice, base?: Invoice) {
   if (!server) return
   const mine = paymentsOf(local)
   const theirs = paymentsOf(server)
-  const both = mergePayments(theirs, mine)
+  // A payment the office deleted was on the last server copy and is gone now.
+  // Keep a payment this device recorded that the base never had.
+  const kept = base
+    ? mine.filter((p) => {
+      const key = paymentKey(p)
+      if (theirs.some((s) => paymentKey(s) === key)) return true
+      return !paymentsOf(base).some((b) => paymentKey(b) === key)
+    })
+    : mine
+  const both = mergePayments(theirs, kept)
   const over = paidTotal({ ...local, payments: both }) > (Number(local.total) || 0) + 0.005
   const merged = over && theirs.length ? theirs : both
   if (JSON.stringify(mine) !== JSON.stringify(merged)) local.payments = merged
@@ -1322,7 +1331,10 @@ export class Sync {
         // quote number, and an approval signed from the customer's link.
         if (numbered(table) && row.number != null) (local as Quote | Invoice).number = row.number
         if (table === 'quotes') takeApproval(local as Quote, row.data as Quote)
-        if (table === 'invoices') takePayment(local as Invoice, row.data as Invoice)
+        if (table === 'invoices') {
+          const raw = this.bases.get(`invoices:${row.id}`)
+          takePayment(local as Invoice, row.data as Invoice, raw ? JSON.parse(raw) as Invoice : undefined)
+        }
         if (hasRev(table) && row.rev != null) {
           const known = this.revs(table)[row.id]
           // A missing revision is stale too. After an iPhone restart the sync
@@ -1600,12 +1612,19 @@ export class Sync {
           const refused = new Set<string>()
           for (const row of rows) {
             if (!this.gate()) return
-            if (!this.techInvoiceAddsPayment(row.id, row.data as Invoice)) {
-              this.dropTechInvoiceNoise(row.id)
+            const snapshot = row.data as Invoice
+            const live = this.s.invoices.find((inv) => inv.id === row.id) ?? snapshot
+            // A payment recorded while an earlier invoice was uploading is on
+            // the live copy, not the snapshot taken when this push started.
+            if (!this.techInvoiceAddsPayment(row.id, live) && !this.techInvoiceAddsPayment(row.id, snapshot)) {
+              if (this.dropTechInvoiceNoise(row.id, snapshot)) this.again = true
+              else refused.add(row.id)
               continue
             }
+            const payload = this.techInvoiceAddsPayment(row.id, live) ? JSON.parse(JSON.stringify(live)) as Invoice : snapshot
+            row.data = payload
             const result = await this.db.rpc('tech_record_invoice_payment', {
-              p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+              p_org_id: this.orgId, p_id: row.id, p_data: payload, p_rev: (row as { rev?: number }).rev ?? 0,
             }).abortSignal(this.limit())
             if (!this.gate()) return
             if (result.error) {
@@ -1672,6 +1691,7 @@ export class Sync {
           this.staleLeftover = true
         }
         for (const r of data) {
+          const previousInvoiceBase = table === 'invoices' ? this.bases.get(`invoices:${r.id}`) : undefined
           if (hasRev(table) && r.rev != null) {
             this.revs(table)[r.id] = r.rev
             const sentRow = rows.find((row) => row.id === r.id)!.data
@@ -1703,8 +1723,9 @@ export class Sync {
           }
           // Same for a payment recorded on another device.
           if (table === 'invoices' && r.data) {
-            takePayment(local as Invoice, r.data)
-            takePayment(sent as Invoice, r.data)
+            const base = previousInvoiceBase ? JSON.parse(previousInvoiceBase) as Invoice : undefined
+            takePayment(local as Invoice, r.data, base)
+            takePayment(sent as Invoice, r.data, base)
           }
           if (unchangedSinceSend) synced[r.id] = this.fpOf(local)
           this.missingUploads.delete(`${table}:${r.id}`)
@@ -2065,9 +2086,15 @@ export class Sync {
     return paymentsOf(local).some((p) => !known.has(p.id || `${p.at}|${p.method}|${p.amount}`))
   }
 
-  /** Forget a tech invoice edit that is not a payment, and restore the server copy. */
-  private dropTechInvoiceNoise(id: string) {
+  /**
+   * Forget a tech invoice edit that is not a payment, and restore the server copy.
+   * Returns true when the local invoice changed since `snapshot` and must stay.
+   */
+  private dropTechInvoiceNoise(id: string, snapshot?: Invoice) {
     const local = this.s.invoices.find((inv) => inv.id === id)
+    // A payment recorded while this upload was in flight must stay.
+    if (local && snapshot && this.fpOf(local) !== this.fpOf(snapshot)) return true
+    if (local && this.techInvoiceAddsPayment(id, local)) return true
     const raw = this.bases.get(`invoices:${id}`)
     if (local && raw) {
       const server = JSON.parse(raw) as Invoice
@@ -2076,6 +2103,8 @@ export class Sync {
     if (local) this.meta.synced.invoices[id] = this.fpOf(local)
     const key = `invoices:${id}`
     if (this.meta.refusedRows?.[key]) delete this.meta.refusedRows[key]
+    this.missingUploads.delete(key)
+    return false
   }
 
   /**

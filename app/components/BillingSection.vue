@@ -49,6 +49,11 @@ async function load() {
   missing.value = false
   error.value = ''
   try {
+    // Techs cannot manage billing. Skip the status calls that return 403.
+    if (session.member?.role === 'tech') {
+      missing.value = true
+      return
+    }
     // The first visit can mount this card before the auth client has restored
     // the session. Reading then comes back empty and the card stays blank.
     const orgId = session.member?.orgId

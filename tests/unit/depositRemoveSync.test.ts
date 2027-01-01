@@ -72,6 +72,16 @@ it('still copies a server deposit onto an older local copy that never had one', 
   expect(local.deposit?.amount).toBe(150)
 })
 
+it('drops a payment the office deleted and keeps a new local payment', () => {
+  const gone = { id: 'p-old', method: 'cash' as const, amount: 20, at: '2026-12-01T10:00:00.000Z', by: 'office' }
+  const kept = { id: 'p-new', method: 'check' as const, amount: 15, at: '2026-12-01T11:00:00.000Z', by: 'tech' }
+  const base = invoice({ payments: [gone], status: 'partial', updatedAt: '2026-12-01T10:00:00.000Z' })
+  const local = invoice({ payments: [gone, kept], status: 'partial', updatedAt: '2026-12-01T11:00:00.000Z' })
+  const server = invoice({ payments: [], status: 'unpaid', updatedAt: '2026-12-01T12:00:00.000Z' })
+  takePayment(local, server, base)
+  expect(local.payments?.map((p) => p.id)).toEqual(['p-new'])
+})
+
 type Row = { id: string, data: Record<string, unknown>, deleted: boolean, updated_at: string, rev?: number, number?: number }
 
 function memoryDb(seed: Invoice) {

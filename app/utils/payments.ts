@@ -17,6 +17,11 @@ export function paymentsOf(inv: Pick<Invoice, 'payment' | 'payments'>): Payment[
   return list.sort((a, b) => (a.at || '').localeCompare(b.at || ''))
 }
 
+/** Same key the invoice merge uses: id, then Stripe session, then time/method/amount. */
+export function paymentKey(p: Pick<Payment, 'id' | 'at' | 'method' | 'amount'> & { stripe?: { sessionId?: string } }): string {
+  return p.id || (p.stripe?.sessionId ? `stripe:${p.stripe.sessionId}` : `${p.at}|${p.method}|${p.amount}`)
+}
+
 export const paidTotal = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => sumMoney(paymentsOf(inv).map((p) => p.amount))
 export const balanceOf = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => Math.max(0, round2(inv.total - paidTotal(inv)))
 export const isPaid = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => paidTotal(inv) >= round2(inv.total) - 0.005
@@ -175,7 +180,7 @@ export function mergePayments(...lists: Payment[][]): Payment[] {
   const seen = new Map<string, Payment>()
   for (const p of lists.flat()) {
     if (!p) continue
-    const key = p.id || p.stripe?.sessionId || `${p.at}|${p.method}|${p.amount}`
+    const key = paymentKey(p)
     if (!seen.has(key)) seen.set(key, p)
   }
   return [...seen.values()].sort((a, b) => (a.at || '').localeCompare(b.at || ''))
