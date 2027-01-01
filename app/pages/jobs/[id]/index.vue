@@ -210,6 +210,11 @@ const stepIndex = computed(() => job.value ? JOB_FLOW.indexOf(job.value.status) 
 // ---- change status by hand (before there's an invoice)
 const changing = ref(false)
 const manual: JobStatus[] = ['scheduled', 'in_progress', 'completed', 'cancelled']
+function statusChecked(s: JobStatus) {
+  if (!job.value) return false
+  if (s === 'scheduled' && !job.value.scheduledDate) return false
+  return job.value.status === s
+}
 function pick(s: JobStatus) {
   changing.value = false
   setStatus(s)
@@ -464,7 +469,7 @@ async function confirmAgain() {
         <div class="sheet-head"><h2>Job status</h2><UButton variant="ghost" @click="changing = false">Done</UButton></div>
         <div class="list">
           <button v-for="s in manual" :key="s" class="list-row" @click="pick(s)">
-            <span class="grow"><strong>{{ JOB_STATUS[s].label }}</strong></span><UIcon v-if="job.status === s" name="i-lucide-check" class="size-5" />
+            <span class="grow"><strong>{{ JOB_STATUS[s].label }}</strong></span><UIcon v-if="statusChecked(s)" name="i-lucide-check" class="size-5" />
           </button>
         </div>
         <p class="muted" style="margin:10px 4px 0;font-size:14px">Invoiced and Paid are set by the invoice.</p>

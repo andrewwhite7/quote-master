@@ -58,7 +58,7 @@ describe('payments', () => {
     expect(paymentProblem(i, 700)).toBeNull()
     expect(paymentProblem(i, 700.01)).toMatch(/more than the 700\.00 still due/)
     expect(paymentProblem(i, 0)).toMatch(/Enter the amount/)
-    expect(paymentProblem(i, -5)).toMatch(/Enter the amount/)
+    expect(paymentProblem(i, -5)).toBe('Amount must be more than $0.')
   })
 })
 

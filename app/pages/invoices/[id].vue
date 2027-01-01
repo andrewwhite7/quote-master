@@ -49,7 +49,7 @@ const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
 // The money bar only exists on an unpaid invoice; reserve room for it only then.
 const hasBar = computed(() => !!inv.value && invStatus.value !== 'paid')
-const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px))'
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px));scroll-padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 24px)'
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const barAmount = computed(() => {
   const n = inv.value ? payAmountFor(inv.value) : 0
@@ -268,7 +268,7 @@ function pay() {
       <UButton v-if="hasBar" block size="xl" icon="i-lucide-credit-card" :disabled="!online" :to="{ path: '/charge', query: { invoice: inv.id } }">Charge card</UButton>
       <p v-if="hasBar" class="muted mt-2">{{ online ? 'Enter a card securely with Stripe. Record payment only logs money already collected.' : 'Reconnect to charge a card.' }}</p>
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
-      <div class="list">
+      <div class="list payments-list">
         <div v-if="inv.deposit" class="list-row">
           <span class="grow"><strong>Deposit requested</strong><div class="sub dep-sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
           <span class="tabular" style="font-weight:700">{{ money(inv.deposit.amount) }}</span>
@@ -400,6 +400,7 @@ function pay() {
 .part-line strong { color: var(--gold-ink); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .balance-row { background: var(--bg); font-size: var(--qm-text-lg); }
+.payments-list { scroll-margin-bottom: calc(var(--actionbar-h, 96px) + var(--tabbar-h, 0px) + 16px); }
 .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }

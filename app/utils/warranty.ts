@@ -198,16 +198,17 @@ export function buildComponents(input: {
   }
 
   /**
-   * What term was actually sold for this line, most specific first: the
-   * line's own term, the option's structured terms, the pricebook item's
-   * structured term, the item's warranty text, and the option's free-text
-   * warranty. Nothing stated anywhere → not found, and the component is
-   * recorded with NO coverage.
+   * What term was actually sold for this line. An explicit option term wins:
+   * lines copy `warrantyMonths` from the pricebook, and that copy must not
+   * override the terms set on the quote option (#617). After that: the
+   * line's own term, the pricebook item's structured term, the item's
+   * warranty text, and the option's free-text warranty. Nothing stated
+   * anywhere → not found, and the component is recorded with NO coverage.
    */
   const resolveTerm = (line: LineItem, category: WarrantyComponentCategory): Term => {
-    if (line.warrantyMonths !== undefined) return { found: true, months: line.warrantyMonths }
     const fromOption = optionTermFor(category)
     if (fromOption.found) return fromOption
+    if (line.warrantyMonths !== undefined) return { found: true, months: line.warrantyMonths }
     const item = line.catalogId ? input.catalog.find((c) => c.id === line.catalogId) : undefined
     if (item && item.warrantyMonths !== undefined) return { found: true, months: item.warrantyMonths }
     const fromItemText = parseWarrantyText(item?.warranty)
@@ -529,5 +530,6 @@ export function draftToComponent(d: WarrantyComponentDraft, startDate: string, e
   if (d.mode === 'none') return { ...base, coverage: 'none' }
   if (d.mode === 'manufacturer') return { ...base, coverage: 'manufacturer', termMonths: null }
   if (d.mode === 'lifetime') return { ...base, coverage: 'covered', termMonths: null, lifetime: true, expiresAt: null }
-  return retimeComponent(base, Math.max(0, Math.round(d.months || 0)), startDate)
+  const months = Math.round(Number(d.months))
+  return retimeComponent(base, months, startDate)
 }

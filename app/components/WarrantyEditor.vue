@@ -34,8 +34,10 @@ const preview = (r: WarrantyComponentDraft) => {
   if (r.mode === 'none') return 'No warranty'
   if (r.mode === 'manufacturer') return 'Manufacturer warranty'
   if (r.mode === 'lifetime') return 'Lifetime'
-  const exp = expiryFor(props.startDate, Math.max(0, Math.round(r.months || 0)))
-  return `${termLabel(Math.max(0, Math.round(r.months || 0)))}${exp ? ` · to ${exp}` : ''}`
+  const months = Math.round(Number(r.months))
+  if (!Number.isInteger(months) || months <= 0) return 'Enter a positive term'
+  const exp = props.startDate ? expiryFor(props.startDate, months) : ''
+  return `${termLabel(months)}${exp ? ` · to ${exp}` : ''}`
 }
 </script>
 
@@ -54,7 +56,7 @@ const preview = (r: WarrantyComponentDraft) => {
             <option v-for="m in modes" :key="m.id" :value="m.id">{{ m.label }}</option>
           </select>
         </label>
-        <label v-if="r.mode === 'months'" class="field"><span>Term (months)</span><input :value="r.months" class="input" type="number" inputmode="numeric" min="0" @input="patch(i, { months: Number(($event.target as HTMLInputElement).value) })"></label>
+        <label v-if="r.mode === 'months'" class="field"><span>Term (months)</span><input :value="r.months" class="input" type="number" inputmode="numeric" min="1" step="1" @input="patch(i, { months: Number(($event.target as HTMLInputElement).value) })"></label>
         <div v-else class="field"><span>Term</span><div class="input" style="display:flex;align-items:center">{{ preview(r) }}</div></div>
       </div>
       <div class="row" style="gap:14px;flex-wrap:wrap">

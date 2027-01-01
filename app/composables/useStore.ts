@@ -58,6 +58,8 @@ export function setOpenQuote(id: string) { openQuoteId = id }
 let currentOrg = ''
 let currentUser = ''
 let currentRole: Membership['role'] | '' = ''
+/** Customers deleted on this device this session, so a stale link can say so. */
+const goneCustomers = new Map<string, SavedCustomer>()
 /** This tab holds the company lock and is the only one allowed to write. */
 let holding = false
 const saveTimers = new Set<ReturnType<typeof setTimeout>>()
@@ -682,6 +684,7 @@ export function closeStore(wipe = false) {
   currentOrg = ''
   currentUser = ''
   currentRole = ''
+  goneCustomers.clear()
   lastMembership = null
 }
 
@@ -887,18 +890,24 @@ export function useStore() {
   }
   /** Soft delete without orphaning jobs; quote snapshots keep the history. */
   function deleteCustomer(id: string) {
+    if (currentRole === 'tech') return () => {}
     const i = s.customers.findIndex((c) => c.id === id)
     if (i < 0) return () => {}
     const [removed] = s.customers.splice(i, 1)
+    goneCustomers.set(id, removed!)
     // Keep the customer id on jobs, invoices, and warranties. Clearing it made
     // repairJobCustomers create a second customer from the copied name and email
     // while the original stayed in Recently deleted. Quotes already keep the id
     // for the same reason. The customer page shows not-found until restore.
     const equipmentUndos = s.equipment.filter((item) => item.customerId === id).map((item) => deleteEquipment(item.id))
     return () => {
+      goneCustomers.delete(id)
       if (!s.customers.some((c) => c.id === id)) s.customers.splice(Math.min(i, s.customers.length), 0, removed!)
       for (const undo of equipmentUndos.reverse()) undo()
     }
+  }
+  function deletedCustomer(id: string) {
+    return goneCustomers.get(id)
   }
 
   /**
@@ -1332,7 +1341,7 @@ export function useStore() {
     /** This device's copy is confirmed for the signed-in person and role (see `confirmed`). */
     confirmed: readonly(confirmed),
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
-    newCustomer, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
+    newCustomer, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer, deletedCustomer,
     blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, commitSetDeposit, commitRemoveDeposit, deleteJob, deleteInvoice,
     ensureWarrantiesForJob, syncJobCustomer, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,
