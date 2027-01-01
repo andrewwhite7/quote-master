@@ -12,6 +12,7 @@ import { LOGO_TYPES, uploadLogo } from '~/utils/logo'
 import { purchaseUiAllowed } from '~/utils/nativeApp'
 import { composeTerms, starterPack } from '~/utils/starter'
 import { defaultSignupTrade, isTrade, normalizeTrade, tradeCopy, type Trade } from '~/utils/trade'
+import { clearOnboardingDraft, draftFromHistoryState, onboardingHistoryState, readOnboardingDraft, writeOnboardingDraft, type OnboardingDraft } from '~/utils/onboardingDraft'
 import { CONNECT_BUTTON, fetchConnectState, type ConnectState } from '~/utils/stripeConnect'
 import type { CatalogItem } from '~/utils/types'
 
@@ -62,6 +63,8 @@ async function refreshConnect() {
 onMounted(async () => {
   addEventListener('online', () => (online.value = true))
   addEventListener('offline', () => (online.value = false))
+  addEventListener('popstate', onPopState)
+  applyDraft(draftFromHistoryState(history.state) ?? readOnboardingDraft())
   const { data } = await supabase.auth.getUser()
   basics.email = data.user?.email ?? ''
   if (!online.value) { loading.value = false; return }
@@ -89,10 +92,19 @@ onMounted(async () => {
     return
   }
   loading.value = false
+  if (!ready.value) rememberStep(step.value, 'replace')
 })
+
+onBeforeUnmount(() => {
+  removeEventListener('popstate', onPopState)
+  persistDraft()
+})
+
+watch(() => [basics.trade, basics.name, basics.phone, basics.email, basics.serviceArea, step.value], () => persistDraft())
 
 function saveStep(n: number) {
   step.value = n
+  rememberStep(n)
   if (!store) return
   store.state.settings.onboarding = { step: n }
   void store.sync.run()
@@ -131,6 +143,51 @@ function pickLogo(e: Event) {
 }
 
 const canStep1 = computed(() => isTrade(basics.trade) && basics.name.trim().length >= 1 && basics.name.trim().length <= 80)
+const tradeHint = computed(() => step.value === 1 && !isTrade(basics.trade))
+
+function currentDraft(at = step.value): OnboardingDraft {
+  return {
+    step: at,
+    trade: isTrade(basics.trade) ? basics.trade : '',
+    name: basics.name,
+    phone: basics.phone,
+    email: basics.email,
+    serviceArea: basics.serviceArea,
+  }
+}
+
+function persistDraft(at = step.value) {
+  writeOnboardingDraft(currentDraft(at))
+}
+
+function applyDraft(draft: OnboardingDraft | null) {
+  if (!draft) return
+  if (draft.trade) basics.trade = draft.trade
+  if (draft.name) basics.name = draft.name
+  if (draft.phone) basics.phone = draft.phone
+  if (draft.email) basics.email = draft.email
+  if (draft.serviceArea) basics.serviceArea = draft.serviceArea
+}
+
+function rememberStep(n: number, mode: 'push' | 'replace' = 'push') {
+  persistDraft(n)
+  if (typeof history === 'undefined') return
+  const state = onboardingHistoryState(currentDraft(n))
+  if (mode === 'replace') history.replaceState(state, '', location.href)
+  else history.pushState(state, '', location.href)
+}
+
+function onPopState(event: PopStateEvent) {
+  const draft = draftFromHistoryState(event.state) ?? readOnboardingDraft()
+  if (!draft) return
+  applyDraft(draft)
+  // After the company exists, Back stays inside the wizard instead of leaving.
+  if (ready.value) {
+    step.value = Math.max(2, draft.step || step.value)
+    return
+  }
+  step.value = draft.step
+}
 
 // Step 1: create the company. A double tap is ignored while busy, and the
 // server returns the same company if it is called twice.
@@ -157,6 +214,7 @@ async function createCompany() {
       try { st.logo = await uploadLogo(supabase, m.orgId, logoFile.value) } catch (e) { error.value = (e as Error).message }
     }
     saveStep(2)
+    rememberStep(2)
   } catch (e) {
     const err = e as { statusMessage?: string, data?: { statusMessage?: string }, message?: string }
     error.value = !navigator.onLine ? 'You’re offline. Connect to continue.' : (err.data?.statusMessage || err.statusMessage || err.message || 'Could not create your company. Try again.')
@@ -235,6 +293,7 @@ async function finish() {
   const orgId = session.member?.orgId ?? ''
   await afterWizardFinished(orgId)
   pendingAppPrompt.value = true
+  clearOnboardingDraft()
   const billing = useCompanyBilling()
   const read = orgId ? await billing.read(orgId, true) : { ok: false as const }
   const dest = postOnboardingDestination(billingAccessState(read, orgId ? billing.cached(orgId) : null))
@@ -260,7 +319,7 @@ const pct = computed(() => Math.round((step.value / TOTAL) * 100))
         <!-- 0: choice, before anything is created -->
         <section v-if="step === 0" data-testid="step-0">
           <h1>Welcome</h1>
-          <button type="button" class="btn primary block big" data-testid="start-company" @click="step = 1">Set up your company</button>
+          <button type="button" class="btn primary block big" data-testid="start-company" @click="step = 1; rememberStep(1)">Set up your company</button>
           <p class="joining" data-testid="joining-line">
             Joining a team? Ask your owner or admin to invite the email you signed in with<template v-if="basics.email">: <strong>{{ basics.email }}</strong></template>.
           </p>
@@ -351,6 +410,7 @@ const pct = computed(() => Math.round((step.value / TOTAL) * 100))
           </section>
 
           <p v-if="error" class="err" role="alert">{{ error }}</p>
+          <p v-if="tradeHint" class="hint" data-testid="choose-trade-hint">Choose one to continue.</p>
 
           <div class="nav">
             <button type="button" class="btn ghost" :disabled="step === 2" data-testid="back" @click="backOrSignOut">{{ step === 1 ? 'Sign out' : 'Back' }}</button>
@@ -408,6 +468,7 @@ form, section { display: grid; gap: 14px; }
 .nav { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; margin: 0 -18px -20px; padding: 10px 18px calc(var(--safe-bottom) + 10px); background: var(--color-surface); border-top: 1px solid var(--line); border-radius: 0 0 20px 20px; }
 .nav .btn { min-height: 48px; }
 .nav .primary { margin-left: auto; }
+.hint { margin: 0; font-size: var(--qm-text-sm); font-weight: 600; color: var(--ink-2); }
 .nav .grow { flex: 1; margin-left: 0; }
 .skip-row { text-align: center; margin: 0; padding-bottom: 8px; }
 .link { min-height: 44px; min-width: 44px; color: var(--ink-3); text-decoration: underline; }

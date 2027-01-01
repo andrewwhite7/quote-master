@@ -1,15 +1,11 @@
 import type { Invoice, InvoiceSend } from './types'
 import { paymentsOf } from './payments'
+import { formatCompanyEventTime } from '../../shared/utils/companyTime'
 
 export const SENT_VIA = { email: { label: 'Sent by email', icon: 'i-lucide-mail-check' }, shared: { label: 'Sent by link', icon: 'i-lucide-share-2' } } as const
 
-export function invoiceEventTime(iso: string, dateOnly = false) {
-  const date = new Date(iso)
-  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
-  const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year })
-  if (dateOnly) return day
-  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-  return day + (year ? ' at ' : ', ') + time
+export function invoiceEventTime(iso: string, dateOnly = false, timeZone?: string | null) {
+  return formatCompanyEventTime(iso, timeZone, dateOnly)
 }
 
 export function invoiceSends(invoice: Invoice): InvoiceSend[] {

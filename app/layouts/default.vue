@@ -158,7 +158,7 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   min-height: 44px; height: 56px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font-size: var(--qm-text-xs); font-weight: 600; color: var(--sf-ink-2, var(--ink-2)); border-radius: 10px;
-  line-height: 1.15; overflow-wrap: anywhere;
+  line-height: 1.15; overflow-wrap: normal; white-space: nowrap;
   touch-action: manipulation;
 }
 .tab-ico { width: 22px; height: 22px; }
@@ -169,6 +169,9 @@ const company = computed(() => companyLabel(session.member?.orgName, state.setti
   border-radius: 9px; background: var(--red); color: var(--color-on-error);
   font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
   white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 0;
+}
+@media (max-width: 340px) {
+  .tab { font-size: 10px; letter-spacing: -0.01em; }
 }
 .tab.on { color: var(--ui-primary); }
 .tab.on::before {

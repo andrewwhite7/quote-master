@@ -17,7 +17,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, sync, newQuote, deleteCustomer, equipmentFor, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft } = useStore()
 const { can, session } = useSession()
-const { templatesForTrade } = useTrade()
+const { templatesForTrade, copy } = useTrade()
 const shownTemplates = computed(() => templatesForTrade(state.templates))
 const api = useApi()
 const { show } = useAppToast()
@@ -240,7 +240,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         <label class="field"><span>Mobile</span><input v-model="c.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="c.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><AddressInput v-model="c.address" /></label>
-        <label class="field" style="grid-column:1/-1"><span>Notes (only your team sees these)</span><textarea v-model="c.notes" class="input" rows="3" placeholder="Gate code, dog in the yard, door size, springs installed…" /></label>
+        <label class="field" style="grid-column:1/-1"><span>Notes (only your team sees these)</span><textarea v-model="c.notes" class="input" rows="3" :placeholder="copy.customerNotesPlaceholder" /></label>
       </div>
 
       <div v-if="!isDraft" class="section-title">

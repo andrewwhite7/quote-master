@@ -76,6 +76,17 @@ describe('job-finished kick on first sign-in (#593)', () => {
   })
 })
 
+describe('job-finished kick after a local write (#613)', () => {
+  it('posts immediately after an upload so a held email can flush, even inside the 10-minute window', async () => {
+    fetchMock.mockResolvedValue({ sent: 0, redirected: 0, skipped: 0, held: 0, failed: 0 })
+    const db = dbWithSession('token')
+    await retryJobFinishedNotifications(db, 'org-write')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await sendJobFinishedNotifications(db, 'org-write', true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('throttled job-finished retry (#609)', () => {
   it('a burst of plain retries posts once, and a remount still sees the persisted stamp', async () => {
     fetchMock.mockResolvedValue({ sent: 0 })

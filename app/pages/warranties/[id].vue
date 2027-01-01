@@ -22,6 +22,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty, blankJob, addJob } = useStore()
 const { session, can } = useSession()
+const { copy, garage } = useTrade()
 const toast = useAppToast()
 
 const isNew = route.params.id === 'new'
@@ -256,14 +257,14 @@ if (isNew) {
           </select>
         </label>
         <div class="field"><label for="w-create-start">Installed / coverage starts</label><DateField id="w-create-start" v-model="cStart" /></div>
-        <label class="field"><span>Service address</span><input v-model="cAddress" class="input" placeholder="Where the door is"></label>
+        <label class="field"><span>Service address</span><input v-model="cAddress" class="input" :placeholder="garage ? 'Where the door is' : 'Where the work is'"></label>
         <label v-if="customerEquipment.length" class="field"><span>Equipment</span>
           <select v-model="cEquipmentId" class="input">
             <option value="">Not linked</option>
             <option v-for="e in customerEquipment" :key="e.id" :value="e.id">{{ e.kind === 'door' ? 'Door' : 'Opener' }} · {{ [e.brand, e.model, e.size].filter(Boolean).join(' ') || 'Unnamed' }}</option>
           </select>
         </label>
-        <label class="field"><span>Package / option name (optional)</span><input v-model="cOptionName" class="input" placeholder="e.g. Premium Spring Renewal"></label>
+        <label class="field"><span>Package / option name (optional)</span><input v-model="cOptionName" class="input" :placeholder="garage ? 'e.g. Premium Spring Renewal' : 'e.g. Premium service package'"></label>
         <label class="field" style="grid-column:1/-1"><span>Notes (optional)</span><textarea v-model="cNotes" class="input" rows="2" /></label>
       </div>
 
@@ -369,7 +370,7 @@ if (isNew) {
       <div class="sheet">
         <div class="grab" />
         <div class="sheet-head"><h2>Log a claim</h2><button class="btn ghost sm" @click="claiming = false">Cancel</button></div>
-        <label class="field"><span>What did the customer report?</span><textarea v-model="claimNote" class="input" rows="3" placeholder="e.g. Spring snapped, door won't open" /></label>
+        <label class="field"><span>What did the customer report?</span><textarea v-model="claimNote" class="input" rows="3" :placeholder="copy.claimPlaceholder" /></label>
         <div style="margin-top:8px"><DictateButton v-model="claimNote" /></div>
         <div class="section-title" style="margin-top:14px">Parts involved</div>
         <div class="list">
@@ -391,7 +392,7 @@ if (isNew) {
         <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <button v-for="o in OUTCOME_CHIPS" :key="o" class="btn soft sm" @click="resolutionText = o">{{ o }}</button>
         </div>
-        <label class="field"><span>What happened on the visit?</span><textarea v-model="resolutionText" class="input" rows="3" placeholder="e.g. Replaced the spring under warranty, no charge" /></label>
+        <label class="field"><span>What happened on the visit?</span><textarea v-model="resolutionText" class="input" rows="3" :placeholder="garage ? 'e.g. Replaced the spring under warranty, no charge' : 'e.g. What was done on the visit'" /></label>
         <div style="margin-top:8px"><DictateButton v-model="resolutionText" /></div>
         <button class="btn primary block" style="margin-top:16px;min-height:54px" @click="saveResolution">Save outcome</button>
       </div>

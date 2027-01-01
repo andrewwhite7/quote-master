@@ -8,6 +8,7 @@ import { isNativeApp } from '~/utils/nativeApp'
 import { isAppleCancel, requestNativeApple } from '~/utils/appleSignIn'
 import { useFinishSignIn } from '~/composables/useFinishSignIn'
 import { queryOrgId, signInQuery } from '~/utils/orgSession'
+import { clearDeadSessionNotice, readDeadSessionNotice } from '~/utils/deadSession'
 
 definePageMeta({ layout: false, colorMode: 'light' })
 
@@ -21,7 +22,10 @@ const code = ref('')
 const password = ref('')
 const step = ref<'email' | 'code' | 'password'>('email')
 const busy = ref(false)
-const error = ref(String(route.query.error ?? ''))
+const error = ref(String(route.query.error ?? '') || readDeadSessionNotice())
+watch(() => route.query.error, (value) => {
+  if (typeof value === 'string' && value) error.value = value
+})
 const googleError = ref('')
 const appleError = ref('')
 const codeInput = ref<HTMLInputElement>()
@@ -161,6 +165,8 @@ async function finish() {
   if (message) {
     error.value = message
     step.value = 'email'
+  } else {
+    clearDeadSessionNotice()
   }
 }
 

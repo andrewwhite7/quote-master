@@ -8,7 +8,7 @@ const router = useRouter()
 const { state } = useStore()
 const { can } = useSession()
 if (!can.manage) await navigateTo('/')
-const { templatesForTrade, catalogForTrade } = useTrade()
+const { templatesForTrade, catalogForTrade, copy } = useTrade()
 const shownCatalog = computed(() => catalogForTrade(state.catalog))
 const t = computed(() => templatesForTrade(state.templates).find((x) => x.id === route.params.id))
 if (!t.value) await navigateTo('/pricebook?tab=templates')
@@ -59,7 +59,7 @@ function remove() {
       <fieldset :disabled="!can.manage" style="border:0;margin:0;padding:0;min-width:0">
       <div class="card pad template-details">
         <label class="field"><span>Template name (becomes the quote title)</span><input v-model="t.name" class="input"></label>
-        <label class="field"><span>Category</span><input v-model="t.category" class="input" placeholder="Springs, Openers, Doors…"></label>
+        <label class="field"><span>Category</span><input v-model="t.category" class="input" :placeholder="copy.templateCategoryPlaceholder"></label>
       </div>
 
       <div class="section-title">Options <span class="count">{{ t.options.length }}</span></div>
