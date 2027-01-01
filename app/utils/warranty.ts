@@ -505,8 +505,8 @@ export interface WarrantyComponentDraft {
   catalogId?: string
   equipmentId?: string
   mode: 'months' | 'lifetime' | 'none' | 'manufacturer'
-  /** Used when mode is 'months'. */
-  months: number
+  /** Used when mode is 'months'. The editor keeps the typed text, including "-5". */
+  months: number | string
   superseded: boolean
   notes?: string
 }

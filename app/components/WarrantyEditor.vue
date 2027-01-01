@@ -57,7 +57,7 @@ const preview = (r: WarrantyComponentDraft) => {
             <option v-for="m in modes" :key="m.id" :value="m.id">{{ m.label }}</option>
           </select>
         </label>
-        <label v-if="r.mode === 'months'" class="field"><span>Term (months)</span><input :value="r.months" class="input" type="text" inputmode="numeric" @input="patch(i, { months: ($event.target as HTMLInputElement).value === '' ? Number.NaN : Number(($event.target as HTMLInputElement).value) })"></label>
+        <label v-if="r.mode === 'months'" class="field"><span>Term (months)</span><input :value="r.months" class="input" type="text" inputmode="numeric" @input="patch(i, { months: ($event.target as HTMLInputElement).value })"></label>
         <div v-else class="field"><span>Term</span><div class="input" style="display:flex;align-items:center">{{ preview(r) }}</div></div>
       </div>
       <div class="row" style="gap:14px;flex-wrap:wrap">

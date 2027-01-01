@@ -11,6 +11,7 @@ import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 import { termLabel, warrantyIdForJob } from '~/utils/warranty'
 import { invoiceCustomer } from '~/utils/jobCustomer'
+import { jobHasAssignee } from '~/utils/jobAssignees'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
@@ -30,7 +31,16 @@ useBarHeight(summary, '--invoice-summary-h')
 // unpaid), so show the same derived status the invoice list uses.
 // Techs collect payment, so they can open the invoice and see the balance due.
 // Lifetime customer totals stay hidden elsewhere.
-const inv = computed(() => state.invoices.find((i) => i.id === route.params.id))
+const inv = computed(() => {
+  const found = state.invoices.find((i) => i.id === route.params.id)
+  if (!found) return undefined
+  // Office roles see every invoice. A tech sees the invoice for a job they are on.
+  if (can.revenue) return found
+  const linked = state.jobs.find((j) => j.id === found.jobId)
+  if (!linked || !jobHasAssignee(linked, session.member?.userId ?? '')) return undefined
+  return found
+})
+const officeInvoice = computed(() => can.revenue)
 const invStatus = computed(() => inv.value ? statusOf(inv.value) : 'unpaid')
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
 /** The warranty record this invoice's job generated, and its one-line summary. */
@@ -242,9 +252,9 @@ function pay() {
           <div v-if="inv.serviceAddress" class="muted">{{ inv.serviceAddress }}</div>
           <div v-if="equipment" class="muted">Equipment: {{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}<template v-if="equipment.size"> · {{ equipment.size }}</template></div>
           <div v-if="billTo.phone || billTo.email" class="muted">{{ [billTo.phone, billTo.email].filter(Boolean).join(' · ') }}</div>
-          <NuxtLink v-if="job" :to="`/jobs/${job.id}/edit`" class="muted" style="display:inline-block;margin-top:8px;min-height:44px">{{ billTo.name ? 'Change customer on the job' : 'Add a customer on the job' }}</NuxtLink>
+          <NuxtLink v-if="job && officeInvoice" :to="`/jobs/${job.id}/edit`" class="muted" style="display:inline-block;margin-top:8px;min-height:44px">{{ billTo.name ? 'Change customer on the job' : 'Add a customer on the job' }}</NuxtLink>
         </div>
-        <UButton v-if="invStatus !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
+        <UButton v-if="officeInvoice && invStatus !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
         <div v-else class="paid-banner">
           <div v-if="celebratePaid" class="celebrate-mark">
             <CelebrationBurst />
@@ -275,7 +285,7 @@ function pay() {
         <div v-if="inv.deposit" class="list-row">
           <span class="grow"><strong>Deposit requested</strong><div class="sub dep-sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
           <span class="tabular" style="font-weight:700">{{ money(inv.deposit.amount) }}</span>
-          <UButton color="error" variant="ghost" size="sm" class="min-h-[44px]" style="margin-left:6px" :disabled="depositBusy" @click="onRemoveDeposit">Remove</UButton>
+          <UButton v-if="officeInvoice" color="error" variant="ghost" size="sm" class="min-h-[44px]" style="margin-left:6px" :disabled="depositBusy" @click="onRemoveDeposit">Remove</UButton>
         </div>
         <div v-for="p in payments" :key="p.id || p.at" class="list-row">
           <span class="grow"><strong>{{ methodLabel(p.method) }}</strong><div class="sub">{{ fmt(p.at) }}<template v-if="p.by === 'stripe'"> · online</template></div></span>
@@ -288,8 +298,8 @@ function pay() {
         </div>
       </div>
 
-      <div class="section-title">Send to customer</div>
-      <div class="list">
+      <div v-if="officeInvoice" class="section-title">Send to customer</div>
+      <div v-if="officeInvoice" class="list">
         <button class="list-row" :disabled="linkBusy || !hasEmail" @click="emailInvoice">
           <span class="ico"><UIcon name="i-lucide-mail" class="size-5" /></span>
           <span class="grow"><strong>{{ invStatus === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? billTo.email : 'Add the customer’s email on the job first' }}</div></span>
@@ -309,7 +319,7 @@ function pay() {
         <div v-if="inv.description" class="list-row muted" style="white-space:pre-line">{{ inv.description }}</div>
         <div v-for="it in inv.items" :key="it.id" class="list-row">
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
-          <span class="tabular">{{ money(itemsTotal([it])) }}</span>
+          <span class="tabular" data-testid="invoice-line-amount">{{ money(itemsTotal([it])) }}</span>
         </div>
         <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular">{{ money(inv.total) }}</strong></div>
       </div>

@@ -331,9 +331,9 @@ export function sanitizeTechState(s: SyncState) {
     delete job.partsCost
     for (const item of job.items) delete item.cost
   }
-  for (const invoice of s.invoices) {
-    for (const item of invoice.items ?? []) delete item.cost
-  }
+  // Invoice item costs stay on the copy. A tech payment upload sends the
+  // invoice back, and the payment guard refuses the row if any field other
+  // than the payment changed, including a cost that was stripped here.
 }
 
 /** What the Save button says once the upload attempt has settled. */
@@ -515,7 +515,9 @@ export class Sync {
       sanitizeTechState(this.s)
       // Devices that previously received raw rows must replace them with the
       // sanitized RPC copies even if no server record changed.
-      for (const table of ['quotes', 'jobs', 'catalog_items', 'templates'] as const) delete this.meta.lastPull[table]
+      // Invoices too: an earlier pull ran while techs could not read invoices,
+      // so the cursor would skip rows that were already on the server.
+      for (const table of ['quotes', 'jobs', 'invoices', 'catalog_items', 'templates'] as const) delete this.meta.lastPull[table]
     }
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()

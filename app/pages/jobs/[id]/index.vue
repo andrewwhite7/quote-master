@@ -198,7 +198,9 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
       ? { label: 'Complete & invoice', icon: 'i-lucide-check', color: 'success', run: completeAndInvoice }
       : { label: 'Mark completed', icon: 'i-lucide-check', color: 'success', run: () => setStatus('completed') }
     case 'completed': return can.revenue && !isImportedCompleted(j) ? { label: 'Create invoice', icon: 'i-lucide-receipt', color: 'success', run: completeAndInvoice } : null
-    case 'invoiced': return can.revenue ? { label: 'Record payment', icon: 'i-lucide-banknote', color: 'success', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) } : null
+    case 'invoiced': return (can.revenue || jobHasAssignee(j, session.member?.userId ?? '')) && j.invoiceId
+      ? { label: 'Record payment', icon: 'i-lucide-banknote', color: 'success', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) }
+      : null
     case 'cancelled': return { label: 'Reopen job', icon: 'i-lucide-rotate-ccw', color: 'secondary', run: () => setStatus('scheduled') }
     default: return null
   }
@@ -398,8 +400,8 @@ async function confirmAgain() {
       </div>
 
       <UButton v-if="job.status === 'invoiced' && (can.revenue || jobHasAssignee(job, session.member?.userId ?? ''))" block size="lg" icon="i-lucide-credit-card"
-        :to="can.revenue ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }">View invoice &amp; charge card</UButton>
-      <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" v-if="invoice && can.revenue" :invoice="invoice" />
+        :to="job.invoiceId ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }">View invoice &amp; charge card</UButton>
+      <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" v-if="invoice && (can.revenue || techLinkedInvoice)" :invoice="invoice" />
 
       <template v-if="warrantyRecord || existingCoverage.length">
         <div class="section-title">Warranty</div>
@@ -445,12 +447,12 @@ async function confirmAgain() {
       <div class="list linked-list">
         <NuxtLink v-if="equipment && job.customerId" :to="`/equipment/${equipment.id}`" class="list-row"><span class="grow"><strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }}</strong><div class="sub">{{ [equipment.brand, equipment.model, equipment.size].filter(Boolean).join(' · ') }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
-        <NuxtLink v-if="invoice && can.revenue" :to="`/invoices/${invoice.id}`" class="list-row" data-testid="job-linked-invoice">
+        <NuxtLink v-if="invoice && (can.revenue || techLinkedInvoice)" :to="`/invoices/${invoice.id}`" class="list-row" data-testid="job-linked-invoice">
           <span class="grow"><strong>Invoice {{ invoiceLabel(invoice.number) }}</strong><div class="sub">{{ money(invoice.total) }}</div></span>
           <StatusBadge :status="INVOICE_STATUS[statusOf(invoice)]" />
         </NuxtLink>
-        <NuxtLink v-else-if="techLinkedInvoice" :to="{ path: '/charge', query: { job: job.id } }" class="list-row" data-testid="job-linked-invoice">
-          <span class="grow"><strong>Invoice{{ techInvoice ? ` ${invoiceLabel(techInvoice.number)}` : '' }}</strong><div class="sub">Charge card</div></span>
+        <NuxtLink v-else-if="techLinkedInvoice" :to="job.invoiceId ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }" class="list-row" data-testid="job-linked-invoice">
+          <span class="grow"><strong>Invoice{{ techInvoice ? ` ${invoiceLabel(techInvoice.number)}` : '' }}</strong><div class="sub">{{ invoice ? money(invoice.total) : 'Balance due' }}</div></span>
           <StatusBadge v-if="techInvoice" :status="INVOICE_STATUS[techInvoice.status]" />
         </NuxtLink>
         <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ formatCompanyMonthDayTime(job.confirmation.at, companyZone) }}</div></span></div>

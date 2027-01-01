@@ -32,6 +32,7 @@ describe('tech linked invoice on a job (#584)', () => {
     expect(state.jobs[0]!.invoiceId).toBe('inv-1')
     expect(state.jobs[0]!.items[0]!.price).toBe(100)
     expect(state.jobs[0]!.items[0]!.cost).toBeUndefined()
-    expect(state.invoices[0]!.items[0]!.cost).toBeUndefined()
+    // Kept so a later payment upload still matches the server row.
+    expect(state.invoices[0]!.items[0]!.cost).toBe(40)
   })
 })
