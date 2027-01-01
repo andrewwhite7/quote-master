@@ -5,7 +5,7 @@ const rand = () => Math.random().toString(36).slice(2, 8)
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 test('an assigned tech opens the invoice, records cash, and a total change is refused', async ({ page, browser, team }, info) => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   const name = `Tech Pay ${rand()}`
   await page.goto('/jobs/new')
   await page.getByPlaceholder('Jane Smith').fill(name)
@@ -43,12 +43,18 @@ test('an assigned tech opens the invoice, records cash, and a total change is re
   await expect(tp.getByTestId('invoice-total')).toContainText('100', { timeout: 20_000 })
   await expect(tp.getByText('Invoice not found')).toHaveCount(0)
   await expect(tp.getByRole('heading', { name: /Charge card/ })).toHaveCount(0)
+  await expect(tp.getByTestId('invoice-status')).toContainText('Unpaid')
+  await expect(tp.getByTestId('paid-banner')).toHaveCount(0)
+  await expect(tp.getByText('Paid in full')).toHaveCount(0)
 
   await tp.getByRole('button', { name: 'Record payment' }).click()
   await tp.getByRole('radio', { name: 'Cash' }).click()
   await tp.getByLabel('Amount').fill('40')
   await tp.getByRole('button', { name: /Record \$40/ }).click()
   await expect(tp.getByTestId('balance')).toContainText('$60 still due')
+  await expect(tp.getByTestId('invoice-status')).toContainText('Part paid')
+  await expect(tp.getByTestId('paid-banner')).toHaveCount(0)
+  await expect(tp.getByText('Paid in full')).toHaveCount(0)
   await expect.poll(async () => {
     const data = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).maybeSingle()).data?.data
     return { total: data?.total, paid: data?.payments?.length ?? 0, status: data?.status }
@@ -62,8 +68,21 @@ test('an assigned tech opens the invoice, records cash, and a total change is re
   await tp.reload()
   await expect(tp.getByTestId('invoice-total')).toContainText('100')
   await expect(tp.getByTestId('balance')).toContainText('$60 still due')
+  await expect(tp.getByTestId('paid-banner')).toHaveCount(0)
+  await expect(tp.getByText('Paid in full')).toHaveCount(0)
   const after = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()).data!.data
   expect(after.total).toBe(100)
   expect(after.payments).toHaveLength(1)
+
+  await tp.getByRole('button', { name: 'Record payment' }).click()
+  await tp.getByRole('radio', { name: 'Cash' }).click()
+  await tp.getByLabel('Amount').fill('60')
+  await tp.getByRole('button', { name: /Record \$60/ }).click()
+  await expect(tp.getByTestId('paid-banner')).toContainText('Paid in full')
+  await expect(tp.getByTestId('invoice-status')).toContainText('Paid')
+  await expect(tp.getByTestId('invoice-status')).not.toContainText('Part paid')
+  await expect.poll(async () => (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).maybeSingle()).data?.data?.status, { timeout: 20_000 }).toBe('paid')
+  await tp.reload()
+  await expect(tp.getByTestId('paid-banner')).toContainText('Paid in full')
   await ctx.close()
 })

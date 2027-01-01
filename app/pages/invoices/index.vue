@@ -77,7 +77,7 @@ function resetInvoiceFilters() {
       </div>
     </template>
     <EmptyState v-else icon="i-lucide-receipt" title="Invoices stay with the office">
-      Owners and admins create invoices and record payments. Ask them if you need a bill sent.
+      Owners and admins create invoices. Open a job you're assigned to when you need to record a payment.
     </EmptyState>
   </div>
 </template>

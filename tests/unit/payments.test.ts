@@ -38,6 +38,12 @@ describe('payments', () => {
     expect(statusOf(old)).toBe('paid')
   })
 
+  it('keeps unpaid, part paid, and paid distinct so the paid banner can follow status', () => {
+    expect(statusOf(inv(200))).toBe('unpaid')
+    expect(statusOf(inv(200, { payments: [p(25, '2026-12-01T12:00:00Z')] }))).toBe('partial')
+    expect(statusOf(inv(200, { payments: [p(200, '2026-12-01T12:00:00Z')] }))).toBe('paid')
+  })
+
   it('labels a $0 invoice with a $0 balance as paid, not unpaid', () => {
     const zero = inv(0)
     expect(balanceOf(zero)).toBe(0)

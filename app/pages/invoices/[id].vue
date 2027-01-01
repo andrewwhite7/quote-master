@@ -255,7 +255,8 @@ function pay() {
           <NuxtLink v-if="job && officeInvoice" :to="`/jobs/${job.id}/edit`" class="muted" style="display:inline-block;margin-top:8px;min-height:44px">{{ billTo.name ? 'Change customer on the job' : 'Add a customer on the job' }}</NuxtLink>
         </div>
         <UButton v-if="officeInvoice && invStatus !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
-        <div v-else class="paid-banner">
+        <!-- Same status the badge uses. A tech has no deposit button, so this must not be the v-else of that button. -->
+        <div v-if="invStatus === 'paid'" class="paid-banner" data-testid="paid-banner">
           <div v-if="celebratePaid" class="celebrate-mark">
             <CelebrationBurst />
             <CheckDraw :size="36" />
