@@ -1323,6 +1323,12 @@ export class Sync {
         if (numbered(table) && row.number != null) (local as Quote | Invoice).number = row.number
         if (table === 'quotes') takeApproval(local as Quote, row.data as Quote)
         if (table === 'invoices') takePayment(local as Invoice, row.data as Invoice)
+        // A clean invoice is not saved with its merge base. The pre-#625
+        // client could dirty it and keep a refusal without ever storing that
+        // base. The pulled row is the server copy when the revision is unchanged.
+        if (!this.canManage && table === 'invoices' && row.rev != null && this.revs(table)[row.id] === row.rev && !this.bases.has(`invoices:${row.id}`)) {
+          this.bases.set(`invoices:${row.id}`, JSON.stringify({ ...(row.data as object), id: row.id }))
+        }
         if (hasRev(table) && row.rev != null) {
           const known = this.revs(table)[row.id]
           // A missing revision is stale too. After an iPhone restart the sync

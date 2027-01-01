@@ -236,7 +236,7 @@ function pay() {
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" :style="hasBar ? barPad : undefined">
+    <div class="page" :style="hasBar ? barPad : 'padding-bottom:calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px))'">
       <div class="card head">
         <div ref="summary" class="invoice-summary">
           <div class="row">
@@ -415,7 +415,7 @@ function pay() {
 .part-line strong { color: var(--gold-ink); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .balance-row { background: var(--bg); font-size: var(--qm-text-lg); }
-.payments-list { scroll-margin-bottom: calc(var(--actionbar-h, 96px) + var(--tabbar-h, 0px) + 16px); }
+.payments-list { scroll-margin-bottom: calc(var(--actionbar-h, 96px) + var(--tabbar-h, 0px) + var(--syncchip-h, 0px) + 16px); }
 .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }
