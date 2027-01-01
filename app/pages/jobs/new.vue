@@ -9,6 +9,7 @@ import type { Job, Quote } from '~/utils/types'
 import { pickDetails } from '~/utils/customers'
 import { money, optionTotal } from '~/utils/helpers'
 import { pickerEmptyCopy } from '~/utils/emptyState'
+import { withSaveLock } from '~/utils/saveLock'
 
 definePageMeta({ layout: false })
 const route = useRoute()
@@ -67,19 +68,22 @@ function clearQuote() {
   router.replace({ query: {} })
 }
 
+const saving = ref(false)
 async function save(j: Job, opts: { sendConfirmation: boolean }) {
-  const added = addJob(j)
-  // A job made from a quote means they said yes.
-  if (quote.value && quote.value.status !== 'approved') quote.value.status = 'approved'
-  await router.replace(`/jobs/${added.id}`)
-  const auto = !!added.scheduledDate && readNotificationSettings(state.settings).notifyJobBooked && canSendScheduleConfirmation(added.customer.email)
-  if (!opts.sendConfirmation && !auto) { toast.show('Job created'); return }
-  try {
-    const result = await sendConfirmation(added.id)
-    toast.show(`Job created · ${confirmationMessage(result)}`)
-  } catch (e) {
-    toast.show(`Job created. Confirmation not sent: ${(e as Error).message}`)
-  }
+  await withSaveLock(saving, async () => {
+    const added = addJob(j)
+    // A job made from a quote means they said yes.
+    if (quote.value && quote.value.status !== 'approved') quote.value.status = 'approved'
+    await router.replace(`/jobs/${added.id}`)
+    const auto = !!added.scheduledDate && readNotificationSettings(state.settings).notifyJobBooked && canSendScheduleConfirmation(added.customer.email)
+    if (!opts.sendConfirmation && !auto) { toast.show('Job created'); return }
+    try {
+      const result = await sendConfirmation(added.id)
+      toast.show(`Job created · ${confirmationMessage(result)}`)
+    } catch (e) {
+      toast.show(`Job created. Confirmation not sent: ${(e as Error).message}`)
+    }
+  })
 }
 </script>
 

@@ -2,7 +2,7 @@
 // iOS-style row: swipe left to reveal Delete; swipe all the way to delete.
 // Vertical scrolling is untouched (touch-action: pan-y), and a swipe never
 // counts as a tap on the row.
-const props = defineProps<{ to: string, actionLabel?: string, selected?: boolean }>()
+const props = withDefaults(defineProps<{ to: string, actionLabel?: string, selected?: boolean, actionable?: boolean }>(), { actionable: true })
 const emit = defineEmits<{ action: [] }>()
 
 const ACTION_W = 92
@@ -12,6 +12,7 @@ const dragging = ref(false)
 let startX = 0, startY = 0, baseX = 0, axis: 'x' | 'y' | null = null, moved = false
 
 function down(e: PointerEvent) {
+  if (!props.actionable) return
   if (e.pointerType === 'mouse' && e.button !== 0) return
   startX = e.clientX; startY = e.clientY; baseX = x.value; axis = null; moved = false
 }
@@ -52,7 +53,7 @@ defineExpose({ close })
 
 <template>
   <div ref="el" class="swipe" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up">
-    <button class="action" :style="{ width: Math.max(ACTION_W, -x) + 'px' }" tabindex="-1" @click="emit('action')">
+    <button v-if="props.actionable" class="action" :style="{ width: Math.max(ACTION_W, -x) + 'px' }" tabindex="-1" @click="emit('action')">
       {{ props.actionLabel ?? 'Delete' }}
     </button>
     <NuxtLink :to="props.to" class="list-row front" :class="{ dragging, selected: props.selected }" :aria-current="props.selected ? 'page' : undefined" :style="{ transform: `translateX(${x}px)` }" draggable="false" @click.capture="click">

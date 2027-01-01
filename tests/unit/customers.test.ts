@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedCustomer } from '../../app/utils/types'
-import { customersForStorage, fillBlankDetails, findCustomer, hasCustomerDetails, isDraftCustomer, namesCompatible, pickDetails } from '../../app/utils/customers'
+import { customerInitials, customerNameProblem, customerSaveProblem, customersForStorage, duplicateNamePhone, fillBlankDetails, findCustomer, hasCustomerDetails, isDraftCustomer, namesCompatible, pickDetails } from '../../app/utils/customers'
 
 const saved = (id: string, name: string, extra: Partial<SavedCustomer> = {}): SavedCustomer => ({
   id, name, phone: '2145550100', email: '', address: '', notes: '', createdAt: '', ...extra,
@@ -69,6 +69,34 @@ describe('findCustomer', () => {
     const target = { name: 'Pat Homeowner', phone: '2145550100', email: '', address: '1 Main St' }
     expect(fillBlankDetails(target, { name: 'Someone Else', phone: '999', email: 'pat@example.com', address: '9 Other' })).toBe(true)
     expect(target).toEqual({ name: 'Pat Homeowner', phone: '2145550100', email: 'pat@example.com', address: '1 Main St' })
+  })
+})
+
+describe('customer save rules (#618)', () => {
+  it('blocks a blank customer and allows a name, a phone, or an email', () => {
+    expect(customerSaveProblem({ name: '', phone: '', email: '', address: '' })).toMatch(/name, phone, or email/)
+    expect(customerSaveProblem({ name: 'Pat', phone: '', email: '', address: '' })).toBeNull()
+    expect(customerSaveProblem({ name: '', phone: '555-0123', email: '', address: '' })).toBeNull()
+    expect(customerSaveProblem({ name: '', phone: '', email: 'pat@example.com', address: '' })).toBeNull()
+    expect(customerSaveProblem({ name: '', phone: '', email: '', address: '1 Main' })).toMatch(/name, phone, or email/)
+  })
+
+  it('keeps a nameless customer off a quote', () => {
+    expect(customerNameProblem({ name: '' })).toMatch(/name/)
+    expect(customerNameProblem({ name: 'Pat' })).toBeNull()
+  })
+
+  it('warns when the same name and phone are already saved', () => {
+    const list = [saved('c-dup', 'QA2-BB-Dup', { phone: '555-0123' })]
+    expect(duplicateNamePhone(list, { name: 'QA2-BB-Dup', phone: '5550123' })?.id).toBe('c-dup')
+    expect(duplicateNamePhone(list, { name: 'QA2-BB-Dup', phone: '5550123' }, 'c-dup')).toBeUndefined()
+    expect(duplicateNamePhone(list, { name: 'Other', phone: '555-0123' })).toBeUndefined()
+  })
+
+  it('keeps emoji intact in avatar initials', () => {
+    expect(customerInitials('QA2-BB-Inline 😀 Home')).toBe('Q😀')
+    expect(customerInitials('😀')).toBe('😀')
+    expect(customerInitials('')).toBe('?')
   })
 })
 

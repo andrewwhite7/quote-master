@@ -13,7 +13,7 @@ it('ignores old clipboard actions and retains distinct email, share and payment 
   expect(invoiceTimeline(invoice)).toEqual([{ at: createdAt, label: 'Invoiced', dateOnly: false }])
   const quick = invoiceTimeline(invoice, true)[0]!
   expect(quick.dateOnly).toBe(true)
-  expect(invoiceEventTime(quick.at, quick.dateOnly)).not.toMatch(/AM|PM/)
+  expect(invoiceEventTime(quick.at, quick.dateOnly, 'America/Chicago')).not.toMatch(/AM|PM/)
   recordInvoiceSend(invoice, 'email')
   const emailAt = invoice.lastSentAt
   expect(emailAt).toBeTruthy()
@@ -32,8 +32,8 @@ it('ignores old clipboard actions and retains distinct email, share and payment 
 })
 
 it('shows the year only for older dates and avoids a second comma', () => {
-  const current = new Date().getFullYear()
-  const stamp = (year: number) => invoiceEventTime(new Date(year, 0, 2, 9, 5).toISOString())
+  const current = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date()))
+  const stamp = (year: number) => invoiceEventTime(`${year}-01-02T15:05:00.000Z`, false, 'America/Chicago')
   expect(stamp(current)).toBe('Jan 2, 9:05 AM')
   expect(stamp(current - 1)).toBe(`Jan 2, ${current - 1} at 9:05 AM`)
 })

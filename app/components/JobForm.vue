@@ -12,16 +12,53 @@ import { memberLabel } from '~/composables/useTeam'
 import { fitTextarea } from '~/utils/autoGrow'
 import { formatJobAssignees, jobAssigneeIds, jobAssigneeNames, writeJobAssignees } from '~/utils/jobAssignees'
 
+const { copy } = useTrade()
+
 const props = defineProps<{ job: Job, mode: 'create' | 'edit' | 'quick-bill' }>()
 const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }], cancel: [] }>()
 
+const { state, equipmentFor } = useStore()
 const quick = props.mode === 'quick-bill'
 const foot = ref<HTMLElement>()
 // Keep the sync chip and toasts above the docked Create invoice bar.
 if (quick) useBarHeight(foot, '--actionbar-h')
 const completedDay = ref(dayKey())
-const j = reactive<Job>(structuredClone(toRaw(props.job)))
+const route = useRoute()
+const draftKey = computed(() => props.mode === 'create' ? `qm.jobNewDraft:${route.fullPath}` : '')
+function readCreateDraft(): Job | null {
+  if (!draftKey.value || typeof sessionStorage === 'undefined') return null
+  try {
+    const raw = sessionStorage.getItem(draftKey.value)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Job
+    if (!parsed || typeof parsed !== 'object') return null
+    // A draft left behind after Create job must not reopen that saved job.
+    // Saving it again would update the first job instead of making a new one.
+    if (parsed.id && state.jobs.some((job) => job.id === parsed.id)) {
+      try { sessionStorage.removeItem(draftKey.value) } catch { /* private mode */ }
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+function writeCreateDraft() {
+  if (!draftKey.value || typeof sessionStorage === 'undefined') return
+  try { sessionStorage.setItem(draftKey.value, JSON.stringify(toRaw(j))) } catch { /* private mode */ }
+}
+let draftClosed = false
+function clearCreateDraft() {
+  draftClosed = true
+  if (!draftKey.value || typeof sessionStorage === 'undefined') return
+  try { sessionStorage.removeItem(draftKey.value) } catch { /* private mode */ }
+}
+const restored = readCreateDraft()
+const j = reactive<Job>(structuredClone(toRaw(restored ?? props.job)))
 if (j.notes == null) j.notes = ''
+if (props.mode === 'create') {
+  watch(j, () => { if (!draftClosed) writeCreateDraft() }, { deep: true })
+}
 writeJobAssignees(j, jobAssigneeIds(j), jobAssigneeNames(j))
 const notes = computed({
   get: () => j.notes ?? '',
@@ -45,7 +82,6 @@ const completedMessage = ref('')
 const itemProblem = ref<'' | 'name' | 'money'>('')
 const itemMessage = ref('')
 const { members, refresh } = useTeam()
-const { state, equipmentFor } = useStore()
 const { can, session } = useSession()
 const crewLocked = computed(() => session.member?.role === 'tech')
 const crewLabel = computed(() => formatJobAssignees(j))
@@ -205,6 +241,7 @@ function save() {
   if (crewLocked.value) writeJobAssignees(j, jobAssigneeIds(props.job), jobAssigneeNames(props.job))
   else writeJobAssignees(j, jobAssigneeIds(j), jobAssigneeNames(j))
   j.updatedAt = new Date().toISOString()
+  clearCreateDraft()
   emit('save', structuredClone(toRaw(j)), { sendConfirmation: offerConfirmation.value && hasEmail.value && sendConfirmation.value })
 }
 function pickAnotherDay() {
@@ -273,7 +310,7 @@ function pickAnotherDay() {
 
     <div class="section-title">Work</div>
     <div v-if="!quick" class="card pad">
-      <label class="field"><span>Description</span><textarea v-model="j.description" class="input" rows="2" placeholder="Broken spring, door won’t open. Diagnose and repair." /></label>
+      <label class="field"><span>Description</span><textarea v-model="j.description" class="input" rows="2" :placeholder="copy.jobDescriptionPlaceholder" /></label>
     </div>
     <div class="card pad" style="margin-top:10px">
       <div class="field">
@@ -302,7 +339,7 @@ function pickAnotherDay() {
     <div ref="foot" class="form-foot" :class="{ dock: quick }">
       <span v-if="can.revenue" class="muted">Total <strong class="tabular" style="color:var(--ink)">{{ money(jobTotal(j)) }}</strong></span>
       <span class="spacer" />
-      <button type="button" class="btn" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="btn" @click="clearCreateDraft(); emit('cancel')">Cancel</button>
       <button type="button" class="btn primary big-btn" @click="trySave">{{ quick ? 'Create invoice' : mode === 'create' ? 'Create job' : 'Save' }}</button>
     </div>
 

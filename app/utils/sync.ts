@@ -28,6 +28,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { setWriteStopped } from './writeGate'
 import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from './types'
 import { warrantyIdForJob } from './warranty'
+import { forgetDeletedCustomer, rememberDeletedCustomer } from './customers'
 import { keepSavedAssignees, TECH_CREW_LOCKED } from './jobAssignees'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
@@ -324,18 +325,15 @@ function stripCosts(value: unknown) {
 
 export function sanitizeTechState(s: SyncState) {
   for (const item of [...s.catalog, ...s.templates, ...s.quotes]) stripCosts(item)
-  // A role downgrade must remove previously cached office-only invoices before
-  // any route can render them, even while offline.
-  s.invoices.splice(0, s.invoices.length)
+  // Techs collect payment, so job charges, invoice ids, and invoices stay.
+  // Costs and lifetime customer totals stay hidden.
   for (const job of s.jobs) {
-    delete job.invoiceId
     delete job.partsCost
-    for (const item of job.items) {
-      delete item.cost
-      delete item.discount
-      item.price = 0
-    }
+    for (const item of job.items) delete item.cost
   }
+  // Invoice item costs stay on the copy. A tech payment upload sends the
+  // invoice back, and the payment guard refuses the row if any field other
+  // than the payment changed, including a cost that was stripped here.
 }
 
 /** What the Save button says once the upload attempt has settled. */
@@ -517,7 +515,9 @@ export class Sync {
       sanitizeTechState(this.s)
       // Devices that previously received raw rows must replace them with the
       // sanitized RPC copies even if no server record changed.
-      for (const table of ['quotes', 'jobs', 'catalog_items', 'templates'] as const) delete this.meta.lastPull[table]
+      // Invoices too: an earlier pull ran while techs could not read invoices,
+      // so the cursor would skip rows that were already on the server.
+      for (const table of ['quotes', 'jobs', 'invoices', 'catalog_items', 'templates'] as const) delete this.meta.lastPull[table]
     }
     this.status.lastSynced = localStorage.getItem(metaKey + '.at')
     this.checkIntegrity()
@@ -1303,6 +1303,7 @@ export class Sync {
         delete this.meta.heldWarranties?.[row.id]
       }
       if (row.deleted) {
+        if (table === 'customers') rememberDeletedCustomer(this.orgId, row.id)
         if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
@@ -1373,6 +1374,7 @@ export class Sync {
       }
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
       if (!local && !forced && (this.tombs(table).includes(row.id) || (!first && synced[row.id]))) continue
+      if (table === 'customers') forgetDeletedCustomer(this.orgId, row.id)
       const data = { ...row.data, id: row.id } as Item
       // JSON clone, not structuredClone: `local` is a Vue reactive proxy, which structuredClone rejects (DataCloneError) and aborts the whole pull.
       if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local ? JSON.parse(JSON.stringify(local)) as Item : undefined, false)
@@ -1493,7 +1495,15 @@ export class Sync {
         if (table === 'jobs') this.jobsPushed = true
         // Snapshot exactly what we send, so edits made during the upload aren't
         // mistaken for uploaded.
-        const rows = dirty.map((x) => ({
+        const seen = new Set<string>()
+        const rows = dirty.filter((x) => {
+          if (seen.has(x.id)) return false
+          seen.add(x.id)
+          // A delete that has not reached the server yet must not be revived
+          // by a late upload of the same id.
+          if (this.tombs(table).includes(x.id)) return false
+          return true
+        }).map((x) => ({
           org_id: this.orgId,
           id: x.id,
           data: JSON.parse(JSON.stringify(x)) as Item,
@@ -1567,6 +1577,9 @@ export class Sync {
               if (result.error.code === '42501') { refused.add(row.id); await this.holdRefusedWarranty(row.id); continue }
               // WD410: the office deleted this warranty. No pull needed.
               if (result.error.code === 'WD410') { refused.add(row.id); this.markWarrantyGone(row.id); continue }
+              // A guard rejection (23514) will not succeed on retry. Hold it
+              // the same way a rejected table upsert is held (#216).
+              if (isPermanentRejection(result.error)) { refused.add(row.id); this.holdRefusedRow('warranties', row.id, row.data); continue }
               error = result.error
               break
             }

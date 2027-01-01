@@ -4,6 +4,7 @@ import type { Invoice } from '~/utils/types'
 import { invoiceEventTime, invoiceTimeline } from '~/utils/invoiceTimeline'
 
 defineProps<{ invoice: Invoice, quickBill?: boolean }>()
+const companyZone = useCompanyTimeZone()
 </script>
 
 <template>
@@ -12,7 +13,7 @@ defineProps<{ invoice: Invoice, quickBill?: boolean }>()
     <ol class="card">
       <li v-for="(event, index) in invoiceTimeline(invoice, quickBill)" :key="index" class="list-row flex-wrap">
         <strong>{{ event.label }}</strong>
-        <time class="muted tabular" :datetime="event.dateOnly ? dayKey(new Date(event.at)) : event.at">{{ invoiceEventTime(event.at, event.dateOnly) }}</time>
+        <time class="muted tabular" :datetime="event.dateOnly ? dayKey(new Date(event.at)) : event.at">{{ invoiceEventTime(event.at, event.dateOnly, companyZone) }}</time>
       </li>
     </ol>
   </section>

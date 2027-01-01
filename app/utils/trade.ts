@@ -5,7 +5,7 @@
 
 import { rollerHardware } from './rollerHardware'
 import { seedCatalog, seedTemplates } from './seed'
-import { starterCatalog, starterTemplates } from './starter'
+import { otherStarterCatalog, otherStarterTemplates, starterCatalog, starterTemplates } from './starter'
 import type { CatalogItem, Template } from './types'
 
 export const TRADES = ['garage_doors', 'other'] as const
@@ -79,6 +79,16 @@ export function missingGarageTemplates(templates: Pick<Template, 'id'>[], catalo
   return starterTemplates(catalog).filter((template) => !have.has(template.id))
 }
 
+export function missingOtherCatalog(catalog: Pick<CatalogItem, 'id'>[]): CatalogItem[] {
+  const have = new Set(catalog.map((c) => c.id))
+  return otherStarterCatalog().filter((item) => !have.has(item.id))
+}
+
+export function missingOtherTemplates(templates: Pick<Template, 'id'>[], catalog: CatalogItem[]): Template[] {
+  const have = new Set(templates.map((t) => t.id))
+  return otherStarterTemplates(catalog).filter((template) => !have.has(template.id))
+}
+
 export interface TradeCopy {
   visitList: string
   visitListHint: string
@@ -91,6 +101,15 @@ export interface TradeCopy {
   quoteTitle: string
   starterCheckbox: string
   starterBlurb: (catalogCount: number, templateCount: number) => string
+  visitLoadError: string
+  visitEmailed: (email: string) => string
+  jobDescriptionPlaceholder: string
+  customerNotesPlaceholder: string
+  templateCategoryPlaceholder: string
+  itemNamePlaceholder: string
+  warrantyPlaceholder: string
+  equipmentNotesPlaceholder: string
+  claimPlaceholder: string
 }
 
 export function tradeCopy(trade: unknown): TradeCopy {
@@ -108,6 +127,15 @@ export function tradeCopy(trade: unknown): TradeCopy {
       starterCheckbox: 'Start with the garage-door starter pricebook',
       starterBlurb: (catalogCount, templateCount) =>
         `${catalogCount} starter items and ${templateCount === 2 ? 'two' : templateCount} Good / Better / Best templates. Every price is blank so nothing is made up. Set your main prices now, or later.`,
+      visitLoadError: 'Could not load the tune-up list',
+      visitEmailed: (email) => `Tune-up reminder emailed to ${email}`,
+      jobDescriptionPlaceholder: 'Broken spring, door won’t open. Diagnose and repair.',
+      customerNotesPlaceholder: 'Gate code, dog in the yard, door size, springs installed…',
+      templateCategoryPlaceholder: 'Springs, Openers, Doors…',
+      itemNamePlaceholder: 'e.g. Torsion Spring',
+      warrantyPlaceholder: 'e.g. 5-year spring warranty, 1-year labor',
+      equipmentNotesPlaceholder: 'Gate code, door condition, spring history, customer preferences…',
+      claimPlaceholder: "e.g. Spring snapped, door won't open",
     }
   }
   return {
@@ -123,6 +151,15 @@ export function tradeCopy(trade: unknown): TradeCopy {
     starterCheckbox: 'Start with the starter pricebook',
     starterBlurb: (catalogCount, templateCount) =>
       `${catalogCount} starter items and ${templateCount} service templates. Every price is blank so nothing is made up. Set your main prices now, or later.`,
+    visitLoadError: 'Could not load the visit list',
+    visitEmailed: (email) => `Visit reminder emailed to ${email}`,
+    jobDescriptionPlaceholder: 'What needs doing. Diagnose and repair.',
+    customerNotesPlaceholder: 'Gate code, dog in the yard, access notes…',
+    templateCategoryPlaceholder: 'Service, Labor, Parts…',
+    itemNamePlaceholder: 'e.g. Service Call',
+    warrantyPlaceholder: 'e.g. 1-year labor warranty',
+    equipmentNotesPlaceholder: 'Gate code, equipment condition, customer preferences…',
+    claimPlaceholder: 'e.g. What the customer reported',
   }
 }
 

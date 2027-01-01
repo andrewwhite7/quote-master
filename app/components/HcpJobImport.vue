@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseHcpJobs, type HcpJobsResult } from '~/utils/hcpImport/jobs'
+import { formatCompanyDateTime } from '../../shared/utils/companyTime'
 
 interface Summary {
   toImport: number
@@ -116,7 +117,8 @@ async function undoBatch(batch: string) {
   }
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString()
+const companyZone = useCompanyTimeZone()
+const when = (iso: string) => formatCompanyDateTime(iso, companyZone.value)
 
 onMounted(() => { void loadBatches() })
 </script>

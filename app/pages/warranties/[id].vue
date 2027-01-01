@@ -16,12 +16,14 @@ import { dayKey, dayLabel } from '~/utils/jobs'
 import { pickDetails } from '~/utils/customers'
 import { warrantyCustomer } from '~/utils/jobCustomer'
 import { uid } from '~/utils/helpers'
+import { warrantyDraftProblem } from '~/utils/warrantyEdit'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty, blankJob, addJob } = useStore()
 const { session, can } = useSession()
+const { copy, garage } = useTrade()
 const toast = useAppToast()
 
 const isNew = route.params.id === 'new'
@@ -130,6 +132,8 @@ const editStart = ref('')
 const editOptionName = ref('')
 const editNotes = ref('')
 const editDrafts = ref<WarrantyComponentDraft[]>([])
+const editProblem = ref('')
+const editSaving = ref(false)
 function openEdit() {
   const r = record.value
   if (!r) return
@@ -137,19 +141,30 @@ function openEdit() {
   editOptionName.value = r.optionName ?? ''
   editNotes.value = r.notes ?? ''
   editDrafts.value = r.components.map(componentToDraft)
+  editProblem.value = ''
   editing.value = true
 }
 function saveEdit() {
   const r = record.value
-  if (!r) return
+  if (!r || editSaving.value) return
+  const problem = warrantyDraftProblem(editDrafts.value, editStart.value)
+  if (problem) { editProblem.value = problem; return }
+  editSaving.value = true
   const byKey = new Map(r.components.map((c) => [c.key, c]))
   r.startDate = editStart.value
   r.optionName = editOptionName.value.trim() || undefined
   r.notes = editNotes.value.trim() || undefined
-  r.components = editDrafts.value.filter((d) => d.label.trim()).map((d) => draftToComponent(d, editStart.value, byKey.get(d.key)))
+  r.components = editDrafts.value.map((d) => draftToComponent(d, editStart.value, byKey.get(d.key)))
   r.edited = true
-  saveWarrantyRecord(r)
+  try {
+    saveWarrantyRecord(r)
+  } catch (e) {
+    editSaving.value = false
+    editProblem.value = (e as Error).message
+    return
+  }
   editing.value = false
+  editSaving.value = false
   toast.show('Warranty updated')
 }
 const voiding = ref(false)
@@ -186,6 +201,7 @@ const cNotes = ref('')
 const cDrafts = ref<WarrantyComponentDraft[]>([
   { key: uid(), category: 'springs', label: 'Springs', mode: 'months', months: 24, superseded: false },
 ])
+const createProblem = ref('')
 const customerEquipment = computed(() => pickedCustomer.value ? state.equipment.filter((e) => e.customerId === pickedCustomer.value!.id) : [])
 function onCustomerPick(c: SavedCustomer) {
   pickingCustomer.value = false
@@ -196,8 +212,10 @@ function createRecord() {
   if (!can.manage) return
   const cust = pickedCustomer.value
   if (!cust) { toast.show('Pick the customer first'); return }
-  const components = cDrafts.value.filter((d) => d.label.trim()).map((d) => draftToComponent(d, cStart.value))
-  if (!components.length) { toast.show('Add at least one part'); return }
+  const problem = warrantyDraftProblem(cDrafts.value, cStart.value)
+  if (problem) { createProblem.value = problem; toast.show(problem); return }
+  createProblem.value = ''
+  const components = cDrafts.value.map((d) => draftToComponent(d, cStart.value))
   const now = new Date().toISOString()
   const rec: WarrantyRecord = {
     id: uid(),
@@ -256,20 +274,21 @@ if (isNew) {
           </select>
         </label>
         <div class="field"><label for="w-create-start">Installed / coverage starts</label><DateField id="w-create-start" v-model="cStart" /></div>
-        <label class="field"><span>Service address</span><input v-model="cAddress" class="input" placeholder="Where the door is"></label>
+        <label class="field"><span>Service address</span><input v-model="cAddress" class="input" :placeholder="garage ? 'Where the door is' : 'Where the work is'"></label>
         <label v-if="customerEquipment.length" class="field"><span>Equipment</span>
           <select v-model="cEquipmentId" class="input">
             <option value="">Not linked</option>
             <option v-for="e in customerEquipment" :key="e.id" :value="e.id">{{ e.kind === 'door' ? 'Door' : 'Opener' }} · {{ [e.brand, e.model, e.size].filter(Boolean).join(' ') || 'Unnamed' }}</option>
           </select>
         </label>
-        <label class="field"><span>Package / option name (optional)</span><input v-model="cOptionName" class="input" placeholder="e.g. Premium Spring Renewal"></label>
+        <label class="field"><span>Package / option name (optional)</span><input v-model="cOptionName" class="input" :placeholder="garage ? 'e.g. Premium Spring Renewal' : 'e.g. Premium service package'"></label>
         <label class="field" style="grid-column:1/-1"><span>Notes (optional)</span><textarea v-model="cNotes" class="input" rows="2" /></label>
       </div>
 
       <div class="section-title">Parts covered</div>
       <WarrantyEditor v-model="cDrafts" :start-date="cStart" />
 
+      <p v-if="createProblem" class="warn-box" role="alert">{{ createProblem }}</p>
       <UButton block size="xl" class="create-record" @click="createRecord">Create record</UButton>
     </div>
     <CustomerPicker v-if="pickingCustomer" @pick="onCustomerPick" @new="onPickerNew" @close="pickingCustomer = false" />
@@ -300,13 +319,13 @@ if (isNew) {
         <div v-if="record.optionName" style="font-weight:700;margin-top:8px">{{ record.optionName }}</div>
         <div class="muted" style="font-size:14px">{{ sourceLabel(record) }}</div>
         <div v-if="record.serviceAddress" class="addr">{{ record.serviceAddress }}</div>
+        <p v-if="record.notes" class="warranty-notes">{{ record.notes }}</p>
         <div class="actions">
           <a v-if="tel" :href="tel" class="act"><UIcon name="i-lucide-phone" class="size-5" />Call</a>
           <a v-if="tel" :href="textUrl(shownCustomer.phone)" class="act"><UIcon name="i-lucide-message-square" class="size-5" />Text</a>
           <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener" class="act"><UIcon name="i-lucide-map-pin" class="size-5" />Navigate</a>
           <NuxtLink v-if="record.customerId || job?.customerId" :to="`/customers/${record.customerId || job!.customerId}`" class="act"><UIcon name="i-lucide-user" class="size-5" />Customer</NuxtLink>
         </div>
-        <p v-if="record.notes" style="white-space:pre-line;margin:12px 0 0;color:var(--ink-2)">{{ record.notes }}</p>
       </div>
 
       <p v-if="jobNotice" class="warn-box" data-testid="job-source-note" style="margin-top:12px">{{ jobNotice }}</p>
@@ -369,7 +388,7 @@ if (isNew) {
       <div class="sheet">
         <div class="grab" />
         <div class="sheet-head"><h2>Log a claim</h2><button class="btn ghost sm" @click="claiming = false">Cancel</button></div>
-        <label class="field"><span>What did the customer report?</span><textarea v-model="claimNote" class="input" rows="3" placeholder="e.g. Spring snapped, door won't open" /></label>
+        <label class="field"><span>What did the customer report?</span><textarea v-model="claimNote" class="input" rows="3" :placeholder="copy.claimPlaceholder" /></label>
         <div style="margin-top:8px"><DictateButton v-model="claimNote" /></div>
         <div class="section-title" style="margin-top:14px">Parts involved</div>
         <div class="list">
@@ -391,7 +410,7 @@ if (isNew) {
         <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <button v-for="o in OUTCOME_CHIPS" :key="o" class="btn soft sm" @click="resolutionText = o">{{ o }}</button>
         </div>
-        <label class="field"><span>What happened on the visit?</span><textarea v-model="resolutionText" class="input" rows="3" placeholder="e.g. Replaced the spring under warranty, no charge" /></label>
+        <label class="field"><span>What happened on the visit?</span><textarea v-model="resolutionText" class="input" rows="3" :placeholder="garage ? 'e.g. Replaced the spring under warranty, no charge' : 'e.g. What was done on the visit'" /></label>
         <div style="margin-top:8px"><DictateButton v-model="resolutionText" /></div>
         <button class="btn primary block" style="margin-top:16px;min-height:54px" @click="saveResolution">Save outcome</button>
       </div>
@@ -408,7 +427,8 @@ if (isNew) {
           <label class="field" style="grid-column:1/-1"><span>Notes</span><textarea v-model="editNotes" class="input" rows="2" /></label>
         </div>
         <WarrantyEditor v-model="editDrafts" :start-date="editStart" />
-        <button class="btn primary block" style="margin-top:16px;min-height:54px" @click="saveEdit">Save changes</button>
+        <p v-if="editProblem" class="warn-box" role="alert" style="margin-top:12px">{{ editProblem }}</p>
+        <button class="btn primary block" style="margin-top:16px;min-height:54px" :disabled="editSaving" @click="saveEdit">Save changes</button>
       </div>
     </div>
 
@@ -430,12 +450,14 @@ if (isNew) {
 </template>
 
 <style scoped>
-.info { padding: 16px; margin-top: 4px; }
-.addr { font-size: var(--qm-text-lg); margin-top: 8px; }
+.info { padding: 16px; margin-top: 4px; min-width: 0; overflow-x: hidden; }
+.addr { font-size: var(--qm-text-lg); margin-top: 8px; overflow-wrap: anywhere; }
+.warranty-notes { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin: 12px 0 0; color: var(--ink-2); max-width: 100%; }
+.page { overflow-x: hidden; min-width: 0; }
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-top: 14px; }
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--bg); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }
 .back-btn { padding-left: 4px; }
-.topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
+.topbar h1 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; text-overflow: unset; line-height: 1.2; }
 .chev { width: 20px; height: 20px; color: var(--ink-3); flex: 0 0 auto; }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .claim-flag { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--gold-ink); background: var(--gold-soft); border-radius: var(--radius-full); padding: 2px 8px; white-space: nowrap; }

@@ -21,8 +21,9 @@ import {
   reviewUrlProblem,
 } from '../../shared/utils/customerNotifications'
 import { sameActiveOrg } from '~/utils/orgSession'
-import { canEditCompanyTrade, missingGarageCatalog, missingGarageTemplates, normalizeTrade, tradeAfterFailedSave, tradeCopy as copyForTrade, tradeErrorMessage, tradeOption, tradeSaveFailed, type Trade } from '~/utils/trade'
-import { starterCatalog } from '~/utils/starter'
+import { canEditCompanyTrade, missingGarageCatalog, missingGarageTemplates, missingOtherCatalog, missingOtherTemplates, normalizeTrade, tradeAfterFailedSave, tradeCopy as copyForTrade, tradeErrorMessage, tradeOption, tradeSaveFailed, type Trade } from '~/utils/trade'
+import { otherStarterCatalog, starterCatalog } from '~/utils/starter'
+import { formatCompanyTime, companyTimeZone } from '../../shared/utils/companyTime'
 
 const storeApi = shallowRef(useStore())
 function rebindStore() {
@@ -73,6 +74,7 @@ const tradeBusy = ref(false)
 const tradeMsg = ref('')
 const tradeFailed = ref(false)
 const offerGarageStarter = ref(false)
+const offerOtherStarter = ref(false)
 const tradeGarage = computed(() => savedTrade.value !== 'other')
 const tradeCopy = computed(() => copyForTrade(savedTrade.value))
 const currentTradeOption = computed(() => tradeOption(savedTrade.value))
@@ -130,6 +132,7 @@ async function onTradePick(next: Trade) {
   tradeFailed.value = false
   tradeMsg.value = 'Saved.'
   offerGarageStarter.value = next === 'garage_doors'
+  offerOtherStarter.value = next === 'other'
 }
 function addGarageStarter() {
   const store = storeApi.value
@@ -139,6 +142,15 @@ function addGarageStarter() {
   for (const t of templates) store.state.templates.push(t)
   offerGarageStarter.value = false
   tradeMsg.value = catalog.length || templates.length ? 'Garage templates and pricebook items added.' : 'Those garage items are already in this company.'
+}
+function addOtherStarter() {
+  const store = storeApi.value
+  const catalog = missingOtherCatalog(store.state.catalog)
+  for (const item of catalog) store.state.catalog.push(item)
+  const templates = missingOtherTemplates(store.state.templates, otherStarterCatalog())
+  for (const t of templates) store.state.templates.push(t)
+  offerOtherStarter.value = false
+  tradeMsg.value = catalog.length || templates.length ? 'Starter templates and pricebook items added.' : 'Those starter items are already in this company.'
 }
 
 // ---------- your profile (name/phone/bio shown to customers later) ----------
@@ -220,7 +232,7 @@ const syncLabel = computed(() => {
   if (st.refused) return `${st.refused} change${st.refused > 1 ? 's' : ''} not saved: no permission. Ask the office.`
   if (st.stuck) return `${st.stuck} change${st.stuck > 1 ? 's' : ''} not confirmed by the server. Kept on this device.`
   if (st.pending) return `${st.pending} change${st.pending > 1 ? 's' : ''} uploading…`
-  return st.lastSynced ? `All synced · ${new Date(st.lastSynced).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Not synced yet'
+  return st.lastSynced ? `All synced · ${formatCompanyTime(st.lastSynced, companyTimeZone(s.value.timeZone))}` : 'Not synced yet'
 })
 
 // A refused job has no screen to open, so the note can always be dismissed.
@@ -800,12 +812,23 @@ async function setTechClaim(next: boolean) {
         <div v-else data-testid="settings-trade">
           <TradePicker :model-value="companyTrade" name="settings-trade" :disabled="tradeBusy" @update:model-value="onTradePick" />
         </div>
-        <p v-if="tradeMsg" class="text-sm" :class="tradeFailed ? 'font-semibold text-error' : 'text-muted'" :role="tradeFailed ? 'alert' : 'status'" data-testid="settings-trade-msg">{{ tradeMsg }}</p>
+        <p v-if="tradeMsg && tradeFailed" class="flex items-start gap-2 rounded-xl bg-error/10 p-3 text-sm font-semibold text-error" role="alert" data-testid="settings-trade-msg">
+          <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+          <span>{{ tradeMsg }}</span>
+        </p>
+        <p v-else-if="tradeMsg" class="text-sm text-muted" role="status" data-testid="settings-trade-msg">{{ tradeMsg }}</p>
         <div v-if="offerGarageStarter" class="grid gap-2 rounded-xl border border-default p-3" data-testid="garage-starter-offer">
           <p>Add the garage-door templates and pricebook items that are not already in this company?</p>
           <div class="flex flex-wrap gap-2">
             <UButton size="xl" class="min-h-11" data-testid="add-garage-starter" :disabled="tradeBusy" @click="addGarageStarter">Add garage templates and pricebook</UButton>
             <UButton size="xl" color="neutral" variant="ghost" class="min-h-11" data-testid="skip-garage-starter" @click="offerGarageStarter = false">Not now</UButton>
+          </div>
+        </div>
+        <div v-if="offerOtherStarter" class="grid gap-2 rounded-xl border border-default p-3" data-testid="other-starter-offer">
+          <p>Add the starter templates and pricebook items that are not already in this company?</p>
+          <div class="flex flex-wrap gap-2">
+            <UButton size="xl" class="min-h-11" data-testid="add-other-starter" :disabled="tradeBusy" @click="addOtherStarter">Add starter templates and pricebook</UButton>
+            <UButton size="xl" color="neutral" variant="ghost" class="min-h-11" data-testid="skip-other-starter" @click="offerOtherStarter = false">Not now</UButton>
           </div>
         </div>
       </div>
