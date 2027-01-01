@@ -200,6 +200,11 @@ export interface SyncStatus {
    * tries so sync does not rewrite them every few seconds.
    */
   stuck?: number
+  /**
+   * What the "not saved" count is holding. Settings shows the plain label,
+   * with the table, id, op, and reason in smaller text.
+   */
+  refusedItems?: Array<{ kind: string, id: string, op: string, reason: string, label: string }>
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -440,6 +445,8 @@ export class Sync {
   private missingUploads = new Map<string, number>()
   /** Rows held after repeated uploads that returned no saved copy, keyed by table:id to the held fingerprint. */
   private stuckRows = new Map<string, string>()
+  /** Last invoice copies returned by a tech pull, including rows kept dirty. */
+  private pulledInvoices = new Map<string, Invoice>()
   /** Sign-out, tab handoff, or the document going away: don't start or finish another push. */
   private stopped = false
   /** Handoff in progress: let the current run finish, but don't start the next one. */
@@ -1242,6 +1249,12 @@ export class Sync {
       }
       if (error) throw error
       if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
+      if (table === 'invoices') {
+        for (const row of rows) {
+          if (row.deleted) this.pulledInvoices.delete(row.id)
+          else this.pulledInvoices.set(row.id, { ...(row.data as Invoice), id: row.id })
+        }
+      }
       this.merge(table, rows, first)
       const last = rows.at(-1)?.updated_at
       if (last) this.meta.lastPull[table] = last
@@ -2064,12 +2077,24 @@ export class Sync {
     return this.meta.synced[table][x.id] !== this.fpOf(x)
   }
 
+  /** Server invoice copy from the stored base, or from the latest tech pull. */
+  private invoiceServerCopy(id: string): Invoice | null {
+    const raw = this.bases.get(`invoices:${id}`)
+    if (raw) return JSON.parse(raw) as Invoice
+    return this.pulledInvoices.get(id) ?? null
+  }
+
+  private paymentKnown(payment: { id?: string, at?: string, method?: string, amount?: number }, known: Array<{ id?: string, at?: string, method?: string, amount?: number }>) {
+    return known.some((p) => (payment.id && p.id && payment.id === p.id) || (payment.at === p.at && payment.method === p.method && payment.amount === p.amount))
+  }
+
   /** True when this tech copy has a payment the last server copy does not. */
   private techInvoiceAddsPayment(id: string, local: Invoice) {
-    const raw = this.bases.get(`invoices:${id}`)
-    const before = raw ? paymentsOf(JSON.parse(raw) as Invoice) : []
-    const known = new Set(before.map((p) => p.id || `${p.at}|${p.method}|${p.amount}`))
-    return paymentsOf(local).some((p) => !known.has(p.id || `${p.at}|${p.method}|${p.amount}`))
+    const server = this.invoiceServerCopy(id)
+    // No server copy yet: any local payment might still be waiting to upload.
+    if (!server) return paymentsOf(local).length > 0
+    const before = paymentsOf(server)
+    return paymentsOf(local).some((p) => !this.paymentKnown(p, before))
   }
 
   /** Forget a tech invoice edit that is not a payment, and restore the server copy. */
@@ -2078,9 +2103,9 @@ export class Sync {
     // A payment recorded while this upload was in flight must stay.
     if (local && snapshot && this.fpOf(local) !== this.fpOf(snapshot)) return
     if (local && this.techInvoiceAddsPayment(id, local)) return
-    const raw = this.bases.get(`invoices:${id}`)
-    if (local && raw) {
-      const server = JSON.parse(raw) as Invoice
+    const server = this.invoiceServerCopy(id)
+    if (local && server) {
+      if (!this.bases.has(`invoices:${id}`)) this.bases.set(`invoices:${id}`, JSON.stringify(server))
       reconcile(local as unknown as Record<string, unknown>, server as unknown as Record<string, unknown>)
     }
     if (local) this.meta.synced.invoices[id] = this.fpOf(local)
@@ -2092,7 +2117,8 @@ export class Sync {
   /**
    * An earlier build uploaded a tech invoice view and kept the 403 as
    * "1 change not saved: no permission. Ask the office." Clear that mark
-   * only when this invoice has no queued payment and a server copy to restore.
+   * when this invoice has no payment the server copy lacks. A stored base
+   * is not required: a clean invoice was often never saved with one.
    */
   private clearStaleTechInvoiceRefusals() {
     if (this.canManage) return false
@@ -2101,8 +2127,8 @@ export class Sync {
       if (!key.startsWith('invoices:')) continue
       const id = key.slice('invoices:'.length)
       const local = this.s.invoices.find((inv) => inv.id === id)
-      // No invoice, or no server copy: leave the mark. A queued payment stays.
-      if (!local || !this.bases.has(`invoices:${id}`)) continue
+      if (!local) continue
+      // A payment the server does not have stays, including one already refused.
       if (this.techInvoiceAddsPayment(id, local)) continue
       this.dropTechInvoiceNoise(id)
       changed = true
@@ -2406,6 +2432,7 @@ export class Sync {
     this.status.pending = this.countDirty() + Number(this.status.settingsPending)
     this.pruneRefused()
     this.status.refused = this.countRefused()
+    this.status.refusedItems = this.listRefused()
     for (const [key, held] of this.stuckRows) {
       const i = key.indexOf(':')
       const table = key.slice(0, i) as Table
@@ -2439,6 +2466,46 @@ export class Sync {
       if (w && this.isDirty('warranties', w)) n++
     }
     return n
+  }
+
+  /** The refused items behind the Settings "not saved" count. */
+  private listRefused() {
+    const items: Array<{ kind: string, id: string, op: string, reason: string, label: string }> = []
+    for (const id of Object.keys(this.meta.refusedJobs ?? {})) {
+      items.push({ kind: 'job', id, op: 'update', reason: 'no permission', label: 'Job change was not saved' })
+    }
+    for (const [key, mark] of Object.entries(this.meta.refusedRows ?? {})) {
+      if (mark.dismissed) continue
+      const i = key.indexOf(':')
+      const kind = key.slice(0, i)
+      const id = key.slice(i + 1)
+      const invoice = kind === 'invoices' ? this.s.invoices.find((inv) => inv.id === id) : undefined
+      const payment = !!invoice && this.techInvoiceAddsPayment(id, invoice)
+      items.push({
+        kind,
+        id,
+        op: payment ? 'payment' : 'update',
+        reason: 'no permission',
+        label: kind === 'invoices'
+          ? (payment ? 'Invoice payment was not saved' : 'Invoice change was not saved')
+          : `${kind.replace(/_/g, ' ')} change was not saved`,
+      })
+    }
+    for (const [id, mark] of Object.entries(this.meta.refusedWarranties ?? {})) {
+      if (mark.gone) continue
+      const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+      if (job && job.updatedAt === mark.jobUpdatedAt) {
+        items.push({ kind: 'warranty', id, op: 'create', reason: 'no permission', label: 'Warranty was not saved' })
+      }
+    }
+    for (const id of Object.keys(this.meta.heldWarranties ?? {})) {
+      if (this.meta.refusedWarranties?.[id]?.gone) continue
+      const w = this.s.warranties.find((x) => x.id === id)
+      if (w && this.isDirty('warranties', w)) {
+        items.push({ kind: 'warranty', id, op: 'update', reason: 'no permission', label: 'Warranty change was not saved' })
+      }
+    }
+    return items
   }
 
   /** Drop marks for changed jobs, and held ids that are no longer dirty. */

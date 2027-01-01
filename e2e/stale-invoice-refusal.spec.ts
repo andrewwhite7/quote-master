@@ -87,6 +87,7 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
   await tp.goto('/settings')
   await expect(tp.getByText(/no permission/i)).toHaveCount(0, { timeout: 25_000 })
   await expect(tp.getByText(/needs attention/i)).toHaveCount(0)
+  await expect(tp.getByTestId('refused-items')).toHaveCount(0)
 
   await tp.goto(`/invoices/${queued.invoiceId}`)
   await expect(tp.getByTestId('balance')).toContainText('still due')

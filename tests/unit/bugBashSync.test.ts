@@ -218,11 +218,69 @@ it('clears a 60d9806 leftover invoice refusal that was saved without a server co
     refusedRows: { 'invoices:inv-1': { fp: probe.fpOf(local), at: '2026-12-28T17:05:00.000Z' } },
   }))
   const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
-  expect(sync.status.refused).toBe(1)
+  expect(sync.status.refused).toBe(0)
   await sync.run()
   expect(sync.status.refused).toBe(0)
   expect(state.invoices[0]?.updatedAt).toBe(server.updatedAt)
   expect(state.invoices[0]?.payments ?? []).toEqual([])
+})
+
+it('clears a leftover invoice refusal before any pull when the invoice has no payment', async () => {
+  const local = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'unpaid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:05:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: () => query(() => ({ data: [], error: null })),
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [local],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': 'old' } },
+    refusedRows: { 'invoices:inv-1': { fp: probe.fpOf(local), at: '2026-12-28T17:05:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  expect(sync.status.refused).toBe(0)
+  expect(sync.status.refusedItems ?? []).toEqual([])
+})
+
+it('lists a stuck job refusal and does not clear it as an invoice leftover', async () => {
+  const job = { id: 'j1', notes: 'gate', items: [], updatedAt: '2026-12-28T18:05:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: () => query(() => ({ data: [], error: null })),
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [job], equipment: [], photos: [], warranties: [], invoices: [],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { jobs: { j1: 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, jobs: { j1: 'old' } },
+    refusedRows: { 'jobs:j1': { fp: probe.fpOf(job), at: '2026-12-28T18:05:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  expect(sync.status.refused).toBe(1)
+  expect(sync.status.refusedItems).toEqual([{ kind: 'jobs', id: 'j1', op: 'update', reason: 'no permission', label: 'jobs change was not saved' }])
+  expect(state.jobs[0]?.notes).toBe('gate')
 })
 
 it('keeps a queued tech payment when the leftover refusal had no server copy', async () => {

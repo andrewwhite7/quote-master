@@ -62,7 +62,7 @@ const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
 // The money bar only exists on an unpaid invoice; reserve room for it only then.
 const hasBar = computed(() => !!inv.value && invStatus.value !== 'paid')
-const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px));scroll-padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 24px)'
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px));scroll-padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + var(--syncchip-h, 0px) + 24px)'
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const barAmount = computed(() => {
   const n = inv.value ? payAmountFor(inv.value) : 0
@@ -88,7 +88,15 @@ const METHOD_ICONS: Record<PaymentMethod, string> = {
 // ---- record payment (deposit, part payment, or the rest)
 const online = ref(true)
 const updateOnline = () => { online.value = navigator.onLine }
-onMounted(() => { updateOnline(); addEventListener('online', updateOnline); addEventListener('offline', updateOnline) })
+const lookingUp = ref(false)
+onMounted(() => {
+  updateOnline(); addEventListener('online', updateOnline); addEventListener('offline', updateOnline)
+  // A tech can open an invoice the office just created, before this device has pulled it.
+  if (!inv.value && navigator.onLine) {
+    lookingUp.value = true
+    void sync.run().finally(() => { lookingUp.value = false })
+  }
+})
 onBeforeUnmount(() => { removeEventListener('online', updateOnline); removeEventListener('offline', updateOnline) })
 const celebratePaid = ref(false)
 watch(() => invStatus.value, (next, prev) => {
@@ -236,7 +244,7 @@ function pay() {
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" :style="hasBar ? barPad : 'padding-bottom:calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px))'">
+    <div class="page invoice-page" :style="hasBar ? barPad : 'padding-bottom:calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px) + 24px);scroll-padding-bottom:calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--syncchip-h, 0px) + 24px)'">
       <div class="card head">
         <div ref="summary" class="invoice-summary">
           <div class="row">
@@ -379,6 +387,9 @@ function pay() {
       </div>
     </div>
   </div>
+  <div v-else-if="lookingUp" class="page" style="padding-top:calc(var(--safe-top) + 16px)">
+    <p class="muted">Loading invoice…</p>
+  </div>
   <div v-else class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <EmptyState icon="i-lucide-search-x" title="Invoice not found">
       It may have been deleted, or the link is wrong.
@@ -415,7 +426,8 @@ function pay() {
 .part-line strong { color: var(--gold-ink); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .balance-row { background: var(--bg); font-size: var(--qm-text-lg); }
-.payments-list { scroll-margin-bottom: calc(var(--actionbar-h, 96px) + var(--tabbar-h, 0px) + var(--syncchip-h, 0px) + 16px); }
+.invoice-page { scroll-padding-bottom: calc(var(--tabbar-h, 0px) + var(--actionbar-h, 0px) + var(--syncchip-h, 0px) + 24px); }
+.payments-list { scroll-margin-bottom: calc(var(--actionbar-h, 96px) + var(--tabbar-h, 0px) + var(--syncchip-h, 0px) + 16px); padding-bottom: var(--syncchip-h, 0px); }
 .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }
