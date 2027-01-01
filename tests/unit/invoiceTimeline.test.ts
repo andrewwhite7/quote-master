@@ -32,7 +32,7 @@ it('ignores old clipboard actions and retains distinct email, share and payment 
 })
 
 it('shows the year only for older dates and avoids a second comma', () => {
-  const current = new Date().getFullYear()
+  const current = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date()))
   const stamp = (year: number) => invoiceEventTime(`${year}-01-02T15:05:00.000Z`, false, 'America/Chicago')
   expect(stamp(current)).toBe('Jan 2, 9:05 AM')
   expect(stamp(current - 1)).toBe(`Jan 2, ${current - 1} at 9:05 AM`)

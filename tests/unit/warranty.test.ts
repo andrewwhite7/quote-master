@@ -188,12 +188,47 @@ describe('add-ons, exceptions and mapping', () => {
     const textOnly: CatalogItem[] = [{ id: 'x-1', category: 'Springs', name: 'High-Cycle Springs', price: 0, warranty: '5-year spring warranty' }]
     const c2 = Object.fromEntries(buildComponents({ items: [line('High-Cycle Springs', { catalogId: 'x-1' })], catalog: textOnly, startDate: START }).components.map((x) => [x.category, x]))
     expect(c2.springs).toMatchObject({ termMonths: 60, coverage: 'covered' })
-    // A term stated on the sold line itself wins over everything else.
+    // A term stated on the sold line itself wins when the option states none.
     const c3 = byCategory([line('Lift Cables (Pair)', { warrantyMonths: 36 })])
     expect(c3.cables).toMatchObject({ termMonths: 36, expiresAt: '2029-12-04', coverage: 'covered' })
     // A line sold with an explicit no-warranty term (0) is not covered.
     const c4 = byCategory([line('Lift Cables (Pair)', { warrantyMonths: 0 })])
     expect(c4.cables).toMatchObject({ coverage: 'none', termMonths: 0 })
+  })
+
+  it('uses the company time zone for the install day after UTC midnight', async () => {
+    const { warrantyDayKey } = await import('../../app/utils/warranty')
+    expect(warrantyDayKey('2027-01-01T01:30:00.000Z', 'America/Chicago')).toBe('2026-12-31')
+    expect(warrantyDayKey('2027-01-01T01:30:00.000Z', 'UTC')).toBe('2027-01-01')
+  })
+
+  it('an unnamed sold line still registers, using the category as the label', () => {
+    const opt = option('Spring pair', [line('', { catalogId: 'spr-1', variantId: 'pair', warrantyMonths: 24 })], '', { springs: 24 })
+    const c = byCategory(opt.items, opt)
+    expect(c.springs).toMatchObject({ label: 'Springs', termMonths: 24, coverage: 'covered' })
+    const rec = buildWarrantyRecord(job(opt.items, { quoteId: 'q-1' }), quoteFor(opt), catalog, '2026-12-04T17:00:00.000Z')
+    expect(rec?.components[0]?.label).toBe('Springs')
+  })
+
+  it('a negative line term is recorded as no coverage, not as a covered negative term', () => {
+    const c = byCategory([line('Lift Cables (Pair)', { warrantyMonths: -3 })])
+    expect(c.cables).toMatchObject({ coverage: 'none', termMonths: 0, lifetime: false })
+    expect(c.cables!.notes).toContain('verify')
+  })
+
+  it('an option term beats a pricebook lifetime copied onto the line (#617)', () => {
+    const rollers = line('Precision-bearing rollers', { catalogId: 'hw-roll-best', warrantyMonths: null })
+    const opt = option('Lifetime Package', [
+      line('Lifetime DuraMaster Springs', { catalogId: 'spr-3', variantId: 'pair', warrantyMonths: null }),
+      rollers,
+      line('Lift Cables (Pair)', { warrantyMonths: 60 }),
+    ], '', { springs: null, rollers: 24, parts: 12 })
+    const c = byCategory(opt.items, opt)
+    expect(c.rollers).toMatchObject({ termMonths: 24, lifetime: false, expiresAt: '2028-12-04', coverage: 'covered' })
+    expect(c.springs).toMatchObject({ termMonths: null, lifetime: true })
+    expect(c.cables).toMatchObject({ termMonths: 12, coverage: 'covered' })
+    const rec = buildWarrantyRecord(job(opt.items, { quoteId: 'q-1' }), quoteFor(opt), catalog, '2026-12-04T17:00:00.000Z')
+    expect(rec?.components.find((x) => x.category === 'rollers')).toMatchObject({ termMonths: 24, lifetime: false })
   })
 
   it('a part with no stated term anywhere gets NO coverage — never an invented default', () => {

@@ -67,7 +67,7 @@ describe('owner -> tech switch keeps unsynced owner work (#110)', () => {
     // The live switch: park, sanitize, then a tech Sync starts on the same lists.
     owner.parkOwnerState()
     sanitizeTechState(state)
-    expect(state.invoices).toHaveLength(0)
+    expect(state.invoices).toHaveLength(1)
     expect(notes.join(' ')).toMatch(/2 unsynced office changes kept/)
     const hold = JSON.parse(store.get(KEY + '.ownerHold')!)
     expect(hold.invoices[0].payments).toEqual([{ id: 'p1', amount: 50 }])

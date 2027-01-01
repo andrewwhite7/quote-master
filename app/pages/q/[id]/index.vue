@@ -316,6 +316,10 @@ const suggestions = computed(() => {
 })
 function blurName() { setTimeout(() => (nameFocused.value = false), 150) }
 function chooseCustomer(c: SavedCustomer) {
+  if (!c.name.trim()) {
+    appToast.show('Add the customer’s name before putting them on a quote.')
+    return
+  }
   useCustomerOnQuote(q.value!, c)
   pickingCustomer.value = false
   nameFocused.value = false
@@ -346,6 +350,7 @@ const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
 let savedT: ReturnType<typeof setTimeout> | undefined
 async function saveNow() {
   if (!q.value || saveState.value === 'saving') return
+  if (!q.value.customer.name.trim()) { say('Add the customer’s name.'); return }
   saveMark('tap')
   saveState.value = 'saving'
   saveCustomerNow()

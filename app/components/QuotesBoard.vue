@@ -6,6 +6,7 @@ import { QUOTE_STATUS } from '~/utils/status'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
 import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 import { bindFocusRefresh } from '~/utils/focusRefresh'
+import { customerInitials } from '~/utils/customers'
 
 const { state, newQuote, deleteQuote, sync } = useStore()
 const { can } = useSession()
@@ -80,7 +81,7 @@ const counts = computed(() => {
   for (const q of state.quotes) c[q.status] = (c[q.status] ?? 0) + 1
   return c
 })
-const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
+const initials = customerInitials
 const quotesKind = computed(() => listEmptyKind({
   total: state.quotes.length,
   visible: quotes.value.length,

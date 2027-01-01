@@ -11,6 +11,7 @@ import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 import { termLabel, warrantyIdForJob } from '~/utils/warranty'
 import { invoiceCustomer } from '~/utils/jobCustomer'
+import { jobHasAssignee } from '~/utils/jobAssignees'
 
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
@@ -28,7 +29,18 @@ useBarHeight(summary, '--invoice-summary-h')
 // Return the store object itself: payments, deposits and send history mutate it
 // in place. The stored status can lag for legacy rows (a $0 invoice saved as
 // unpaid), so show the same derived status the invoice list uses.
-const inv = computed(() => can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined)
+// Techs collect payment, so they can open the invoice and see the balance due.
+// Lifetime customer totals stay hidden elsewhere.
+const inv = computed(() => {
+  const found = state.invoices.find((i) => i.id === route.params.id)
+  if (!found) return undefined
+  // Office roles see every invoice. A tech sees the invoice for a job they are on.
+  if (can.revenue) return found
+  const linked = state.jobs.find((j) => j.id === found.jobId)
+  if (!linked || !jobHasAssignee(linked, session.member?.userId ?? '')) return undefined
+  return found
+})
+const officeInvoice = computed(() => can.revenue)
 const invStatus = computed(() => inv.value ? statusOf(inv.value) : 'unpaid')
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
 /** The warranty record this invoice's job generated, and its one-line summary. */
@@ -50,7 +62,7 @@ const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
 // The money bar only exists on an unpaid invoice; reserve room for it only then.
 const hasBar = computed(() => !!inv.value && invStatus.value !== 'paid')
-const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px))'
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px));scroll-padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 24px)'
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const barAmount = computed(() => {
   const n = inv.value ? payAmountFor(inv.value) : 0
@@ -240,10 +252,11 @@ function pay() {
           <div v-if="inv.serviceAddress" class="muted">{{ inv.serviceAddress }}</div>
           <div v-if="equipment" class="muted">Equipment: {{ equipment.kind === 'door' ? 'Door' : 'Opener' }} · {{ [equipment.brand, equipment.model].filter(Boolean).join(' ') || 'Unnamed' }}<template v-if="equipment.size"> · {{ equipment.size }}</template></div>
           <div v-if="billTo.phone || billTo.email" class="muted">{{ [billTo.phone, billTo.email].filter(Boolean).join(' · ') }}</div>
-          <NuxtLink v-if="job" :to="`/jobs/${job.id}/edit`" class="muted" style="display:inline-block;margin-top:8px;min-height:44px">{{ billTo.name ? 'Change customer on the job' : 'Add a customer on the job' }}</NuxtLink>
+          <NuxtLink v-if="job && officeInvoice" :to="`/jobs/${job.id}/edit`" class="muted" style="display:inline-block;margin-top:8px;min-height:44px">{{ billTo.name ? 'Change customer on the job' : 'Add a customer on the job' }}</NuxtLink>
         </div>
-        <UButton v-if="invStatus !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
-        <div v-else class="paid-banner">
+        <UButton v-if="officeInvoice && invStatus !== 'paid'" color="neutral" variant="outline" block size="xl" icon="i-lucide-piggy-bank" class="next" @click="openDeposit">{{ inv.deposit ? 'Change deposit' : 'Request deposit' }}</UButton>
+        <!-- Same status the badge uses. A tech has no deposit button, so this must not be the v-else of that button. -->
+        <div v-if="invStatus === 'paid'" class="paid-banner" data-testid="paid-banner">
           <div v-if="celebratePaid" class="celebrate-mark">
             <CelebrationBurst />
             <CheckDraw :size="36" />
@@ -269,11 +282,11 @@ function pay() {
       <UButton v-if="hasBar" block size="xl" icon="i-lucide-credit-card" :disabled="!online" :to="{ path: '/charge', query: { invoice: inv.id } }">Charge card</UButton>
       <p v-if="hasBar" class="muted mt-2">{{ online ? 'Enter a card securely with Stripe. Record payment only logs money already collected.' : 'Reconnect to charge a card.' }}</p>
       <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
-      <div class="list">
+      <div class="list payments-list">
         <div v-if="inv.deposit" class="list-row">
           <span class="grow"><strong>Deposit requested</strong><div class="sub dep-sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
           <span class="tabular" style="font-weight:700">{{ money(inv.deposit.amount) }}</span>
-          <UButton color="error" variant="ghost" size="sm" class="min-h-[44px]" style="margin-left:6px" :disabled="depositBusy" @click="onRemoveDeposit">Remove</UButton>
+          <UButton v-if="officeInvoice" color="error" variant="ghost" size="sm" class="min-h-[44px]" style="margin-left:6px" :disabled="depositBusy" @click="onRemoveDeposit">Remove</UButton>
         </div>
         <div v-for="p in payments" :key="p.id || p.at" class="list-row">
           <span class="grow"><strong>{{ methodLabel(p.method) }}</strong><div class="sub">{{ fmt(p.at) }}<template v-if="p.by === 'stripe'"> · online</template></div></span>
@@ -286,8 +299,8 @@ function pay() {
         </div>
       </div>
 
-      <div class="section-title">Send to customer</div>
-      <div class="list">
+      <div v-if="officeInvoice" class="section-title">Send to customer</div>
+      <div v-if="officeInvoice" class="list">
         <button class="list-row" :disabled="linkBusy || !hasEmail" @click="emailInvoice">
           <span class="ico"><UIcon name="i-lucide-mail" class="size-5" /></span>
           <span class="grow"><strong>{{ invStatus === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? billTo.email : 'Add the customer’s email on the job first' }}</div></span>
@@ -307,7 +320,7 @@ function pay() {
         <div v-if="inv.description" class="list-row muted" style="white-space:pre-line">{{ inv.description }}</div>
         <div v-for="it in inv.items" :key="it.id" class="list-row">
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
-          <span class="tabular">{{ money(itemsTotal([it])) }}</span>
+          <span class="tabular" data-testid="invoice-line-amount">{{ money(itemsTotal([it])) }}</span>
         </div>
         <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular">{{ money(inv.total) }}</strong></div>
       </div>
@@ -385,7 +398,8 @@ function pay() {
 .head { padding: 18px; margin-top: 4px; }
 .back-btn { padding-left: 4px; }
 .amount { font-size: var(--text-display); font-weight: 800; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; margin: 12px 0 6px; }
-.bill { display: grid; gap: 2px; margin-bottom: 16px; }
+.bill { display: grid; gap: 2px; margin-bottom: 16px; min-width: 0; }
+.bill strong, .bill .muted { overflow-wrap: anywhere; }
 .next { min-height: 56px; font-size: var(--qm-text-lg); font-weight: 800; border-radius: var(--qm-radius-lg); }
 .sheet-cta { min-height: 54px; }
 .del-btn { margin-top: 28px; min-height: 44px; }
@@ -401,6 +415,7 @@ function pay() {
 .part-line strong { color: var(--gold-ink); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .balance-row { background: var(--bg); font-size: var(--qm-text-lg); }
+.payments-list { scroll-margin-bottom: calc(var(--actionbar-h, 96px) + var(--tabbar-h, 0px) + 16px); }
 .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }

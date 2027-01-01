@@ -1,7 +1,7 @@
 import { hasDiscount } from '../../shared/utils/linePricing'
 import { nextTick, reactive, readonly, ref, watch, toRaw } from 'vue'
 import type { AddOn, CatalogItem, Customer, Equipment, Invoice, Job, LineItem, PaymentMethod, Photo, Quote, QuoteActivity, QuoteOption, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from '~/utils/types'
-import { customersForStorage, findCustomer, hasCustomerDetails, isDraftCustomer, pickDetails } from '~/utils/customers'
+import { customersForStorage, findCustomer, forgetDeletedCustomer, hasCustomerDetails, isDraftCustomer, pickDetails, readDeletedCustomers, rememberDeletedCustomer } from '~/utils/customers'
 import { JOB_CUSTOMER_REQUIRED, jobHasCustomer, prepareJobCustomer, propagateJobCustomer, repairJobCustomers, requireJobCustomer } from '~/utils/jobCustomer'
 import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
@@ -58,6 +58,8 @@ export function setOpenQuote(id: string) { openQuoteId = id }
 let currentOrg = ''
 let currentUser = ''
 let currentRole: Membership['role'] | '' = ''
+/** Customers deleted on this device this session, so a stale link can say so. */
+const goneCustomers = new Map<string, SavedCustomer>()
 /** This tab holds the company lock and is the only one allowed to write. */
 let holding = false
 const saveTimers = new Set<ReturnType<typeof setTimeout>>()
@@ -682,6 +684,7 @@ export function closeStore(wipe = false) {
   currentOrg = ''
   currentUser = ''
   currentRole = ''
+  goneCustomers.clear()
   lastMembership = null
 }
 
@@ -773,7 +776,7 @@ function settleJobs(s: State) {
  */
 function generateForJob(s: State, j: Job): WarrantyRecord | undefined {
   const quote = j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined
-  const res = ensureWarrantyRecord(s.warranties, j, quote, s.catalog, new Date().toISOString(), sync?.refusedWarrantyIds())
+  const res = ensureWarrantyRecord(s.warranties, j, quote, s.catalog, new Date().toISOString(), sync?.refusedWarrantyIds(), s.settings.timeZone)
   if (res.created) s.warranties = res.records
   return res.record
 }
@@ -887,18 +890,31 @@ export function useStore() {
   }
   /** Soft delete without orphaning jobs; quote snapshots keep the history. */
   function deleteCustomer(id: string) {
+    if (currentRole === 'tech') return () => {}
     const i = s.customers.findIndex((c) => c.id === id)
     if (i < 0) return () => {}
     const [removed] = s.customers.splice(i, 1)
+    goneCustomers.set(id, removed!)
+    rememberDeletedCustomer(currentOrg, id)
     // Keep the customer id on jobs, invoices, and warranties. Clearing it made
     // repairJobCustomers create a second customer from the copied name and email
     // while the original stayed in Recently deleted. Quotes already keep the id
     // for the same reason. The customer page shows not-found until restore.
     const equipmentUndos = s.equipment.filter((item) => item.customerId === id).map((item) => deleteEquipment(item.id))
     return () => {
+      goneCustomers.delete(id)
+      forgetDeletedCustomer(currentOrg, id)
       if (!s.customers.some((c) => c.id === id)) s.customers.splice(Math.min(i, s.customers.length), 0, removed!)
       for (const undo of equipmentUndos.reverse()) undo()
     }
+  }
+  function deletedCustomer(id: string) {
+    const local = goneCustomers.get(id)
+    if (local) return local
+    if (currentOrg && readDeletedCustomers(currentOrg).includes(id)) {
+      return { id, name: '', phone: '', email: '', address: '', notes: '', createdAt: '' }
+    }
+    return undefined
   }
 
   /**
@@ -1069,6 +1085,8 @@ export function useStore() {
   const jobForQuote = (quoteId: string) => s.jobs.find((j) => j.quoteId === quoteId && j.status !== 'cancelled')
   /** Add a job made in the form. Saves (or links) its customer too. */
   function addJob(j: Job) {
+    const existing = s.jobs.find((job) => job.id === j.id)
+    if (existing) return existing
     prepareJobCustomer(j, s.customers, (details) => newCustomer(details))
     s.jobs.unshift(j)
     return s.jobs[0]!
@@ -1208,7 +1226,11 @@ export function useStore() {
   function deleteJob(id: string) {
     const ji = s.jobs.findIndex((j) => j.id === id)
     if (ji < 0) return () => {}
-    const [job] = s.jobs.splice(ji, 1)
+    // Drop every copy. A double-tap used to leave a second row with the same id,
+    // and that leftover uploaded again after the delete.
+    const copies = s.jobs.filter((j) => j.id === id)
+    const job = copies[0]
+    for (let i = s.jobs.length - 1; i >= 0; i--) if (s.jobs[i]!.id === id) s.jobs.splice(i, 1)
     const ii = job!.invoiceId ? s.invoices.findIndex((i) => i.id === job!.invoiceId) : -1
     const [inv] = ii >= 0 ? s.invoices.splice(ii, 1) : []
     return () => {
@@ -1332,7 +1354,7 @@ export function useStore() {
     /** This device's copy is confirmed for the signed-in person and role (see `confirmed`). */
     confirmed: readonly(confirmed),
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
-    newCustomer, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer,
+    newCustomer, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer, deletedCustomer,
     blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, commitSetDeposit, commitRemoveDeposit, deleteJob, deleteInvoice,
     ensureWarrantiesForJob, syncJobCustomer, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,

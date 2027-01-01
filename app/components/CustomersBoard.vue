@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SavedCustomer } from '~/utils/types'
 import { money } from '~/utils/helpers'
-import { isDraftCustomer, quotesForCustomer } from '~/utils/customers'
+import { customerInitials, isDraftCustomer, quotesForCustomer } from '~/utils/customers'
 import { rowIsSelected, splitSelectedId } from '~/utils/splitView'
 import { emptyListCopy, filteredEmptyCopy, listEmptyKind } from '~/utils/emptyState'
 
@@ -41,6 +41,7 @@ function add() {
   router.push(`/customers/${c.id}`)
 }
 function remove(c: SavedCustomer) {
+  if (!can.manage) return
   pendingDelete.value = c
 }
 function confirmRemove() {
@@ -52,7 +53,7 @@ function confirmRemove() {
   show(`${c.name || 'Customer'} deleted${n ? `; their ${n} quote${n > 1 ? 's' : ''} kept` : ''}`, { label: 'Undo', run: undo })
   if (selectedId.value === c.id) router.replace('/customers')
 }
-const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
+const initials = customerInitials
 const customersKind = computed(() => listEmptyKind({
   total: state.customers.filter((c) => !isDraftCustomer(c.id, state.draftCustomerIds)).length,
   visible: list.value.length,
@@ -84,20 +85,20 @@ const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value
         </template>
       </EmptyState>
       <div v-else class="list" style="margin-top:14px">
-        <SwipeRow v-for="c in list" :key="c.id" :to="`/customers/${c.id}`" :selected="rowIsSelected(c.id, selectedId)" class="cline" @action="remove(c)">
+        <SwipeRow v-for="c in list" :key="c.id" :to="`/customers/${c.id}`" :selected="rowIsSelected(c.id, selectedId)" :actionable="can.manage" class="cline" @action="remove(c)">
           <span class="avatar">{{ initials(c.name) }}</span>
           <span class="grow">
-            <strong class="ellipsis c-name">{{ c.name || 'No name' }}</strong>
+            <strong class="c-name">{{ c.name || 'No name' }}</strong>
             <div class="sub">{{ [c.address, c.phone].filter(Boolean).join(' · ') || c.email || 'No details yet' }}</div>
           </span>
           <span v-if="stats.get(c.id)" class="c-trail">
             <div class="muted tabular c-count">{{ stats.get(c.id)!.quotes }} quote{{ stats.get(c.id)!.quotes > 1 ? 's' : '' }}</div>
-            <div v-if="stats.get(c.id)!.won" class="tabular c-won">{{ money(stats.get(c.id)!.won) }}</div>
+            <div v-if="can.revenue && stats.get(c.id)!.won" class="tabular c-won">{{ money(stats.get(c.id)!.won) }}</div>
           </span>
           <UIcon name="i-lucide-chevron-right" class="chev size-5" />
         </SwipeRow>
       </div>
-      <p v-if="state.customers.length" class="muted swipe-hint">Swipe left on a customer to delete. Their quotes are kept.</p>
+      <p v-if="can.manage && state.customers.length" class="muted swipe-hint">Swipe left on a customer to delete. Their quotes are kept.</p>
     </div>
     <div v-if="pendingDelete" class="sheet-backdrop" @click.self="pendingDelete = null">
       <div class="sheet" role="alertdialog" aria-labelledby="delete-customer-list-h">
@@ -116,7 +117,7 @@ const customersFiltered = computed(() => filteredEmptyCopy({ query: search.value
 .cline { min-width: 0; border-bottom: 1px solid var(--sf-border, var(--line-2)); }
 .cline:last-child { border-bottom: 0; }
 .avatar { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: var(--text-body); background: var(--navy-soft); color: var(--navy); }
-.c-name { display: block; min-width: 0; color: var(--sf-ink, var(--ink)); }
+.c-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--sf-ink, var(--ink)); }
 .c-trail { flex: 0 0 auto; text-align: right; white-space: nowrap; min-width: 0; }
 .c-count { font-size: 13px; font-variant-numeric: tabular-nums; }
 .c-won { font-weight: 700; color: var(--green); font-size: 14px; font-variant-numeric: tabular-nums; }

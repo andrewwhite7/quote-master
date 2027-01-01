@@ -14,13 +14,19 @@ const job = {
   scheduledDate: '2026-12-30', arrivalWindow: '8–10 AM',
   assigneeId: 'tech-1', assigneeName: 'Tess Tech',
   assigneeIds: ['tech-1'], assigneeNames: ['Tess Tech'],
+  invoiceId: 'inv-1',
+}
+const invoice = {
+  id: 'inv-1', number: 1122, createdAt: now, updatedAt: now, status: 'unpaid', jobId: 'j-inv',
+  customer: job.customer, serviceAddress: '1 Oak St', description: 'Spring replacement',
+  items: [{ id: 'i1', name: 'Spring', qty: 1, price: 100 }], total: 100, payments: [],
 }
 
 async function seed(page: Page, membership: typeof assigned) {
-  await page.addInitScript(({ m, j }) => {
+  await page.addInitScript(({ m, j, inv }) => {
     localStorage.setItem('qm.membership', JSON.stringify(m))
     localStorage.setItem(`qm.${m.orgId}.${m.userId}.jobs`, JSON.stringify([j]))
-    localStorage.setItem(`qm.${m.orgId}.${m.userId}.invoices`, JSON.stringify([]))
+    localStorage.setItem(`qm.${m.orgId}.${m.userId}.invoices`, JSON.stringify([inv]))
     localStorage.setItem(`qm.${m.orgId}.team`, JSON.stringify([
       { userId: 'tech-1', name: 'Tess Tech', email: 'tech@example.com', role: 'tech' },
       { userId: 'tech-other', name: 'Other Tech', email: 'other@example.com', role: 'tech' },
@@ -28,7 +34,7 @@ async function seed(page: Page, membership: typeof assigned) {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
     const sw = navigator.serviceWorker
     if (sw) sw.register = () => Promise.resolve(undefined as unknown as ServiceWorkerRegistration)
-  }, { m: membership, j: job })
+  }, { m: membership, j: job, inv: invoice })
   await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
   await page.route('**/api/invoices/charge', async (route) => {
     const body = route.request().postDataJSON() as { jobId?: string }
@@ -54,6 +60,7 @@ test('an assigned tech sees the linked invoice; an unassigned tech sees nothing'
   await seed(page, assigned)
   await page.goto('/jobs/j-inv')
   await expect(page.getByTestId('job-linked-invoice')).toContainText('INV-1122')
+  await expect(page.getByTestId('job-linked-invoice')).toHaveAttribute('href', '/invoices/inv-1')
   await expect(page.getByText('Nothing linked yet')).toHaveCount(0)
   for (const dark of [false, true]) {
     await page.evaluate((isDark) => {

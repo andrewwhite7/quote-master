@@ -89,6 +89,64 @@ const text = (s: unknown) => (typeof s === 'string' ? s : '').trim()
 /** Worth saving: has a name, and it's not just one stray letter. */
 export const hasCustomerDetails = (c?: Customer | null) => !!c && text(c.name).length >= 2
 
+/** Saved customer needs a name, a phone, or an email. Address-only is not enough. */
+export function customerSaveProblem(c?: Partial<Customer> | null): string | null {
+  if (!c) return 'Add a name, phone, or email.'
+  if (text(c.name) || text(c.phone) || text(c.email)) return null
+  return 'Add a name, phone, or email.'
+}
+
+/** A quote or job cannot go out under a nameless customer. */
+export function customerNameProblem(c?: Partial<Customer> | null): string | null {
+  return text(c?.name) ? null : 'Add the customer’s name.'
+}
+
+/** Same name and phone as another saved customer. Warn; do not block. */
+export function duplicateNamePhone(
+  list: SavedCustomer[],
+  c: Partial<Customer>,
+  exceptId?: string,
+): SavedCustomer | undefined {
+  const nk = nameKey(c.name || '')
+  const phone = digits(c.phone || '')
+  if (!nk || phone.length < 7) return undefined
+  return list.find((x) => x.id !== exceptId && nameKey(x.name) === nk && digits(x.phone) === phone)
+}
+
+/** First letters of up to two words. Uses code points so emoji stay intact. */
+const deletedKey = (orgId: string) => `qm.${orgId}.deletedCustomers`
+
+export function readDeletedCustomers(orgId: string): string[] {
+  if (!orgId || typeof localStorage === 'undefined') return []
+  try {
+    const raw = JSON.parse(localStorage.getItem(deletedKey(orgId)) || '[]') as unknown
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function rememberDeletedCustomer(orgId: string, id: string) {
+  if (!orgId || !id || typeof localStorage === 'undefined') return
+  const ids = readDeletedCustomers(orgId)
+  if (ids.includes(id)) return
+  try { localStorage.setItem(deletedKey(orgId), JSON.stringify([...ids, id])) } catch { /* private mode */ }
+}
+
+export function forgetDeletedCustomer(orgId: string, id: string) {
+  if (!orgId || typeof localStorage === 'undefined') return
+  try { localStorage.setItem(deletedKey(orgId), JSON.stringify(readDeletedCustomers(orgId).filter((x) => x !== id))) } catch { /* private mode */ }
+}
+
+export function customerInitials(name: string): string {
+  const words = (name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
+  const letters = words.map((w) => {
+    const first = [...w][0]
+    return first ? first.toLocaleUpperCase() : ''
+  }).join('')
+  return letters || '?'
+}
+
 export const pickDetails = (c?: Partial<Customer> | null): Customer => ({
   name: text(c?.name),
   phone: text(c?.phone),

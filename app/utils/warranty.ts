@@ -13,6 +13,7 @@
 import type { CatalogItem, Job, LineItem, Quote, QuoteOption, WarrantyComponent, WarrantyComponentCategory, WarrantyOptionTerms, WarrantyRecord } from './types'
 import type { WarrantyStatusKey } from './status'
 import { dayKey, fromDayKey } from './jobs'
+import { DEFAULT_TIME_ZONE, isIanaTimeZone } from '../../shared/utils/customerNotifications'
 import { digits } from './customers'
 import { jobHasCustomer } from './jobCustomer'
 
@@ -198,16 +199,17 @@ export function buildComponents(input: {
   }
 
   /**
-   * What term was actually sold for this line, most specific first: the
-   * line's own term, the option's structured terms, the pricebook item's
-   * structured term, the item's warranty text, and the option's free-text
-   * warranty. Nothing stated anywhere → not found, and the component is
-   * recorded with NO coverage.
+   * What term was actually sold for this line. An explicit option term wins:
+   * lines copy `warrantyMonths` from the pricebook, and that copy must not
+   * override the terms set on the quote option (#617). After that: the
+   * line's own term, the pricebook item's structured term, the item's
+   * warranty text, and the option's free-text warranty. Nothing stated
+   * anywhere → not found, and the component is recorded with NO coverage.
    */
   const resolveTerm = (line: LineItem, category: WarrantyComponentCategory): Term => {
-    if (line.warrantyMonths !== undefined) return { found: true, months: line.warrantyMonths }
     const fromOption = optionTermFor(category)
     if (fromOption.found) return fromOption
+    if (line.warrantyMonths !== undefined) return { found: true, months: line.warrantyMonths }
     const item = line.catalogId ? input.catalog.find((c) => c.id === line.catalogId) : undefined
     if (item && item.warrantyMonths !== undefined) return { found: true, months: item.warrantyMonths }
     const fromItemText = parseWarrantyText(item?.warranty)
@@ -232,7 +234,7 @@ export function buildComponents(input: {
       const base = {
         key: category,
         category,
-        label: line.name,
+        label: (line.name || '').trim() || WARRANTY_CATEGORY_LABEL[category],
         ...(line.catalogId ? { catalogId: line.catalogId } : {}),
         ...(input.equipmentId ? { equipmentId: input.equipmentId } : {}),
       }
@@ -249,9 +251,12 @@ export function buildComponents(input: {
           // item. The register records the part as NOT covered rather than
           // inventing a promise; the office can correct the record.
           component = { ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none', notes: 'No warranty term stated — verify' }
-        } else if (term.months === 0) {
-          // Explicitly sold with no warranty.
-          component = { ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none' }
+        } else if (term.months === 0 || (term.months !== null && term.months < 0)) {
+          // Explicitly sold with no warranty. A negative term is not coverage.
+          component = {
+            ...base, termMonths: 0, lifetime: false, expiresAt: null, coverage: 'none',
+            ...(term.months !== null && term.months < 0 ? { notes: 'No warranty term stated — verify' } : {}),
+          }
         } else {
           component = {
             ...base,
@@ -311,6 +316,7 @@ export function planWarrantyBackfill(
   nowIso: string,
   /** Record ids the server refused. Not rebuilt until the job changes. */
   skipIds?: ReadonlySet<string>,
+  timeZone = DEFAULT_TIME_ZONE,
 ): WarrantyBackfillPlan {
   let next = records
   const created: WarrantyRecord[] = []
@@ -324,7 +330,7 @@ export function planWarrantyBackfill(
     // as the best available completion date; the office can correct it.
     const effective = job.completedAt ? job : { ...job, completedAt: job.updatedAt }
     if (!job.completedAt) stamps.push({ jobId: job.id, completedAt: job.updatedAt })
-    const res = ensureWarrantyRecord(next, effective, quoteForJob(effective), catalog, nowIso, skipIds)
+    const res = ensureWarrantyRecord(next, effective, quoteForJob(effective), catalog, nowIso, skipIds, timeZone)
     if (res.created) { next = res.records; created.push(res.record!) }
   }
   return { records: next, created, stamps }
@@ -336,14 +342,14 @@ export function planWarrantyBackfill(
  * plan created records). `skipIds` is Sync.refusedWarrantyIds().
  */
 export function reconcileWarrantyState(
-  s: { jobs: Job[], warranties: WarrantyRecord[], quotes: Quote[], catalog: CatalogItem[] },
+  s: { jobs: Job[], warranties: WarrantyRecord[], quotes: Quote[], catalog: CatalogItem[], settings?: { timeZone?: string } },
   nowIso: string,
   skipIds?: ReadonlySet<string>,
 ) {
   const plan = planWarrantyBackfill(
     s.jobs, s.warranties,
     (j) => (j.quoteId ? s.quotes.find((q) => q.id === j.quoteId) : undefined),
-    s.catalog, nowIso, skipIds,
+    s.catalog, nowIso, skipIds, s.settings?.timeZone,
   )
   for (const stamp of plan.stamps) {
     const j = s.jobs.find((x) => x.id === stamp.jobId)
@@ -358,9 +364,16 @@ export function reconcileWarrantyState(
  * installed nothing warrantable (e.g. a diagnostic-only visit) — the
  * register holds no empty records.
  */
-export function buildWarrantyRecord(job: Job, quote: Quote | undefined, catalog: CatalogItem[], nowIso: string): WarrantyRecord | undefined {
+/** Calendar day of an instant in the company time zone, not the device zone. */
+export function warrantyDayKey(iso: string, timeZone = DEFAULT_TIME_ZONE): string {
+  const zone = isIanaTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso))
+  return parts
+}
+
+export function buildWarrantyRecord(job: Job, quote: Quote | undefined, catalog: CatalogItem[], nowIso: string, timeZone = DEFAULT_TIME_ZONE): WarrantyRecord | undefined {
   const option = soldOption(job, quote)
-  const startDate = dayKey(new Date(job.completedAt ?? job.updatedAt))
+  const startDate = warrantyDayKey(job.completedAt ?? job.updatedAt, timeZone)
   const { components, notes } = buildComponents({ items: job.items, option, catalog, equipmentId: job.equipmentId, startDate })
   if (!components.length) return undefined
   return {
@@ -419,12 +432,13 @@ export function ensureWarrantyRecord(
   nowIso: string,
   /** Record ids the server refused. Not created again until the job changes. */
   skipIds?: ReadonlySet<string>,
+  timeZone = DEFAULT_TIME_ZONE,
 ): { records: WarrantyRecord[], record?: WarrantyRecord, created: boolean } {
   const id = warrantyIdForJob(job.id)
   const existing = records.find((r) => r.id === id)
   if (existing) return { records, record: existing, created: false }
   if (skipIds?.has(id)) return { records, created: false }
-  const record = buildWarrantyRecord(job, quote, catalog, nowIso)
+  const record = buildWarrantyRecord(job, quote, catalog, nowIso, timeZone)
   if (!record) return { records, created: false }
   const next = records.map((r) => {
     if (r.voidedAt) return r
@@ -491,8 +505,8 @@ export interface WarrantyComponentDraft {
   catalogId?: string
   equipmentId?: string
   mode: 'months' | 'lifetime' | 'none' | 'manufacturer'
-  /** Used when mode is 'months'. */
-  months: number
+  /** Used when mode is 'months'. The editor keeps the typed text, including "-5". */
+  months: number | string
   superseded: boolean
   notes?: string
 }
@@ -529,5 +543,6 @@ export function draftToComponent(d: WarrantyComponentDraft, startDate: string, e
   if (d.mode === 'none') return { ...base, coverage: 'none' }
   if (d.mode === 'manufacturer') return { ...base, coverage: 'manufacturer', termMonths: null }
   if (d.mode === 'lifetime') return { ...base, coverage: 'covered', termMonths: null, lifetime: true, expiresAt: null }
-  return retimeComponent(base, Math.max(0, Math.round(d.months || 0)), startDate)
+  const months = Math.round(Number(d.months))
+  return retimeComponent(base, months, startDate)
 }

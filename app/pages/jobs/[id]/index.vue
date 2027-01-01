@@ -198,7 +198,9 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
       ? { label: 'Complete & invoice', icon: 'i-lucide-check', color: 'success', run: completeAndInvoice }
       : { label: 'Mark completed', icon: 'i-lucide-check', color: 'success', run: () => setStatus('completed') }
     case 'completed': return can.revenue && !isImportedCompleted(j) ? { label: 'Create invoice', icon: 'i-lucide-receipt', color: 'success', run: completeAndInvoice } : null
-    case 'invoiced': return can.revenue ? { label: 'Record payment', icon: 'i-lucide-banknote', color: 'success', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) } : null
+    case 'invoiced': return (can.revenue || jobHasAssignee(j, session.member?.userId ?? '')) && j.invoiceId
+      ? { label: 'Record payment', icon: 'i-lucide-banknote', color: 'success', run: () => router.push(`/invoices/${j.invoiceId}?pay=1`) }
+      : null
     case 'cancelled': return { label: 'Reopen job', icon: 'i-lucide-rotate-ccw', color: 'secondary', run: () => setStatus('scheduled') }
     default: return null
   }
@@ -207,11 +209,22 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
 // that would invoice shows as blocked instead of looking tappable.
 const invoiceBlocked = computed(() => !!job.value && can.revenue && !job.value.invoiceId && !jobHasLineItems(job.value) &&
   (job.value.status === 'in_progress' || job.value.status === 'completed'))
-const stepIndex = computed(() => job.value ? JOB_FLOW.indexOf(job.value.status) : -1)
+const stepIndex = computed(() => {
+  const j = job.value
+  if (!j) return -1
+  // An unscheduled job is still status "scheduled", but Scheduled is not done.
+  if (j.status === 'scheduled' && !j.scheduledDate) return -1
+  return JOB_FLOW.indexOf(j.status)
+})
 
 // ---- change status by hand (before there's an invoice)
 const changing = ref(false)
 const manual: JobStatus[] = ['scheduled', 'in_progress', 'completed', 'cancelled']
+function statusChecked(s: JobStatus) {
+  if (!job.value) return false
+  if (s === 'scheduled' && !job.value.scheduledDate) return false
+  return job.value.status === s
+}
 function pick(s: JobStatus) {
   changing.value = false
   setStatus(s)
@@ -387,8 +400,8 @@ async function confirmAgain() {
       </div>
 
       <UButton v-if="job.status === 'invoiced' && (can.revenue || jobHasAssignee(job, session.member?.userId ?? ''))" block size="lg" icon="i-lucide-credit-card"
-        :to="can.revenue ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }">View invoice &amp; charge card</UButton>
-      <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" v-if="invoice && can.revenue" :invoice="invoice" />
+        :to="job.invoiceId ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }">View invoice &amp; charge card</UButton>
+      <InvoiceTimeline :quick-bill="job?.source === 'quick-bill'" v-if="invoice && (can.revenue || techLinkedInvoice)" :invoice="invoice" />
 
       <template v-if="warrantyRecord || existingCoverage.length">
         <div class="section-title">Warranty</div>
@@ -409,9 +422,10 @@ async function confirmAgain() {
         <div v-if="job.description" class="list-row" style="white-space:pre-line">{{ job.description }}</div>
         <div v-for="it in job.items" :key="it.id" class="list-row">
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
+          <span class="tabular">{{ money(it.price) }}</span>
         </div>
-        <div v-if="can.revenue && !job.items.length" class="list-row muted">No line items yet</div>
-        <div v-if="can.revenue" class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
+        <div v-if="!job.items.length" class="list-row muted">No line items yet</div>
+        <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
         <div v-if="can.revenue && historical?.invoiceNumber" class="list-row" data-testid="job-hist-invoice"><span class="grow muted">Imported invoice</span><strong class="tabular">#{{ historical.invoiceNumber }}</strong></div>
         <div v-if="can.revenue && historical" class="list-row muted" data-testid="job-imported">Imported from Housecall Pro history</div>
       </div>
@@ -433,12 +447,12 @@ async function confirmAgain() {
       <div class="list linked-list">
         <NuxtLink v-if="equipment && job.customerId" :to="`/equipment/${equipment.id}`" class="list-row"><span class="grow"><strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }}</strong><div class="sub">{{ [equipment.brand, equipment.model, equipment.size].filter(Boolean).join(' · ') }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
-        <NuxtLink v-if="invoice && can.revenue" :to="`/invoices/${invoice.id}`" class="list-row" data-testid="job-linked-invoice">
+        <NuxtLink v-if="invoice && (can.revenue || techLinkedInvoice)" :to="`/invoices/${invoice.id}`" class="list-row" data-testid="job-linked-invoice">
           <span class="grow"><strong>Invoice {{ invoiceLabel(invoice.number) }}</strong><div class="sub">{{ money(invoice.total) }}</div></span>
           <StatusBadge :status="INVOICE_STATUS[statusOf(invoice)]" />
         </NuxtLink>
-        <NuxtLink v-else-if="techLinkedInvoice" :to="{ path: '/charge', query: { job: job.id } }" class="list-row" data-testid="job-linked-invoice">
-          <span class="grow"><strong>Invoice{{ techInvoice ? ` ${invoiceLabel(techInvoice.number)}` : '' }}</strong><div class="sub">Charge card</div></span>
+        <NuxtLink v-else-if="techLinkedInvoice" :to="job.invoiceId ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }" class="list-row" data-testid="job-linked-invoice">
+          <span class="grow"><strong>Invoice{{ techInvoice ? ` ${invoiceLabel(techInvoice.number)}` : '' }}</strong><div class="sub">{{ invoice ? money(invoice.total) : 'Balance due' }}</div></span>
           <StatusBadge v-if="techInvoice" :status="INVOICE_STATUS[techInvoice.status]" />
         </NuxtLink>
         <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ formatCompanyMonthDayTime(job.confirmation.at, companyZone) }}</div></span></div>
@@ -466,7 +480,7 @@ async function confirmAgain() {
         <div class="sheet-head"><h2>Job status</h2><UButton variant="ghost" @click="changing = false">Done</UButton></div>
         <div class="list">
           <button v-for="s in manual" :key="s" class="list-row" @click="pick(s)">
-            <span class="grow"><strong>{{ JOB_STATUS[s].label }}</strong></span><UIcon v-if="job.status === s" name="i-lucide-check" class="size-5" />
+            <span class="grow"><strong>{{ JOB_STATUS[s].label }}</strong></span><UIcon v-if="statusChecked(s)" name="i-lucide-check" class="size-5" />
           </button>
         </div>
         <p class="muted" style="margin:10px 4px 0;font-size:14px">Invoiced and Paid are set by the invoice.</p>

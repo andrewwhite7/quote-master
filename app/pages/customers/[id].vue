@@ -5,7 +5,7 @@ import { money, optionTotal, quoteDate } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { dayLabel, invoiceLabel, jobStatusLabel, jobTotal } from '~/utils/jobs'
 import { balanceOf, paymentsOf } from '~/utils/payments'
-import { quotesForCustomer } from '~/utils/customers'
+import { customerSaveProblem, duplicateNamePhone, quotesForCustomer } from '~/utils/customers'
 import { warrantyListedForCustomer } from '~/utils/jobCustomer'
 import { hasOpenClaim } from '~/utils/warranty'
 import type { Quote } from '~/utils/types'
@@ -15,13 +15,28 @@ definePageMeta({ layout: 'default', compactTabs: false })
 
 const route = useRoute()
 const router = useRouter()
-const { state, sync, newQuote, deleteCustomer, equipmentFor, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft } = useStore()
+const { state, sync, newQuote, deleteCustomer, deletedCustomer, equipmentFor, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft } = useStore()
 const { can, session } = useSession()
 const { templatesForTrade, copy } = useTrade()
 const shownTemplates = computed(() => templatesForTrade(state.templates))
 const api = useApi()
 const { show } = useAppToast()
 const c = computed(() => state.customers.find((x) => x.id === route.params.id))
+const gone = computed(() => {
+  const id = String(route.params.id || '')
+  if (!id || c.value) return null
+  const local = deletedCustomer(id)
+  if (local) return local
+  const linked = state.jobs.some((j) => j.customerId === id)
+    || state.quotes.some((q) => q.customerId === id)
+    || state.warranties.some((r) => r.customerId === id)
+    || state.invoices.some((i) => i.customerId === id)
+  return linked ? { id, name: '', phone: '', email: '', address: '', notes: '', createdAt: '' } : null
+})
+const saveProblem = ref('')
+const duplicateWarn = ref('')
+const confirmDuplicate = ref(false)
+const namePasteWarn = ref('')
 const isDraft = computed(() => !!c.value && isUnsavedCustomer(c.value.id))
 const quotes = computed(() => c.value ? quotesForCustomer(state.quotes, c.value.id) : [])
 const equipment = computed(() => c.value ? equipmentFor(c.value.id) : [])
@@ -42,6 +57,9 @@ watch([c, () => route.query.new], ([cust, isNew]) => {
 // uses the right phone/email. Sent and approved quotes keep what was on them.
 watch(() => c.value && [c.value.name, c.value.phone, c.value.email, c.value.address].join('\u0000'), () => {
   if (!c.value) return
+  saveProblem.value = ''
+  duplicateWarn.value = ''
+  confirmDuplicate.value = false
   for (const q of quotes.value) {
     if (q.status !== 'draft') continue
     for (const f of ['name', 'phone', 'email', 'address'] as const) if (q.customer[f] !== c.value[f]) q.customer[f] = c.value[f]
@@ -75,6 +93,7 @@ function startQuote() {
 watch(choosing, (open) => { if (!open) picked.value = undefined })
 const confirmingDelete = ref(false)
 function remove() {
+  if (!can.manage) return
   confirmingDelete.value = true
 }
 function doRemove() {
@@ -96,8 +115,24 @@ let savedT: ReturnType<typeof setTimeout> | undefined
 function cancelDraft() {
   router.replace('/customers')
 }
+function onNamePaste(event: ClipboardEvent) {
+  const pasted = event.clipboardData?.getData('text') ?? ''
+  const current = c.value?.name ?? ''
+  if ((current + pasted).length > CUSTOMER_NAME_MAX) namePasteWarn.value = `Names stop at ${CUSTOMER_NAME_MAX} characters.`
+  else namePasteWarn.value = ''
+}
 async function saveNow() {
-  if (saveState.value === 'saving') return
+  if (saveState.value === 'saving' || !c.value) return
+  saveProblem.value = customerSaveProblem(c.value) || ''
+  if (saveProblem.value) return
+  const dup = duplicateNamePhone(state.customers, c.value, c.value.id)
+  if (dup && !confirmDuplicate.value) {
+    duplicateWarn.value = `A customer named ${dup.name} with this phone is already saved.`
+    confirmDuplicate.value = true
+    return
+  }
+  duplicateWarn.value = ''
+  confirmDuplicate.value = false
   saveMark('tap')
   saveState.value = 'saving'
   if (c.value && isUnsavedCustomer(c.value.id)) commitCustomerDraft(c.value.id)
@@ -202,7 +237,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
       <h1>{{ c.name || 'New customer' }}</h1>
       <div class="side end">
         <UButton v-if="isDraft" size="lg" variant="ghost" class="min-h-[44px] min-w-[44px] justify-center" @click="cancelDraft">Cancel</UButton>
-        <UButton size="lg" class="min-h-[44px] min-w-[44px] justify-center" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : 'Save' }}</UButton>
+        <UButton size="lg" class="min-h-[44px] min-w-[44px] justify-center" :loading="saveState === 'saving'" @click="saveNow">{{ saveState === 'saved' ? 'Saved' : confirmDuplicate ? 'Save anyway' : 'Save' }}</UButton>
       </div>
     </header>
 
@@ -234,9 +269,12 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         <p v-if="portalNote" class="portal-note" role="status">{{ portalNote }}</p>
       </div>
 
+      <p v-if="saveProblem" class="warn-box" role="alert">{{ saveProblem }}</p>
+      <p v-if="duplicateWarn" class="warn-box" role="status">{{ duplicateWarn }} Save again to keep both.</p>
+
       <div class="section-title">Details</div>
       <div class="card pad grid2">
-        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith" :autofocus="!c.name"><small v-if="c.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ c.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small></label>
+        <label class="field"><span>Name</span><input v-model="c.name" class="input" autocapitalize="words" :maxlength="CUSTOMER_NAME_MAX" placeholder="Jane Smith" :autofocus="!c.name" @paste="onNamePaste"><small v-if="c.name.length >= CUSTOMER_NAME_HINT_AT" class="name-limit" role="status">{{ c.name.length }}/{{ CUSTOMER_NAME_MAX }} characters</small><small v-if="namePasteWarn" class="name-limit" role="status">{{ namePasteWarn }}</small></label>
         <label class="field"><span>Mobile</span><input v-model="c.phone" class="input" type="tel" inputmode="tel" placeholder="469-555-0100"></label>
         <label class="field"><span>Email</span><input v-model="c.email" class="input" type="email" inputmode="email" autocapitalize="off" placeholder="jane@email.com"></label>
         <label class="field"><span>Address</span><AddressInput v-model="c.address" /></label>
@@ -330,8 +368,8 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
         </NuxtLink>
         <div v-if="!invoices.length" class="list-row muted">No invoices yet</div>
       </div>
-      <button v-if="!isDraft" class="btn danger block" style="margin-top:28px" @click="remove">Delete customer</button>
-      <button v-else class="btn block" style="margin-top:28px;min-height:44px" @click="cancelDraft">Cancel</button>
+      <button v-if="!isDraft && can.manage" class="btn danger block" style="margin-top:28px" @click="remove">Delete customer</button>
+      <button v-if="isDraft" class="btn block" style="margin-top:28px;min-height:44px" @click="cancelDraft">Cancel</button>
     </div>
 
     <div v-if="confirmingDelete" class="sheet-backdrop" @click.self="confirmingDelete = false">
@@ -361,6 +399,12 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
       </div>
     </div>
   </div>
+  <div v-else-if="gone" class="page empty">
+    <h2>This customer was deleted</h2>
+    <p class="muted" style="margin-top:8px">Jobs, invoices, and warranties still keep the copied name. Restore the customer from Recently deleted to open this page again.</p>
+    <NuxtLink v-if="can.manage" to="/deleted" class="btn" style="margin-top:12px">Restore customer</NuxtLink>
+    <NuxtLink to="/customers" class="btn" style="margin-top:12px">Back to customers</NuxtLink>
+  </div>
   <div v-else class="page empty"><h2>Customer not found</h2><NuxtLink to="/customers" class="btn" style="margin-top:12px">Back to customers</NuxtLink></div>
 </template>
 
@@ -376,7 +420,7 @@ async function portal(action: 'link' | 'send' | 'revoke' | 'regenerate') {
 .topbar .side.end { display: flex; align-items: center; gap: 4px; }
 /* Body size, not the 22px section-title size it sits inside (issue #83). */
 .won-total { font-size: var(--text-body); font-weight: 600; line-height: 1.4; color: var(--green); }
-.topbar h1 { white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.2; }
+.topbar h1 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; text-overflow: unset; line-height: 1.2; }
 .add-link { min-height: 44px; }
 .page { padding-bottom: calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px)); }
 .act { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; min-height: 64px; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--qm-radius-lg); font-size: var(--qm-text-sm); font-weight: 700; color: var(--blue); }

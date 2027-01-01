@@ -10,7 +10,7 @@ async function clientFor(email: string) {
   return { client: db, token }
 }
 
-test('a tech cannot read invoices, and the invoice link and email routes answer 403', async ({ page, team }, info) => {
+test('a tech cannot read an invoice that is not on their job, and the invoice link and email routes answer 403', async ({ page, team }, info) => {
   const invoiceId = `inv-${rand()}`
   const { error } = await admin.from('invoices').insert({ org_id: team.orgId, id: invoiceId, number: 9001, deleted: false, data: { id: invoiceId, status: 'sent', jobId: 'j-none', total: 100, customer: { name: 'Server Check', email: 'customer@example.com' }, items: [{ id: 'li-1', name: 'Service call', qty: 1, price: 100 }] } })
   expect(error).toBeNull()
@@ -18,7 +18,7 @@ test('a tech cannot read invoices, and the invoice link and email routes answer 
   const { client, token } = await clientFor(tech.email)
 
   // RLS: the tech's own select returns no rows (not an error, no leak).
-  const read = await client.from('invoices').select('id, data').eq('org_id', team.orgId)
+  const read = await client.from('invoices').select('id, data').eq('org_id', team.orgId).eq('id', invoiceId)
   expect(read.error).toBeNull()
   expect(read.data).toEqual([])
   // The office sees it, so the empty answer is the policy, not a missing row.
@@ -31,6 +31,47 @@ test('a tech cannot read invoices, and the invoice link and email routes answer 
   // No pay link was made by the refused call.
   const after = await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()
   expect(JSON.stringify(after.data!.data)).not.toMatch(/payToken|pay_token/)
+})
+
+test('an assigned tech can read that job invoice, record a payment, and cannot change the total', async ({ team }, info) => {
+  const tech = await createUser(team, 'tech', `tech-pay-${info.workerIndex}-${rand()}`)
+  const jobId = `job-${rand()}`
+  const invoiceId = `inv-${rand()}`
+  const job = await admin.from('jobs').insert({
+    org_id: team.orgId, id: jobId, deleted: false,
+    data: { id: jobId, status: 'invoiced', invoiceId, assigneeId: tech.id, assigneeIds: [tech.id], customer: { name: 'Pay Check' }, items: [{ id: 'li-1', name: 'Service call', qty: 1, price: 100 }] },
+  })
+  expect(job.error).toBeNull()
+  const inv = await admin.from('invoices').insert({
+    org_id: team.orgId, id: invoiceId, number: 9003, deleted: false,
+    data: { id: invoiceId, jobId, status: 'unpaid', total: 100, customer: { name: 'Pay Check' }, items: [{ id: 'li-1', name: 'Service call', qty: 1, price: 100 }], payments: [], updatedAt: '2027-01-01T12:00:00.000Z' },
+  })
+  expect(inv.error).toBeNull()
+  const { client } = await clientFor(tech.email)
+
+  const read = await client.from('invoices').select('id, data').eq('org_id', team.orgId).eq('id', invoiceId)
+  expect(read.error).toBeNull()
+  expect(read.data).toHaveLength(1)
+  expect(read.data![0]!.data.total).toBe(100)
+
+  const refused = await client.from('invoices').update({ data: { ...read.data![0]!.data, total: 1 } }).eq('org_id', team.orgId).eq('id', invoiceId)
+  expect(refused.error).not.toBeNull()
+  const unchanged = await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()
+  expect(unchanged.data!.data.total).toBe(100)
+
+  const paid = await client.from('invoices').update({
+    data: {
+      ...read.data![0]!.data,
+      payments: [{ id: 'p-tech', method: 'cash', amount: 40, at: '2027-01-01T13:00:00.000Z', by: tech.id }],
+      status: 'partial',
+      updatedAt: '2027-01-01T13:00:00.000Z',
+    },
+  }).eq('org_id', team.orgId).eq('id', invoiceId)
+  expect(paid.error).toBeNull()
+  const after = await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()
+  expect(after.data!.data.total).toBe(100)
+  expect(after.data!.data.payments).toHaveLength(1)
+  expect(after.data!.data.status).toBe('partial')
 })
 
 test('tech_quote_rows and tech_catalog_rows carry no cost field', async ({ team }, info) => {

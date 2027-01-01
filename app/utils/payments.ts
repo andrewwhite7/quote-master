@@ -71,7 +71,7 @@ export function applyPayment<T extends Invoice>(inv: T, payment: Payment): T {
 export function paymentProblem(inv: Pick<Invoice, 'total' | 'payment' | 'payments'>, amount: number): string | null {
   const a = round2(amount)
   const balance = balanceOf(inv)
-  if (!Number.isFinite(a) || a <= 0) return 'Enter the amount paid.'
+  if (!Number.isFinite(a) || a <= 0) return a < 0 ? 'Amount must be more than $0.' : 'Enter the amount paid.'
   if (a < 0.01) return 'Enter an amount of at least $0.01.'
   if (a > balance + 0.005) return balance > 0 ? `That’s more than the ${balance.toFixed(2)} still due.` : 'This invoice is already paid in full.'
   return null

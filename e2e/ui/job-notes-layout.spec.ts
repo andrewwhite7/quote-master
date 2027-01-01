@@ -104,11 +104,11 @@ test('customer job list says Not scheduled when the job has no date', async ({ p
   await expect(page.getByText('Scheduled', { exact: true })).toHaveCount(0)
 })
 
-test('tech sees job notes and not the owner total', async ({ page }) => {
-  await seed(page, tech, 'Gate code 4411', [{ id: 'i1', name: 'Diagnostic', qty: 1, price: 0 }])
+test('tech sees job notes and the job total', async ({ page }) => {
+  await seed(page, tech, 'Gate code 4411', [{ id: 'i1', name: 'Diagnostic', qty: 1, price: 89 }])
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/jobs/j-notes')
   await expect(page.getByTestId('job-notes')).toHaveValue('Gate code 4411')
-  await expect(page.getByTestId('job-total')).toHaveCount(0)
+  await expect(page.getByTestId('job-total')).toContainText('$89')
   await page.screenshot({ path: `${ARTIFACTS}/job-notes-tech-phone.png`, fullPage: true })
 })
