@@ -1601,7 +1601,8 @@ export class Sync {
           for (const row of rows) {
             if (!this.gate()) return
             if (!this.techInvoiceAddsPayment(row.id, row.data as Invoice)) {
-              this.dropTechInvoiceNoise(row.id)
+              this.dropTechInvoiceNoise(row.id, row.data as Invoice)
+              refused.add(row.id)
               continue
             }
             const result = await this.db.rpc('tech_record_invoice_payment', {
@@ -2066,8 +2067,11 @@ export class Sync {
   }
 
   /** Forget a tech invoice edit that is not a payment, and restore the server copy. */
-  private dropTechInvoiceNoise(id: string) {
+  private dropTechInvoiceNoise(id: string, snapshot?: Invoice) {
     const local = this.s.invoices.find((inv) => inv.id === id)
+    // A payment recorded while this upload was in flight must stay.
+    if (local && snapshot && this.fpOf(local) !== this.fpOf(snapshot)) return
+    if (local && this.techInvoiceAddsPayment(id, local)) return
     const raw = this.bases.get(`invoices:${id}`)
     if (local && raw) {
       const server = JSON.parse(raw) as Invoice
@@ -2076,6 +2080,28 @@ export class Sync {
     if (local) this.meta.synced.invoices[id] = this.fpOf(local)
     const key = `invoices:${id}`
     if (this.meta.refusedRows?.[key]) delete this.meta.refusedRows[key]
+    this.missingUploads.delete(key)
+  }
+
+  /**
+   * An earlier build uploaded a tech invoice view and kept the 403 as
+   * "1 change not saved: no permission. Ask the office." Clear that mark
+   * only when this invoice has no queued payment and a server copy to restore.
+   */
+  private clearStaleTechInvoiceRefusals() {
+    if (this.canManage) return false
+    let changed = false
+    for (const key of Object.keys(this.meta.refusedRows ?? {})) {
+      if (!key.startsWith('invoices:')) continue
+      const id = key.slice('invoices:'.length)
+      const local = this.s.invoices.find((inv) => inv.id === id)
+      // No invoice, or no server copy: leave the mark. A queued payment stays.
+      if (!local || !this.bases.has(`invoices:${id}`)) continue
+      if (this.techInvoiceAddsPayment(id, local)) continue
+      this.dropTechInvoiceNoise(id)
+      changed = true
+    }
+    return changed
   }
 
   /**
@@ -2420,6 +2446,7 @@ export class Sync {
       })
       if (keep.length !== this.meta.ownerRestored.length) { this.meta.ownerRestored = keep; changed = true }
     }
+    if (this.clearStaleTechInvoiceRefusals()) changed = true
     // A rejected row that was edited, deleted or uploaded is no longer held.
     for (const key of Object.keys(this.meta.refusedRows ?? {})) {
       const i = key.indexOf(':')
