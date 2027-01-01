@@ -15,6 +15,7 @@ import { formatJobAssignees, jobAssigneeIds, jobAssigneeNames, writeJobAssignees
 const props = defineProps<{ job: Job, mode: 'create' | 'edit' | 'quick-bill' }>()
 const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }], cancel: [] }>()
 
+const { state, equipmentFor } = useStore()
 const quick = props.mode === 'quick-bill'
 const foot = ref<HTMLElement>()
 // Keep the sync chip and toasts above the docked Create invoice bar.
@@ -28,7 +29,14 @@ function readCreateDraft(): Job | null {
     const raw = sessionStorage.getItem(draftKey.value)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Job
-    return parsed && typeof parsed === 'object' ? parsed : null
+    if (!parsed || typeof parsed !== 'object') return null
+    // A draft left behind after Create job must not reopen that saved job.
+    // Saving it again would update the first job instead of making a new one.
+    if (parsed.id && state.jobs.some((job) => job.id === parsed.id)) {
+      try { sessionStorage.removeItem(draftKey.value) } catch { /* private mode */ }
+      return null
+    }
+    return parsed
   } catch {
     return null
   }
@@ -37,7 +45,9 @@ function writeCreateDraft() {
   if (!draftKey.value || typeof sessionStorage === 'undefined') return
   try { sessionStorage.setItem(draftKey.value, JSON.stringify(toRaw(j))) } catch { /* private mode */ }
 }
+let draftClosed = false
 function clearCreateDraft() {
+  draftClosed = true
   if (!draftKey.value || typeof sessionStorage === 'undefined') return
   try { sessionStorage.removeItem(draftKey.value) } catch { /* private mode */ }
 }
@@ -45,7 +55,7 @@ const restored = readCreateDraft()
 const j = reactive<Job>(structuredClone(toRaw(restored ?? props.job)))
 if (j.notes == null) j.notes = ''
 if (props.mode === 'create') {
-  watch(j, () => writeCreateDraft(), { deep: true })
+  watch(j, () => { if (!draftClosed) writeCreateDraft() }, { deep: true })
 }
 writeJobAssignees(j, jobAssigneeIds(j), jobAssigneeNames(j))
 const notes = computed({
@@ -70,7 +80,6 @@ const completedMessage = ref('')
 const itemProblem = ref<'' | 'name' | 'money'>('')
 const itemMessage = ref('')
 const { members, refresh } = useTeam()
-const { state, equipmentFor } = useStore()
 const { can, session } = useSession()
 const crewLocked = computed(() => session.member?.role === 'tech')
 const crewLabel = computed(() => formatJobAssignees(j))

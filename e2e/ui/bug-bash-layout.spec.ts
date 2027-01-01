@@ -64,7 +64,7 @@ async function seed(page: Page, membership: typeof owner | typeof tech) {
 }
 
 async function noSideways(page: Page) {
-  const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  const extra = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(extra).toBeLessThanOrEqual(1)
 }
 
@@ -144,7 +144,8 @@ test('deleted customer link shows a deleted state', async ({ page }) => {
   await page.goto('/customers')
   await page.getByText('Gone Customer').click()
   await page.getByRole('button', { name: 'Delete customer' }).click()
-  await page.getByRole('button', { name: 'Delete customer' }).last().click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete customer' }).click()
+  await expect(page).toHaveURL(/\/customers\/?$/)
   await page.goto('/jobs/j-open')
   await page.getByTestId('job-field-actions').getByRole('link', { name: 'Customer' }).click()
   await expect(page.getByRole('heading', { name: 'This customer was deleted' })).toBeVisible()
