@@ -95,5 +95,8 @@ describe('dead refresh token (#613)', () => {
     expect(plugin).toContain('rememberDeadSessionNotice()')
     expect(plugin).toContain("query: { error: DEAD_SESSION_MESSAGE }")
     expect(plugin).toContain('if (deadRefreshSeen()) void handleDeadSession()')
+    expect(plugin).toContain("if (event === 'SIGNED_IN') clearDeadSessionNotice()")
+    const finish = readFileSync(new URL('../../app/composables/useFinishSignIn.ts', import.meta.url), 'utf8')
+    expect(finish).toContain('clearDeadSessionNotice()')
   })
 })

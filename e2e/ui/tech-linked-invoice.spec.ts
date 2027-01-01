@@ -37,17 +37,11 @@ async function seed(page: Page, membership: typeof assigned) {
   }, { m: membership, j: job, inv: invoice })
   await page.route(/supabase\.co|stripe\.com/, (route) => route.abort())
   await page.route('**/api/invoices/charge', async (route) => {
-    const body = route.request().postDataJSON() as { jobId?: string }
-    if (membership.userId !== 'tech-1' || body.jobId !== 'j-inv') {
-      await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ statusMessage: 'Assigned job required' }) })
-      return
-    }
-    await route.fulfill({
-      status: 200, contentType: 'application/json',
-      body: JSON.stringify({ number: 1122, balance: 100, due: 0, status: 'unpaid', state: 'ready' }),
-    })
+    chargeCalls.push(route.request().postData() || '')
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ statusMessage: 'charge must not run on view' }) })
   })
 }
+const chargeCalls: string[] = []
 
 const VIEWPORTS = [
   { width: 390, height: 844 },
@@ -57,9 +51,11 @@ const VIEWPORTS = [
 
 test('an assigned tech sees the linked invoice; an unassigned tech sees nothing', async ({ page }) => {
   test.setTimeout(90_000)
+  chargeCalls.length = 0
   await seed(page, assigned)
   await page.goto('/jobs/j-inv')
   await expect(page.getByTestId('job-linked-invoice')).toContainText('INV-1122')
+  expect(chargeCalls).toEqual([])
   await expect(page.getByTestId('job-linked-invoice')).toHaveAttribute('href', '/invoices/inv-1')
   await expect(page.getByText('Nothing linked yet')).toHaveCount(0)
   for (const dark of [false, true]) {

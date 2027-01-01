@@ -220,5 +220,8 @@ describe('merging two copies', () => {
     const a = p(300, '2026-12-01T10:00:00', 'a')
     const b = p(200, '2026-12-01T11:00:00', 'b')
     expect(mergePayments([a, b], [a]).map((x) => x.id)).toEqual(['a', 'b'])
+    const office = p(20, '2026-12-01T10:05:00', 'office')
+    const offline = p(15, '2026-12-01T10:00:00', 'tech')
+    expect(mergePayments([office], [offline]).map((x) => x.id)).toEqual(['tech', 'office'])
   })
 })

@@ -331,9 +331,9 @@ export function sanitizeTechState(s: SyncState) {
     delete job.partsCost
     for (const item of job.items) delete item.cost
   }
-  // Invoice item costs stay on the copy. A tech payment upload sends the
-  // invoice back, and the payment guard refuses the row if any field other
-  // than the payment changed, including a cost that was stripped here.
+  // Invoice item costs stay off the tech copy. Payment upload goes through
+  // tech_record_invoice_payment, which keeps the stored cost on the server.
+  for (const inv of s.invoices) stripCosts(inv)
 }
 
 /** What the Save button says once the upload attempt has settled. */
@@ -1218,6 +1218,10 @@ export class Sync {
         const result = await this.db.rpc('tech_template_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
         rows = (result.data ?? []) as typeof rows
         error = result.error
+      } else if (!this.canManage && table === 'invoices') {
+        const result = await this.db.rpc('tech_invoice_rows', { p_org_id: this.orgId, p_since: overlap }).abortSignal(this.limit())
+        rows = (result.data ?? []) as typeof rows
+        error = result.error
       } else {
         const page = (from: number) => {
           let query = this.db.from(table).select('*').eq('org_id', this.orgId).order('updated_at').order('id').abortSignal(this.limit())
@@ -1589,6 +1593,29 @@ export class Sync {
             data.push(...((result.data ?? []) as typeof data))
           }
           this.refusedThisPush = refused
+        } else if (!this.canManage && table === 'invoices') {
+          // Techs record a payment only through tech_record_invoice_payment.
+          // A view, a status settle, or a leftover non-payment edit is not a
+          // payment: drop it quietly instead of uploading and alarming.
+          const refused = new Set<string>()
+          for (const row of rows) {
+            if (!this.gate()) return
+            if (!this.techInvoiceAddsPayment(row.id, row.data as Invoice)) {
+              this.dropTechInvoiceNoise(row.id)
+              continue
+            }
+            const result = await this.db.rpc('tech_record_invoice_payment', {
+              p_org_id: this.orgId, p_id: row.id, p_data: row.data, p_rev: (row as { rev?: number }).rev ?? 0,
+            }).abortSignal(this.limit())
+            if (!this.gate()) return
+            if (result.error) {
+              if (isPermanentRejection(result.error)) { refused.add(row.id); this.holdRefusedRow('invoices', row.id, row.data); continue }
+              error = result.error
+              break
+            }
+            data.push(...((result.data ?? []) as typeof data))
+          }
+          this.refusedThisPush = refused
         } else {
           const sel = table === 'quotes' || table === 'invoices' ? 'id, number, data, rev, updated_at' : hasRev(table) ? 'id, rev, updated_at' : 'id, updated_at'
           const send = (batch: typeof rows) => this.db.from(table).upsert(batch, { onConflict: 'org_id,id' }).abortSignal(this.limit()).select(sel)
@@ -1712,12 +1739,11 @@ export class Sync {
           error = (await this.db.rpc('tech_delete_quotes', { p_org_id: this.orgId, p_ids: toDelete }).abortSignal(this.limit())).error
         } else if (!this.canManage && table === 'jobs') {
           error = (await this.db.rpc('tech_delete_jobs', { p_org_id: this.orgId, p_ids: toDelete }).abortSignal(this.limit())).error
-        } else if (!this.canManage && table === 'warranties') {
-          // Techs have no warranty delete path: voiding is office-only and
-          // the app never deletes these records, so one missing here was
-          // lost on this device, not deleted. Send nothing — the cleanup
-          // below forgets it, and the next pull (rewound to a full one)
-          // downloads the server's copy again, as the pricebook does.
+        } else if (!this.canManage && (table === 'warranties' || table === 'invoices')) {
+          // Techs have no warranty or invoice delete path. A record missing
+          // here was lost on this device, not deleted. Send nothing — the
+          // cleanup below forgets it, and the next pull (rewound to a full
+          // one) downloads the server's copy again.
           this.again = true
           delete this.meta.lastPull[table]
         } else {
@@ -2029,6 +2055,27 @@ export class Sync {
     // Parked owner edit: the sanitized copy here is not an edit (#110).
     if (!this.canManage && this.meta.ownerHeld?.[table as 'jobs' | 'invoices']?.includes(x.id)) return false
     return this.meta.synced[table][x.id] !== this.fpOf(x)
+  }
+
+  /** True when this tech copy has a payment the last server copy does not. */
+  private techInvoiceAddsPayment(id: string, local: Invoice) {
+    const raw = this.bases.get(`invoices:${id}`)
+    const before = raw ? paymentsOf(JSON.parse(raw) as Invoice) : []
+    const known = new Set(before.map((p) => p.id || `${p.at}|${p.method}|${p.amount}`))
+    return paymentsOf(local).some((p) => !known.has(p.id || `${p.at}|${p.method}|${p.amount}`))
+  }
+
+  /** Forget a tech invoice edit that is not a payment, and restore the server copy. */
+  private dropTechInvoiceNoise(id: string) {
+    const local = this.s.invoices.find((inv) => inv.id === id)
+    const raw = this.bases.get(`invoices:${id}`)
+    if (local && raw) {
+      const server = JSON.parse(raw) as Invoice
+      reconcile(local as unknown as Record<string, unknown>, server as unknown as Record<string, unknown>)
+    }
+    if (local) this.meta.synced.invoices[id] = this.fpOf(local)
+    const key = `invoices:${id}`
+    if (this.meta.refusedRows?.[key]) delete this.meta.refusedRows[key]
   }
 
   /**

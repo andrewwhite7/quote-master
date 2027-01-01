@@ -26,6 +26,17 @@ export const PAYMENT_METHODS: Array<{ id: PaymentMethod, label: string }> = [
 ]
 export const methodLabel = (m: PaymentMethod) => PAYMENT_METHODS.find((x) => x.id === m)?.label ?? m
 
+/** Unique payment methods on an invoice, in the order they were recorded. */
+export function paidMethodsLabel(methods: Array<PaymentMethod | string | undefined>): string {
+  const labels: string[] = []
+  for (const method of methods) {
+    if (!method) continue
+    const label = methodLabel(method as PaymentMethod)
+    if (!labels.includes(label)) labels.push(label)
+  }
+  return labels.join(' + ')
+}
+
 export const ARRIVAL_WINDOWS = ['8–10 AM', '10 AM–12 PM', '12–2 PM', '2–4 PM', '4–6 PM']
 
 export const jobTotal = (j: Pick<Job, 'items'>) => itemsTotal(Array.isArray(j?.items) ? j.items : [])
