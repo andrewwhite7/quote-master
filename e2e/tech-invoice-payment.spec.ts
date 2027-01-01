@@ -48,7 +48,7 @@ test('an assigned tech opens the invoice, records cash, and a total change is re
   await tp.getByRole('radio', { name: 'Cash' }).click()
   await tp.getByLabel('Amount').fill('40')
   await tp.getByRole('button', { name: /Record \$40/ }).click()
-  await expect(tp.getByTestId('balance')).toContainText('$60.00')
+  await expect(tp.getByTestId('balance')).toContainText('$60 still due')
   await expect.poll(async () => {
     const data = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).maybeSingle()).data?.data
     return { total: data?.total, paid: data?.payments?.length ?? 0, status: data?.status }
@@ -61,7 +61,7 @@ test('an assigned tech opens the invoice, records cash, and a total change is re
 
   await tp.reload()
   await expect(tp.getByTestId('invoice-total')).toContainText('100')
-  await expect(tp.getByTestId('balance')).toContainText('$60.00')
+  await expect(tp.getByTestId('balance')).toContainText('$60 still due')
   const after = (await admin.from('invoices').select('data').eq('org_id', team.orgId).eq('id', invoiceId).single()).data!.data
   expect(after.total).toBe(100)
   expect(after.payments).toHaveLength(1)
