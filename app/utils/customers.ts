@@ -114,6 +114,30 @@ export function duplicateNamePhone(
 }
 
 /** First letters of up to two words. Uses code points so emoji stay intact. */
+const deletedKey = (orgId: string) => `qm.${orgId}.deletedCustomers`
+
+export function readDeletedCustomers(orgId: string): string[] {
+  if (!orgId || typeof localStorage === 'undefined') return []
+  try {
+    const raw = JSON.parse(localStorage.getItem(deletedKey(orgId)) || '[]') as unknown
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function rememberDeletedCustomer(orgId: string, id: string) {
+  if (!orgId || !id || typeof localStorage === 'undefined') return
+  const ids = readDeletedCustomers(orgId)
+  if (ids.includes(id)) return
+  try { localStorage.setItem(deletedKey(orgId), JSON.stringify([...ids, id])) } catch { /* private mode */ }
+}
+
+export function forgetDeletedCustomer(orgId: string, id: string) {
+  if (!orgId || typeof localStorage === 'undefined') return
+  try { localStorage.setItem(deletedKey(orgId), JSON.stringify(readDeletedCustomers(orgId).filter((x) => x !== id))) } catch { /* private mode */ }
+}
+
 export function customerInitials(name: string): string {
   const words = (name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
   const letters = words.map((w) => {

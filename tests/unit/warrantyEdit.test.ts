@@ -16,6 +16,7 @@ describe('warranty edit validation (#619)', () => {
   it('rejects a blank part and a zero or negative term', () => {
     expect(warrantyDraftProblem([draft({ label: '  ' })], '2026-12-04')).toMatch(/part/)
     expect(warrantyDraftProblem([draft({ months: -1 })], '2026-12-04')).toMatch(/positive/)
+    expect(warrantyDraftProblem([draft({ months: -5 })], '2026-12-04')).toMatch(/positive/)
     expect(warrantyDraftProblem([draft({ months: 0 })], '2026-12-04')).toMatch(/positive/)
     expect(warrantyDraftProblem([draft({ mode: 'lifetime', months: 0 })], '2026-12-04')).toBeNull()
     expect(warrantyDraftProblem([draft()], '2026-12-04')).toBeNull()

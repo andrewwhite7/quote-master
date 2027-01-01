@@ -25,6 +25,7 @@ export function warrantyDraftProblem(drafts: WarrantyComponentDraft[], startDate
     if (!draft.label.trim()) return 'Every part needs a name.'
     if (draft.mode === 'months') {
       const months = Number(draft.months)
+      if (!Number.isFinite(months) || months < 0) return 'Term must be a positive whole number of months, or Lifetime.'
       if (!Number.isInteger(months) || months <= 0) return 'Term must be a positive whole number of months, or Lifetime.'
     }
   }

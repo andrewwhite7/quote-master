@@ -27,7 +27,9 @@ useBarHeight(summary, '--invoice-summary-h')
 // Return the store object itself: payments, deposits and send history mutate it
 // in place. The stored status can lag for legacy rows (a $0 invoice saved as
 // unpaid), so show the same derived status the invoice list uses.
-const inv = computed(() => can.revenue ? state.invoices.find((i) => i.id === route.params.id) : undefined)
+// Techs collect payment, so they can open the invoice and see the balance due.
+// Lifetime customer totals stay hidden elsewhere.
+const inv = computed(() => state.invoices.find((i) => i.id === route.params.id))
 const invStatus = computed(() => inv.value ? statusOf(inv.value) : 'unpaid')
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
 /** The warranty record this invoice's job generated, and its one-line summary. */

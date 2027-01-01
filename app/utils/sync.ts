@@ -28,6 +28,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { setWriteStopped } from './writeGate'
 import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity, SavedCustomer, Settings, Template, WarrantyClaim, WarrantyRecord } from './types'
 import { warrantyIdForJob } from './warranty'
+import { forgetDeletedCustomer, rememberDeletedCustomer } from './customers'
 import { keepSavedAssignees, TECH_CREW_LOCKED } from './jobAssignees'
 import { mergePayments, paidTotal, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
@@ -324,17 +325,14 @@ function stripCosts(value: unknown) {
 
 export function sanitizeTechState(s: SyncState) {
   for (const item of [...s.catalog, ...s.templates, ...s.quotes]) stripCosts(item)
-  // A role downgrade must remove previously cached office-only invoices before
-  // any route can render them, even while offline.
-  s.invoices.splice(0, s.invoices.length)
+  // Techs collect payment, so job charges, invoice ids, and invoices stay.
+  // Costs and lifetime customer totals stay hidden.
   for (const job of s.jobs) {
-    delete job.invoiceId
     delete job.partsCost
-    for (const item of job.items) {
-      delete item.cost
-      delete item.discount
-      item.price = 0
-    }
+    for (const item of job.items) delete item.cost
+  }
+  for (const invoice of s.invoices) {
+    for (const item of invoice.items ?? []) delete item.cost
   }
 }
 
@@ -1303,6 +1301,7 @@ export class Sync {
         delete this.meta.heldWarranties?.[row.id]
       }
       if (row.deleted) {
+        if (table === 'customers') rememberDeletedCustomer(this.orgId, row.id)
         if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local, true)
         if (local && (!dirty || forced)) list.splice(i, 1)
         delete synced[row.id]
@@ -1373,6 +1372,7 @@ export class Sync {
       }
       // Deleted here but the deletion hasn't uploaded yet: don't bring it back.
       if (!local && !forced && (this.tombs(table).includes(row.id) || (!first && synced[row.id]))) continue
+      if (table === 'customers') forgetDeletedCustomer(this.orgId, row.id)
       const data = { ...row.data, id: row.id } as Item
       // JSON clone, not structuredClone: `local` is a Vue reactive proxy, which structuredClone rejects (DataCloneError) and aborts the whole pull.
       if (this.isTechCaptured(table, row.id, local)) this.dropTechCopy(table, row.id, local ? JSON.parse(JSON.stringify(local)) as Item : undefined, false)
@@ -1493,7 +1493,15 @@ export class Sync {
         if (table === 'jobs') this.jobsPushed = true
         // Snapshot exactly what we send, so edits made during the upload aren't
         // mistaken for uploaded.
-        const rows = dirty.map((x) => ({
+        const seen = new Set<string>()
+        const rows = dirty.filter((x) => {
+          if (seen.has(x.id)) return false
+          seen.add(x.id)
+          // A delete that has not reached the server yet must not be revived
+          // by a late upload of the same id.
+          if (this.tombs(table).includes(x.id)) return false
+          return true
+        }).map((x) => ({
           org_id: this.orgId,
           id: x.id,
           data: JSON.parse(JSON.stringify(x)) as Item,

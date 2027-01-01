@@ -205,7 +205,13 @@ const next = computed<{ label: string, icon: string, color: 'secondary' | 'succe
 // that would invoice shows as blocked instead of looking tappable.
 const invoiceBlocked = computed(() => !!job.value && can.revenue && !job.value.invoiceId && !jobHasLineItems(job.value) &&
   (job.value.status === 'in_progress' || job.value.status === 'completed'))
-const stepIndex = computed(() => job.value ? JOB_FLOW.indexOf(job.value.status) : -1)
+const stepIndex = computed(() => {
+  const j = job.value
+  if (!j) return -1
+  // An unscheduled job is still status "scheduled", but Scheduled is not done.
+  if (j.status === 'scheduled' && !j.scheduledDate) return -1
+  return JOB_FLOW.indexOf(j.status)
+})
 
 // ---- change status by hand (before there's an invoice)
 const changing = ref(false)
@@ -412,9 +418,10 @@ async function confirmAgain() {
         <div v-if="job.description" class="list-row" style="white-space:pre-line">{{ job.description }}</div>
         <div v-for="it in job.items" :key="it.id" class="list-row">
           <span class="grow">{{ it.name }}<span v-if="it.qty !== 1" class="muted"> × {{ it.qty }}</span></span>
+          <span class="tabular">{{ money(it.price) }}</span>
         </div>
-        <div v-if="can.revenue && !job.items.length" class="list-row muted">No line items yet</div>
-        <div v-if="can.revenue" class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
+        <div v-if="!job.items.length" class="list-row muted">No line items yet</div>
+        <div class="list-row total-row"><strong class="grow">Total</strong><strong class="tabular" data-testid="job-total">{{ money(total) }}</strong></div>
         <div v-if="can.revenue && historical?.invoiceNumber" class="list-row" data-testid="job-hist-invoice"><span class="grow muted">Imported invoice</span><strong class="tabular">#{{ historical.invoiceNumber }}</strong></div>
         <div v-if="can.revenue && historical" class="list-row muted" data-testid="job-imported">Imported from Housecall Pro history</div>
       </div>

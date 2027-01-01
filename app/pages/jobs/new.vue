@@ -67,7 +67,10 @@ function clearQuote() {
   router.replace({ query: {} })
 }
 
+const saving = ref(false)
 async function save(j: Job, opts: { sendConfirmation: boolean }) {
+  if (saving.value) return
+  saving.value = true
   const added = addJob(j)
   // A job made from a quote means they said yes.
   if (quote.value && quote.value.status !== 'approved') quote.value.status = 'approved'

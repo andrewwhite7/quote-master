@@ -196,6 +196,12 @@ describe('add-ons, exceptions and mapping', () => {
     expect(c4.cables).toMatchObject({ coverage: 'none', termMonths: 0 })
   })
 
+  it('uses the company time zone for the install day after UTC midnight', async () => {
+    const { warrantyDayKey } = await import('../../app/utils/warranty')
+    expect(warrantyDayKey('2027-01-01T01:30:00.000Z', 'America/Chicago')).toBe('2026-12-31')
+    expect(warrantyDayKey('2027-01-01T01:30:00.000Z', 'UTC')).toBe('2027-01-01')
+  })
+
   it('an unnamed sold line still registers, using the category as the label', () => {
     const opt = option('Spring pair', [line('', { catalogId: 'spr-1', variantId: 'pair', warrantyMonths: 24 })], '', { springs: 24 })
     const c = byCategory(opt.items, opt)

@@ -21,14 +21,17 @@ describe('tech linked invoice on a job (#584)', () => {
     expect(techMaySeeJobLinkedInvoice({ status: 'completed', assigneeId: 'tech-1' }, 'tech-1')).toBe(false)
   })
 
-  it('still strips invoice ids and invoice rows from a tech copy', () => {
+  it('keeps job charges and the invoice a tech needs to collect payment', () => {
     const state = {
       catalog: [], templates: [], quotes: [],
-      invoices: [{ id: 'inv-1', number: 1122 }],
+      invoices: [{ id: 'inv-1', number: 1122, items: [{ id: 'l1', name: 'Spring', qty: 1, price: 100, cost: 40 }] }],
       jobs: [{ id: 'j1', invoiceId: 'inv-1', items: [{ id: 'l1', name: 'Spring', qty: 1, price: 100, cost: 40 }] }],
     } as unknown as SyncState
     sanitizeTechState(state)
-    expect(state.invoices).toHaveLength(0)
-    expect(state.jobs[0]!.invoiceId).toBeUndefined()
+    expect(state.invoices).toHaveLength(1)
+    expect(state.jobs[0]!.invoiceId).toBe('inv-1')
+    expect(state.jobs[0]!.items[0]!.price).toBe(100)
+    expect(state.jobs[0]!.items[0]!.cost).toBeUndefined()
+    expect(state.invoices[0]!.items[0]!.cost).toBeUndefined()
   })
 })
