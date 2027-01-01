@@ -98,3 +98,39 @@ it('holds a tech warranty the guard rejects instead of retrying the upsert', asy
   await sync.run()
   expect(pushes).toBe(1)
 })
+
+it('holds an invoice the tech payment guard rejects and does not retry it unchanged', async () => {
+  let pushes = 0
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => {
+          if (table === 'invoices') {
+            pushes++
+            return query(() => ({ data: null, error: { code: '42501', message: 'Techs can only record a payment on this invoice.' } }))
+          }
+          return query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null }))
+        },
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: () => query(() => ({ data: [], error: null })),
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [{ id: 'inv-1', number: 1102, jobId: 'j1', total: 1, status: 'paid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:00:00.000Z' }],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  store.set(KEY, JSON.stringify({ first: false, lastPull: {}, rev: {}, role: 'tech', synced: emptySynced, settings: '' }))
+  const notices: string[] = []
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true, (t) => notices.push(t))
+  await sync.run()
+  const first = pushes
+  expect(first).toBeGreaterThan(0)
+  expect(sync.status.refused).toBe(1)
+  expect(notices.some((n) => /couldn't be saved/.test(n))).toBe(true)
+  await sync.run()
+  expect(pushes).toBe(first)
+})
