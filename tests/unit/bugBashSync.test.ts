@@ -106,17 +106,17 @@ it('holds an invoice the tech payment guard rejects and does not retry it unchan
       if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
       return {
         select: () => query(() => ({ data: [], error: null })),
-        upsert: (rows: Array<{ id: string }>) => {
-          if (table === 'invoices') {
-            pushes++
-            return query(() => ({ data: null, error: { code: '42501', message: 'Techs can only record a payment on this invoice.' } }))
-          }
-          return query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null }))
-        },
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
         update: () => query(() => ({ data: null, error: null })),
       }
     },
-    rpc: () => query(() => ({ data: [], error: null })),
+    rpc(name: string) {
+      if (name === 'tech_record_invoice_payment') {
+        pushes++
+        return query(() => ({ data: null, error: { code: '42501', message: 'Techs can only record a payment on this invoice.' } }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
   } as unknown as SupabaseClient
   const state = {
     quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
@@ -127,10 +127,48 @@ it('holds an invoice the tech payment guard rejects and does not retry it unchan
   const notices: string[] = []
   const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true, (t) => notices.push(t))
   await sync.run()
-  const first = pushes
-  expect(first).toBeGreaterThan(0)
+  expect(pushes).toBe(0)
+  expect(sync.status.refused).toBe(0)
+  expect(notices.some((n) => /couldn't be saved|no permission/.test(n))).toBe(false)
+})
+
+it('uploads a tech invoice only after a new payment, and holds a refused payment', async () => {
+  let pushes = 0
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc(name: string) {
+      if (name === 'tech_invoice_rows') {
+        return query(() => ({ data: [{ id: 'inv-1', number: 1102, deleted: false, updated_at: '2026-12-28T17:00:00.000Z', rev: 1, data: { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'unpaid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:00:00.000Z' } }], error: null }))
+      }
+      if (name === 'tech_record_invoice_payment') {
+        pushes++
+        return query(() => ({ data: null, error: { code: '42501', message: 'Techs can only record a payment on this invoice.' } }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+  const invoice = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'partial', payments: [{ id: 'p1', method: 'cash', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T18:00:00.000Z' }
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [invoice],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': 'old' } },
+    base: { invoices: { 'inv-1': JSON.stringify({ ...invoice, status: 'unpaid', payments: [], updatedAt: '2026-12-28T17:00:00.000Z' }) } },
+  }))
+  const notices: string[] = []
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true, (t) => notices.push(t))
+  await sync.run()
+  expect(pushes).toBeGreaterThan(0)
   expect(sync.status.refused).toBe(1)
   expect(notices.some((n) => /couldn't be saved/.test(n))).toBe(true)
-  await sync.run()
-  expect(pushes).toBe(first)
 })

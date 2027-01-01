@@ -189,6 +189,7 @@ test('a dead refresh token signs both tabs out once and keeps the queued edit', 
     })
 
     await signIn(first, email)
+    expect(await first.evaluate(() => localStorage.getItem('qm.deadSessionNotice'))).toBeNull()
     await first.goto('/quotes')
     await expect(first.getByRole('button', { name: 'New quote', exact: true }).first()).toBeVisible({ timeout: 20_000 })
     await expect(first.locator('.qline', { hasText: queued })).toHaveCount(0)

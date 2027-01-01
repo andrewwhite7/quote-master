@@ -21,6 +21,7 @@ import {
   listenDeadSession,
   releaseDeadSessionHandle,
   rememberDeadSessionNotice,
+  clearDeadSessionNotice,
 } from '~/utils/deadSession'
 
 export default defineNuxtPlugin({
@@ -113,6 +114,7 @@ export default defineNuxtPlugin({
     supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
         clearDeadRefresh()
+        if (event === 'SIGNED_IN') clearDeadSessionNotice()
         try { void supabase.auth.startAutoRefresh() } catch { /* older clients */ }
         return
       }
