@@ -207,10 +207,10 @@ export function useSession() {
     return next
   }
 
-  async function signOut() {
-    userSigningOut = true
+  async function signOut(opts: { keepLocalWork?: boolean } = {}) {
+    userSigningOut = !opts.keepLocalWork
     try {
-      await supabase.auth.signOut()
+      await supabase.auth.signOut({ scope: opts.keepLocalWork ? 'local' : 'global' })
     } finally {
       userSigningOut = false
       // The auth user may already be gone (account deletion). Still drop the
@@ -220,7 +220,8 @@ export function useSession() {
       clearBillingCache()
       // Org caches such as qm.<org>.team hold names and emails. A failed
       // refresh never calls signOut, so those copies stay for offline use (#389).
-      clearLocalOrgCaches()
+      // A dead session keeps those copies and the unsynced queue.
+      if (!opts.keepLocalWork) clearLocalOrgCaches()
       session.member = null
       session.memberships = []
       session.reachError = false

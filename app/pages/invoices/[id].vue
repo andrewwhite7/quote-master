@@ -16,6 +16,7 @@ definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, sync, recordPayment, deleteInvoice, commitSetDeposit, commitRemoveDeposit } = useStore()
+const companyZone = useCompanyTimeZone()
 const api = useApi()
 const { can } = useSession()
 const { session } = useSession()
@@ -163,7 +164,7 @@ function markSent(via: 'email' | 'shared') {
 const sentInfo = computed(() => {
   const send = inv.value && invoiceSends(inv.value).at(-1)
   if (!send) return null
-  return { ...SENT_VIA[send.via], when: invoiceEventTime(send.at) }
+  return { ...SENT_VIA[send.via], when: invoiceEventTime(send.at, false, companyZone.value) }
 })
 async function copyPayLink() {
   linkBusy.value = true

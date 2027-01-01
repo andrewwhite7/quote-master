@@ -12,6 +12,8 @@ import {
   isGarageTemplate,
   missingGarageCatalog,
   missingGarageTemplates,
+  missingOtherCatalog,
+  missingOtherTemplates,
   normalizeTrade,
   springCalculatorRedirect,
   tradeAfterFailedSave,
@@ -86,6 +88,26 @@ describe('trade seeding', () => {
     expect(missingGarageTemplates([], starterCatalog()).map((t) => t.id)).toEqual(['st-tpl-springs', 'st-tpl-opener'])
   })
 
+  it('adds missing generic starter rows without duplicating existing ids', () => {
+    const existing = otherStarterCatalog().slice(0, 2)
+    const missing = missingOtherCatalog(existing)
+    expect(missing.every((item) => !existing.some((c) => c.id === item.id))).toBe(true)
+    expect(missingOtherCatalog(otherStarterCatalog())).toEqual([])
+    expect(missingOtherTemplates(otherStarterTemplates(), otherStarterCatalog())).toEqual([])
+    expect(missingOtherTemplates([], otherStarterCatalog()).map((t) => t.id)).toEqual(['st-tpl-service-call', 'st-tpl-labor'])
+  })
+
+  it('gates leftover tune-up and spring wording when trade is other', () => {
+    const other = tradeCopy('other')
+    expect(other.visitLoadError).not.toMatch(/tune-up/i)
+    expect(other.visitEmailed('pat@example.com')).not.toMatch(/tune-up/i)
+    expect(other.jobDescriptionPlaceholder).not.toMatch(/spring/i)
+    expect(other.customerNotesPlaceholder).not.toMatch(/spring/i)
+    expect(other.claimPlaceholder).not.toMatch(/spring/i)
+    expect(tradeCopy('garage_doors').jobDescriptionPlaceholder).toMatch(/spring/i)
+    expect(tradeCopy('garage_doors').claimPlaceholder).toBe("e.g. Spring snapped, door won't open")
+  })
+
   it('defaults signup to garage doors when the visit came from the garage-doors page', () => {
     expect(cameFromGarageDoors({ referrer: 'https://squatchflow.com/garage-doors' })).toBe(true)
     expect(cameFromGarageDoors({ utmCampaign: 'garage-doors' })).toBe(true)
@@ -119,7 +141,9 @@ describe('settings trade save and read-only view', () => {
     expect(settings).toContain('settings-trade-readonly')
     expect(settings).toContain('Only the owner can change the company trade.')
     expect(settings).not.toContain("opacity-60")
-    expect(settings).toContain("tradeFailed ? 'alert' : 'status'")
+    expect(settings).toContain('role="alert"')
+    expect(settings).toContain('i-lucide-circle-alert')
     expect(settings).toContain('text-error')
+    expect(settings).toContain('other-starter-offer')
   })
 })

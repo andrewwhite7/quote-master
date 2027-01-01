@@ -125,7 +125,7 @@ async function approve(p: ApprovePayload) {
 
 <template>
   <div v-if="q && shared && !problem">
-    <QuoteDocument ref="doc" :quote="shared" mode="device" :approved="q.approval" :expired="expired" :deposit="deposit" :handoff="handoff" @approve="approve">
+    <QuoteDocument ref="doc" :quote="shared" mode="device" :approved="q.approval" :expired="expired" :deposit="deposit" :handoff="handoff" :time-zone="state.settings.timeZone" @approve="approve">
       <template #corner>
         <NuxtLink v-if="q.approval && job" :to="`/jobs/${job.id}`" class="exit no-print" aria-label="Done, go to the job" data-testid="present-done"><UIcon name="i-lucide-x" class="size-5" /></NuxtLink>
         <NuxtLink v-else :to="`/q/${q.id}`" class="exit no-print" aria-label="Back to editor"><UIcon name="i-lucide-x" class="size-5" /></NuxtLink>

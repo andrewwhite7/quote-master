@@ -19,6 +19,7 @@ import { CONSENT_TEXT } from '~/utils/esign'
 import { approvalMoment, customerLinePrices, presentOptions, showsAddonPrice, showsLineBreakdown, startingOptionId, type DepositFact } from '~/utils/estimatePresent'
 import { customerConfirmation, type PublicHandoff } from '~/utils/customerHandoff'
 import { callUrl } from '~/utils/phone'
+import { formatCompanyStamp } from '../../shared/utils/companyTime'
 
 export interface ApprovePayload {
   optionId: string
@@ -50,6 +51,8 @@ const props = defineProps<{
   deposit?: DepositFact | null
   /** Customer-safe schedule and pay-link fields after approval. */
   handoff?: PublicHandoff | null
+  /** Company time zone for the approval stamp. Missing = America/Chicago. */
+  timeZone?: string | null
 }>()
 
 const emit = defineEmits<{ approve: [payload: ApprovePayload], decline: [] }>()
@@ -517,7 +520,7 @@ function confirm() {
           <div class="tick"><UIcon name="i-lucide-check" class="size-5" /></div>
           <div class="approved-copy">
             <strong>Approved by {{ approved.signedName }}</strong>
-            <div class="muted">{{ new Date(approved.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) }}</div>
+            <div class="muted">{{ formatCompanyStamp(approved.at, timeZone) }}</div>
           </div>
         </div>
         <CustomerHandoff

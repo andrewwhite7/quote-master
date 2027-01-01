@@ -15,7 +15,7 @@ const props = defineProps<{ option: QuoteOption, index: number, count: number, s
 const emit = defineEmits<{ remove: [], duplicate: [], move: [dir: -1 | 1], highlight: [] }>()
 const { state } = useStore()
 const { can, session } = useSession()
-const { catalogForTrade } = useTrade()
+const { catalogForTrade, copy } = useTrade()
 // Always the live option object. If the quote is refreshed from the server,
 // the parent passes the new object and edits keep going to the right place.
 const o = toRef(props, 'option')
@@ -240,7 +240,7 @@ function onQty(it: LineItem, e: Event, done: boolean) {
           <button type="button" class="chip-btn" :aria-pressed="!!o.warranty && !warranties.includes(o.warranty)" @click="customWarranty = true">Custom…<template v-if="o.warranty && !warranties.includes(o.warranty)"> · {{ o.warranty }}</template></button>
         </div>
         <div v-else class="custom-value">
-          <input :id="`warranty-${o.id}`" v-model="o.warranty" class="input" placeholder="e.g. 5-year spring warranty">
+          <input :id="`warranty-${o.id}`" v-model="o.warranty" class="input" :placeholder="copy.warrantyPlaceholder">
           <UButton type="button" color="neutral" variant="outline" class="preset-btn" @click="customWarranty = false">Back</UButton>
         </div>
       </div>

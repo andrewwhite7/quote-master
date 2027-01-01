@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { finishedMailRevision, sendJobFinishedNotifications } from '~/utils/jobFinishedNotify'
+import { formatCompanyDateTime, formatCompanyMonthDayTime } from '../../../../shared/utils/companyTime'
 import { readNotificationSettings } from '../../../../shared/utils/customerNotifications'
 import { confirmationDetail, confirmationLabel } from '~/utils/jobs'
 import { confirmationMessage } from '~/composables/useJobs'
@@ -25,6 +26,7 @@ definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
 const { state, sync, invoiceJob, deleteJob, ensureWarrantiesForJob } = useStore()
+const companyZone = useCompanyTimeZone()
 const { can, session } = useSession()
 const { sendConfirmation, requestConfirmation, deliverRequested } = useJobs()
 const toast = useAppToast()
@@ -451,7 +453,7 @@ async function confirmAgain() {
           <span class="grow"><strong>Invoice{{ techInvoice ? ` ${invoiceLabel(techInvoice.number)}` : '' }}</strong><div class="sub">Charge card</div></span>
           <StatusBadge v-if="techInvoice" :status="INVOICE_STATUS[techInvoice.status]" />
         </NuxtLink>
-        <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ new Date(job.confirmation.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }}</div></span></div>
+        <div v-if="job.confirmation && can.revenue" class="list-row"><span class="grow"><strong>{{ confirmationLabel(job.confirmation) }}</strong><div class="sub">{{ confirmationDetail(job.confirmation) }} · {{ formatCompanyMonthDayTime(job.confirmation.at, companyZone) }}</div></span></div>
         <template v-if="finishedJob">
           <div v-if="!mailLoaded" class="list-row muted" data-testid="finished-mail-loading">
             Job finished email · Checking send history…
@@ -461,7 +463,7 @@ async function confirmAgain() {
           </div>
           <div v-for="row in history" :key="row.created_at" class="list-row">
             <span class="grow"><strong>Job finished email · {{ row.status }}</strong>
-              <div class="sub">{{ row.outcome ? (reasons[row.outcome] || row.outcome) + ' · ' : '' }}{{ new Date(row.sent_at || row.claimed_at || row.created_at).toLocaleString() }}</div>
+              <div class="sub">{{ row.outcome ? (reasons[row.outcome] || row.outcome) + ' · ' : '' }}{{ formatCompanyDateTime(row.sent_at || row.claimed_at || row.created_at, companyZone) }}</div>
             </span>
           </div>
         </template>

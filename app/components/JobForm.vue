@@ -12,6 +12,8 @@ import { memberLabel } from '~/composables/useTeam'
 import { fitTextarea } from '~/utils/autoGrow'
 import { formatJobAssignees, jobAssigneeIds, jobAssigneeNames, writeJobAssignees } from '~/utils/jobAssignees'
 
+const { copy } = useTrade()
+
 const props = defineProps<{ job: Job, mode: 'create' | 'edit' | 'quick-bill' }>()
 const emit = defineEmits<{ save: [job: Job, opts: { sendConfirmation: boolean }], cancel: [] }>()
 
@@ -308,7 +310,7 @@ function pickAnotherDay() {
 
     <div class="section-title">Work</div>
     <div v-if="!quick" class="card pad">
-      <label class="field"><span>Description</span><textarea v-model="j.description" class="input" rows="2" placeholder="Broken spring, door won’t open. Diagnose and repair." /></label>
+      <label class="field"><span>Description</span><textarea v-model="j.description" class="input" rows="2" :placeholder="copy.jobDescriptionPlaceholder" /></label>
     </div>
     <div class="card pad" style="margin-top:10px">
       <div class="field">

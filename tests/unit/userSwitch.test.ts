@@ -198,6 +198,25 @@ describe('switching people in the same tab (#204)', () => {
     expect(useStore().state.quotes[0]?.title).toBe('typed just now')
   })
 
+  it('a kept queue after closeStore(false) stays with A and is not uploaded as B', async () => {
+    const session = { user: 'A', offline: true }
+    const uploads: Array<{ user: string, table: string, ids: string[] }> = []
+    stubApp(session, uploads)
+    seedOwnerEdit('A')
+    await initStore(member('A'))
+    closeStore(false)
+    expect(mem.get('qm.org.A.quotes')).toContain('offline edit')
+
+    session.user = 'B'
+    session.offline = false
+    await initStore(member('B'))
+    await currentSync()!.run()
+    await settle()
+    expect(useStore().state.quotes).toEqual([])
+    expect(uploads.filter((u) => u.ids.includes('q1'))).toEqual([])
+    expect(mem.get('qm.org.A.quotes')).toContain('offline edit')
+  })
+
   it('signing out deletes only that person\'s data, not another person\'s parked outbox', async () => {
     const session = { user: 'A', offline: true }
     stubApp(session, [])

@@ -35,6 +35,7 @@ it('shows the saved template price when picking an add-on outside draft evidence
     useTrade: () => ({
       catalogForTrade: (catalog: unknown[]) => catalog,
       templatesForTrade: (templates: unknown[]) => templates,
+      copy: { templateCategoryPlaceholder: 'Springs, Openers, Doors…' },
     }),
     useSupabaseClient: () => ({ from: () => query }),
   })) vi.stubGlobal(key, value)
