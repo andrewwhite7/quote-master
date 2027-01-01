@@ -9,6 +9,7 @@ const tech = '22222222-2222-4222-8222-222222222222'
 const other = '44444444-4444-4444-8444-444444444444'
 const lookup = readFileSync('supabase/migrations/20270101060000_tech_invoice_job_lookup.sql', 'utf8')
 const privacy = readFileSync('supabase/migrations/20270101170000_tech_invoice_cost_privacy.sql', 'utf8')
+const merge = readFileSync('supabase/migrations/20270101180000_tech_invoice_payment_merge.sql', 'utf8')
 const guard = readFileSync('supabase/migrations/20270101050000_tech_invoice_payment_guard.sql', 'utf8')
 
 let db: PGlite
@@ -43,6 +44,9 @@ beforeAll(async () => {
     $$;
     create or replace function public.tech_may_access_job(data jsonb) returns boolean language sql stable as $$
       select public.job_is_unassigned(data) or (auth.uid() is not null and auth.uid()::text = any(public.job_assignee_ids(data)))
+    $$;
+    create or replace function public.payment_key(p jsonb) returns text language sql immutable as $$
+      select coalesce(p->>'id', 'stripe:' || (p->'stripe'->>'sessionId'), 'at:' || (p->>'at') || '|' || (p->>'method') || '|' || (p->>'amount'))
     $$;
     create or replace function public.without_costs(value jsonb)
     returns jsonb language plpgsql immutable as $$
@@ -91,6 +95,7 @@ beforeAll(async () => {
   await db.exec(lookup)
   await db.exec(guard)
   await db.exec(privacy)
+  await db.exec(merge)
 })
 
 afterAll(async () => { await db.close() })
@@ -148,6 +153,32 @@ it('records a tech payment and keeps the stored cost', async () => {
   expect(stored.rows[0]!.data.items[0]!.cost).toBe(42.5)
   expect(stored.rows[0]!.data.partsCost).toBe(9)
   expect(stored.rows[0]!.data.payments).toHaveLength(1)
+})
+
+it('keeps an office payment and an earlier offline tech payment', async () => {
+  await db.exec(`
+    update public.invoices
+    set data = data || '{"payments":[{"id":"office-a","method":"cash","amount":20,"at":"2026-12-28T18:05:00.000Z"}],"status":"partial"}'::jsonb
+    where id = 'inv-crew'
+  `)
+  await asUser(tech)
+  const paid = await db.query<{ data: { payments: Array<{ id: string }>, total: number } }>(`
+    select data from public.tech_record_invoice_payment(
+      '${org}',
+      'inv-crew',
+      '{"payments":[{"id":"tech-b","method":"check","amount":15,"at":"2026-12-28T18:00:00.000Z"},{"id":"office-a","method":"cash","amount":20,"at":"2026-12-28T18:05:00.000Z"}],"updatedAt":"2026-12-28T18:06:00.000Z"}'::jsonb,
+      1
+    )
+  `)
+  expect(paid.rows).toHaveLength(1)
+  expect(paid.rows[0]!.data.payments.map((p) => p.id).sort()).toEqual(['office-a', 'tech-b'])
+  expect(paid.rows[0]!.data.total).toBe(90)
+  await db.exec(`reset role`)
+  const stored = await db.query<{ data: { payments: Array<{ id: string }>, items: Array<{ cost: number }> } }>(
+    `select data from public.invoices where id = 'inv-crew'`,
+  )
+  expect(stored.rows[0]!.data.payments.map((p) => p.id).sort()).toEqual(['office-a', 'tech-b'])
+  expect(stored.rows[0]!.data.items[0]!.cost).toBe(11)
 })
 
 it('refuses a tech table update and a payment on someone else’s invoice', async () => {
