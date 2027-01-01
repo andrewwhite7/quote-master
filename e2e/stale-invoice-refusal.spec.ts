@@ -81,8 +81,7 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
   }
   rows[invoiceKey] = JSON.stringify(invoices)
   rows[syncKey] = JSON.stringify(meta)
-  await idbReplace(tp, rows)
-  await tp.reload()
+  await plantAndReload(tp, rows)
 
   await tp.goto('/settings')
   await expect(tp.getByText(/no permission/i)).toHaveCount(0, { timeout: 25_000 })
@@ -114,8 +113,8 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
   if (heldMeta.base?.invoices) delete heldMeta.base.invoices[stale.invoiceId]
   held[invoiceKey] = JSON.stringify(heldInvoices)
   held[syncKey] = JSON.stringify(heldMeta)
-  await idbReplace(tp, held)
   await tp.setViewportSize({ width: 390, height: 844 })
+  await plantAndReload(tp, held)
   await tp.goto(`/invoices/${stale.invoiceId}`)
   await expect(tp.getByText('1 change needs attention')).toBeVisible({ timeout: 20_000 })
   await expectInvoiceClearOfBanner(tp)
@@ -127,6 +126,18 @@ test('a leftover tech invoice refusal clears, and a queued payment stays', async
   }).toBe(false)
   await ctx.close()
 })
+
+/** Reload without the pagehide save writing the pre-plant copy back over IndexedDB. */
+async function plantAndReload(page: import('@playwright/test').Page, rows: Record<string, string>) {
+  await idbReplace(page, rows)
+  await page.evaluate(() => {
+    const block = (event: Event) => { event.stopImmediatePropagation() }
+    window.addEventListener('pagehide', block, true)
+    window.addEventListener('freeze', block, true)
+    document.addEventListener('visibilitychange', block, true)
+  })
+  await page.reload()
+}
 
 async function expectInvoiceClearOfBanner(page: import('@playwright/test').Page) {
   const chip = page.locator('.sync-chip')
@@ -184,15 +195,20 @@ test('a tech payment refusal clears after the owner deletes that invoice', async
   meta.lastPull = { ...(meta.lastPull ?? {}), invoices: new Date().toISOString() }
   rows[invoiceKey] = JSON.stringify(invoices)
   rows[syncKey] = JSON.stringify(meta)
-  await idbReplace(tp, rows)
 
   const deleted = await admin.from('invoices').update({ deleted: true }).eq('org_id', team.orgId).eq('id', gone.invoiceId)
   expect(deleted.error).toBeNull()
 
-  await tp.reload()
+  await plantAndReload(tp, rows)
   await tp.goto('/settings')
   await expect(tp.getByText(/no permission/i)).toHaveCount(0, { timeout: 25_000 })
   await expect(tp.getByText(/needs attention/i)).toHaveCount(0)
   await expect(tp.getByTestId('refused-items')).toHaveCount(0)
+  await expect.poll(async () => {
+    const saved = await idbRows(tp)
+    const key = Object.keys(saved).find((k) => k.endsWith('.invoices'))
+    const list = key ? JSON.parse(saved[key]!) as Array<{ id: string }> : []
+    return list.some((inv) => inv.id === gone.invoiceId)
+  }, { timeout: 25_000 }).toBe(false)
   await ctx.close()
 })
