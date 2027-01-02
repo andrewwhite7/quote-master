@@ -218,6 +218,38 @@ it('keeps a concurrent new tech payment after the office voids another payment',
   expect(paid.rows[0]!.data.status).toBe('partial')
 })
 
+it('lets a tech add a new payment on an invoice that already has a voided payment', async () => {
+  await seedInvoice('inv-after', [{
+    id: 'old', method: 'cash', amount: 30, at: '2026-12-28T17:00:00.000Z', by: owner,
+    voidedAt: '2026-12-28T18:00:00.000Z', voidedBy: owner, voidReason: 'Entered twice',
+  }], 'unpaid', 90)
+  await asUser(tech)
+  const paid = await db.query<{ data: { payments: Array<{ id: string, voidedAt?: string }>, status: string } }>(`
+    select data from public.tech_record_invoice_payment(
+      '${org}',
+      'inv-after',
+      '{"payments":[{"id":"old","method":"cash","amount":30,"at":"2026-12-28T17:00:00.000Z","voidedAt":"2026-12-28T18:00:00.000Z","voidReason":"Entered twice"},{"id":"tech-later","method":"cash","amount":15,"at":"2026-12-28T19:00:00.000Z"}],"updatedAt":"2026-12-28T19:00:00.000Z"}'::jsonb,
+      null
+    )
+  `)
+  expect(paid.rows[0]!.data.payments.map((p) => p.id).sort()).toEqual(['old', 'tech-later'])
+  expect(paid.rows[0]!.data.payments.find((p) => p.id === 'old')?.voidedAt).toBeTruthy()
+  expect(paid.rows[0]!.data.status).toBe('partial')
+})
+
+it('rejects a tech void attempt on a live payment', async () => {
+  await seedInvoice('inv-tech-void', [{ id: 'cash-2', method: 'cash', amount: 10, at: '2026-12-28T17:00:00.000Z', by: tech }], 'partial', 50)
+  await asUser(tech)
+  await expect(db.query(`
+    select public.tech_record_invoice_payment(
+      '${org}',
+      'inv-tech-void',
+      '{"payments":[{"id":"cash-2","method":"cash","amount":10,"at":"2026-12-28T17:00:00.000Z","voidedAt":"2026-12-28T18:00:00.000Z","voidReason":"tech void"}]}'::jsonb,
+      null
+    )
+  `)).rejects.toThrow(/payment/)
+})
+
 it('rejects a tech void and a card void', async () => {
   await seedInvoice('inv-deny', [{ id: 'cash-1', method: 'cash', amount: 10, at: '2026-12-28T17:00:00.000Z', by: tech }], 'partial', 50)
   await asUser(tech)

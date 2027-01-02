@@ -241,8 +241,16 @@ begin
   next_pays := old_pays;
 
   for pay in select value from jsonb_array_elements(incoming) loop
-    -- A tech cannot void, unvoid, or rewrite a stored payment.
+    -- A tech cannot void a live payment. A copy of an already voided row is ignored.
     if public.payment_is_voided(pay) then
+      if exists (
+        select 1 from jsonb_array_elements(old_pays) oldp
+        where public.payment_key(oldp.value) = public.payment_key(pay)
+          and public.payment_is_voided(oldp.value)
+      ) then
+        skipped_tombstone := true;
+        continue;
+      end if;
       raise exception 'Techs can only record a payment on this invoice.' using errcode = '42501';
     end if;
     seen := false;
