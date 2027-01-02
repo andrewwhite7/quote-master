@@ -1,5 +1,8 @@
 // Owner void payment and tech view (#636). Mocked device data, no hosted writes.
+import { mkdirSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
+
+const ARTIFACTS = '/opt/cursor/artifacts'
 
 const owner = {
   userId: 'ui-owner', email: 'owner@example.com', orgId: 'ui-org', orgName: 'UI Company',
@@ -122,6 +125,51 @@ test('a tech sees a voided payment and cannot void', async ({ page }) => {
       await scheme(page, dark)
       await expect(page.getByTestId('voided-payment')).toContainText('Voided')
       await expect(page.getByRole('button', { name: /Actions for/ })).toHaveCount(0)
+    }
+  }
+})
+
+test('void reason shows a counter and rejects a paste over 200 characters', async ({ page }) => {
+  test.setTimeout(90_000)
+  await seed(page, owner)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/invoices/inv-void')
+  await page.getByTestId('payment-menu-pay-cash').click()
+  await page.getByTestId('void-payment').click()
+  await page.getByRole('button', { name: 'Other' }).click()
+  const reason = page.getByRole('textbox', { name: 'Void reason' })
+  await expect(page.locator('#void-reason-count')).toHaveText('0/200')
+  await reason.fill('a'.repeat(200))
+  await expect(page.locator('#void-reason-count')).toHaveText('200/200')
+  await page.getByTestId('void-continue').click()
+  await expect(page.getByRole('heading', { name: 'Void this payment?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+
+  await page.getByTestId('payment-menu-pay-cash').click()
+  await page.getByTestId('void-payment').click()
+  await page.getByRole('button', { name: 'Other' }).click()
+  await page.getByRole('textbox', { name: 'Void reason' }).evaluate((el) => {
+    const input = el as HTMLInputElement
+    const data = new DataTransfer()
+    data.setData('text/plain', 'b'.repeat(220))
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await expect(page.getByRole('alert')).toHaveText('Keep the reason to 200 characters or fewer.')
+  await expect(page.getByRole('textbox', { name: 'Void reason' })).toHaveValue('')
+  await page.getByTestId('void-continue').click()
+  await expect(page.getByRole('heading', { name: 'Why void this payment?' })).toBeVisible()
+
+  mkdirSync(ARTIFACTS, { recursive: true })
+  for (const dark of [false, true]) {
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height })
+      await scheme(page, dark)
+      await expect(page.locator('#void-reason-count')).toBeVisible()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await page.screenshot({
+        path: `${ARTIFACTS}/void-reason-${vp.name}-${dark ? 'dark' : 'light'}.png`,
+        fullPage: true,
+      })
     }
   }
 })

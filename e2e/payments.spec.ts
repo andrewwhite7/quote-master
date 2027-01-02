@@ -78,6 +78,9 @@ async function invoiced(page: Page, price: number, email = '') {
 }
 async function payLink(page: Page) {
   await page.getByRole('button', { name: /Share or copy pay link/ }).click()
+  await expect(page.getByTestId('pay-link-sheet')).toBeVisible()
+  await expect(page.getByTestId('send-status')).toContainText('Not sent yet')
+  await page.getByTestId('share-pay-link').click()
   const h = await page.waitForFunction(() => (window as unknown as { __shared?: ShareData }).__shared?.url)
   const url = await h.jsonValue() as string
   expect(url).toMatch(/\/pay\/[A-Za-z0-9_-]{16,40}$/)

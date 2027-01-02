@@ -13,6 +13,7 @@ const merge = readFileSync('supabase/migrations/20270101180000_tech_invoice_paym
 const followups = readFileSync('supabase/migrations/20270101190000_tech_invoice_payment_followups.sql', 'utf8')
 const guard = readFileSync('supabase/migrations/20270101050000_tech_invoice_payment_guard.sql', 'utf8')
 const voids = readFileSync('supabase/migrations/20270102020000_void_invoice_payment.sql', 'utf8')
+const refuseCard = readFileSync('supabase/migrations/20270102040000_refuse_card_payment_void.sql', 'utf8')
 
 let db: PGlite
 
@@ -120,6 +121,7 @@ beforeAll(async () => {
       for each row execute function public.normalize_invoice_payments();
   `)
   await db.exec(voids)
+  await db.exec(refuseCard)
   await db.exec(`
     drop trigger if exists a_normalize_payments on public.invoices;
     create trigger a_normalize_payments before update on public.invoices
@@ -273,6 +275,58 @@ it('rejects a tech void and a card void', async () => {
   }], 'paid', 50)
   await asUser(owner)
   await expect(db.query(`select public.void_invoice_payment('${org}', 'inv-card', 'stripe_cs_1', 'Entered twice')`)).rejects.toThrow(/Stripe/)
+})
+
+it('refuses a direct office write that voids or removes a card payment', async () => {
+  const card = {
+    id: 'stripe_cs_direct', method: 'card', amount: 50, at: '2026-12-28T17:00:00.000Z', by: 'stripe',
+    stripe: { sessionId: 'cs_direct', paymentIntentId: 'pi_direct' },
+  }
+  await seedInvoice('inv-card-write', [card], 'paid', 50)
+  await asUser(owner)
+  await expect(db.query(`
+    update public.invoices
+    set data = jsonb_set(data, '{payments}', '[{"id":"stripe_cs_direct","method":"card","amount":50,"at":"2026-12-28T17:00:00.000Z","by":"stripe","stripe":{"sessionId":"cs_direct","paymentIntentId":"pi_direct"},"voidedAt":"2026-12-28T18:00:00.000Z","voidReason":"Entered twice"}]'::jsonb)
+    where id = 'inv-card-write'
+  `)).rejects.toThrow(/Stripe/)
+  await expect(db.query(`
+    update public.invoices
+    set data = jsonb_set(data, '{payments}', '[]'::jsonb)
+    where id = 'inv-card-write'
+  `)).rejects.toThrow(/Stripe/)
+  await db.exec(`reset role`)
+  const stored = await db.query<{ data: { status: string, payments: Array<{ id: string, voidedAt?: string }> } }>(`select data from public.invoices where id = 'inv-card-write'`)
+  expect(stored.rows[0]!.data.payments).toHaveLength(1)
+  expect(stored.rows[0]!.data.payments[0]).toMatchObject({ id: 'stripe_cs_direct' })
+  expect(stored.rows[0]!.data.payments[0]!.voidedAt).toBeUndefined()
+  expect(stored.rows[0]!.data.status).toBe('paid')
+})
+
+it('still lets an office upsert void a cash payment and record a Stripe card payment', async () => {
+  await seedInvoice('inv-cash-write', [{ id: 'cash-direct', method: 'cash', amount: 40, at: '2026-12-28T17:00:00.000Z', by: owner }], 'partial', 80)
+  await asUser(owner)
+  await db.query(`
+    update public.invoices
+    set data = jsonb_set(data, '{payments}', '[{"id":"cash-direct","method":"cash","amount":40,"at":"2026-12-28T17:00:00.000Z","by":"${owner}","voidedAt":"2026-12-28T18:00:00.000Z","voidReason":"Entered twice"}]'::jsonb)
+    where id = 'inv-cash-write'
+  `)
+  await db.exec(`reset role`)
+  const voided = await db.query<{ data: { status: string, payments: Array<{ id: string, voidedAt?: string }> } }>(`select data from public.invoices where id = 'inv-cash-write'`)
+  expect(voided.rows[0]!.data.payments[0]!.voidedAt).toBeTruthy()
+  expect(voided.rows[0]!.data.status).toBe('unpaid')
+
+  await seedInvoice('inv-stripe-add', [], 'unpaid', 50)
+  await asUser(owner)
+  await db.query(`
+    update public.invoices
+    set data = jsonb_set(data, '{payments}', '[{"id":"stripe_cs_new","method":"card","amount":50,"at":"2026-12-28T19:00:00.000Z","by":"stripe","stripe":{"sessionId":"cs_new","paymentIntentId":"pi_new"}}]'::jsonb)
+    where id = 'inv-stripe-add'
+  `)
+  await db.exec(`reset role`)
+  const paid = await db.query<{ data: { status: string, payments: Array<{ id: string, voidedAt?: string }> } }>(`select data from public.invoices where id = 'inv-stripe-add'`)
+  expect(paid.rows[0]!.data.status).toBe('paid')
+  expect(paid.rows[0]!.data.payments[0]).toMatchObject({ id: 'stripe_cs_new' })
+  expect(paid.rows[0]!.data.payments[0]!.voidedAt).toBeUndefined()
 })
 
 it('does not let a stale office save unvoid a payment', async () => {
