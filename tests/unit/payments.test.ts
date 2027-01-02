@@ -283,6 +283,7 @@ describe('voiding a recorded payment', () => {
     expect(VOID_REASON_MAX).toBe(200)
     expect(voidReasonProblem('a'.repeat(200))).toBeNull()
     expect(voidReasonProblem('a'.repeat(201))).toMatch(/200 characters/)
+    expect(voidReasonProblem('b'.repeat(250))).toBe('Keep the reason to 200 characters or fewer.')
   })
 
   it('hides a voided payment from the customer pay state', () => {

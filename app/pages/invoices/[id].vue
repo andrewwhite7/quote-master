@@ -272,6 +272,8 @@ const voidCustom = ref('')
 const voidBusy = ref(false)
 const voidError = ref('')
 const chosenReason = computed(() => (voidReason.value === 'other' ? voidCustom.value : voidReason.value).trim())
+const voidReasonOverLimit = computed(() => voidReason.value === 'other' && voidCustom.value.length > VOID_REASON_MAX)
+const voidReasonLimitMessage = `Keep the reason to ${VOID_REASON_MAX} characters or fewer.`
 function openPaymentMenu(p: Payment) {
   paymentMenu.value = p
   voidStep.value = null
@@ -290,28 +292,16 @@ function startVoid() {
   voidStep.value = 'reason'
 }
 function continueVoid() {
+  if (voidReasonOverLimit.value) { voidError.value = voidReasonLimitMessage; return }
   const problem = voidReasonProblem(chosenReason.value)
   if (problem) { voidError.value = problem; return }
   voidError.value = ''
   voidStep.value = 'confirm'
 }
-function onVoidReasonPaste(event: ClipboardEvent) {
-  const pasted = event.clipboardData?.getData('text') ?? ''
-  const input = event.target as HTMLInputElement
-  const start = input.selectionStart ?? voidCustom.value.length
-  const end = input.selectionEnd ?? start
-  const next = `${voidCustom.value.slice(0, start)}${pasted}${voidCustom.value.slice(end)}`
-  if (next.length > VOID_REASON_MAX) {
-    event.preventDefault()
-    voidError.value = `Keep the reason to ${VOID_REASON_MAX} characters or fewer.`
-  } else {
-    voidError.value = ''
-  }
-}
 function onVoidReasonInput() {
-  if (voidCustom.value.length > VOID_REASON_MAX) {
-    voidError.value = `Keep the reason to ${VOID_REASON_MAX} characters or fewer.`
-  } else if (voidError.value) {
+  if (voidReasonOverLimit.value) {
+    voidError.value = voidReasonLimitMessage
+  } else if (voidError.value === voidReasonLimitMessage) {
     voidError.value = ''
   }
 }
@@ -494,11 +484,11 @@ function voidedByLabel(p: Payment) {
             <button type="button" :class="{ on: voidReason === 'other' }" style="text-transform:none" @click="voidReason = 'other'; voidError = ''">Other</button>
           </div>
           <label v-if="voidReason === 'other'" class="field" style="margin-top:12px"><span>Reason</span>
-            <input v-model="voidCustom" class="input" :maxlength="VOID_REASON_MAX" aria-label="Void reason" placeholder="Short reason" :aria-invalid="voidError ? 'true' : undefined" aria-describedby="void-reason-count" @paste="onVoidReasonPaste" @input="onVoidReasonInput">
-            <small id="void-reason-count" class="reason-count" role="status">{{ voidCustom.length }}/{{ VOID_REASON_MAX }}</small>
+            <input v-model="voidCustom" class="input" aria-label="Void reason" placeholder="Short reason" :aria-invalid="voidReasonOverLimit || voidError ? 'true' : undefined" aria-describedby="void-reason-count" @input="onVoidReasonInput">
+            <small id="void-reason-count" class="reason-count" :class="{ over: voidReasonOverLimit }" role="status">{{ voidCustom.length }}/{{ VOID_REASON_MAX }}</small>
           </label>
-          <p v-if="voidError" class="err" role="alert">{{ voidError }}</p>
-          <UButton color="primary" block size="xl" class="sheet-cta" style="margin-top:16px" data-testid="void-continue" @click="continueVoid">Continue</UButton>
+          <p v-if="voidError || voidReasonOverLimit" class="err" role="alert">{{ voidReasonOverLimit ? voidReasonLimitMessage : voidError }}</p>
+          <UButton color="primary" block size="xl" class="sheet-cta" style="margin-top:16px" data-testid="void-continue" :disabled="voidReasonOverLimit" @click="continueVoid">Continue</UButton>
         </template>
         <template v-else>
           <div class="sheet-head"><h2 id="void-h">Void this payment?</h2><UButton variant="ghost" @click="closePaymentMenu">Cancel</UButton></div>
@@ -510,7 +500,7 @@ function voidedByLabel(p: Payment) {
             <div><dt>Reason</dt><dd>{{ chosenReason }}</dd></div>
           </dl>
           <p v-if="voidError" class="err" role="alert">{{ voidError }}</p>
-          <UButton color="primary" block size="xl" class="sheet-cta" data-testid="void-confirm" :disabled="voidBusy" @click="confirmVoid">Void payment</UButton>
+          <UButton color="primary" block size="xl" class="sheet-cta" data-testid="void-confirm" :disabled="voidBusy || voidReasonOverLimit" @click="confirmVoid">Void payment</UButton>
         </template>
       </div>
     </div>
@@ -559,19 +549,21 @@ function voidedByLabel(p: Payment) {
 <style scoped>
 .send-status { min-height: 52px; flex-wrap: wrap; row-gap: 4px; }
 .send-status .grow { min-width: 0; font-size: 14px; }
-.list-row .pay-sub, .list-row .dep-sub, .list-row .email-sub, .list-row .pay-line { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-.payment-row { align-items: flex-start; }
+.list-row .pay-sub, .list-row .dep-sub, .list-row .email-sub, .list-row .pay-line { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; min-width: 0; }
+.payment-row { align-items: flex-start; min-width: 0; }
+.payment-row .grow { min-width: 0; overflow-wrap: anywhere; }
 .payment-row .pay-amount { font-weight: 700; margin-top: 2px; }
 .payment-row.voided { opacity: .72; }
 .payment-row.voided .pay-amount, .payment-row.voided strong { text-decoration: line-through; color: var(--ink-2); }
 .void-label { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 800; letter-spacing: .02em; color: var(--ink-2); }
-.void-audit { margin-top: 2px; }
+.void-audit { margin-top: 2px; overflow-wrap: anywhere; word-break: break-word; }
 .pay-more { margin-left: 4px; flex: 0 0 44px; }
 .void-confirm { display: grid; gap: 8px; margin: 12px 0 0; }
-.void-confirm div { display: flex; justify-content: space-between; gap: 12px; }
-.void-confirm dt { color: var(--ink-2); }
-.void-confirm dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.void-confirm div { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.void-confirm dt { color: var(--ink-2); flex: 0 0 auto; }
+.void-confirm dd { margin: 0; min-width: 0; flex: 1; font-weight: 700; text-align: right; overflow-wrap: anywhere; word-break: break-word; }
 .reason-count { display: block; margin: 6px 2px 0; color: var(--ink-2); font-size: 13px; text-align: right; }
+.reason-count.over { color: var(--red); font-weight: 700; }
 .pay-link-url { margin: 0 0 8px; overflow-wrap: anywhere; font-size: 14px; color: var(--ink-2); }
 .pay-link-sheet { padding-bottom: calc(var(--safe-bottom) + var(--actionbar-h, 0px) + 18px); }
 .stripe-link { display: flex; align-items: center; justify-content: center; min-height: 54px; margin-top: 12px; font-weight: 800; }
@@ -602,6 +594,7 @@ function voidedByLabel(p: Payment) {
 /* The sync banner floats above the payment bar. Keep the invoice scrollport
    above both, so Payments and line items never sit under the banner. */
 .invoice-page {
+  min-width: 0;
   max-height: calc(100dvh - var(--update-h, 0px) - var(--invoice-topbar-h, 72px) - var(--actionbar-h, 0px) - var(--syncchip-h, 0px) - 12px);
   overflow-y: auto;
   scroll-padding-bottom: calc(var(--syncchip-h, 0px) + 24px);
