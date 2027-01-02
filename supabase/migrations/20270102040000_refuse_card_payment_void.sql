@@ -1,8 +1,9 @@
--- Refuse voiding or removing a card/Stripe payment on a direct invoice write (#641).
+-- Refuse voiding a card/Stripe payment on a direct invoice write (#641).
 --
 -- void_invoice_payment already refuses card payments. The office app saves
 -- invoices by upsert, and normalize_invoice_payments did not apply that rule.
--- Card payments stay on the invoice until they are refunded in Stripe.
+-- An explicit card void is rejected. A stale save that omits a live card
+-- payment puts that payment back. Card refunds stay in Stripe.
 -- Manual voids and Stripe payment recording stay allowed.
 --
 -- Forward-only. Dev first. Not production. RLS stays enabled.
@@ -50,8 +51,9 @@ begin
     where not public.payment_is_voided(p);
   end if;
 
-  -- A live card/Stripe payment cannot be newly voided or dropped on this path.
-  -- Already-voided card rows stay as they are. Manual payments can still be voided.
+  -- A live card/Stripe payment cannot be newly voided. A stale save that
+  -- simply omits it puts the stored payment back, so the office outbox is
+  -- not stuck retrying. Already-voided card rows stay as they are.
   for old_pay in select value from jsonb_array_elements(public.invoice_payments(old.data)) loop
     if public.payment_is_card(old_pay) and not public.payment_is_voided(old_pay) then
       found_pay := false;
@@ -65,10 +67,18 @@ begin
         end if;
       end loop;
       if not found_pay then
-        raise exception 'Card payments are refunded in Stripe.' using errcode = '22023';
+        pays := pays || jsonb_build_array(old_pay);
       end if;
     end if;
   end loop;
+  pays := coalesce((
+    select jsonb_agg(p order by p ->> 'at', public.payment_key(p))
+    from jsonb_array_elements(pays) p
+  ), '[]'::jsonb);
+  new.data := jsonb_set(new.data, '{payments}', pays);
+  select coalesce(sum((p ->> 'amount')::numeric), 0) into paid
+  from jsonb_array_elements(pays) p
+  where not public.payment_is_voided(p);
 
   select p into last_p
   from jsonb_array_elements(pays) p

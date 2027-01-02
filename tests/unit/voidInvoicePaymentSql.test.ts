@@ -277,7 +277,7 @@ it('rejects a tech void and a card void', async () => {
   await expect(db.query(`select public.void_invoice_payment('${org}', 'inv-card', 'stripe_cs_1', 'Entered twice')`)).rejects.toThrow(/Stripe/)
 })
 
-it('refuses a direct office write that voids or removes a card payment', async () => {
+it('refuses a direct office write that voids a card payment', async () => {
   const card = {
     id: 'stripe_cs_direct', method: 'card', amount: 50, at: '2026-12-28T17:00:00.000Z', by: 'stripe',
     stripe: { sessionId: 'cs_direct', paymentIntentId: 'pi_direct' },
@@ -289,17 +289,33 @@ it('refuses a direct office write that voids or removes a card payment', async (
     set data = jsonb_set(data, '{payments}', '[{"id":"stripe_cs_direct","method":"card","amount":50,"at":"2026-12-28T17:00:00.000Z","by":"stripe","stripe":{"sessionId":"cs_direct","paymentIntentId":"pi_direct"},"voidedAt":"2026-12-28T18:00:00.000Z","voidReason":"Entered twice"}]'::jsonb)
     where id = 'inv-card-write'
   `)).rejects.toThrow(/Stripe/)
-  await expect(db.query(`
-    update public.invoices
-    set data = jsonb_set(data, '{payments}', '[]'::jsonb)
-    where id = 'inv-card-write'
-  `)).rejects.toThrow(/Stripe/)
   await db.exec(`reset role`)
   const stored = await db.query<{ data: { status: string, payments: Array<{ id: string, voidedAt?: string }> } }>(`select data from public.invoices where id = 'inv-card-write'`)
   expect(stored.rows[0]!.data.payments).toHaveLength(1)
   expect(stored.rows[0]!.data.payments[0]).toMatchObject({ id: 'stripe_cs_direct' })
   expect(stored.rows[0]!.data.payments[0]!.voidedAt).toBeUndefined()
   expect(stored.rows[0]!.data.status).toBe('paid')
+})
+
+it('keeps a live card payment when a stale owner save omits it', async () => {
+  const card = {
+    id: 'stripe_cs_stale', method: 'card', amount: 50, at: '2026-12-28T17:00:00.000Z', by: 'stripe',
+    stripe: { sessionId: 'cs_stale', paymentIntentId: 'pi_stale' },
+  }
+  await seedInvoice('inv-card-stale', [card], 'paid', 50)
+  await asUser(owner)
+  await db.query(`
+    update public.invoices
+    set data = jsonb_set(data, '{payments}', '[]'::jsonb)
+    where id = 'inv-card-stale'
+  `)
+  await db.exec(`reset role`)
+  const stored = await db.query<{ data: { status: string, payments: Array<{ id: string, voidedAt?: string, amount: number }>, payment?: { amount: number } } }>(`select data from public.invoices where id = 'inv-card-stale'`)
+  expect(stored.rows[0]!.data.payments).toHaveLength(1)
+  expect(stored.rows[0]!.data.payments[0]).toMatchObject({ id: 'stripe_cs_stale', amount: 50 })
+  expect(stored.rows[0]!.data.payments[0]!.voidedAt).toBeUndefined()
+  expect(stored.rows[0]!.data.status).toBe('paid')
+  expect(stored.rows[0]!.data.payment?.amount).toBe(50)
 })
 
 it('still lets an office upsert void a cash payment and record a Stripe card payment', async () => {

@@ -211,7 +211,7 @@ async function copyPayLinkNow() {
     toast.show('Pay link copied')
     markSent('shared')
     paySheet.value = false
-  } catch (e) { toast.show((e as Error).message || 'Couldn’t copy. Press and hold the link instead.') } finally { linkBusy.value = false }
+  } catch { toast.show('Couldn’t copy. Press and hold the link instead.') } finally { linkBusy.value = false }
 }
 async function sharePayLinkNow() {
   if (!payUrl.value || linkBusy.value || !canSharePayLink.value) return
