@@ -250,6 +250,18 @@ it('rejects a tech void attempt on a live payment', async () => {
   `)).rejects.toThrow(/payment/)
 })
 
+it('rejects a caller with no membership because my_role is NULL-safe', async () => {
+  const sql = readFileSync('supabase/migrations/20270102020000_void_invoice_payment.sql', 'utf8')
+  expect(sql).toContain("coalesce(public.my_role(p_org_id), '') not in ('owner', 'admin')")
+  await seedInvoice('inv-null-role', [{ id: 'cash-3', method: 'cash', amount: 10, at: '2026-12-28T17:00:00.000Z', by: owner }], 'partial', 50)
+  const stranger = '66666666-6666-4666-8666-666666666666'
+  await asUser(stranger)
+  await expect(db.query(`select public.void_invoice_payment('${org}', 'inv-null-role', 'cash-3', 'Entered twice')`)).rejects.toThrow(/not authorized/)
+  await db.exec(`reset role`)
+  const stored = await db.query<{ data: { payments: Array<{ id: string, voidedAt?: string }> } }>(`select data from public.invoices where id = 'inv-null-role'`)
+  expect(stored.rows[0]!.data.payments[0]!.voidedAt).toBeUndefined()
+})
+
 it('rejects a tech void and a card void', async () => {
   await seedInvoice('inv-deny', [{ id: 'cash-1', method: 'cash', amount: 10, at: '2026-12-28T17:00:00.000Z', by: tech }], 'partial', 50)
   await asUser(tech)

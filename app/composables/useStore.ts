@@ -1290,7 +1290,7 @@ export function useStore() {
     const j = s.jobs.find((x) => x.id === inv.jobId)
     if (j) {
       if (next.status === 'paid') j.status = 'paid'
-      else if (j.status !== 'cancelled') j.status = 'invoiced'
+      else if (j.status === 'paid') j.status = 'invoiced'
       j.updatedAt = at
     }
     return paymentsOfSafe(inv).find((p) => paymentKey(p) === key)

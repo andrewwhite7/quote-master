@@ -334,7 +334,7 @@ declare
   total numeric;
   next_status text;
 begin
-  if public.my_role(p_org_id) not in ('owner', 'admin') then
+  if coalesce(public.my_role(p_org_id), '') not in ('owner', 'admin') then
     raise exception 'not authorized' using errcode = '42501';
   end if;
   if reason = '' or char_length(reason) > 200 then
