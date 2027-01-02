@@ -38,8 +38,11 @@ const inv = computed(() => {
   if (!found) return undefined
   // Office roles see every invoice. A tech sees the invoice for a job they are on.
   if (can.revenue) return found
-  const linked = state.jobs.find((j) => j.id === found.jobId)
-  if (!linked || !jobHasAssignee(linked, session.member?.userId ?? '')) return undefined
+  const linked = state.jobs.find((j) => j.id === found.jobId || j.invoiceId === found.id)
+  // The invoice can land before the job row. tech_invoice_rows only returns
+  // invoices for jobs this tech is on, so a missing job is not a refusal.
+  if (!linked) return found
+  if (!jobHasAssignee(linked, session.member?.userId ?? '')) return undefined
   return found
 })
 const officeInvoice = computed(() => can.revenue)
@@ -390,7 +393,7 @@ function pay() {
     </div>
   </div>
   <div v-else-if="lookingUp" class="page" style="padding-top:calc(var(--safe-top) + 16px)">
-    <p class="muted">Loading invoice…</p>
+    <p class="muted" role="status">Loading invoice…</p>
   </div>
   <div v-else class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <EmptyState icon="i-lucide-search-x" title="Invoice not found">

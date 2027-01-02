@@ -124,7 +124,11 @@ test('a tech cannot read invoice item cost, and the owner still can', async ({ t
   const filtered = await client.from('invoices').select('id').eq('org_id', team.orgId).contains('data', { items: [{ cost: 42.5 }] })
   expect(filtered.data ?? []).toEqual([])
   const jobs = await client.rpc('tech_job_rows', { p_org_id: team.orgId, p_since: null })
+  expect(jobs.error).toBeNull()
+  const seededJob = (jobs.data as Array<{ id: string, data: unknown }> | null)?.find((r) => r.id === jobId)
+  expect(seededJob, 'tech_job_rows must succeed and return the seeded job').toBeTruthy()
   expect(JSON.stringify(jobs.data ?? [])).not.toMatch(/42\.5|"cost"/)
+  expect(JSON.stringify(seededJob!.data)).not.toMatch(/42\.5|"cost"/)
 })
 
 test('tech_quote_rows and tech_catalog_rows carry no cost field', async ({ team }, info) => {

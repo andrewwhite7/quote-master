@@ -32,6 +32,10 @@ async function load(): Promise<StripeStatus | null> {
   offline.value = false
   try {
     const id = orgId()
+    if (session.member?.role === 'tech') {
+      error.value = ''
+      return status.value
+    }
     const auth = await waitForAuthSession(supabase)
     if (!id || !auth) {
       error.value = 'Could not load Stripe status. Please try again.'
