@@ -26,7 +26,6 @@ const summary = ref<Summary>()
 const batches = ref<BatchRow[]>([])
 const busy = ref(false)
 const error = ref('')
-const notice = ref('')
 const skippedUndo = ref<{ id: string, name?: string, reason: string }[]>([])
 
 async function loadBatches() {
@@ -40,16 +39,16 @@ async function run(token?: string) {
   summary.value = result.data as Summary
 }
 
-async function upload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+const { fileInput, notice, resetFile, cancelPreview, selectedFile } = useHcpImportFile(() => {
   summary.value = undefined
   parsed.value = undefined
   error.value = ''
-  notice.value = ''
   skippedUndo.value = []
+})
+
+async function upload(event: Event) {
+  const file = selectedFile(event)
+  if (!file) return
   if (!/\.csv$/i.test(file.name)) {
     error.value = 'Choose a .csv file exported from Housecall Pro.'
     return
@@ -129,12 +128,12 @@ onMounted(() => { void loadBatches() })
       <h3 class="font-semibold">Completed job history</h3>
       <p>In Housecall Pro, choose Jobs → Actions → Export and upload the CSV here. Only completed jobs are imported, as history. Nothing is sent to customers, and no invoices or payments are created.</p>
       <input
-        type="file" accept=".csv,text/csv" aria-label="Housecall Pro jobs CSV"
+        ref="fileInput" type="file" accept=".csv,text/csv" aria-label="Housecall Pro jobs CSV"
         class="w-full min-h-11 file:mr-3 file:min-h-11 file:rounded-md file:bg-elevated file:px-3"
-        :disabled="busy" @change="upload"
+        :disabled="busy" @click="resetFile" @change="upload"
       >
       <p v-if="error" role="alert" class="text-error">{{ error }}</p>
-      <p v-if="notice">{{ notice }}</p>
+      <p v-if="notice" role="status">{{ notice }}</p>
       <ul v-if="skippedUndo.length" class="max-h-40 overflow-auto">
         <li v-for="row in skippedUndo" :key="row.id">Kept {{ row.name || row.id }} · {{ row.reason }}</li>
       </ul>
@@ -157,8 +156,9 @@ onMounted(() => { void loadBatches() })
           <p v-else>Jobs match by HCP job number, or by customer, date and total. Customers match by HCP ID, email, phone, then an exact name.</p>
         </template>
       </div>
-      <div v-if="summary && !summary.batch && !busy && summary.toImport" class="confirm-footer bg-default py-2">
-        <UButton class="min-h-11" @click="confirmImport">Confirm import</UButton>
+      <div v-if="summary && !summary.batch && !busy" class="confirm-footer flex flex-wrap gap-2 bg-default py-2">
+        <UButton color="neutral" variant="outline" class="min-h-11" @click="cancelPreview">Cancel</UButton>
+        <UButton v-if="summary.toImport" class="min-h-11" @click="confirmImport">Confirm import</UButton>
       </div>
       <div v-if="batches.length" class="space-y-2">
         <h4 class="font-semibold">Recent imports</h4>

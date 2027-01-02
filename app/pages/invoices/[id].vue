@@ -25,6 +25,8 @@ const { members } = useTeam()
 const toast = useAppToast()
 const summary = useTemplateRef('summary')
 useBarHeight(summary, '--invoice-summary-h')
+const topbar = useTemplateRef('topbar')
+useBarHeight(topbar, '--invoice-topbar-h')
 
 // Return the store object itself: payments, deposits and send history mutate it
 // in place. The stored status can lag for legacy rows (a $0 invoice saved as
@@ -43,9 +45,6 @@ const inv = computed(() => {
   if (!jobHasAssignee(linked, session.member?.userId ?? '')) return undefined
   return found
 })
-const invoiceMissing = computed(() => !state.invoices.some((i) => i.id === route.params.id))
-onMounted(() => { if (invoiceMissing.value) void sync.run() })
-watch(invoiceMissing, (missing) => { if (missing) void sync.run() })
 const officeInvoice = computed(() => can.revenue)
 const invStatus = computed(() => inv.value ? statusOf(inv.value) : 'unpaid')
 const job = computed(() => inv.value ? state.jobs.find((j) => j.id === inv.value!.jobId) : undefined)
@@ -68,7 +67,7 @@ const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
 // The money bar only exists on an unpaid invoice; reserve room for it only then.
 const hasBar = computed(() => !!inv.value && invStatus.value !== 'paid')
-const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px));scroll-padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 24px)'
+const barPad = 'padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + 88px + var(--syncchip-h, 0px));scroll-padding-bottom:calc(var(--tabbar-h, calc(var(--safe-bottom) + var(--tabbar))) + var(--actionbar-h, 96px) + var(--syncchip-h, 0px) + 24px)'
 // While a deposit is outstanding the bar asks for the deposit, not the whole balance.
 const barAmount = computed(() => {
   const n = inv.value ? payAmountFor(inv.value) : 0
@@ -94,7 +93,15 @@ const METHOD_ICONS: Record<PaymentMethod, string> = {
 // ---- record payment (deposit, part payment, or the rest)
 const online = ref(true)
 const updateOnline = () => { online.value = navigator.onLine }
-onMounted(() => { updateOnline(); addEventListener('online', updateOnline); addEventListener('offline', updateOnline) })
+const lookingUp = ref(false)
+onMounted(() => {
+  updateOnline(); addEventListener('online', updateOnline); addEventListener('offline', updateOnline)
+  // A tech can open an invoice the office just created, before this device has pulled it.
+  if (!inv.value && navigator.onLine) {
+    lookingUp.value = true
+    void sync.run().finally(() => { lookingUp.value = false })
+  }
+})
 onBeforeUnmount(() => { removeEventListener('online', updateOnline); removeEventListener('offline', updateOnline) })
 const celebratePaid = ref(false)
 watch(() => invStatus.value, (next, prev) => {
@@ -237,12 +244,12 @@ function pay() {
 
 <template>
   <div v-if="inv">
-    <header class="topbar">
+    <header ref="topbar" class="topbar">
       <div class="side"><UButton variant="ghost" size="lg" icon="i-lucide-chevron-left" class="back-btn" @click="job ? router.push(`/jobs/${job.id}`) : router.back()">{{ job ? 'Job' : 'Back' }}</UButton></div>
       <h1>Invoice {{ invoiceLabel(inv.number) }}</h1>
       <div class="side end" />
     </header>
-    <div class="page" :style="hasBar ? barPad : undefined">
+    <div class="page invoice-page" :style="hasBar ? barPad : 'padding-bottom:calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--space-8) + var(--syncchip-h, 0px) + 24px);scroll-padding-bottom:calc(max(var(--tabbar-h, 0px), var(--safe-bottom) + var(--tabbar)) + var(--syncchip-h, 0px) + 24px)'">
       <div class="card head">
         <div ref="summary" class="invoice-summary">
           <div class="row">
@@ -287,7 +294,7 @@ function pay() {
 
       <UButton v-if="hasBar" block size="xl" icon="i-lucide-credit-card" :disabled="!online" :to="{ path: '/charge', query: { invoice: inv.id } }">Charge card</UButton>
       <p v-if="hasBar" class="muted mt-2">{{ online ? 'Enter a card securely with Stripe. Record payment only logs money already collected.' : 'Reconnect to charge a card.' }}</p>
-      <div class="section-title">Payments <span class="count">{{ payments.length }}</span></div>
+      <div class="section-title" data-testid="payments-heading">Payments <span class="count">{{ payments.length }}</span></div>
       <div class="list payments-list">
         <div v-if="inv.deposit" class="list-row">
           <span class="grow"><strong>Deposit requested</strong><div class="sub dep-sub">{{ inv.deposit.type === 'percent' ? `${inv.deposit.value}% of the total` : 'Fixed amount' }} · {{ depDue > 0 ? `${money(depDue)} still to collect` : 'collected' }}</div></span>
@@ -385,7 +392,7 @@ function pay() {
       </div>
     </div>
   </div>
-  <div v-else-if="invoiceMissing && sync.status.state === 'syncing'" class="page" style="padding-top:calc(var(--safe-top) + 16px)">
+  <div v-else-if="lookingUp" class="page" style="padding-top:calc(var(--safe-top) + 16px)">
     <p class="muted" role="status">Loading invoice…</p>
   </div>
   <div v-else class="page" style="padding-top:calc(var(--safe-top) + 16px)">
@@ -424,7 +431,15 @@ function pay() {
 .part-line strong { color: var(--gold-ink); }
 .count { background: var(--navy-soft); color: var(--navy); border-radius: var(--radius-full); padding: 1px 8px; font-size: var(--qm-text-xs); letter-spacing: 0; }
 .balance-row { background: var(--bg); font-size: var(--qm-text-lg); }
-.payments-list { scroll-margin-bottom: calc(var(--actionbar-h, 96px) + var(--tabbar-h, 0px) + 16px); }
+/* The sync banner floats above the payment bar. Keep the invoice scrollport
+   above both, so Payments and line items never sit under the banner. */
+.invoice-page {
+  max-height: calc(100dvh - var(--update-h, 0px) - var(--invoice-topbar-h, 72px) - var(--actionbar-h, 0px) - var(--syncchip-h, 0px) - 12px);
+  overflow-y: auto;
+  scroll-padding-bottom: calc(var(--syncchip-h, 0px) + 24px);
+  padding-bottom: calc(var(--space-8) + 24px);
+}
+.payments-list { scroll-margin-bottom: 16px; }
 .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .err { color: var(--red); font-weight: 600; margin: 10px 2px 0; }
 .total-row { background: var(--bg); font-size: var(--qm-text-lg); }

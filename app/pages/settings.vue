@@ -623,6 +623,12 @@ async function setTechClaim(next: boolean) {
         <UButton v-if="hasRefusedJobs" color="neutral" variant="outline" class="min-h-11" @click="sync.dismissRefusedJobs()">Dismiss</UButton>
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :disabled="sync.status.state === 'syncing'" @click="sync.run()">Sync now</UButton>
       </div>
+      <ul v-if="sync.status.refusedItems?.length" class="refused-list" data-testid="refused-items">
+        <li v-for="item in sync.status.refusedItems" :key="`${item.kind}:${item.id}:${item.op}`">
+          <strong>{{ item.label }}</strong>
+          <div class="refused-tech">{{ item.kind }} · {{ item.id.slice(0, 8) }} · {{ item.op }} · {{ item.reason }}</div>
+        </li>
+      </ul>
       <button type="button" class="flex min-h-14 w-full items-center gap-3 p-4 text-left" @click="openDelete">
         <UIcon name="i-lucide-user-x" class="size-5 shrink-0 text-error" />
         <div class="min-w-0 flex-1">
@@ -1139,6 +1145,9 @@ async function setTechClaim(next: boolean) {
 .settings-page :deep(input:not([type="file"])),
 .settings-page :deep(.tap-44) { min-height: 44px; }
 .sec { font-size: var(--qm-text-section); font-weight: 600; line-height: 1.2; margin: 24px 4px 8px; }
+.refused-list { list-style: none; margin: 0; padding: 0 16px 12px; display: grid; gap: 8px; }
+.refused-list strong { display: block; font-size: 14px; }
+.refused-tech { margin-top: 2px; font-size: 12px; color: var(--ui-text-muted); }
 .term-picks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .term-picks :deep(.term-pick) { width: 100%; min-width: 0; min-height: 44px; }
 .logo-box { width: 88px; height: 88px; border-radius: var(--qm-radius-lg); border: 1px solid var(--ui-border); background: #fff; display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; }

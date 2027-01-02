@@ -223,6 +223,243 @@ it('does not count a dropped non-payment tech invoice as a missing upload', asyn
   expect(probe.missingUploads.get('invoices:inv-b') ?? 0).toBe(0)
 })
 
+it('clears a leftover tech invoice refusal that was not a payment', async () => {
+  const stale = { id: 'inv-stale', number: 1102, jobId: 'j1', total: 40, status: 'unpaid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:00:00.000Z' }
+  const paid = { id: 'inv-pay', number: 1103, jobId: 'j2', total: 40, status: 'partial', payments: [{ id: 'p1', method: 'cash', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T18:00:00.000Z' }
+  const job = { id: 'j1', notes: 'gate code 12', items: [], updatedAt: '2026-12-28T18:05:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: (name: string) => {
+      if (name === 'tech_record_invoice_payment') return query(() => ({ data: [{ id: paid.id, number: paid.number, rev: 2, updated_at: paid.updatedAt, data: paid }], error: null }))
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], equipment: [], photos: [], warranties: [],
+    jobs: [job],
+    invoices: [stale, paid],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-stale': 1, 'inv-pay': 1 }, jobs: { j1: 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-stale': 'old', 'inv-pay': 'old' }, jobs: { j1: 'old' } },
+    refusedRows: {
+      'invoices:inv-stale': { fp: probe.fpOf(stale), at: '2026-12-28T17:00:00.000Z' },
+      'jobs:j1': { fp: probe.fpOf(job), at: '2026-12-28T18:05:00.000Z' },
+    },
+    base: {
+      invoices: {
+        'inv-stale': JSON.stringify(stale),
+        'inv-pay': JSON.stringify({ ...paid, status: 'unpaid', payments: [], updatedAt: '2026-12-28T17:00:00.000Z' }),
+      },
+      jobs: { j1: JSON.stringify({ ...job, notes: '' }) },
+    },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  expect(sync.status.refused).toBe(1)
+  expect(state.invoices.find((inv) => inv.id === 'inv-pay')?.payments).toEqual(paid.payments)
+  expect(state.jobs[0]?.notes).toBe('gate code 12')
+  const saved = JSON.parse(store.get(KEY) || '{}') as { refusedRows?: Record<string, unknown> }
+  expect(saved.refusedRows?.['invoices:inv-stale']).toBeUndefined()
+  expect(saved.refusedRows?.['jobs:j1']).toBeTruthy()
+  await sync.run()
+  expect(state.invoices.find((inv) => inv.id === 'inv-pay')?.payments?.[0]?.id).toBe('p1')
+  expect(state.jobs[0]?.notes).toBe('gate code 12')
+})
+
+it('clears a 60d9806 leftover invoice refusal that was saved without a server copy', async () => {
+  // 60d9806 uploaded a dirty invoice view and kept the 403. A clean invoice
+  // has no stored base. Status already matches the payments, so the later
+  // pull does not change the refused fingerprint.
+  const server = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'unpaid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:00:00.000Z' }
+  const local = { ...server, updatedAt: '2026-12-28T17:05:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc(name: string) {
+      if (name === 'tech_invoice_rows') {
+        return query(() => ({ data: [{ id: server.id, number: server.number, deleted: false, updated_at: server.updatedAt, rev: 1, data: server }], error: null }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [local],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: { invoices: server.updatedAt }, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': probe.fpOf(server) } },
+    refusedRows: { 'invoices:inv-1': { fp: probe.fpOf(local), at: '2026-12-28T17:05:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  expect(sync.status.refused).toBe(0)
+  await sync.run()
+  expect(sync.status.refused).toBe(0)
+  expect(state.invoices[0]?.updatedAt).toBe(server.updatedAt)
+  expect(state.invoices[0]?.payments ?? []).toEqual([])
+})
+
+it('clears a leftover invoice refusal before any pull when the invoice has no payment', async () => {
+  const local = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'unpaid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:05:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: () => query(() => ({ data: [], error: null })),
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [local],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': 'old' } },
+    refusedRows: { 'invoices:inv-1': { fp: probe.fpOf(local), at: '2026-12-28T17:05:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  expect(sync.status.refused).toBe(0)
+  expect(sync.status.refusedItems ?? []).toEqual([])
+})
+
+it('lists a stuck job refusal and does not clear it as an invoice leftover', async () => {
+  const job = { id: 'j1', notes: 'gate', items: [], updatedAt: '2026-12-28T18:05:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc: () => query(() => ({ data: [], error: null })),
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [job], equipment: [], photos: [], warranties: [], invoices: [],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { jobs: { j1: 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, jobs: { j1: 'old' } },
+    refusedRows: { 'jobs:j1': { fp: probe.fpOf(job), at: '2026-12-28T18:05:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  expect(sync.status.refused).toBe(1)
+  expect(sync.status.refusedItems).toEqual([{ kind: 'jobs', id: 'j1', op: 'update', reason: 'no permission', label: 'jobs change was not saved' }])
+  expect(state.jobs[0]?.notes).toBe('gate')
+})
+
+it('keeps a queued tech payment when the leftover refusal had no server copy', async () => {
+  const server = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'unpaid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:00:00.000Z' }
+  const local = { ...server, status: 'partial', payments: [{ id: 'p1', method: 'cash', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }], updatedAt: '2026-12-28T18:00:00.000Z' }
+  let pushes = 0
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc(name: string) {
+      if (name === 'tech_invoice_rows') {
+        return query(() => ({ data: [{ id: server.id, number: server.number, deleted: false, updated_at: server.updatedAt, rev: 1, data: server }], error: null }))
+      }
+      if (name === 'tech_record_invoice_payment') {
+        pushes++
+        return query(() => ({ data: [{ id: local.id, number: local.number, rev: 2, updated_at: local.updatedAt, data: local }], error: null }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [local],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': probe.fpOf(server) } },
+    refusedRows: { 'invoices:inv-1': { fp: probe.fpOf(local), at: '2026-12-28T18:00:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  await sync.run()
+  expect(state.invoices[0]?.payments?.[0]?.id).toBe('p1')
+  expect(pushes).toBe(0)
+  expect(sync.status.refused).toBe(1)
+})
+
+it('keeps a refused tech payment and does not treat it as a leftover view refusal', async () => {
+  let pushes = 0
+  const invoice = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'partial', payments: [{ id: 'p1', method: 'cash', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T18:00:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc(name: string) {
+      if (name === 'tech_invoice_rows') {
+        return query(() => ({ data: [{ id: invoice.id, number: invoice.number, deleted: false, updated_at: '2026-12-28T17:00:00.000Z', rev: 1, data: { ...invoice, status: 'unpaid', payments: [], updatedAt: '2026-12-28T17:00:00.000Z' } }], error: null }))
+      }
+      if (name === 'tech_record_invoice_payment') {
+        pushes++
+        return query(() => ({ data: null, error: { code: '42501', message: 'Techs can only record a payment on this invoice.' } }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [invoice],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': 'old' } },
+    refusedRows: { 'invoices:inv-1': { fp: probe.fpOf(invoice), at: '2026-12-28T18:00:00.000Z' } },
+    base: { invoices: { 'inv-1': JSON.stringify({ ...invoice, status: 'unpaid', payments: [], updatedAt: '2026-12-28T17:00:00.000Z' }) } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  expect(sync.status.refused).toBe(1)
+  expect(state.invoices[0]?.payments?.[0]?.id).toBe('p1')
+  await sync.run()
+  expect(pushes).toBe(0)
+  expect(sync.status.refused).toBe(1)
+  expect(state.invoices[0]?.payments?.[0]?.id).toBe('p1')
+})
+
 it('uploads a tech invoice only after a new payment, and holds a refused payment', async () => {
   let pushes = 0
   const db = {
@@ -262,4 +499,130 @@ it('uploads a tech invoice only after a new payment, and holds a refused payment
   expect(pushes).toBeGreaterThan(0)
   expect(sync.status.refused).toBe(1)
   expect(notices.some((n) => /couldn't be saved/.test(n))).toBe(true)
+})
+
+function refusedPaymentDb(invoice: { id: string, number: number, updatedAt: string }, check: () => { data: unknown, error: unknown }) {
+  return {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc(name: string, args?: { p_since?: string | null }) {
+      // Incremental pull: the deleted invoice is older than the cursor, so it
+      // is not in this page. The follow-up check asks with p_since null.
+      if (name === 'tech_invoice_rows' && args?.p_since) return query(() => ({ data: [], error: null }))
+      if (name === 'tech_invoice_rows') return query(check)
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+}
+
+function refusedPaymentState(invoice: Record<string, unknown>, job?: Record<string, unknown>) {
+  return {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: job ? [job] : [], equipment: [], photos: [], warranties: [],
+    invoices: [invoice],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+}
+
+it('uploads a queued tech payment while a different invoice refusal is cleared', async () => {
+  const staleServer = { id: 'inv-stale', number: 1102, jobId: 'j1', total: 80, status: 'unpaid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:00:00.000Z' }
+  const queuedServer = { id: 'inv-queued', number: 1103, jobId: 'j2', total: 90, status: 'unpaid', payments: [], items: [], customer: { name: 'Lee' }, updatedAt: '2026-12-28T17:00:00.000Z' }
+  const stale = { ...staleServer, updatedAt: '2026-12-28T17:05:00.000Z' }
+  const queued = { ...queuedServer, status: 'partial', payments: [{ id: 'pay-queued', method: 'cash', amount: 15, at: '2026-12-28T18:00:00.000Z', by: 'tech' }], updatedAt: '2026-12-28T18:00:00.000Z' }
+  const uploaded: string[] = []
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc(name: string) {
+      if (name === 'tech_invoice_rows') {
+        return query(() => ({ data: [
+          { id: staleServer.id, number: staleServer.number, deleted: false, updated_at: staleServer.updatedAt, rev: 1, data: staleServer },
+          { id: queuedServer.id, number: queuedServer.number, deleted: false, updated_at: queuedServer.updatedAt, rev: 1, data: queuedServer },
+        ], error: null }))
+      }
+      if (name === 'tech_record_invoice_payment') {
+        uploaded.push('inv-queued')
+        return query(() => ({ data: [{ id: queued.id, number: queued.number, rev: 2, updated_at: queued.updatedAt, data: queued }], error: null }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [stale, queued],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-stale': 1, 'inv-queued': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-stale': probe.fpOf(staleServer), 'inv-queued': probe.fpOf(queuedServer) } },
+    refusedRows: { 'invoices:inv-stale': { fp: probe.fpOf(stale), at: '2026-12-28T17:05:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  await sync.run()
+  expect(uploaded).toEqual(['inv-queued'])
+  expect(state.invoices.find((inv) => inv.id === 'inv-queued')?.payments?.[0]?.id).toBe('pay-queued')
+  expect(sync.status.refused).toBe(0)
+})
+
+it('clears a tech payment refusal after the server says the invoice was deleted', async () => {
+  const invoice = { id: 'inv-gone', number: 1102, jobId: 'j1', total: 40, status: 'partial', payments: [{ id: 'p1', method: 'cash', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T18:00:00.000Z' }
+  const job = { id: 'j1', notes: 'gate code 12', items: [], updatedAt: '2026-12-28T18:05:00.000Z' }
+  const db = refusedPaymentDb(invoice, () => ({ data: [{ id: invoice.id, number: invoice.number, deleted: true, updated_at: '2026-12-29T12:00:00.000Z', rev: 2, data: invoice }], error: null }))
+  const state = refusedPaymentState(invoice, job)
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: { invoices: '2026-12-30T00:00:00.000Z' }, rev: { invoices: { 'inv-gone': 1 }, jobs: { j1: 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-gone': 'old' }, jobs: { j1: probe.fpOf(job) } },
+    refusedRows: { 'invoices:inv-gone': { fp: probe.fpOf(invoice), at: '2026-12-28T18:00:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  expect(sync.status.refused).toBe(1)
+  await sync.run()
+  expect(sync.status.refused).toBe(0)
+  expect(state.invoices.find((inv) => inv.id === 'inv-gone')).toBeUndefined()
+  expect(state.jobs[0]?.notes).toBe('gate code 12')
+})
+
+it('clears a tech payment refusal when the server no longer returns that invoice', async () => {
+  const invoice = { id: 'inv-gone', number: 1102, jobId: 'j1', total: 40, status: 'partial', payments: [{ id: 'p1', method: 'check', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T18:00:00.000Z' }
+  const db = refusedPaymentDb(invoice, () => ({ data: [], error: null }))
+  const state = refusedPaymentState(invoice)
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: { invoices: '2026-12-30T00:00:00.000Z' }, rev: { invoices: { 'inv-gone': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-gone': 'old' } },
+    refusedRows: { 'invoices:inv-gone': { fp: probe.fpOf(invoice), at: '2026-12-28T18:00:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  await sync.run()
+  expect(sync.status.refused).toBe(0)
+  expect(state.invoices).toEqual([])
+})
+
+it('keeps a refused tech payment when the server check fails', async () => {
+  const invoice = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'partial', payments: [{ id: 'p1', method: 'cash', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T18:00:00.000Z' }
+  const db = refusedPaymentDb(invoice, () => ({ data: null, error: { message: 'fetch failed' } }))
+  const state = refusedPaymentState(invoice)
+  const probe = new Sync(db, 'org', false, state, 'probe', () => {}) as unknown as { fpOf: (x: unknown) => string }
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: { invoices: '2026-12-30T00:00:00.000Z' }, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': 'old' } },
+    refusedRows: { 'invoices:inv-1': { fp: probe.fpOf(invoice), at: '2026-12-28T18:00:00.000Z' } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  await sync.run()
+  expect(sync.status.refused).toBe(1)
+  expect(state.invoices[0]?.payments?.[0]?.id).toBe('p1')
 })

@@ -200,6 +200,11 @@ export interface SyncStatus {
    * tries so sync does not rewrite them every few seconds.
    */
   stuck?: number
+  /**
+   * What the "not saved" count is holding. Settings shows the plain label,
+   * with the table, id, op, and reason in smaller text.
+   */
+  refusedItems?: Array<{ kind: string, id: string, op: string, reason: string, label: string }>
 }
 
 /** Settings that belong to this device/person, not the company. */
@@ -449,6 +454,12 @@ export class Sync {
   private missingUploads = new Map<string, number>()
   /** Rows held after repeated uploads that returned no saved copy, keyed by table:id to the held fingerprint. */
   private stuckRows = new Map<string, string>()
+  /** Last invoice copies returned by a tech pull, including rows kept dirty. */
+  private pulledInvoices = new Map<string, Invoice>()
+  /** Invoice ids this pull returned as deleted. */
+  private pulledDeletedInvoices = new Set<string>()
+  /** Invoice ids this pull returned as still live. */
+  private pullLiveInvoices = new Set<string>()
   /** Sign-out, tab handoff, or the document going away: don't start or finish another push. */
   private stopped = false
   /** Handoff in progress: let the current run finish, but don't start the next one. */
@@ -1019,6 +1030,10 @@ export class Sync {
           await this.pull()
           saveMark('pull:end')
           if (!this.gate()) return this.stopIfUnconfirmed()
+          // A refused payment on an invoice the office deleted can never save.
+          // Confirm that with the server before dropping the local copy.
+          await this.dropGoneTechInvoiceRefusals()
+          if (!this.gate()) return this.stopIfUnconfirmed()
           saveMark('push:start')
           // Let related warranties and invoices upload before delivery. A
           // later sync error must not strand a committed completion.
@@ -1174,6 +1189,8 @@ export class Sync {
 
   private async pull() {
     const first = this.meta.first
+    this.pullLiveInvoices.clear()
+    this.pulledDeletedInvoices.clear()
 
     // Company settings + quote counter. Snapshot first: a brand color or logo
     // set while the request is in flight must survive the merge below.
@@ -1251,6 +1268,18 @@ export class Sync {
       }
       if (error) throw error
       if (managerOnly(table) && rows.some((r) => !r.deleted)) emptyPricebook = false
+      if (table === 'invoices') {
+        for (const row of rows) {
+          if (row.deleted) {
+            this.pulledInvoices.delete(row.id)
+            this.pulledDeletedInvoices.add(row.id)
+          } else {
+            this.pulledDeletedInvoices.delete(row.id)
+            this.pullLiveInvoices.add(row.id)
+            this.pulledInvoices.set(row.id, { ...(row.data as Invoice), id: row.id })
+          }
+        }
+      }
       this.merge(table, rows, first)
       const last = rows.at(-1)?.updated_at
       if (last) this.meta.lastPull[table] = last
@@ -1334,6 +1363,12 @@ export class Sync {
         if (table === 'invoices') {
           const raw = this.bases.get(`invoices:${row.id}`)
           takePayment(local as Invoice, row.data as Invoice, raw ? JSON.parse(raw) as Invoice : undefined)
+        }
+        // A clean invoice is not saved with its merge base. The pre-#625
+        // client could dirty it and keep a refusal without ever storing that
+        // base. The pulled row is the server copy when the revision is unchanged.
+        if (!this.canManage && table === 'invoices' && row.rev != null && this.revs(table)[row.id] === row.rev && !this.bases.has(`invoices:${row.id}`)) {
+          this.bases.set(`invoices:${row.id}`, JSON.stringify({ ...(row.data as object), id: row.id }))
         }
         if (hasRev(table) && row.rev != null) {
           const known = this.revs(table)[row.id]
@@ -2078,12 +2113,24 @@ export class Sync {
     return this.meta.synced[table][x.id] !== this.fpOf(x)
   }
 
+  /** Server invoice copy from the stored base, or from the latest tech pull. */
+  private invoiceServerCopy(id: string): Invoice | null {
+    const raw = this.bases.get(`invoices:${id}`)
+    if (raw) return JSON.parse(raw) as Invoice
+    return this.pulledInvoices.get(id) ?? null
+  }
+
+  private paymentKnown(payment: { id?: string, at?: string, method?: string, amount?: number }, known: Array<{ id?: string, at?: string, method?: string, amount?: number }>) {
+    return known.some((p) => (payment.id && p.id && payment.id === p.id) || (payment.at === p.at && payment.method === p.method && payment.amount === p.amount))
+  }
+
   /** True when this tech copy has a payment the last server copy does not. */
   private techInvoiceAddsPayment(id: string, local: Invoice) {
-    const raw = this.bases.get(`invoices:${id}`)
-    const before = raw ? paymentsOf(JSON.parse(raw) as Invoice) : []
-    const known = new Set(before.map((p) => p.id || `${p.at}|${p.method}|${p.amount}`))
-    return paymentsOf(local).some((p) => !known.has(p.id || `${p.at}|${p.method}|${p.amount}`))
+    const server = this.invoiceServerCopy(id)
+    // No server copy yet: any local payment might still be waiting to upload.
+    if (!server) return paymentsOf(local).length > 0
+    const before = paymentsOf(server)
+    return paymentsOf(local).some((p) => !this.paymentKnown(p, before))
   }
 
   /**
@@ -2095,9 +2142,9 @@ export class Sync {
     // A payment recorded while this upload was in flight must stay.
     if (local && snapshot && this.fpOf(local) !== this.fpOf(snapshot)) return true
     if (local && this.techInvoiceAddsPayment(id, local)) return true
-    const raw = this.bases.get(`invoices:${id}`)
-    if (local && raw) {
-      const server = JSON.parse(raw) as Invoice
+    const server = this.invoiceServerCopy(id)
+    if (local && server) {
+      if (!this.bases.has(`invoices:${id}`)) this.bases.set(`invoices:${id}`, JSON.stringify(server))
       reconcile(local as unknown as Record<string, unknown>, server as unknown as Record<string, unknown>)
     }
     if (local) this.meta.synced.invoices[id] = this.fpOf(local)
@@ -2105,6 +2152,90 @@ export class Sync {
     if (this.meta.refusedRows?.[key]) delete this.meta.refusedRows[key]
     this.missingUploads.delete(key)
     return false
+  }
+
+  /**
+   * Drop a tech invoice refusal only after the server says that invoice is
+   * gone: soft-deleted, or not returned because it was deleted or reassigned.
+   * A failed or offline check keeps the refusal and any queued payment.
+   */
+  private async dropGoneTechInvoiceRefusals() {
+    if (this.canManage) return
+    const ids = Object.keys(this.meta.refusedRows ?? {})
+      .filter((key) => key.startsWith('invoices:'))
+      .map((key) => key.slice('invoices:'.length))
+    if (!ids.length) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+
+    const gone = new Set<string>()
+    const unknown: string[] = []
+    for (const id of ids) {
+      // Only this pull counts. An older cached copy can outlive a deletion
+      // that an incremental pull did not return.
+      if (this.pullLiveInvoices.has(id)) continue
+      if (this.pulledDeletedInvoices.has(id)) gone.add(id)
+      else unknown.push(id)
+    }
+
+    if (unknown.length) {
+      let result: { data: unknown, error: { message?: string } | null }
+      try {
+        result = await this.db.rpc('tech_invoice_rows', { p_org_id: this.orgId, p_since: null }).abortSignal(this.limit())
+      } catch {
+        return
+      }
+      if (!this.gate() || result.error) return
+      const rows = (result.data ?? []) as Array<{ id: string, deleted?: boolean }>
+      // The tech invoice list stops at 1000. A full page cannot prove a
+      // missing id is gone, so those refusals stay.
+      const complete = rows.length < 1000
+      const byId = new Map(rows.map((row) => [row.id, row]))
+      for (const id of unknown) {
+        const row = byId.get(id)
+        if (row?.deleted) gone.add(id)
+        else if (!row && complete) gone.add(id)
+      }
+    }
+
+    if (!gone.size) return
+    for (const id of gone) this.dropGoneTechInvoice(id)
+    this.remember('invoices')
+    this.saveMeta()
+  }
+
+  /** The office removed this invoice, or this tech can no longer see it. */
+  private dropGoneTechInvoice(id: string) {
+    const i = this.s.invoices.findIndex((inv) => inv.id === id)
+    if (i >= 0) this.s.invoices.splice(i, 1)
+    delete this.meta.synced.invoices[id]
+    this.pulledInvoices.delete(id)
+    this.pulledDeletedInvoices.delete(id)
+    this.forgetRev('invoices', id)
+    const key = `invoices:${id}`
+    if (this.meta.refusedRows?.[key]) delete this.meta.refusedRows[key]
+    this.missingUploads.delete(key)
+  }
+
+  /**
+   * An earlier build uploaded a tech invoice view and kept the 403 as
+   * "1 change not saved: no permission. Ask the office." Clear that mark
+   * when this invoice has no payment the server copy lacks. A stored base
+   * is not required: a clean invoice was often never saved with one.
+   */
+  private clearStaleTechInvoiceRefusals() {
+    if (this.canManage) return false
+    let changed = false
+    for (const key of Object.keys(this.meta.refusedRows ?? {})) {
+      if (!key.startsWith('invoices:')) continue
+      const id = key.slice('invoices:'.length)
+      const local = this.s.invoices.find((inv) => inv.id === id)
+      if (!local) continue
+      // A payment the server does not have stays, including one already refused.
+      if (this.techInvoiceAddsPayment(id, local)) continue
+      this.dropTechInvoiceNoise(id)
+      changed = true
+    }
+    return changed
   }
 
   /**
@@ -2403,6 +2534,7 @@ export class Sync {
     this.status.pending = this.countDirty() + Number(this.status.settingsPending)
     this.pruneRefused()
     this.status.refused = this.countRefused()
+    this.status.refusedItems = this.listRefused()
     for (const [key, held] of this.stuckRows) {
       const i = key.indexOf(':')
       const table = key.slice(0, i) as Table
@@ -2438,6 +2570,46 @@ export class Sync {
     return n
   }
 
+  /** The refused items behind the Settings "not saved" count. */
+  private listRefused() {
+    const items: Array<{ kind: string, id: string, op: string, reason: string, label: string }> = []
+    for (const id of Object.keys(this.meta.refusedJobs ?? {})) {
+      items.push({ kind: 'job', id, op: 'update', reason: 'no permission', label: 'Job change was not saved' })
+    }
+    for (const [key, mark] of Object.entries(this.meta.refusedRows ?? {})) {
+      if (mark.dismissed) continue
+      const i = key.indexOf(':')
+      const kind = key.slice(0, i)
+      const id = key.slice(i + 1)
+      const invoice = kind === 'invoices' ? this.s.invoices.find((inv) => inv.id === id) : undefined
+      const payment = !!invoice && this.techInvoiceAddsPayment(id, invoice)
+      items.push({
+        kind,
+        id,
+        op: payment ? 'payment' : 'update',
+        reason: 'no permission',
+        label: kind === 'invoices'
+          ? (payment ? 'Invoice payment was not saved' : 'Invoice change was not saved')
+          : `${kind.replace(/_/g, ' ')} change was not saved`,
+      })
+    }
+    for (const [id, mark] of Object.entries(this.meta.refusedWarranties ?? {})) {
+      if (mark.gone) continue
+      const job = this.s.jobs.find((j) => warrantyIdForJob(j.id) === id)
+      if (job && job.updatedAt === mark.jobUpdatedAt) {
+        items.push({ kind: 'warranty', id, op: 'create', reason: 'no permission', label: 'Warranty was not saved' })
+      }
+    }
+    for (const id of Object.keys(this.meta.heldWarranties ?? {})) {
+      if (this.meta.refusedWarranties?.[id]?.gone) continue
+      const w = this.s.warranties.find((x) => x.id === id)
+      if (w && this.isDirty('warranties', w)) {
+        items.push({ kind: 'warranty', id, op: 'update', reason: 'no permission', label: 'Warranty change was not saved' })
+      }
+    }
+    return items
+  }
+
   /** Drop marks for changed jobs, and held ids that are no longer dirty. */
   private pruneRefused() {
     this.refusedWarrantyIds()
@@ -2449,6 +2621,7 @@ export class Sync {
       })
       if (keep.length !== this.meta.ownerRestored.length) { this.meta.ownerRestored = keep; changed = true }
     }
+    if (this.clearStaleTechInvoiceRefusals()) changed = true
     // A rejected row that was edited, deleted or uploaded is no longer held.
     for (const key of Object.keys(this.meta.refusedRows ?? {})) {
       const i = key.indexOf(':')
