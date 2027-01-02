@@ -22,7 +22,19 @@ export function paymentKey(p: Pick<Payment, 'id' | 'at' | 'method' | 'amount'> &
   return p.id || (p.stripe?.sessionId ? `stripe:${p.stripe.sessionId}` : `${p.at}|${p.method}|${p.amount}`)
 }
 
-export const paidTotal = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => sumMoney(paymentsOf(inv).map((p) => p.amount))
+/** A voided payment stays on the invoice for history and is left out of money totals. */
+export const isVoided = (p: Pick<Payment, 'voidedAt'> | null | undefined) => !!p?.voidedAt
+
+/** Stripe-charged card payments stay in Stripe. Manual methods can be voided. */
+export function isCardPayment(p: Pick<Payment, 'method' | 'by' | 'stripe'>): boolean {
+  return p.method === 'card' || p.by === 'stripe' || !!p.stripe?.sessionId || !!p.stripe?.paymentIntentId
+}
+
+export function activePaymentsOf(inv: Pick<Invoice, 'payment' | 'payments'>): Payment[] {
+  return paymentsOf(inv).filter((p) => !isVoided(p))
+}
+
+export const paidTotal = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => sumMoney(activePaymentsOf(inv).map((p) => p.amount))
 export const balanceOf = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => Math.max(0, round2(inv.total - paidTotal(inv)))
 export const isPaid = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>) => paidTotal(inv) >= round2(inv.total) - 0.005
 export const statusOf = (inv: Pick<Invoice, 'total' | 'payment' | 'payments'>): Invoice['status'] => {
@@ -61,12 +73,60 @@ export function payAmountFor(inv: Pick<Invoice, 'total' | 'deposit' | 'payment' 
 export function applyPayment<T extends Invoice>(inv: T, payment: Payment): T {
   const payments = [...paymentsOf(inv), payment]
   const next = { ...inv, payments, updatedAt: payment.at }
-  const paid = sumMoney(payments.map((p) => p.amount))
+  const paid = paidTotal({ total: inv.total, payments })
   if (paid >= round2(inv.total) - 0.005) {
     next.status = 'paid'
     next.payment = { ...payment, amount: paid }
   } else {
     next.status = paid > 0 ? 'partial' : 'unpaid'
+    delete next.payment
+  }
+  return next
+}
+
+export const VOID_REASONS = ['Entered twice', 'Wrong amount'] as const
+export const VOID_REASON_MAX = 200
+
+export function voidReasonProblem(reason: string): string | null {
+  const text = reason.trim()
+  if (!text) return 'Enter a short reason.'
+  if (text.length > VOID_REASON_MAX) return `Keep the reason under ${VOID_REASON_MAX} characters.`
+  return null
+}
+
+/** Why this payment cannot be voided, or null when the office may void it. */
+export function voidPaymentProblem(inv: Pick<Invoice, 'payment' | 'payments'>, key: string, reason?: string): string | null {
+  const payment = paymentsOf(inv).find((p) => paymentKey(p) === key)
+  if (!payment) return 'That payment is not on this invoice.'
+  if (isVoided(payment)) return null
+  if (isCardPayment(payment)) return 'Card payments are refunded in Stripe.'
+  if (reason !== undefined) return voidReasonProblem(reason)
+  return null
+}
+
+export function stripePaymentDashboardUrl(p: Pick<Payment, 'stripe'>): string | null {
+  const id = p.stripe?.paymentIntentId || ''
+  return id ? `https://dashboard.stripe.com/payments/${encodeURIComponent(id)}` : null
+}
+
+/**
+ * Mark one manual payment voided and recompute status. The payment stays in
+ * the list. A replacement is a later payment with a new id.
+ */
+export function applyVoid<T extends Invoice>(inv: T, key: string, reason: string, by: string, at = new Date().toISOString()): T {
+  const problem = voidPaymentProblem(inv, key, reason)
+  if (problem) throw new Error(problem)
+  const payments = paymentsOf(inv).map((p) => paymentKey(p) === key && !isVoided(p)
+    ? { ...p, voidedAt: at, voidedBy: by, voidReason: reason.trim() }
+    : p)
+  const next = { ...inv, payments, updatedAt: at }
+  const paid = paidTotal({ total: inv.total, payments })
+  if (paid >= round2(inv.total) - 0.005 && paid > 0) {
+    next.status = 'paid'
+    const last = activePaymentsOf({ payments }).at(-1)
+    next.payment = last ? { ...last, amount: paid } : next.payment
+  } else {
+    next.status = paid > 0 ? 'partial' : (round2(inv.total) <= 0.005 ? 'paid' : 'unpaid')
     delete next.payment
   }
   return next
@@ -87,7 +147,7 @@ export function paidInMonth(invoices: Invoice[], now = new Date()) {
   let total = 0
   let count = 0
   for (const inv of invoices) {
-    for (const p of paymentsOf(inv)) {
+    for (const p of activePaymentsOf(inv)) {
       const d = new Date(p.at)
       if (Number.isNaN(d.getTime()) || d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth()) continue
       total += Number(p.amount) || 0
@@ -158,8 +218,8 @@ export interface CustomerPayState {
  * Paid, part paid, or unpaid from the payments on the invoice. The stored
  * status flag is not an input: the amounts decide.
  */
-export function customerPayState(total: number, payments: CustomerPayment[]): CustomerPayState {
-  const ordered = [...payments].sort((a, b) => (a.at || '').localeCompare(b.at || ''))
+export function customerPayState(total: number, payments: Array<CustomerPayment & { voidedAt?: string }>): CustomerPayState {
+  const ordered = [...payments].filter((p) => !p.voidedAt).sort((a, b) => (a.at || '').localeCompare(b.at || ''))
   const paid = sumMoney(ordered.map((p) => p.amount))
   const due = round2(total)
   const balance = Math.max(0, round2(due - paid))
@@ -175,13 +235,19 @@ export function customerPayState(total: number, payments: CustomerPayment[]): Cu
   }
 }
 
-/** Merge payment lists from two copies of an invoice without double-counting. */
+/** Merge payment lists from two copies of an invoice without double-counting. A voided copy wins. */
 export function mergePayments(...lists: Payment[][]): Payment[] {
   const seen = new Map<string, Payment>()
   for (const p of lists.flat()) {
     if (!p) continue
     const key = paymentKey(p)
-    if (!seen.has(key)) seen.set(key, p)
+    const prev = seen.get(key)
+    if (!prev) {
+      seen.set(key, p)
+      continue
+    }
+    if (isVoided(p) && !isVoided(prev)) seen.set(key, { ...prev, ...p })
+    else if (isVoided(prev) && isVoided(p) && (p.voidedAt || '') >= (prev.voidedAt || '')) seen.set(key, { ...prev, ...p })
   }
   return [...seen.values()].sort((a, b) => (a.at || '').localeCompare(b.at || ''))
 }

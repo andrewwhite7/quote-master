@@ -1,5 +1,5 @@
 import type { Invoice, InvoiceSend } from './types'
-import { paymentsOf } from './payments'
+import { isVoided, paymentsOf } from './payments'
 import { formatCompanyEventTime } from '../../shared/utils/companyTime'
 
 export const SENT_VIA = { email: { label: 'Sent by email', icon: 'i-lucide-mail-check' }, shared: { label: 'Sent by link', icon: 'i-lucide-share-2' } } as const
@@ -52,8 +52,11 @@ export function invoiceTimeline(invoice: Invoice, quickBill = false) {
   ]
   for (const { at, via } of invoiceSends(invoice))
     events.push({ at, label: SENT_VIA[via].label })
-  for (const { at } of paymentsOf(invoice))
-    events.push({ at, label: 'Payment received' })
+  for (const payment of paymentsOf(invoice)) {
+    events.push({ at: payment.at, label: 'Payment received' })
+    if (isVoided(payment) && payment.voidedAt)
+      events.push({ at: payment.voidedAt, label: payment.voidReason ? `Payment voided — ${payment.voidReason}` : 'Payment voided' })
+  }
   for (const { at, reason } of invoice.declines ?? [])
     events.push({ at, label: `Card charge declined — ${reason}` })
   return events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))

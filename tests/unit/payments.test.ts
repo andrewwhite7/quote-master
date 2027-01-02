@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { Invoice, Payment } from '../../app/utils/types'
 import { money } from '../../app/utils/helpers'
 import {
-  applyPayment, balanceOf, customerMethodPhrase, customerPayState, depositAmountFor, depositDue, isPaid, mergePayments,
-  paidInMonth, paidTotal, payAmountFor, paymentProblem, paymentsOf, statusOf, unpaidTotals,
+  applyPayment, applyVoid, balanceOf, customerMethodPhrase, customerPayState, depositAmountFor, depositDue, isPaid, mergePayments,
+  paidInMonth, paidTotal, payAmountFor, paymentKey, paymentProblem, paymentsOf, statusOf, unpaidTotals, voidPaymentProblem,
 } from '../../app/utils/payments'
 
 const inv = (total: number, extra: Partial<Invoice> = {}): Invoice => ({
@@ -223,5 +223,69 @@ describe('merging two copies', () => {
     const office = p(20, '2026-12-01T10:05:00', 'office')
     const offline = p(15, '2026-12-01T10:00:00', 'tech')
     expect(mergePayments([office], [offline]).map((x) => x.id)).toEqual(['tech', 'office'])
+  })
+
+  it('keeps a voided copy when the other list still has the payment as active', () => {
+    const live = p(40, '2026-12-01T10:00:00Z', 'p1')
+    const voided = { ...live, voidedAt: '2026-12-01T11:00:00Z', voidReason: 'Entered twice', voidedBy: 'owner' }
+    expect(mergePayments([live], [voided])[0]).toMatchObject({ id: 'p1', voidReason: 'Entered twice' })
+    expect(mergePayments([voided], [live])[0]?.voidedAt).toBe('2026-12-01T11:00:00Z')
+  })
+})
+
+describe('voiding a recorded payment', () => {
+  it('takes a voided payment out of paid total, balance, and status, and keeps it in history', () => {
+    let i = applyPayment(inv(100, { status: 'unpaid' }), p(100, '2026-12-01T12:00:00Z', 'full'))
+    expect(statusOf(i)).toBe('paid')
+    i = applyVoid(i, 'full', 'Entered twice', 'owner-1', '2026-12-01T13:00:00Z')
+    expect(paymentsOf(i)).toHaveLength(1)
+    expect(paymentsOf(i)[0]).toMatchObject({ id: 'full', voidReason: 'Entered twice', voidedBy: 'owner-1' })
+    expect(paidTotal(i)).toBe(0)
+    expect(balanceOf(i)).toBe(100)
+    expect(statusOf(i)).toBe('unpaid')
+    expect(i.payment).toBeUndefined()
+  })
+
+  it('moves Paid back to Part paid when one of two payments is voided', () => {
+    let i = applyPayment(inv(100), p(40, '2026-12-01T12:00:00Z', 'a'))
+    i = applyPayment(i, p(60, '2026-12-01T13:00:00Z', 'b'))
+    expect(statusOf(i)).toBe('paid')
+    i = applyVoid(i, paymentKey(i.payments![1]!), 'Wrong amount', 'owner-1', '2026-12-01T14:00:00Z')
+    expect(paidTotal(i)).toBe(40)
+    expect(balanceOf(i)).toBe(60)
+    expect(statusOf(i)).toBe('partial')
+  })
+
+  it('lets the office record a replacement with a new payment id after a void', () => {
+    let i = applyPayment(inv(80), p(80, '2026-12-01T12:00:00Z', 'wrong'))
+    i = applyVoid(i, 'wrong', 'Wrong amount', 'owner-1', '2026-12-01T13:00:00Z')
+    i = applyPayment(i, p(80, '2026-12-01T14:00:00Z', 'right'))
+    expect(paidTotal(i)).toBe(80)
+    expect(statusOf(i)).toBe('paid')
+    expect(paymentsOf(i).map((x) => x.id)).toEqual(['wrong', 'right'])
+  })
+
+  it('does not count a voided payment in monthly collected totals', () => {
+    const now = new Date(2026, 11, 15, 12)
+    let i = applyPayment(inv(50), p(50, '2026-12-03T10:00:00', 'gone'))
+    i = applyVoid(i, 'gone', 'Entered twice', 'owner-1', '2026-12-03T11:00:00')
+    expect(paidInMonth([i], now)).toEqual({ total: 0, count: 0 })
+  })
+
+  it('refuses a card payment and a blank reason', () => {
+    const card = inv(80, { payments: [p(80, '2026-12-01T12:00:00Z', 'card-1', { method: 'card', by: 'stripe', stripe: { sessionId: 'cs_1', paymentIntentId: 'pi_1' } })] })
+    expect(voidPaymentProblem(card, 'card-1', 'Entered twice')).toMatch(/Stripe/)
+    const cash = applyPayment(inv(80), p(80, '2026-12-01T12:00:00Z', 'cash-1'))
+    expect(voidPaymentProblem(cash, 'cash-1', '  ')).toMatch(/reason/)
+  })
+
+  it('hides a voided payment from the customer pay state', () => {
+    const s = customerPayState(100, [
+      { amount: 40, method: 'cash', at: '2026-12-01T12:00:00Z' },
+      { amount: 60, method: 'check', at: '2026-12-01T13:00:00Z', voidedAt: '2026-12-01T14:00:00Z' },
+    ])
+    expect(s.status).toBe('partial')
+    expect(s.paid).toBe(40)
+    expect(s.balance).toBe(60)
   })
 })
