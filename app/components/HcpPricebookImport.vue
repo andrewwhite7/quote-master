@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseHcpPricebook, type HcpPricebookResult } from '~/utils/hcpImport/pricebook'
-import { formatCompanyMonthDayTime } from '../../shared/utils/companyTime'
+import { formatCompanyDateTime } from '../../shared/utils/companyTime'
 
 interface Summary {
   added: number
@@ -40,7 +40,6 @@ const summary = ref<Summary>()
 const batches = ref<BatchRow[]>([])
 const busy = ref(false)
 const error = ref('')
-const notice = ref('')
 
 function adopt(rows: AppliedRow[] | undefined) {
   const kept: string[] = []
@@ -68,7 +67,7 @@ async function loadBatches() {
 
 const companyZone = useCompanyTimeZone()
 function when(at: string) {
-  const stamp = formatCompanyMonthDayTime(at, companyZone.value)
+  const stamp = formatCompanyDateTime(at, companyZone.value)
   return stamp || 'Recent import'
 }
 
@@ -82,15 +81,15 @@ async function run(token?: string) {
   summary.value = counts
 }
 
-async function upload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+const { fileInput, notice, resetFile, cancelPreview, selectedFile } = useHcpImportFile(() => {
   summary.value = undefined
   parsed.value = undefined
   error.value = ''
-  notice.value = ''
+})
+
+async function upload(event: Event) {
+  const file = selectedFile(event)
+  if (!file) return
   if (!/\.csv$/i.test(file.name)) {
     error.value = 'Choose a .csv file exported from Housecall Pro. Spreadsheet files (.xlsx) need to be saved as CSV first.'
     return
@@ -167,12 +166,12 @@ onMounted(() => { void loadBatches() })
       <h3 class="font-semibold">Price book</h3>
       <p>In Housecall Pro, export your price book and upload the CSV here. You will see a preview before anything is saved.</p>
       <input
-        type="file" accept=".csv,text/csv" aria-label="Housecall Pro price book CSV"
+        ref="fileInput" type="file" accept=".csv,text/csv" aria-label="Housecall Pro price book CSV"
         class="w-full min-h-11 file:mr-3 file:min-h-11 file:rounded-md file:bg-elevated file:px-3"
-        :disabled="busy" @change="upload"
+        :disabled="busy" @click="resetFile" @change="upload"
       >
       <p v-if="error" role="alert" class="text-error">{{ error }}</p>
-      <p v-if="notice">{{ notice }}</p>
+      <p v-if="notice" role="status">{{ notice }}</p>
       <ul v-if="summary?.skippedRows?.length" class="max-h-40 overflow-auto">
         <li v-for="row in summary.skippedRows" :key="row.id">Kept {{ row.name || row.id }} · {{ row.reason }}</li>
       </ul>
@@ -209,7 +208,8 @@ onMounted(() => { void loadBatches() })
           <UButton class="min-h-11" :disabled="busy" :aria-label="`Undo price book batch ${b.batch}`" @click="undoBatch(b.batch)">Undo</UButton>
         </div>
       </div>
-      <div v-if="summary && !summary.confirmed && !busy" class="confirm-footer bg-default py-2">
+      <div v-if="summary && !summary.confirmed && !busy" class="confirm-footer flex flex-wrap gap-2 bg-default py-2">
+        <UButton color="neutral" variant="outline" class="min-h-11" @click="cancelPreview">Cancel</UButton>
         <UButton class="min-h-11" @click="confirmImport">Confirm price book import</UButton>
       </div>
     </div>
