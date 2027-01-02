@@ -31,6 +31,20 @@ it('ignores old clipboard actions and retains distinct email, share and payment 
   ])
 })
 
+it('adds a void event and keeps the original payment on the timeline', () => {
+  const invoice: Invoice = {
+    id: 'invoice', jobId: 'job', number: 1, createdAt: '2026-01-01T12:00:00Z', updatedAt: '2026-01-01T13:00:00Z',
+    customer: { name: '', phone: '', email: '', address: '' },
+    serviceAddress: '', description: '', items: [], total: 100, status: 'unpaid',
+    payments: [{ id: 'p1', method: 'cash', amount: 100, at: '2026-01-01T12:30:00Z', by: 'owner', voidedAt: '2026-01-01T13:00:00Z', voidReason: 'Entered twice' }],
+  }
+  expect(invoiceTimeline(invoice).map((e) => e.label)).toEqual([
+    'Invoiced',
+    'Payment received',
+    'Payment voided — Entered twice',
+  ])
+})
+
 it('shows the year only for older dates and avoids a second comma', () => {
   const current = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date()))
   const stamp = (year: number) => invoiceEventTime(`${year}-01-02T15:05:00.000Z`, false, 'America/Chicago')

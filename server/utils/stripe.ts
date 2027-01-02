@@ -1,7 +1,7 @@
 import process from 'node:process'
 import Stripe from 'stripe'
 import type { H3Event } from 'h3'
-import { balanceOf, depositDue, paidTotal, paymentsOf } from '../../app/utils/payments'
+import { activePaymentsOf, balanceOf, depositDue, paidTotal, statusOf } from '../../app/utils/payments'
 
 // Stripe, server side only. Keys live in Vercel env vars:
 //   STRIPE_SECRET_KEY      sk_test_... now; sk_live_... at go-live (no code change)
@@ -104,7 +104,7 @@ interface InvoiceData {
   items?: Array<{ name?: string, description?: string, qty?: number, price?: number }>
   total?: number
   payment?: { id?: string, method?: string, amount?: number, at?: string, by?: string, stripe?: { sessionId: string, paymentIntentId: string | null } }
-  payments?: Array<{ id?: string, method?: string, amount?: number, at?: string, by?: string, stripe?: { sessionId: string, paymentIntentId: string | null } }>
+  payments?: Array<{ id?: string, method?: string, amount?: number, at?: string, by?: string, stripe?: { sessionId: string, paymentIntentId: string | null }, voidedAt?: string }>
   deposit?: { type?: 'amount' | 'percent', value?: number, amount?: number, requestedAt?: string }
 }
 
@@ -112,7 +112,7 @@ export function publicInvoice(number: number, d: InvoiceData): PublicInvoice {
   const inv = { total: Number(d.total) || 0, payment: d.payment as never, payments: (d.payments ?? []) as never, deposit: d.deposit as never } as never as Parameters<typeof paidTotal>[0]
   const paid = paidTotal(inv)
   const balance = balanceOf(inv)
-  const status: PublicInvoice['status'] = d.status === 'paid' || balance <= 0.005 ? 'paid' : paid > 0 ? 'partial' : 'unpaid'
+  const status: PublicInvoice['status'] = statusOf(inv)
   return {
     number,
     status,
@@ -124,8 +124,8 @@ export function publicInvoice(number: number, d: InvoiceData): PublicInvoice {
     deposit: d.deposit?.amount ? { amount: Number(d.deposit.amount), due: depositDue(inv) } : null,
     paidTotal: paid,
     balance,
-    payments: paymentsOf(inv).map((p) => ({ amount: Number(p.amount) || 0, at: p.at, method: p.method })),
-    paid: status === 'paid' ? { method: d.payment?.method ?? '', amount: paid, at: d.payment?.at ?? paymentsOf(inv).at(-1)?.at ?? '' } : null,
+    payments: activePaymentsOf(inv).map((p) => ({ amount: Number(p.amount) || 0, at: p.at, method: p.method })),
+    paid: status === 'paid' ? { method: d.payment?.method ?? '', amount: paid, at: d.payment?.at ?? activePaymentsOf(inv).at(-1)?.at ?? '' } : null,
   }
 }
 
