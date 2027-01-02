@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { closeStore, currentSync, initStore, useStore } from '../../app/composables/useStore'
 import type { Membership } from '../../app/composables/useSession'
 import { takePayment } from '../../app/utils/sync'
+import { paymentsOf } from '../../app/utils/payments'
 import type { Invoice } from '../../app/utils/types'
 
 vi.mock('../../app/utils/tabLock', async () => {
@@ -80,6 +81,31 @@ it('drops a payment the office deleted and keeps a new local payment', () => {
   const server = invoice({ payments: [], status: 'unpaid', updatedAt: '2026-12-01T12:00:00.000Z' })
   takePayment(local, server, base)
   expect(local.payments?.map((p) => p.id)).toEqual(['p-new'])
+})
+
+it('clears a deleted full payment and the legacy payment field on a paid invoice', () => {
+  const p1 = { id: 'p1', method: 'cash' as const, amount: 100, at: '2026-12-01T10:00:00.000Z', by: 'office' }
+  const paid = { total: 100, payments: [p1], payment: { ...p1, amount: 100 }, status: 'paid' as const, updatedAt: '2026-12-01T10:00:00.000Z' }
+  const base = invoice(paid)
+  const local = invoice(paid)
+  const server = invoice({ total: 100, payments: [], status: 'unpaid', updatedAt: '2026-12-01T12:00:00.000Z' })
+  takePayment(local, server, base)
+  expect(local.payments).toEqual([])
+  expect(local.payment).toBeUndefined()
+  expect(local.status).toBe('unpaid')
+  expect(paymentsOf(local)).toEqual([])
+})
+
+it('keeps a replacement office payment and a new tech payment after a full payment is deleted', () => {
+  const p1 = { id: 'p1', method: 'cash' as const, amount: 100, at: '2026-12-01T10:00:00.000Z', by: 'office' }
+  const p2 = { id: 'p2', method: 'check' as const, amount: 50, at: '2026-12-01T11:00:00.000Z', by: 'tech' }
+  const p3 = { id: 'p3', method: 'cash' as const, amount: 40, at: '2026-12-01T12:00:00.000Z', by: 'office' }
+  const base = invoice({ total: 100, payments: [p1], payment: { ...p1, amount: 100 }, status: 'paid', updatedAt: '2026-12-01T10:00:00.000Z' })
+  const local = invoice({ total: 100, payments: [p1, p2], payment: { ...p1, amount: 100 }, status: 'paid', updatedAt: '2026-12-01T11:00:00.000Z' })
+  const server = invoice({ total: 100, payments: [p3], status: 'partial', updatedAt: '2026-12-01T12:00:00.000Z' })
+  takePayment(local, server, base)
+  expect(local.payments?.map((p) => p.id).sort()).toEqual(['p2', 'p3'])
+  expect(paymentsOf(local).map((p) => p.id).sort()).toEqual(['p2', 'p3'])
 })
 
 type Row = { id: string, data: Record<string, unknown>, deleted: boolean, updated_at: string, rev?: number, number?: number }

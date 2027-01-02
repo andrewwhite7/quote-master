@@ -187,6 +187,102 @@ it('keeps a tech payment recorded while an earlier invoice upload is in flight',
   expect(state.invoices.find((inv) => inv.id === 'inv-b')?.payments?.[0]?.id).toBe('p-b')
 })
 
+it('drops a tombstoned tech payment resent with no stored invoice base', async () => {
+  const p1 = { id: 'p1', method: 'cash', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }
+  const localInv = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'partial', payments: [p1], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T18:00:00.000Z' }
+  const server = { ...localInv, status: 'unpaid', payments: [], updatedAt: '2026-12-28T19:00:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc(name: string) {
+      if (name === 'tech_invoice_rows') {
+        return query(() => ({ data: [{ id: server.id, number: server.number, deleted: false, updated_at: server.updatedAt, rev: 2, data: server }], error: null }))
+      }
+      if (name === 'tech_record_invoice_payment') {
+        return query(() => ({ data: [{ id: server.id, number: server.number, rev: 2, updated_at: server.updatedAt, data: server }], error: null }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [localInv],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': 'old' } },
+    // The stored base does not contain P1, so a union merge would keep it.
+    base: { invoices: { 'inv-1': JSON.stringify({ ...server, payments: [], status: 'unpaid' }) } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  await sync.run()
+  expect(state.invoices[0]?.payments ?? []).toEqual([])
+  expect(state.invoices[0]?.payment).toBeUndefined()
+  expect(sync.status.pending).toBe(0)
+})
+
+it('drops a tombstoned payment resent in flight and keeps a newer local payment dirty', async () => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let sawUpload = false
+  let uploads = 0
+  const p1 = { id: 'p1', method: 'cash', amount: 10, at: '2026-12-28T18:00:00.000Z', by: 'tech' }
+  const p2 = { id: 'p2', method: 'check', amount: 5, at: '2026-12-28T18:05:00.000Z', by: 'tech' }
+  const localInv = { id: 'inv-1', number: 1102, jobId: 'j1', total: 40, status: 'partial', payments: [p1], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T18:00:00.000Z' }
+  const cleared = { ...localInv, status: 'unpaid', payments: [], updatedAt: '2026-12-28T19:00:00.000Z' }
+  const db = {
+    from(table: string) {
+      if (table === 'organizations') return { select: () => query(() => ({ data: { settings: {}, next_quote_number: 10, next_invoice_number: 1 }, error: null })), update: () => query(() => ({ data: null, error: null })) }
+      return {
+        select: () => query(() => ({ data: [], error: null })),
+        upsert: (rows: Array<{ id: string }>) => query(() => ({ data: rows.map((r) => ({ id: r.id })), error: null })),
+        update: () => query(() => ({ data: null, error: null })),
+      }
+    },
+    rpc(name: string) {
+      if (name === 'tech_record_invoice_payment') {
+        uploads++
+        sawUpload = true
+        if (uploads === 1) {
+          return {
+            abortSignal: () => held.then(() => ({ data: [{ id: cleared.id, number: cleared.number, rev: 2, updated_at: cleared.updatedAt, data: cleared }], error: null })),
+            then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => held.then(() => ({ data: [{ id: cleared.id, number: cleared.number, rev: 2, updated_at: cleared.updatedAt, data: cleared }], error: null })).then(res, rej),
+          }
+        }
+        return query(() => ({ data: null, error: { message: 'hold the follow-up upload' } }))
+      }
+      return query(() => ({ data: [], error: null }))
+    },
+  } as unknown as SupabaseClient
+  const state = {
+    quotes: [], activity: {}, customers: [], catalog: [], templates: [], jobs: [], equipment: [], photos: [], warranties: [],
+    invoices: [{ ...localInv, payments: [p1] }],
+    settings: { businessName: 'QA', nextNumber: 10, nextInvoiceNumber: 1 },
+  } as unknown as SyncState
+  store.set(KEY, JSON.stringify({
+    first: false, lastPull: {}, rev: { invoices: { 'inv-1': 1 } }, role: 'tech', settings: '',
+    synced: { ...emptySynced, invoices: { 'inv-1': 'old' } },
+    base: { invoices: { 'inv-1': JSON.stringify({ ...cleared, payments: [], status: 'unpaid' }) } },
+  }))
+  const sync = new Sync(db, 'org', false, state, KEY, () => {}, () => {}, () => true)
+  const run = sync.run()
+  for (let i = 0; i < 50 && !sawUpload; i++) await new Promise((r) => setTimeout(r, 20))
+  expect(sawUpload).toBe(true)
+  state.invoices[0]!.payments = [p1, p2]
+  state.invoices[0]!.updatedAt = p2.at
+  release()
+  await run
+  expect(state.invoices[0]?.payments?.map((p) => p.id)).toEqual(['p2'])
+  expect(sync.status.pending).toBeGreaterThan(0)
+})
+
 it('does not count a dropped non-payment tech invoice as a missing upload', async () => {
   let pulls = 0
   const noise = { id: 'inv-b', number: 1102, jobId: 'j2', total: 40, status: 'paid', payments: [], items: [], customer: { name: 'Pat' }, updatedAt: '2026-12-28T17:00:00.000Z' }

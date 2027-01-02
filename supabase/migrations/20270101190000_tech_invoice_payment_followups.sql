@@ -91,7 +91,7 @@ begin
         exit;
       end if;
     end loop;
-    if not still_there then
+    if not still_there and old_key is not null then
       insert into public.invoice_payment_tombstones (org_id, invoice_id, payment_key)
       values (new.org_id, new.id, old_key)
       on conflict (org_id, invoice_id, payment_key) do update set deleted_at = now();

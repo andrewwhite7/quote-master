@@ -294,7 +294,9 @@ export function takePayment(local: Invoice, server: Invoice, base?: Invoice) {
     })
     : mine
   const both = mergePayments(theirs, kept)
-  const over = paidTotal({ ...local, payments: both }) > (Number(local.total) || 0) + 0.005
+  // Count only the merged list. Spreading `local` would keep a deleted
+  // legacy `payment` in the total and can drop a real new payment.
+  const over = paidTotal({ total: local.total, payments: both }) > (Number(local.total) || 0) + 0.005
   const merged = over && theirs.length ? theirs : both
   if (JSON.stringify(mine) !== JSON.stringify(merged)) local.payments = merged
   // Payments never disappear, but a deposit can be removed on purpose.
@@ -316,10 +318,16 @@ export function takePayment(local: Invoice, server: Invoice, base?: Invoice) {
     const add = server.declines.filter((d) => !seen.has(d.at))
     if (add.length) local.declines = [...(local.declines ?? []), ...add].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   }
-  local.status = statusOf(local)
+  // Drop a stale legacy payment before status. paymentsOf() would otherwise
+  // keep counting a deleted full payment and leave the invoice Paid.
+  delete local.payment
+  local.status = statusOf({ total: local.total, payments: merged })
   const last = merged[merged.length - 1]
-  if (local.status === 'paid' && last) local.payment = local.payment ?? server.payment ?? { ...last, amount: paidTotal(local) }
-  else if (local.status !== 'paid') delete local.payment
+  if (local.status === 'paid' && last) {
+    local.payment = server.payment && merged.some((p) => paymentKey(p) === paymentKey(server.payment!))
+      ? server.payment
+      : { ...last, amount: paidTotal({ total: local.total, payments: merged }) }
+  }
 }
 
 const fp = (s: string) => {
@@ -1758,7 +1766,16 @@ export class Sync {
           }
           // Same for a payment recorded on another device.
           if (table === 'invoices' && r.data) {
-            const base = previousInvoiceBase ? JSON.parse(previousInvoiceBase) as Invoice : undefined
+            const previous = previousInvoiceBase ? JSON.parse(previousInvoiceBase) as Invoice : undefined
+            const sentInvoice = sent as Invoice
+            // Every payment sent in this push is part of the base. A payment
+            // the server omitted (tombstoned or rejected) is then dropped,
+            // while a payment recorded on local after the send stays.
+            const base = {
+              ...(previous ?? sentInvoice),
+              id: r.id,
+              payments: mergePayments(previous ? paymentsOf(previous) : [], paymentsOf(sentInvoice)),
+            } as Invoice
             takePayment(local as Invoice, r.data, base)
             takePayment(sent as Invoice, r.data, base)
           }
