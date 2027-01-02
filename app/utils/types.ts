@@ -392,6 +392,10 @@ export interface Payment {
   /** User id of whoever recorded it, or 'stripe' when paid online. */
   by: string
   stripe?: { sessionId: string, paymentIntentId: string | null }
+  /** Set when the office voids a mistaken manual payment. The row stays in history. */
+  voidedAt?: string
+  voidedBy?: string
+  voidReason?: string
 }
 
 /** A deposit requested on an invoice: part of the total, not extra. */

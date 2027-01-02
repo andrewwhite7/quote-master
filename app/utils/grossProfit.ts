@@ -17,7 +17,7 @@
 //   lines are used. If no completed job has any recorded cost, gross profit
 //   is null so a missing cost is never shown as 100% margin.
 import { isDoneJob } from './jobs'
-import { paymentsOf, round2 } from './payments'
+import { activePaymentsOf, round2 } from './payments'
 import { monthKey } from './reportMetrics'
 
 export interface CostLine {
@@ -150,7 +150,7 @@ export function paidRevenueInMonth(invoices: CostInvoice[], month: string, timeZ
   let total = 0
   for (const inv of invoices) {
     if (inv.deleted) continue
-    const list = paymentsOf({
+    const list = activePaymentsOf({
       payment: inv.payment as never,
       payments: inv.payments as never,
     })

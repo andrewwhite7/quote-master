@@ -3,10 +3,10 @@ import { itemsTotal } from '~/utils/helpers'
 // Invoice made from a job. "Record payment" takes the full amount (partial
 // payments are v2) and marks the invoice and its job Paid.
 import { SENT_VIA, invoiceEventTime, invoiceSends, recordInvoiceSend } from '~/utils/invoiceTimeline'
-import type { PaymentMethod } from '~/utils/types'
+import type { Payment, PaymentMethod } from '~/utils/types'
 import { invoiceLabel, methodLabel, paidMethodsLabel, PAYMENT_METHODS } from '~/utils/jobs'
 import { INVOICE_STATUS } from '~/utils/status'
-import { balanceOf, depositDue, payAmountFor, paidTotal, paymentProblem, paymentsOf, statusOf } from '~/utils/payments'
+import { activePaymentsOf, balanceOf, depositDue, isCardPayment, isVoided, payAmountFor, paidTotal, paymentKey, paymentProblem, paymentsOf, statusOf, stripePaymentDashboardUrl, VOID_REASONS, voidReasonProblem } from '~/utils/payments'
 import { money } from '~/utils/helpers'
 import { memberLabel } from '~/composables/useTeam'
 import { termLabel, warrantyIdForJob } from '~/utils/warranty'
@@ -16,7 +16,7 @@ import { jobHasAssignee } from '~/utils/jobAssignees'
 definePageMeta({ layout: 'default', compactTabs: false })
 const route = useRoute()
 const router = useRouter()
-const { state, sync, recordPayment, deleteInvoice, commitSetDeposit, commitRemoveDeposit } = useStore()
+const { state, sync, recordPayment, voidPayment, deleteInvoice, commitSetDeposit, commitRemoveDeposit } = useStore()
 const companyZone = useCompanyTimeZone()
 const api = useApi()
 const { can } = useSession()
@@ -62,6 +62,7 @@ const warrantySummary = computed(() => {
 const equipment = computed(() => inv.value?.equipmentId ? state.equipment.find((e) => e.id === inv.value!.equipmentId) : undefined)
 const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const payments = computed(() => inv.value ? paymentsOf(inv.value) : [])
+const activePayments = computed(() => inv.value ? activePaymentsOf(inv.value) : [])
 const paid = computed(() => inv.value ? paidTotal(inv.value) : 0)
 const balance = computed(() => inv.value ? balanceOf(inv.value) : 0)
 const depDue = computed(() => inv.value ? depositDue(inv.value) : 0)
@@ -73,10 +74,10 @@ const barAmount = computed(() => {
   const n = inv.value ? payAmountFor(inv.value) : 0
   return n ? money(n) : undefined
 })
-const paidBy = computed(() => paidMethodsLabel(payments.value.map((p) => p.method)))
+const paidBy = computed(() => paidMethodsLabel(activePayments.value.map((p) => p.method)))
 const afterDeposit = computed(() => inv.value?.deposit && depDue.value > 0 ? Math.max(0, balance.value - depDue.value) : balance.value)
 const recordedBy = computed(() => {
-  const by = payments.value.at(-1)?.by
+  const by = activePayments.value.at(-1)?.by
   if (!by) return ''
   if (by === 'stripe') return 'Stripe (paid online)'
   if (by === session.member?.userId) return 'you'
@@ -237,8 +238,62 @@ function pay() {
   if (problem) { error.value = problem; return }
   recordPayment(i, method.value, a, session.member?.userId ?? '')
   paying.value = false
-  toast.show(statusOf(i) === 'paid' ? `Paid in full · ${money(paidTotal(i))} by ${paidMethodsLabel(paymentsOf(i).map((p) => p.method))}` : `${money(a)} recorded by ${methodLabel(method.value)} · ${money(balanceOf(i))} still due`)
+  toast.show(statusOf(i) === 'paid' ? `Paid in full · ${money(paidTotal(i))} by ${paidMethodsLabel(activePaymentsOf(i).map((p) => p.method))}` : `${money(a)} recorded by ${methodLabel(method.value)} · ${money(balanceOf(i))} still due`)
   if (route.query.pay) router.replace({ query: {} })
+}
+
+const paymentMenu = ref<Payment | null>(null)
+const voidStep = ref<'reason' | 'confirm' | null>(null)
+const voidReason = ref('')
+const voidCustom = ref('')
+const voidBusy = ref(false)
+const voidError = ref('')
+const chosenReason = computed(() => (voidReason.value === 'other' ? voidCustom.value : voidReason.value).trim())
+function openPaymentMenu(p: Payment) {
+  paymentMenu.value = p
+  voidStep.value = null
+  voidReason.value = ''
+  voidCustom.value = ''
+  voidError.value = ''
+}
+function closePaymentMenu() {
+  paymentMenu.value = null
+  voidStep.value = null
+  voidBusy.value = false
+  voidError.value = ''
+}
+function startVoid() {
+  if (!paymentMenu.value || isCardPayment(paymentMenu.value) || isVoided(paymentMenu.value)) return
+  voidStep.value = 'reason'
+}
+function continueVoid() {
+  const problem = voidReasonProblem(chosenReason.value)
+  if (problem) { voidError.value = problem; return }
+  voidError.value = ''
+  voidStep.value = 'confirm'
+}
+function confirmVoid() {
+  const i = inv.value
+  const p = paymentMenu.value
+  if (!i || !p || voidBusy.value) return
+  if (!can.manage) { voidError.value = 'Only an owner or admin can void a payment.'; return }
+  voidBusy.value = true
+  try {
+    voidPayment(i, paymentKey(p), chosenReason.value, session.member?.userId ?? '')
+    closePaymentMenu()
+    toast.show(`Payment voided · ${money(balanceOf(i))} still due`)
+    void sync.run()
+  } catch (e) {
+    voidError.value = (e as Error).message
+    voidBusy.value = false
+  }
+}
+function voidedByLabel(p: Payment) {
+  const by = p.voidedBy
+  if (!by) return ''
+  if (by === session.member?.userId) return 'you'
+  const m = members.value.find((x) => x.userId === by)
+  return m ? memberLabel(m) : 'the office'
 }
 </script>
 
@@ -275,7 +330,7 @@ function pay() {
             <CheckDraw :size="36" />
           </div>
           <UIcon v-else name="i-lucide-badge-check" class="size-6" /> Paid in full · {{ money(paid) }}<template v-if="paidBy"> by {{ paidBy }}</template>
-          <div class="paid-sub">{{ payments.length }} payment{{ payments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
+          <div class="paid-sub">{{ activePayments.length }} payment{{ activePayments.length === 1 ? '' : 's' }}<template v-if="recordedBy"> · last recorded by {{ recordedBy }}</template></div>
         </div>
       </div>
 
@@ -301,9 +356,15 @@ function pay() {
           <span class="tabular" style="font-weight:700">{{ money(inv.deposit.amount) }}</span>
           <UButton v-if="officeInvoice" color="error" variant="ghost" size="sm" class="min-h-[44px]" style="margin-left:6px" :disabled="depositBusy" @click="onRemoveDeposit">Remove</UButton>
         </div>
-        <div v-for="p in payments" :key="p.id || p.at" class="list-row">
-          <span class="grow"><strong>{{ methodLabel(p.method) }}</strong><div class="sub">{{ fmt(p.at) }}<template v-if="p.by === 'stripe'"> · online</template></div></span>
-          <span class="tabular" style="font-weight:700">{{ money(p.amount) }}</span>
+        <div v-for="p in payments" :key="p.id || p.at" class="list-row payment-row" :class="{ voided: isVoided(p) }" :data-testid="isVoided(p) ? 'voided-payment' : 'payment-row'">
+          <span class="grow">
+            <strong>{{ methodLabel(p.method) }}</strong>
+            <span v-if="isVoided(p)" class="void-label">Voided</span>
+            <div class="sub pay-line">{{ fmt(p.at) }}<template v-if="p.by === 'stripe'"> · online</template></div>
+            <div v-if="isVoided(p)" class="sub pay-line void-audit">{{ p.voidReason || 'Voided' }}<template v-if="p.voidedAt"> · {{ fmt(p.voidedAt) }}</template><template v-if="voidedByLabel(p)"> · {{ voidedByLabel(p) }}</template></div>
+          </span>
+          <span class="tabular pay-amount">{{ money(p.amount) }}</span>
+          <UButton v-if="can.manage && !isVoided(p)" variant="ghost" color="neutral" icon="i-lucide-ellipsis" :aria-label="`Actions for ${methodLabel(p.method)} payment`" class="pay-more min-h-[44px] min-w-[44px] justify-center" :data-testid="`payment-menu-${p.id || p.at}`" @click="openPaymentMenu(p)" />
         </div>
         <div v-if="!payments.length" class="list-row muted">No payments yet</div>
         <div v-if="invStatus !== 'paid'" class="list-row balance-row">
@@ -316,7 +377,7 @@ function pay() {
       <div v-if="officeInvoice" class="list">
         <button class="list-row" :disabled="linkBusy || !hasEmail" @click="emailInvoice">
           <span class="ico"><UIcon name="i-lucide-mail" class="size-5" /></span>
-          <span class="grow"><strong>{{ invStatus === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub">{{ hasEmail ? billTo.email : 'Add the customer’s email on the job first' }}</div></span>
+          <span class="grow"><strong>{{ invStatus === 'paid' ? 'Email receipt' : 'Email invoice with Pay button' }}</strong><div class="sub email-sub">{{ hasEmail ? billTo.email : 'Add the customer’s email on the job first' }}</div></span>
         </button>
         <button class="list-row" :disabled="linkBusy" @click="copyPayLink">
           <span class="ico"><UIcon name="i-lucide-link" class="size-5" /></span>
@@ -371,6 +432,44 @@ function pay() {
         <UButton color="primary" block size="xl" class="next" style="margin-top:16px" :disabled="!(depPreview > 0) || depositBusy" @click="saveDeposit">Save deposit</UButton>
       </div>
     </div>
+    <div v-if="paymentMenu" class="sheet-backdrop" @click.self="closePaymentMenu">
+      <div class="sheet" role="dialog" :aria-labelledby="voidStep ? 'void-h' : 'pay-menu-h'">
+        <div class="grab" />
+        <template v-if="!voidStep">
+          <div class="sheet-head"><h2 id="pay-menu-h">{{ methodLabel(paymentMenu.method) }} · {{ money(paymentMenu.amount) }}</h2><UButton variant="ghost" @click="closePaymentMenu">Close</UButton></div>
+          <p class="muted" style="margin:0 0 12px">{{ fmt(paymentMenu.at) }}</p>
+          <template v-if="isCardPayment(paymentMenu)">
+            <p class="warn-box" role="status"><UIcon name="i-lucide-credit-card" class="size-5 shrink-0" /><span>Card payments are refunded in Stripe.</span></p>
+            <a v-if="stripePaymentDashboardUrl(paymentMenu)" :href="stripePaymentDashboardUrl(paymentMenu)!" target="_blank" rel="noopener noreferrer" class="btn stripe-link">Open payment in Stripe</a>
+          </template>
+          <UButton v-else color="neutral" variant="outline" block size="xl" class="sheet-cta" data-testid="void-payment" @click="startVoid">Void payment</UButton>
+        </template>
+        <template v-else-if="voidStep === 'reason'">
+          <div class="sheet-head"><h2 id="void-h">Why void this payment?</h2><UButton variant="ghost" @click="closePaymentMenu">Cancel</UButton></div>
+          <div class="pills" role="group" aria-label="Void reason">
+            <button v-for="reason in VOID_REASONS" :key="reason" type="button" :class="{ on: voidReason === reason }" style="text-transform:none" @click="voidReason = reason; voidError = ''">{{ reason }}</button>
+            <button type="button" :class="{ on: voidReason === 'other' }" style="text-transform:none" @click="voidReason = 'other'; voidError = ''">Other</button>
+          </div>
+          <label v-if="voidReason === 'other'" class="field" style="margin-top:12px"><span>Reason</span>
+            <input v-model="voidCustom" class="input" maxlength="200" aria-label="Void reason" placeholder="Short reason">
+          </label>
+          <p v-if="voidError" class="err" role="alert">{{ voidError }}</p>
+          <UButton color="primary" block size="xl" class="sheet-cta" style="margin-top:16px" data-testid="void-continue" @click="continueVoid">Continue</UButton>
+        </template>
+        <template v-else>
+          <div class="sheet-head"><h2 id="void-h">Void this payment?</h2><UButton variant="ghost" @click="closePaymentMenu">Cancel</UButton></div>
+          <p style="margin:0 0 8px;color:var(--ink-2)">This keeps the payment in history and takes it off the paid total.</p>
+          <dl class="void-confirm">
+            <div><dt>Amount</dt><dd>{{ money(paymentMenu.amount) }}</dd></div>
+            <div><dt>Method</dt><dd>{{ methodLabel(paymentMenu.method) }}</dd></div>
+            <div><dt>Date</dt><dd>{{ fmt(paymentMenu.at) }}</dd></div>
+            <div><dt>Reason</dt><dd>{{ chosenReason }}</dd></div>
+          </dl>
+          <p v-if="voidError" class="err" role="alert">{{ voidError }}</p>
+          <UButton color="primary" block size="xl" class="sheet-cta" data-testid="void-confirm" :disabled="voidBusy" @click="confirmVoid">Void payment</UButton>
+        </template>
+      </div>
+    </div>
     <div v-if="paying" class="sheet-backdrop" @click.self="paying = false">
       <div class="sheet">
         <div class="grab" />
@@ -406,7 +505,19 @@ function pay() {
 <style scoped>
 .send-status { min-height: 52px; flex-wrap: wrap; row-gap: 4px; }
 .send-status .grow { min-width: 0; font-size: 14px; }
-.list-row .pay-sub, .list-row .dep-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.list-row .pay-sub, .list-row .dep-sub, .list-row .email-sub, .list-row .pay-line { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.payment-row { align-items: flex-start; }
+.payment-row .pay-amount { font-weight: 700; margin-top: 2px; }
+.payment-row.voided { opacity: .72; }
+.payment-row.voided .pay-amount, .payment-row.voided strong { text-decoration: line-through; color: var(--ink-2); }
+.void-label { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 800; letter-spacing: .02em; color: var(--ink-2); }
+.void-audit { margin-top: 2px; }
+.pay-more { margin-left: 4px; flex: 0 0 44px; }
+.void-confirm { display: grid; gap: 8px; margin: 12px 0 0; }
+.void-confirm div { display: flex; justify-content: space-between; gap: 12px; }
+.void-confirm dt { color: var(--ink-2); }
+.void-confirm dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.stripe-link { display: flex; align-items: center; justify-content: center; min-height: 54px; margin-top: 12px; font-weight: 800; }
 .inv-state { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 700; font-size: 13px; flex-shrink: 0; margin-left: auto; }
 @media (max-width: 430px) {
   .send-status { padding-right: 4px; }

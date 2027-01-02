@@ -6,7 +6,7 @@ import { JOB_CUSTOMER_REQUIRED, jobHasCustomer, prepareJobCustomer, propagateJob
 import { JOB_LINE_ITEMS_REQUIRED, jobHasLineItems } from '~/utils/jobInvoice'
 import { itemsTotal, uid, cloneOption, lineFromCatalog, linksTo, customerQuoteTitle, optionTotal, listedOptions } from '~/utils/helpers'
 import { applyCatalogPush, isPushableQuote } from '~/utils/catalogPush'
-import { applyPayment, depositAmountFor, paidTotal, paymentProblem, statusOf } from '~/utils/payments'
+import { applyPayment, applyVoid, depositAmountFor, paidTotal, paymentKey, paymentProblem, statusOf, voidPaymentProblem } from '~/utils/payments'
 import { cloneDeposit, persistDepositWrite } from '~/utils/depositWrite'
 import { defaultPricebook, initialCompanySettings } from '~/utils/seedGuard'
 import { applyBrand } from '~/utils/brand'
@@ -764,7 +764,7 @@ function settleJobs(s: State) {
     if (!j.invoiceId) continue
     const inv = s.invoices.find((i) => i.id === j.invoiceId)
     if (inv && statusOf(inv) === 'paid' && j.status !== 'paid') j.status = 'paid'
-    else if (inv && statusOf(inv) !== 'paid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed')) j.status = 'invoiced'
+    else if (inv && statusOf(inv) !== 'paid' && (j.status === 'scheduled' || j.status === 'in_progress' || j.status === 'completed' || j.status === 'paid')) j.status = 'invoiced'
   }
 }
 
@@ -1275,6 +1275,29 @@ export function useStore() {
     }
     return payment
   }
+  /**
+   * Void a mistaken manual payment. The row stays in history. Status, balance,
+   * and the job follow the remaining active payments.
+   */
+  function voidPayment(inv: Invoice, key: string, reason: string, by: string, at = new Date().toISOString()) {
+    const problem = voidPaymentProblem(inv, key, reason)
+    if (problem) throw new Error(problem)
+    const current = paymentsOfSafe(inv).find((p) => paymentKey(p) === key)
+    if (current?.voidedAt) return current
+    const next = applyVoid(inv, key, reason, by, at)
+    Object.assign(inv, { payments: next.payments, status: next.status, payment: next.payment, updatedAt: at })
+    if (!next.payment) delete inv.payment
+    const j = s.jobs.find((x) => x.id === inv.jobId)
+    if (j) {
+      if (next.status === 'paid') j.status = 'paid'
+      else if (j.status !== 'cancelled') j.status = 'invoiced'
+      j.updatedAt = at
+    }
+    return paymentsOfSafe(inv).find((p) => paymentKey(p) === key)
+  }
+  function paymentsOfSafe(inv: Invoice) {
+    return inv.payments?.length ? inv.payments : inv.payment ? [inv.payment] : []
+  }
   /** Ask for a deposit: a fixed dollar amount or a percentage of the total. */
   function setDeposit(inv: Invoice, type: 'amount' | 'percent', value: number) {
     const amount = depositAmountFor(inv.total, type, value)
@@ -1357,7 +1380,7 @@ export function useStore() {
     confirmed: readonly(confirmed),
     newQuote, duplicateQuote, deleteQuote, saveAsTemplate, usesOf, syncCatalogItem,
     newCustomer, isUnsavedCustomer, commitCustomerDraft, discardCustomerDraft, useCustomerOnQuote, saveQuoteCustomer, deleteCustomer, deletedCustomer,
-    blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, setDeposit, removeDeposit, commitSetDeposit, commitRemoveDeposit, deleteJob, deleteInvoice,
+    blankJob, jobFromQuote, ensureJobForApproval, markApproved, jobForQuote, quoteOptionFor, fromQuoteOption, jobableQuotes, addJob, invoiceJob, recordPayment, voidPayment, setDeposit, removeDeposit, commitSetDeposit, commitRemoveDeposit, deleteJob, deleteInvoice,
     ensureWarrantiesForJob, syncJobCustomer, saveWarrantyRecord, addWarrantyClaim, voidWarranty, transferWarranty,
     equipmentFor, saveEquipment, deleteEquipment, addPhoto, deletePhoto,
     exportAll, importAll, resetTemplates, addOnFromCatalog,

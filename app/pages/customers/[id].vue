@@ -4,7 +4,7 @@ import { callUrl, textUrl } from '~/utils/phone'
 import { money, optionTotal, quoteDate } from '~/utils/helpers'
 import { CUSTOMER_NAME_HINT_AT, CUSTOMER_NAME_MAX } from '~/utils/names'
 import { dayLabel, invoiceLabel, jobStatusLabel, jobTotal } from '~/utils/jobs'
-import { balanceOf, paymentsOf } from '~/utils/payments'
+import { balanceOf, paidTotal } from '~/utils/payments'
 import { customerSaveProblem, duplicateNamePhone, quotesForCustomer } from '~/utils/customers'
 import { warrantyListedForCustomer } from '~/utils/jobCustomer'
 import { hasOpenClaim } from '~/utils/warranty'
@@ -43,7 +43,7 @@ const equipment = computed(() => c.value ? equipmentFor(c.value.id) : [])
 const jobs = computed(() => c.value ? state.jobs.filter((j) => j.customerId === c.value!.id).sort((a, b) => (b.scheduledDate || b.createdAt).localeCompare(a.scheduledDate || a.createdAt)) : [])
 const warranties = computed(() => c.value ? state.warranties.filter((r) => warrantyListedForCustomer(r, c.value!.id, jobs.value.map((j) => j.id))).sort((a, b) => b.startDate.localeCompare(a.startDate)) : [])
 const invoices = computed(() => c.value ? state.invoices.filter((i) => i.customerId === c.value!.id || jobs.value.some((j) => j.id === i.jobId)).sort((a, b) => b.number - a.number) : [])
-const paid = computed(() => invoices.value.reduce((s, i) => s + paymentsOf(i).reduce((t, p) => t + (Number(p.amount) || 0), 0), 0))
+const paid = computed(() => invoices.value.reduce((s, i) => s + paidTotal(i), 0))
 const choosing = ref(false)
 watch([c, () => route.query.new], ([cust, isNew]) => {
   if (!cust || isNew !== '1') return

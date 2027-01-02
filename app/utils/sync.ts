@@ -30,7 +30,7 @@ import type { CatalogItem, Equipment, Invoice, Job, Photo, Quote, QuoteActivity,
 import { warrantyIdForJob } from './warranty'
 import { forgetDeletedCustomer, rememberDeletedCustomer } from './customers'
 import { keepSavedAssignees, TECH_CREW_LOCKED } from './jobAssignees'
-import { mergePayments, paidTotal, paymentKey, paymentsOf, statusOf } from './payments'
+import { isVoided, mergePayments, paidTotal, paymentKey, paymentsOf, statusOf } from './payments'
 import { merge3, sameJson } from './merge3'
 import { changedFieldPaths, fieldValueKey, preferNewerSameField, readFieldPath, replacedEditNotice, writeFieldPath, type BaseClock, type FieldStamp } from './fieldConflict'
 import { NOTIFICATION_SETTING_KEYS, stripNotificationSettings } from '../../shared/utils/customerNotifications'
@@ -322,9 +322,9 @@ export function takePayment(local: Invoice, server: Invoice, base?: Invoice) {
   // keep counting a deleted full payment and leave the invoice Paid.
   delete local.payment
   local.status = statusOf({ total: local.total, payments: merged })
-  const last = merged[merged.length - 1]
+  const last = [...merged].reverse().find((p) => !isVoided(p))
   if (local.status === 'paid' && last) {
-    local.payment = server.payment && merged.some((p) => paymentKey(p) === paymentKey(server.payment!))
+    local.payment = server.payment && merged.some((p) => paymentKey(p) === paymentKey(server.payment!) && !isVoided(p))
       ? server.payment
       : { ...last, amount: paidTotal({ total: local.total, payments: merged }) }
   }

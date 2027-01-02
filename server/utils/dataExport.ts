@@ -198,6 +198,7 @@ export function invoicePayments(data: Record<string, unknown>): Record<string, u
 function paidTotal(payments: Record<string, unknown>[]): number {
   let sum = 0
   for (const payment of payments) {
+    if (typeof payment.voidedAt === 'string' && payment.voidedAt) continue
     if (typeof payment.amount === 'number' && Number.isFinite(payment.amount)) sum += payment.amount
   }
   return sum
