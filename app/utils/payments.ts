@@ -90,7 +90,7 @@ export const VOID_REASON_MAX = 200
 export function voidReasonProblem(reason: string): string | null {
   const text = reason.trim()
   if (!text) return 'Enter a short reason.'
-  if (text.length > VOID_REASON_MAX) return `Keep the reason under ${VOID_REASON_MAX} characters.`
+  if (text.length > VOID_REASON_MAX) return `Keep the reason to ${VOID_REASON_MAX} characters or fewer.`
   return null
 }
 

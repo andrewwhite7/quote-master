@@ -3,7 +3,7 @@ import type { Invoice, Payment } from '../../app/utils/types'
 import { money } from '../../app/utils/helpers'
 import {
   applyPayment, applyVoid, balanceOf, customerMethodPhrase, customerPayState, depositAmountFor, depositDue, isPaid, mergePayments,
-  paidInMonth, paidTotal, payAmountFor, paymentKey, paymentProblem, paymentsOf, statusOf, unpaidTotals, voidPaymentProblem,
+  paidInMonth, paidTotal, payAmountFor, paymentKey, paymentProblem, paymentsOf, statusOf, unpaidTotals, VOID_REASON_MAX, voidPaymentProblem, voidReasonProblem,
 } from '../../app/utils/payments'
 
 const inv = (total: number, extra: Partial<Invoice> = {}): Invoice => ({
@@ -277,6 +277,13 @@ describe('voiding a recorded payment', () => {
     expect(voidPaymentProblem(card, 'card-1', 'Entered twice')).toMatch(/Stripe/)
     const cash = applyPayment(inv(80), p(80, '2026-12-01T12:00:00Z', 'cash-1'))
     expect(voidPaymentProblem(cash, 'cash-1', '  ')).toMatch(/reason/)
+  })
+
+  it('accepts a 200-character void reason and rejects 201', () => {
+    expect(VOID_REASON_MAX).toBe(200)
+    expect(voidReasonProblem('a'.repeat(200))).toBeNull()
+    expect(voidReasonProblem('a'.repeat(201))).toMatch(/200 characters/)
+    expect(voidReasonProblem('b'.repeat(250))).toBe('Keep the reason to 200 characters or fewer.')
   })
 
   it('hides a voided payment from the customer pay state', () => {
