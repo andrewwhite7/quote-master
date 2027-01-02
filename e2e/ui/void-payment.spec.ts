@@ -1,5 +1,8 @@
 // Owner void payment and tech view (#636). Mocked device data, no hosted writes.
+import { mkdirSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
+
+const ARTIFACTS = '/opt/cursor/artifacts'
 
 const owner = {
   userId: 'ui-owner', email: 'owner@example.com', orgId: 'ui-org', orgName: 'UI Company',
@@ -124,6 +127,111 @@ test('a tech sees a voided payment and cannot void', async ({ page }) => {
       await expect(page.getByRole('button', { name: /Actions for/ })).toHaveCount(0)
     }
   }
+})
+
+async function expectNoSideScroll(page: Page, label: string) {
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement
+    const invoice = document.querySelector('.invoice-page')
+    return {
+      page: root.scrollWidth - root.clientWidth,
+      invoice: invoice ? invoice.scrollWidth - invoice.clientWidth : 0,
+    }
+  })
+  expect(overflow.page, `${label} page side scroll`).toBeLessThanOrEqual(1)
+  expect(overflow.invoice, `${label} invoice side scroll`).toBeLessThanOrEqual(1)
+}
+
+test('void reason shows a counter and keeps a paste over 200 characters', async ({ page }) => {
+  test.setTimeout(90_000)
+  await seed(page, owner)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/invoices/inv-void')
+  await page.getByTestId('payment-menu-pay-cash').click()
+  await page.getByTestId('void-payment').click()
+  await page.getByRole('button', { name: 'Other' }).click()
+  const reason = page.getByRole('textbox', { name: 'Void reason' })
+  await expect(page.locator('#void-reason-count')).toHaveText('0/200')
+  await reason.fill('a'.repeat(200))
+  await expect(page.locator('#void-reason-count')).toHaveText('200/200')
+  await expect(page.getByTestId('void-continue')).toBeEnabled()
+  await page.getByTestId('void-continue').click()
+  await expect(page.getByRole('heading', { name: 'Void this payment?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+
+  await page.getByTestId('payment-menu-pay-cash').click()
+  await page.getByTestId('void-payment').click()
+  await page.getByRole('button', { name: 'Other' }).click()
+  const pasted = 'b'.repeat(250)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('textbox', { name: 'Void reason' }).click()
+  await page.evaluate((text) => navigator.clipboard.writeText(text), pasted)
+  await page.keyboard.press('Control+V')
+  await expect(page.getByRole('textbox', { name: 'Void reason' })).toHaveValue(pasted)
+  await expect(page.locator('#void-reason-count')).toHaveText('250/200')
+  await expect(page.locator('#void-reason-count')).toHaveClass(/over/)
+  await expect(page.getByRole('alert')).toHaveText('Keep the reason to 200 characters or fewer.')
+  await expect(page.getByTestId('void-continue')).toBeDisabled()
+  await expect(page.getByRole('heading', { name: 'Why void this payment?' })).toBeVisible()
+
+  await page.getByRole('textbox', { name: 'Void reason' }).fill('c'.repeat(250))
+  await expect(page.getByRole('textbox', { name: 'Void reason' })).toHaveValue('c'.repeat(250))
+  await expect(page.locator('#void-reason-count')).toHaveText('250/200')
+  await expect(page.getByTestId('void-continue')).toBeDisabled()
+
+  mkdirSync(ARTIFACTS, { recursive: true })
+  for (const dark of [false, true]) {
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height })
+      await scheme(page, dark)
+      await expect(page.locator('#void-reason-count')).toHaveText('250/200')
+      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(page.getByTestId('void-continue')).toBeDisabled()
+      await page.screenshot({
+        path: `${ARTIFACTS}/void-reason-${vp.name}-${dark ? 'dark' : 'light'}.png`,
+        fullPage: true,
+      })
+    }
+  }
+})
+
+test('a long void reason wraps in the timeline and payments list', async ({ page }) => {
+  test.setTimeout(90_000)
+  const longReason = 'R'.repeat(200)
+  const voided = {
+    ...invoice,
+    status: 'unpaid',
+    payment: undefined,
+    payments: [{
+      id: 'pay-cash', method: 'cash', amount: 240, at: now, by: 'ui-owner',
+      voidedAt: '2026-12-28T18:00:00.000Z', voidedBy: 'ui-owner', voidReason: longReason,
+    }],
+  }
+  await seed(page, owner, voided)
+  await page.goto('/invoices/inv-void')
+  await expect(page.getByTestId('invoice-timeline')).toContainText(`Payment voided — ${longReason}`)
+  await expect(page.getByTestId('voided-payment')).toContainText(longReason)
+
+  mkdirSync(ARTIFACTS, { recursive: true })
+  for (const dark of [false, true]) {
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height })
+      await scheme(page, dark)
+      await expect(page.getByTestId('invoice-timeline')).toBeVisible()
+      await page.getByTestId('invoice-timeline').scrollIntoViewIfNeeded()
+      await expectNoSideScroll(page, `owner ${vp.name} ${dark ? 'dark' : 'light'}`)
+      await page.screenshot({
+        path: `${ARTIFACTS}/void-reason-wrap-${vp.name}-${dark ? 'dark' : 'light'}.png`,
+        fullPage: false,
+      })
+    }
+  }
+
+  await seed(page, tech, voided)
+  await page.goto('/invoices/inv-void')
+  await expect(page.getByTestId('voided-payment')).toContainText(longReason)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectNoSideScroll(page, 'tech phone')
 })
 
 test('card payments say they are refunded in Stripe', async ({ page }) => {
