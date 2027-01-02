@@ -440,11 +440,7 @@ async function confirmAgain() {
       <div class="list linked-list">
         <NuxtLink v-if="equipment && job.customerId" :to="`/equipment/${equipment.id}`" class="list-row"><span class="grow"><strong>{{ equipment.kind === 'door' ? 'Door' : 'Opener' }}</strong><div class="sub">{{ [equipment.brand, equipment.model, equipment.size].filter(Boolean).join(' · ') }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
         <NuxtLink v-if="quote" :to="`/q/${quote.id}`" class="list-row"><span class="grow"><strong>Quote #{{ quote.number }}</strong><div class="sub">{{ quote.title }}</div></span><UIcon name="i-lucide-chevron-right" class="chev" /></NuxtLink>
-        <NuxtLink v-if="invoice && (can.revenue || techLinkedInvoice)" :to="`/invoices/${invoice.id}`" class="list-row" data-testid="job-linked-invoice">
-          <span class="grow"><strong>Invoice {{ invoiceLabel(invoice.number) }}</strong><div class="sub">{{ money(invoice.total) }}</div></span>
-          <StatusBadge :status="INVOICE_STATUS[statusOf(invoice)]" />
-        </NuxtLink>
-        <NuxtLink v-else-if="techLinkedInvoice" :to="job.invoiceId ? `/invoices/${job.invoiceId}` : { path: '/charge', query: { job: job.id } }" class="list-row" data-testid="job-linked-invoice">
+        <NuxtLink v-if="(invoice || job.invoiceId) && (can.revenue ? !!invoice : techLinkedInvoice)" :to="`/invoices/${invoice?.id || job.invoiceId}`" class="list-row" data-testid="job-linked-invoice">
           <span class="grow"><strong>Invoice{{ invoice ? ` ${invoiceLabel(invoice.number)}` : '' }}</strong><div class="sub">{{ invoice ? money(invoice.total) : 'Balance due' }}</div></span>
           <StatusBadge v-if="invoice" :status="INVOICE_STATUS[statusOf(invoice)]" />
         </NuxtLink>

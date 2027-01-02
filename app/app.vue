@@ -14,7 +14,10 @@
     <UpdateBanner />
     <SyncChip />
     <CommandPalette v-if="session.member && hasStore" />
-    <NuxtLayout>
+    <main v-if="waitingForStore" class="store-failed" role="status" data-testid="store-loading">
+      <p>Loading…</p>
+    </main>
+    <NuxtLayout v-else>
       <NuxtPage :page-key="(route) => pageKeyFor(storeGen, route)" />
     </NuxtLayout>
   </UApp>
@@ -25,10 +28,19 @@ import { pageKeyFor } from '~/utils/pageKey'
 import { otherTab } from '~/utils/tabLock'
 import { currentSync, syncNotice, syncNoticeAction, syncNoticeSticky, storeFailed, storeGen } from '~/composables/useStore'
 const { session } = useSession()
+const route = useRoute()
 // The session lands before the store does, so the palette (which calls
 // useStore() when it mounts) waits for the store. Otherwise sign-in logs
 // "useStore() called before sign-in".
 const hasStore = computed(() => { void storeGen.value; return !!currentSync() })
+const STORE_FREE = ['/login', '/signup', '/confirm', '/onboarding', '/billing', '/privacy', '/sms-privacy']
+const waitingForStore = computed(() => {
+  if (!session.member || hasStore.value) return false
+  const path = route.path
+  if (STORE_FREE.some((p) => path === p || path.startsWith(`${p}/`))) return false
+  if (path.startsWith('/view') || path.startsWith('/pay/') || path.startsWith('/s/') || path.startsWith('/c/')) return false
+  return true
+})
 const reachError = computed(() => session.reachError)
 const reload = () => location.reload()
 const appToast = useAppToast()

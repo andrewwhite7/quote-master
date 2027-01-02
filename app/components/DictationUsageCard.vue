@@ -14,7 +14,7 @@ const money = (n: number) => `$${n.toFixed(2)}`
 
 async function load() {
   const orgId = session.member?.orgId
-  if (!orgId) { ready.value = true; return }
+  if (!orgId || session.member?.role === 'tech') { ready.value = true; return }
   try {
     months.value = (await api<{ months: Month[] }>(`/api/billing/transcription-usage?orgId=${orgId}`, 'GET')).months
   } catch {
