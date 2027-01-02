@@ -328,6 +328,10 @@ html:has(.invoice-summary) .app-toast-viewport {
 }
 html:has(.invoice-summary) .app-toast[data-state="open"] { animation: none; }
 
+/* One toast at a time: a replaced toast must vanish at once. Its exit
+   animation otherwise overlaps the new toast for about 0.3s (#581, #590). */
+.app-toast[data-state="closed"] { animation: none; display: none; }
+
 /* Dark mode: Nuxt UI's default toast is a dark card on a dark page with a faint
    ring. Lift it to the highest surface, full-contrast text, and a visible edge. */
 html.dark .app-toast {
